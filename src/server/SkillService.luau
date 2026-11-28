@@ -433,6 +433,210 @@ local function executeRoar(
 	end)
 end
 
+local function queryForwardHit(attacker: Model, root: BasePart, aimDir: Vector3): Model?
+	local overlapParams = OverlapParams.new()
+	overlapParams.FilterType = Enum.RaycastFilterType.Exclude
+	overlapParams.FilterDescendantsInstances = { attacker }
+
+	local boxCenter = root.Position + aimDir * 2.4
+	local boxCFrame = safeLookAt(boxCenter, aimDir)
+	local parts = Workspace:GetPartBoundsInBox(boxCFrame, Vector3.new(5.4, 5.4, 5.4), overlapParams)
+
+	for _, part in parts do
+		local model = part:FindFirstAncestorOfClass("Model")
+		if model then
+			local humanoid = model:FindFirstChildOfClass("Humanoid")
+			local targetRoot = model:FindFirstChild("HumanoidRootPart") :: BasePart?
+			if humanoid and humanoid.Health > 0 and targetRoot then
+				return model
+			end
+		end
+	end
+	return nil
+end
+
+local function executeIronFist(
+	player: Player,
+	character: Model,
+	skill: any,
+	slotIndex: number,
+	initialAimDir: Vector3?,
+	vfxRemote: RemoteEvent
+)
+	local root = character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if not root then
+		return
+	end
+
+	castTokenCounter += 1
+	local myToken = castTokenCounter
+	local windupTime = 0.24
+	local dashTime = 0.42
+	local impactHoldTime = 0.34
+	local recoveryTime = 0.18
+	local maxTotalDuration = windupTime + dashTime + impactHoldTime
+
+	local cast: ActiveCast = {
+		SkillId = "IronFist",
+		SlotIndex = slotIndex,
+		Cooldown = skill.Cooldown,
+		Token = myToken,
+		Released = false,
+		IsAirborne = false,
+		AimDirection = nil,
+		AirHold = nil,
+		StateConn = nil,
+	}
+	activeCasts[player] = cast
+
+	StateManager.SetState(character, Constants.States.Attacking, maxTotalDuration)
+	setupAirSkillControl(character, cast, initialAimDir)
+
+	local humanoid = character:FindFirstChildOfClass("Humanoid")
+	if humanoid then
+		humanoid.WalkSpeed = 0
+		humanoid.JumpPower = 0
+	end
+
+	startCooldown(player, skill.Id, slotIndex, skill.Cooldown, vfxRemote)
+
+	vfxRemote:FireAllClients("SkillCast", {
+		Character = character,
+		SkillId = "IronFist",
+		Duration = windupTime + dashTime + recoveryTime,
+		Windup = windupTime,
+	})
+
+	task.spawn(function()
+		task.wait(windupTime)
+
+		if not character.Parent or activeCasts[player] ~= cast or StateManager.GetState(character) ~= Constants.States.Attacking then
+			cleanupCast(player, character, cast)
+			return
+		end
+
+		local currentRoot = character:FindFirstChild("HumanoidRootPart") :: BasePart?
+		if not currentRoot then
+			cleanupCast(player, character, cast)
+			return
+		end
+
+		-- Libera a suspensão para avançar no dash (mantendo mira 3D se estiver no ar)
+		if cast.AirHold then
+			cast.AirHold:Destroy()
+			cast.AirHold = nil
+		end
+
+		local dashDir = getSkillAimDirection(character, cast)
+		local dashBV = Instance.new("BodyVelocity")
+		dashBV.Name = "IronFistDash"
+		dashBV.MaxForce = Vector3.new(1e5, if cast.IsAirborne then 1e5 else 0, 1e5)
+		dashBV.Velocity = dashDir * 72
+		dashBV.Parent = currentRoot
+
+		vfxRemote:FireAllClients("SkillDashStart", {
+			Character = character,
+			SkillId = "IronFist",
+			Duration = dashTime,
+		})
+
+		local dashStart = os.clock()
+		local hitTarget: Model? = nil
+
+		while (os.clock() - dashStart) < dashTime do
+			if not character.Parent or activeCasts[player] ~= cast or StateManager.GetState(character) ~= Constants.States.Attacking then
+				break
+			end
+			local liveRoot = character:FindFirstChild("HumanoidRootPart") :: BasePart?
+			if not liveRoot then
+				break
+			end
+			dashDir = getSkillAimDirection(character, cast)
+			dashBV.Velocity = dashDir * 72
+
+			local found = queryForwardHit(character, liveRoot, dashDir)
+			if found then
+				hitTarget = found
+				break
+			end
+			task.wait(0.02)
+		end
+
+		if dashBV.Parent then
+			dashBV:Destroy()
+		end
+
+		if not character.Parent or activeCasts[player] ~= cast or StateManager.GetState(character) ~= Constants.States.Attacking then
+			cleanupCast(player, character, cast)
+			return
+		end
+
+		local finalRoot = character:FindFirstChild("HumanoidRootPart") :: BasePart?
+		if finalRoot then
+			finalRoot.AssemblyLinearVelocity = Vector3.zero
+			if cast.IsAirborne then
+				local pauseHold = Instance.new("BodyVelocity")
+				pauseHold.Name = "SkillAirHold"
+				pauseHold.Velocity = Vector3.zero
+				pauseHold.MaxForce = Vector3.new(1.5e4, 1e6, 1.5e4)
+				pauseHold.Parent = finalRoot
+				cast.AirHold = pauseHold
+			end
+		end
+
+		if hitTarget then
+			local targetHumanoid = hitTarget:FindFirstChildOfClass("Humanoid")
+			local targetRoot = hitTarget:FindFirstChild("HumanoidRootPart") :: BasePart?
+			local blocked = false
+			if finalRoot and targetRoot and isBlockingFront(finalRoot, hitTarget, targetRoot) and not skill.GuardBreak then
+				blocked = true
+			end
+
+			vfxRemote:FireAllClients("SkillImpact", {
+				Attacker = character,
+				Target = hitTarget,
+				SkillId = "IronFist",
+				Duration = impactHoldTime,
+				Blocked = blocked,
+			})
+
+			if targetHumanoid and targetRoot then
+				local knockDir = if cast.IsAirborne
+					then Vector3.new(dashDir.X, math.max(0.1, dashDir.Y), dashDir.Z).Unit
+					else Vector3.new(dashDir.X, 0, dashDir.Z).Unit
+
+				if blocked then
+					applyPush(targetRoot, knockDir, 24, 0, 0.14)
+					vfxRemote:FireAllClients("BlockedHit", { Target = hitTarget })
+				else
+					targetHumanoid:TakeDamage(skill.Damage)
+					StateManager.SetState(hitTarget, Constants.States.Stunned, 1.15)
+					-- 3x a distância do 5º soco do M1 (M1 finisher = 55 por 0.18s -> ~10; aqui 95 por 0.32s -> ~30.4)
+					applyPush(targetRoot, knockDir, 95, 24, 0.32)
+
+					vfxRemote:FireAllClients("SkillHit", {
+						Attacker = character,
+						Target = hitTarget,
+						SkillId = "IronFist",
+						Damage = skill.Damage,
+						Heavy = true,
+					})
+				end
+			end
+
+			StateManager.SetState(character, Constants.States.Attacking, impactHoldTime)
+			task.delay(impactHoldTime, function()
+				cleanupCast(player, character, cast)
+			end)
+		else
+			StateManager.SetState(character, Constants.States.Attacking, recoveryTime)
+			task.delay(recoveryTime, function()
+				cleanupCast(player, character, cast)
+			end)
+		end
+	end)
+end
+
 function SkillService.SetNoCooldowns(player: Player, enabled: boolean)
 	noCooldowns[player] = enabled
 	player:SetAttribute("NoCooldowns", enabled)
@@ -484,6 +688,8 @@ function SkillService.HandleUseSkill(
 
 	if skill.Id == "Roar" then
 		executeRoar(player, character, skill, slotIndex, aimDir, vfxRemote)
+	elseif skill.Id == "IronFist" then
+		executeIronFist(player, character, skill, slotIndex, aimDir, vfxRemote)
 	else
 		print(("[%s] Skill %d (%s) ainda será implementada."):format(config.DisplayName, slotIndex, skill.Name))
 	end

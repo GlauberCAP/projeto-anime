@@ -384,6 +384,179 @@ local function spawnRoarFlamethrowerVFX(character: Model, windup: number, durati
 	end)
 end
 
+local function createFireEmitter(parent: Instance, rate: number, speedMin: number, speedMax: number): ParticleEmitter
+	local emitter = Instance.new("ParticleEmitter")
+	emitter.Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 240, 130)),
+		ColorSequenceKeypoint.new(0.45, Color3.fromRGB(255, 125, 25)),
+		ColorSequenceKeypoint.new(1, Color3.fromRGB(200, 35, 10)),
+	})
+	emitter.Size = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.9),
+		NumberSequenceKeypoint.new(0.4, 1.4),
+		NumberSequenceKeypoint.new(1, 0),
+	})
+	emitter.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.1),
+		NumberSequenceKeypoint.new(1, 1),
+	})
+	emitter.Lifetime = NumberRange.new(0.25, 0.45)
+	emitter.Speed = NumberRange.new(speedMin, speedMax)
+	emitter.SpreadAngle = Vector2.new(180, 180)
+	emitter.LightEmission = 1
+	emitter.Rate = rate
+	emitter.Parent = parent
+	return emitter
+end
+
+local function spawnIronFistHandVFX(character: Model, maxDuration: number)
+	local hand = (character:FindFirstChild("RightHand") or character:FindFirstChild("RightLowerArm")) :: BasePart?
+	if not hand then
+		return
+	end
+
+	local glow = Instance.new("Part")
+	glow.Name = "IronFistHandFlame"
+	glow.Shape = Enum.PartType.Ball
+	glow.Size = Vector3.new(1.1, 1.1, 1.1)
+	glow.Material = Enum.Material.Neon
+	glow.Color = Color3.fromRGB(255, 120, 25)
+	glow.Transparency = 0.25
+	glow.CanCollide = false
+	glow.Massless = true
+	glow.CFrame = hand.CFrame
+	glow.Parent = character
+
+	local weld = Instance.new("WeldConstraint")
+	weld.Part0 = hand
+	weld.Part1 = glow
+	weld.Parent = glow
+
+	local light = Instance.new("PointLight")
+	light.Color = Color3.fromRGB(255, 130, 30)
+	light.Range = 12
+	light.Brightness = 3
+	light.Parent = glow
+
+	local emitter = createFireEmitter(glow, 85, 3, 7)
+
+	task.delay(maxDuration, function()
+		emitter.Enabled = false
+		if glow.Parent then
+			TweenService:Create(
+				glow,
+				TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+				{ Size = Vector3.new(0.2, 0.2, 0.2), Transparency = 1 }
+			):Play()
+			Debris:AddItem(glow, 0.25)
+		end
+	end)
+end
+
+local function spawnIronFistDashVFX(character: Model, duration: number)
+	local torso = (character:FindFirstChild("UpperTorso") or character:FindFirstChild("HumanoidRootPart")) :: BasePart?
+	if not torso then
+		return
+	end
+
+	local old = torso:FindFirstChild("IronFistDashAura")
+	if old then
+		old:Destroy()
+	end
+
+	local emitter = createFireEmitter(torso, 140, 8, 16)
+	emitter.Name = "IronFistDashAura"
+	emitter:Emit(18)
+
+	task.spawn(function()
+		local start = os.clock()
+		while (os.clock() - start) < duration do
+			if not character.Parent or (character:GetAttribute("State") :: string?) ~= Constants.States.Attacking then
+				break
+			end
+			local spark = Instance.new("Part")
+			spark.Shape = Enum.PartType.Ball
+			spark.Size = Vector3.new(1.3, 1.3, 1.3)
+			spark.Material = Enum.Material.Neon
+			spark.Color = Color3.fromRGB(255, 140, 30)
+			spark.Transparency = 0.35
+			spark.Anchored = true
+			spark.CanCollide = false
+			spark.CFrame = torso.CFrame * CFrame.new((math.random() - 0.5) * 2.6, (math.random() - 0.5) * 2.2, (math.random() - 0.5) * 2.0)
+			spark.Parent = Workspace
+
+			TweenService:Create(
+				spark,
+				TweenInfo.new(0.22, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+				{ Size = Vector3.new(0.2, 0.2, 0.2), Transparency = 1 }
+			):Play()
+			Debris:AddItem(spark, 0.24)
+			task.wait(0.035)
+		end
+		if emitter.Parent then
+			emitter.Enabled = false
+			Debris:AddItem(emitter, 0.5)
+		end
+	end)
+end
+
+local function spawnEnemyFlameTrailVFX(target: Model)
+	local targetTorso = (target:FindFirstChild("UpperTorso") or target:FindFirstChild("HumanoidRootPart")) :: BasePart?
+	if not targetTorso then
+		return
+	end
+
+	-- Explosão inicial do impacto do punho
+	local burst = Instance.new("Part")
+	burst.Shape = Enum.PartType.Ball
+	burst.Size = Vector3.new(2.2, 2.2, 2.2)
+	burst.Material = Enum.Material.Neon
+	burst.Color = Color3.fromRGB(255, 120, 25)
+	burst.Transparency = 0.2
+	burst.Anchored = true
+	burst.CanCollide = false
+	burst.CFrame = targetTorso.CFrame
+	burst.Parent = Workspace
+	TweenService:Create(
+		burst,
+		TweenInfo.new(0.28, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+		{ Size = Vector3.new(7.5, 7.5, 7.5), Transparency = 1 }
+	):Play()
+	Debris:AddItem(burst, 0.3)
+
+	-- Rastro contínuo de chamas atrás do inimigo arremessado
+	local emitter = createFireEmitter(targetTorso, 110, 2, 6)
+	emitter.Lifetime = NumberRange.new(0.35, 0.6)
+
+	task.spawn(function()
+		local start = os.clock()
+		while target.Parent and (os.clock() - start) < 0.85 do
+			local puff = Instance.new("Part")
+			puff.Shape = Enum.PartType.Ball
+			puff.Size = Vector3.new(1.8, 1.8, 1.8)
+			puff.Material = Enum.Material.Neon
+			puff.Color = Color3.fromRGB(255, 100, 20)
+			puff.Transparency = 0.3
+			puff.Anchored = true
+			puff.CanCollide = false
+			puff.CFrame = targetTorso.CFrame
+			puff.Parent = Workspace
+
+			TweenService:Create(
+				puff,
+				TweenInfo.new(0.32, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+				{ Size = Vector3.new(3.2, 3.2, 3.2), Color = Color3.fromRGB(200, 35, 10), Transparency = 1 }
+			):Play()
+			Debris:AddItem(puff, 0.34)
+			task.wait(0.04)
+		end
+		if emitter.Parent then
+			emitter.Enabled = false
+			Debris:AddItem(emitter, 0.6)
+		end
+	end)
+end
+
 local function getOrLoadTrack(rig: TrackedRig, key: string, animId: string): AnimationTrack?
 	if animId == "" then
 		return nil
@@ -572,6 +745,40 @@ function R15Animator.PlaySkill(character: Model, skillId: string, duration: numb
 
 	if skillId == "Roar" then
 		spawnRoarFlamethrowerVFX(character, windup, duration)
+	elseif skillId == "IronFist" then
+		spawnIronFistHandVFX(character, duration)
+	end
+end
+
+function R15Animator.PlaySkillDashStart(character: Model, skillId: string, duration: number)
+	if skillId == "IronFist" then
+		spawnIronFistDashVFX(character, duration)
+	end
+end
+
+function R15Animator.PlaySkillImpact(character: Model, target: Model?, skillId: string, duration: number, blocked: boolean)
+	R15Animator.BindCharacter(character)
+	local rig = rigs[character]
+	if rig then
+		local torso = character:FindFirstChild("UpperTorso") or character:FindFirstChild("HumanoidRootPart")
+		local oldAura = if torso then torso:FindFirstChild("IronFistDashAura") else nil
+		if oldAura and oldAura:IsA("ParticleEmitter") then
+			oldAura.Enabled = false
+		end
+
+		rig.ActionStartPose = table.clone(rig.LastPose)
+		rig.ActionName = "SkillImpact"
+		rig.SkillId = skillId
+		rig.ActionDuration = duration
+		rig.ActionEnd = os.clock() + duration
+		R15Animator.TriggerHitstop(character, 0.085)
+	end
+
+	if target then
+		R15Animator.TriggerHitstop(target, 0.085)
+		if skillId == "IronFist" and not blocked then
+			spawnEnemyFlameTrailVFX(target)
+		end
 	end
 end
 
@@ -635,6 +842,21 @@ local function computeActionOffsets(rig: TrackedRig, now: number): { [string]: C
 	local pack = getPackForCharacter(rig.Character)
 	local elapsed = rig.ActionDuration - (rig.ActionEnd - animClock)
 	local p = math.clamp(elapsed / rig.ActionDuration, 0, 1)
+
+	if rig.ActionName == "SkillImpact" then
+		local impactPose = pack.GetSkillImpactPose(rig.Joints, rig.SkillId)
+		local idlePose = pack.Idle(rig.Joints, animClock)
+		local startPose = rig.ActionStartPose or idlePose
+		if p < 0.22 then
+			local t = pack.EaseOutCubic(p / 0.22)
+			return lerpPoseTables(startPose, impactPose, t)
+		elseif p < 0.72 then
+			return impactPose
+		else
+			local t = pack.EaseInOutSine((p - 0.72) / 0.28)
+			return lerpPoseTables(impactPose, idlePose, t)
+		end
+	end
 
 	if rig.ActionName == "Skill" then
 		local state = (rig.Character:GetAttribute("State") :: string?) or Constants.States.Idle

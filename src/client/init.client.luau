@@ -503,6 +503,22 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 		local skillId = (data.SkillId :: string?) or ""
 		local recovery = (data.Recovery :: number?) or 0.22
 		R15Animator.StopSkill(data.Character, skillId, recovery)
+	elseif eventType == "SkillDashStart" and typeof(data.Character) == "Instance" and data.Character:IsA("Model") then
+		local skillId = (data.SkillId :: string?) or ""
+		local dur = (data.Duration :: number?) or 0.42
+		R15Animator.PlaySkillDashStart(data.Character, skillId, dur)
+		if data.Character == localPlayer.Character then
+			kickFOV(8, 0.35)
+		end
+	elseif eventType == "SkillImpact" and typeof(data.Attacker) == "Instance" and data.Attacker:IsA("Model") then
+		local skillId = (data.SkillId :: string?) or ""
+		local dur = (data.Duration :: number?) or 0.34
+		local target = if typeof(data.Target) == "Instance" and data.Target:IsA("Model") then data.Target else nil
+		R15Animator.PlaySkillImpact(data.Attacker, target, skillId, dur, data.Blocked == true)
+		if data.Attacker == localPlayer.Character then
+			shakeCamera(1.15)
+			kickFOV(7, 0.2)
+		end
 	elseif eventType == "SkillHit" and typeof(data.Target) == "Instance" and data.Target:IsA("Model") then
 		local isHeavy = data.Heavy == true
 		spawnHitEffect(data.Target, Color3.fromRGB(255, 110, 25), isHeavy)

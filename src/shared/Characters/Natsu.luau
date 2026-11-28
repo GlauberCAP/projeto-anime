@@ -98,9 +98,9 @@ local Natsu: CharacterConfig = {
 			Id = "IronFist",
 			Name = "Punho de Ferro do Dragão de Fogo",
 			Cooldown = 8,
-			Damage = 18,
+			Damage = 25,
 			GuardBreak = false,
-			Description = "Avança envolto em chamas e desfere um soco flamejante.",
+			Description = "Incendeia o punho, avança cercado por chamas e soca o inimigo lançando-o para longe em chamas.",
 		},
 		{
 			Id = "Roar",

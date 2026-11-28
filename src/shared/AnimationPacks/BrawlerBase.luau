@@ -749,10 +749,78 @@ function BrawlerBase.GetSkillKeyframes(_j: any, skillId: string, now: number): (
 			LeftKnee = BrawlerBase.KneeBend(22),
 		}
 		return prep, channel, recovery
+	elseif skillId == "IronFist" then
+		-- Preparação: incendeia o punho direito puxado atrás
+		local prep: PoseMap = {
+			Root = CFrame.new(0, -0.24, 0.08) * BrawlerBase.AnglesDeg(-8, -22, 0),
+			Waist = BrawlerBase.AnglesDeg(-12, -26, 0),
+			Neck = BrawlerBase.AnglesDeg(16, 44, 0),
+			RightShoulder = BrawlerBase.AnglesDeg(-36, -12, 18),
+			RightElbow = BrawlerBase.ElbowBend(104),
+			LeftShoulder = BrawlerBase.AnglesDeg(64, -8, -10),
+			LeftElbow = BrawlerBase.ElbowBend(34),
+			RightHip = BrawlerBase.AnglesDeg(-18, 0, 8),
+			RightKnee = BrawlerBase.KneeBend(34),
+			LeftHip = BrawlerBase.AnglesDeg(28, 0, -8),
+			LeftKnee = BrawlerBase.KneeBend(36),
+		}
+		-- Dash para frente com o punho direito em chamas carregado atrás
+		local channel: PoseMap = {
+			Root = CFrame.new(0, -0.26, -0.08) * BrawlerBase.AnglesDeg(-18, -24, 0),
+			Waist = BrawlerBase.AnglesDeg(-22, -26, 0),
+			Neck = BrawlerBase.AnglesDeg(34, 46, 0),
+			RightShoulder = BrawlerBase.AnglesDeg(-42, -12, 20),
+			RightElbow = BrawlerBase.ElbowBend(108),
+			LeftShoulder = BrawlerBase.AnglesDeg(76, -8, -10),
+			LeftElbow = BrawlerBase.ElbowBend(28),
+			RightHip = BrawlerBase.AnglesDeg(-34, 0, 6),
+			RightKnee = BrawlerBase.KneeBend(28),
+			RightAnkle = BrawlerBase.AnglesDeg(-18, 0, 0),
+			LeftHip = BrawlerBase.AnglesDeg(32, 0, -6),
+			LeftKnee = BrawlerBase.KneeBend(56),
+			LeftAnkle = BrawlerBase.AnglesDeg(-12, 0, 0),
+		}
+		local recovery: PoseMap = {
+			Root = CFrame.new(0, -0.14, 0) * BrawlerBase.AnglesDeg(-6, 10, 0),
+			Waist = BrawlerBase.AnglesDeg(-8, 12, 0),
+			Neck = BrawlerBase.AnglesDeg(12, -18, 0),
+			RightShoulder = BrawlerBase.AnglesDeg(44, 8, 12),
+			RightElbow = BrawlerBase.ElbowBend(56),
+			LeftShoulder = BrawlerBase.AnglesDeg(22, -8, -12),
+			LeftElbow = BrawlerBase.ElbowBend(68),
+			RightHip = BrawlerBase.AnglesDeg(16, 0, 6),
+			RightKnee = BrawlerBase.KneeBend(26),
+			LeftHip = BrawlerBase.AnglesDeg(-14, 0, -6),
+			LeftKnee = BrawlerBase.KneeBend(20),
+		}
+		return prep, channel, recovery
 	end
 
 	local idle = BrawlerBase.Idle(_j, now)
 	return idle, idle, idle
+end
+
+function BrawlerBase.GetSkillImpactPose(_j: any, skillId: string): PoseMap
+	if skillId == "IronFist" then
+		local rootRot = BrawlerBase.AnglesDeg(-12, 14, 0)
+		local waistRot = BrawlerBase.AnglesDeg(-18, 22, 0)
+		local straightShoulder = (rootRot * waistRot):Inverse() * CFrame.Angles(math.rad(90), 0, 0)
+		return {
+			Root = CFrame.new(0, -0.12, -0.38) * rootRot,
+			Waist = waistRot,
+			Neck = BrawlerBase.AnglesDeg(24, -36, 0),
+			RightShoulder = straightShoulder,
+			RightElbow = BrawlerBase.ElbowBend(0),
+			RightWrist = CFrame.identity,
+			LeftShoulder = BrawlerBase.AnglesDeg(-36, 0, -18),
+			LeftElbow = BrawlerBase.ElbowBend(56),
+			RightHip = BrawlerBase.AnglesDeg(34, 0, 8),
+			RightKnee = BrawlerBase.KneeBend(36),
+			LeftHip = BrawlerBase.AnglesDeg(-36, 0, -8),
+			LeftKnee = BrawlerBase.KneeBend(12),
+		}
+	end
+	return BrawlerBase.Idle(_j, os.clock())
 end
 
 return BrawlerBase
