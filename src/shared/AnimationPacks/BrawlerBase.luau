@@ -170,6 +170,56 @@ function BrawlerBase.Jump(_j: any): PoseMap
 	}
 end
 
+function BrawlerBase.DoubleJump(_j: any, progress: number): PoseMap
+	-- Mortal frontal estiloso (0 -> 0.15 recolhe, 0.15 -> 0.72 giro 360°, 0.72 -> 1.0 abre para pose aérea)
+	local tuckWeight: number
+	local spinDeg = 0
+
+	if progress < 0.15 then
+		tuckWeight = BrawlerBase.EaseOutCubic(progress / 0.15)
+	elseif progress < 0.72 then
+		tuckWeight = 1
+		local spinT = BrawlerBase.EaseInOutCubic((progress - 0.15) / 0.57)
+		spinDeg = -360 * spinT
+	else
+		local openT = BrawlerBase.EaseInOutSine((progress - 0.72) / 0.28)
+		tuckWeight = 1 - openT
+	end
+
+	local jumpPose = BrawlerBase.Jump(_j)
+	local tuckPose: PoseMap = {
+		Root = BrawlerBase.AnglesDeg(spinDeg, 0, 0),
+		Waist = BrawlerBase.AnglesDeg(-34, 0, 0),
+		Neck = BrawlerBase.AnglesDeg(-16, 0, 0),
+		RightShoulder = BrawlerBase.AnglesDeg(56, 12, -16),
+		RightElbow = BrawlerBase.ElbowBend(104),
+		LeftShoulder = BrawlerBase.AnglesDeg(56, -12, 16),
+		LeftElbow = BrawlerBase.ElbowBend(104),
+		RightHip = BrawlerBase.AnglesDeg(78, 0, 6),
+		RightKnee = BrawlerBase.KneeBend(124),
+		RightAnkle = BrawlerBase.AnglesDeg(-22, 0, 0),
+		LeftHip = BrawlerBase.AnglesDeg(78, 0, -6),
+		LeftKnee = BrawlerBase.KneeBend(124),
+		LeftAnkle = BrawlerBase.AnglesDeg(-22, 0, 0),
+	}
+
+	if tuckWeight >= 0.999 then
+		return tuckPose
+	end
+
+	-- Mistura suave entre a pose de salto normal e o giro agrupado (mantendo o spin no Root durante a saída)
+	local blended: PoseMap = {}
+	for key, tuckCF in tuckPose do
+		local baseCF = jumpPose[key] or CFrame.identity
+		if key == "Root" and progress >= 0.15 and progress < 0.72 then
+			blended[key] = tuckCF
+		else
+			blended[key] = baseCF:Lerp(tuckCF, tuckWeight)
+		end
+	end
+	return blended
+end
+
 function BrawlerBase.Block(_j: any): PoseMap
 	-- X alto na frente cobrindo o rosto com os antebraços
 	return {

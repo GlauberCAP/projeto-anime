@@ -178,6 +178,35 @@ local function spawnFistFlame(character: Model, limbName: string, isFinisher: bo
 	Debris:AddItem(flame, 0.3)
 end
 
+local function spawnDoubleJumpVFX(character: Model)
+	local root = character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if not root then
+		return
+	end
+
+	local ring = Instance.new("Part")
+	ring.Shape = Enum.PartType.Cylinder
+	ring.Size = Vector3.new(0.12, 1.8, 1.8)
+	ring.Material = Enum.Material.Neon
+	ring.Color = Color3.fromRGB(255, 195, 110)
+	ring.Transparency = 0.45
+	ring.Anchored = true
+	ring.CanCollide = false
+	ring.CFrame = CFrame.new(root.Position - Vector3.new(0, 2.2, 0)) * CFrame.Angles(0, 0, math.rad(90))
+	ring.Parent = Workspace
+
+	TweenService:Create(
+		ring,
+		TweenInfo.new(0.28, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+		{
+			Size = Vector3.new(0.05, 6.2, 6.2),
+			Transparency = 1,
+		}
+	):Play()
+
+	Debris:AddItem(ring, 0.3)
+end
+
 local function getOrLoadTrack(rig: TrackedRig, key: string, animId: string): AnimationTrack?
 	if animId == "" then
 		return nil
@@ -327,6 +356,20 @@ function R15Animator.PlayDash(character: Model, direction: string)
 	rig.ActionEnd = os.clock() + duration
 end
 
+function R15Animator.PlayDoubleJump(character: Model)
+	R15Animator.BindCharacter(character)
+	local rig = rigs[character]
+	if not rig then
+		return
+	end
+
+	spawnDoubleJumpVFX(character)
+	rig.ActionStartPose = table.clone(rig.LastPose)
+	rig.ActionName = "DoubleJump"
+	rig.ActionDuration = 0.54
+	rig.ActionEnd = os.clock() + 0.54
+end
+
 local function applyPose(rig: TrackedRig, offsets: { [string]: CFrame }, alpha: number)
 	for jointName, joint in rig.Joints do
 		if not joint.Parent then
@@ -373,6 +416,22 @@ local function computeActionOffsets(rig: TrackedRig, now: number): { [string]: C
 	local pack = getPackForCharacter(rig.Character)
 	local elapsed = rig.ActionDuration - (rig.ActionEnd - animClock)
 	local p = math.clamp(elapsed / rig.ActionDuration, 0, 1)
+
+	if rig.ActionName == "DoubleJump" then
+		local state = (rig.Character:GetAttribute("State") :: string?) or Constants.States.Idle
+		if state ~= Constants.States.Idle then
+			rig.ActionName = nil
+			rig.ActionStartPose = nil
+			return nil
+		end
+
+		local flipPose = pack.DoubleJump(rig.Joints, p)
+		if p < 0.15 and rig.ActionStartPose then
+			local blendT = pack.EaseOutCubic(p / 0.15)
+			return lerpPoseTables(rig.ActionStartPose, flipPose, blendT)
+		end
+		return flipPose
+	end
 
 	if rig.ActionName == "Dash" then
 		local state = (rig.Character:GetAttribute("State") :: string?) or Constants.States.Idle

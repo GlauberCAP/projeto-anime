@@ -75,6 +75,8 @@ combatActionRemote.OnServerEvent:Connect(function(player: Player, action: string
 		CombatService.SetBlocking(player, payload == true)
 	elseif action == "Dash" and typeof(payload) == "Vector3" then
 		CombatService.HandleDash(player, payload, combatVfxRemote)
+	elseif action == "DoubleJump" and player.Character then
+		combatVfxRemote:FireAllClients("DoubleJump", { Character = player.Character })
 	end
 end)
 
