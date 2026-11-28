@@ -8,7 +8,7 @@ local Workspace = game:GetService("Workspace")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Constants = require(Shared:WaitForChild("Constants"))
 local StateManager = require(script.Parent:WaitForChild("StateManager"))
-local R6RigBuilder = require(script.Parent:WaitForChild("R6RigBuilder"))
+local RigBuilder = require(script.Parent:WaitForChild("RigBuilder"))
 
 local CombatService = {}
 
@@ -233,54 +233,10 @@ function CombatService.HandleDash(player: Player, moveDirection: Vector3, vfxRem
 end
 
 function CombatService.SpawnTrainingDummy(position: Vector3)
-	local ok, dummyOrErr = pcall(function()
-		local desc = Instance.new("HumanoidDescription")
-		return Players:CreateHumanoidModelFromDescription(desc, Enum.HumanoidRigType.R6)
-	end)
-
-	local dummy: Model
-	if ok and typeof(dummyOrErr) == "Instance" and dummyOrErr:IsA("Model") then
-		dummy = dummyOrErr
-	else
-		dummy = Instance.new("Model")
-		local root = Instance.new("Part")
-		root.Name = "HumanoidRootPart"
-		root.Size = Vector3.new(2, 2, 1)
-		root.Transparency = 1
-		root.Parent = dummy
-
-		local torso = Instance.new("Part")
-		torso.Name = "Torso"
-		torso.Size = Vector3.new(2, 2, 1)
-		torso.Color = Color3.fromRGB(210, 150, 80)
-		torso.Parent = dummy
-
-		local head = Instance.new("Part")
-		head.Name = "Head"
-		head.Size = Vector3.new(1.2, 1.2, 1.2)
-		head.Color = Color3.fromRGB(235, 200, 140)
-		head.Position = Vector3.new(0, 1.6, 0)
-		head.Parent = dummy
-
-		local weldRoot = Instance.new("WeldConstraint")
-		weldRoot.Part0 = root
-		weldRoot.Part1 = torso
-		weldRoot.Parent = root
-
-		local weldHead = Instance.new("WeldConstraint")
-		weldHead.Part0 = torso
-		weldHead.Part1 = head
-		weldHead.Parent = torso
-
-		local humanoid = Instance.new("Humanoid")
-		humanoid.Parent = dummy
-		dummy.PrimaryPart = root
-	end
-
+	local dummy = RigBuilder.CreateCharacterRig(nil, "Dummy", "Default")
 	dummy.Name = "TrainingDummy"
 	dummy:PivotTo(CFrame.new(position))
 	dummy.Parent = Workspace
-	R6RigBuilder.AddElbows(dummy)
 
 	local humanoid = dummy:FindFirstChildOfClass("Humanoid")
 	if humanoid then

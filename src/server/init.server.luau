@@ -10,9 +10,9 @@ local NatsuConfig = require(Shared:WaitForChild("Characters"):WaitForChild("Nats
 
 local StateManager = require(script:WaitForChild("StateManager"))
 local CombatService = require(script:WaitForChild("CombatService"))
-local R6RigBuilder = require(script:WaitForChild("R6RigBuilder"))
+local RigBuilder = require(script:WaitForChild("RigBuilder"))
 
--- Garante que todos os jogadores usem R6 mesmo sem publicar o place ainda
+-- Garante que todos os jogadores usem nosso Rig R15 padronizado (pronto para seleção de personagens e skins)
 Players.CharacterAutoLoads = false
 
 local Remotes = ReplicatedStorage:FindFirstChild("Remotes")
@@ -37,43 +37,31 @@ local combatActionRemote = ensureRemote(Constants.Remotes.CombatAction)
 local combatVfxRemote = ensureRemote(Constants.Remotes.CombatVFX)
 local useSkillRemote = ensureRemote(Constants.Remotes.UseSkill)
 
-local function spawnPlayerR6(player: Player)
+local function spawnPlayerCharacter(player: Player)
 	if not player.Parent then
 		return
 	end
 
-	local ok, desc = pcall(function()
-		return Players:GetHumanoidDescriptionFromUserId(player.UserId)
-	end)
-	if not ok or not desc then
-		desc = Instance.new("HumanoidDescription")
-	end
+	local characterId = (player:GetAttribute("SelectedCharacter") :: string?) or "Natsu"
+	local skinId = (player:GetAttribute("SelectedSkin") :: string?) or "Default"
 
-	local rigOk, r6Char = pcall(function()
-		return Players:CreateHumanoidModelFromDescription(desc, Enum.HumanoidRigType.R6)
-	end)
-	if not rigOk or typeof(r6Char) ~= "Instance" or not r6Char:IsA("Model") then
-		player:LoadCharacter()
-		return
-	end
-
-	r6Char.Name = player.Name
+	local charModel = RigBuilder.CreateCharacterRig(player, characterId, skinId)
+	charModel.Name = player.Name
 
 	local spawnLoc = Workspace:FindFirstChildOfClass("SpawnLocation")
 	local spawnCF = if spawnLoc then spawnLoc.CFrame * CFrame.new(0, 4, 0) else CFrame.new(0, 5, 0)
-	r6Char:PivotTo(spawnCF)
-	r6Char.Parent = Workspace
-	R6RigBuilder.AddElbows(r6Char)
-	player.Character = r6Char
+	charModel:PivotTo(spawnCF)
+	charModel.Parent = Workspace
+	player.Character = charModel
 
-	StateManager.InitCharacter(r6Char, "Natsu")
+	StateManager.InitCharacter(charModel, characterId)
 
-	local humanoid = r6Char:FindFirstChildOfClass("Humanoid")
+	local humanoid = charModel:FindFirstChildOfClass("Humanoid")
 	if humanoid then
 		humanoid.Died:Connect(function()
 			task.delay(Players.RespawnTime, function()
 				if player.Parent then
-					spawnPlayerR6(player)
+					spawnPlayerCharacter(player)
 				end
 			end)
 		end)
@@ -103,7 +91,7 @@ useSkillRemote.OnServerEvent:Connect(function(player: Player, slotIndex: number)
 end)
 
 local function onPlayerAdded(player: Player)
-	task.spawn(spawnPlayerR6, player)
+	task.spawn(spawnPlayerCharacter, player)
 end
 
 Players.PlayerAdded:Connect(onPlayerAdded)
@@ -114,4 +102,4 @@ end
 -- Spawna um boneco de treino próximo ao SpawnLocation
 CombatService.SpawnTrainingDummy(Vector3.new(0, 3, -18))
 
-print("[Projeto Anime] Servidor inicializado (R6 forçado). Personagem padrão: Natsu Dragneel")
+print("[Projeto Anime] Servidor inicializado (Rig R15 articulado). Personagem padrão: Natsu Dragneel")

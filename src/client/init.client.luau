@@ -11,7 +11,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Constants = require(Shared:WaitForChild("Constants"))
 local NatsuConfig = require(Shared:WaitForChild("Characters"):WaitForChild("Natsu"))
 
-local R6Animator = require(script:WaitForChild("R6Animator"))
+local R15Animator = require(script:WaitForChild("R15Animator"))
 
 local Remotes = ReplicatedStorage:WaitForChild("Remotes")
 local combatActionRemote = Remotes:WaitForChild(Constants.Remotes.CombatAction) :: RemoteEvent
@@ -179,14 +179,14 @@ end
 
 combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [string]: any })
 	if eventType == "M1Swing" and typeof(data.Attacker) == "Instance" and data.Attacker:IsA("Model") then
-		R6Animator.PlayM1(data.Attacker, (data.ComboStep :: number?) or 1)
+		R15Animator.PlayM1(data.Attacker, (data.ComboStep :: number?) or 1)
 	elseif eventType == "M1Hit" and typeof(data.Target) == "Instance" and data.Target:IsA("Model") then
 		local isFinisher = data.Finisher == true
 		local hitstop = if isFinisher then 0.085 else 0.045
 		if typeof(data.Attacker) == "Instance" and data.Attacker:IsA("Model") then
-			R6Animator.TriggerHitstop(data.Attacker, hitstop)
+			R15Animator.TriggerHitstop(data.Attacker, hitstop)
 		end
-		R6Animator.TriggerHitstop(data.Target, hitstop)
+		R15Animator.TriggerHitstop(data.Target, hitstop)
 
 		local color = if isFinisher then Color3.fromRGB(255, 90, 30) else Color3.fromRGB(255, 210, 120)
 		spawnHitEffect(data.Target, color, isFinisher)
@@ -260,11 +260,11 @@ end
 local function bindCharacter(character: Model)
 	character:GetAttributeChangedSignal("State"):Connect(onStateChanged)
 	local humanoid = character:WaitForChild("Humanoid", 5) :: Humanoid?
-	character:WaitForChild("Torso", 5)
+	character:WaitForChild("UpperTorso", 5)
 	character:WaitForChild("HumanoidRootPart", 5)
 	if humanoid then
 		attachCameraToHumanoid(humanoid)
-		R6Animator.BindCharacter(character)
+		R15Animator.BindCharacter(character)
 	end
 end
 
@@ -275,19 +275,19 @@ Workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(function()
 	end
 end)
 
--- Faz binding de qualquer personagem R6 no Workspace (players + dummies)
+-- Faz binding de qualquer personagem R15 no Workspace (players + dummies)
 for _, child in Workspace:GetChildren() do
 	if child:IsA("Model") and child:FindFirstChildOfClass("Humanoid") then
-		R6Animator.BindCharacter(child)
+		R15Animator.BindCharacter(child)
 	end
 end
 Workspace.ChildAdded:Connect(function(child: Instance)
 	if child:IsA("Model") then
 		task.spawn(function()
 			local humanoid = child:WaitForChild("Humanoid", 3)
-			child:WaitForChild("Torso", 3)
+			child:WaitForChild("UpperTorso", 3)
 			if humanoid then
-				R6Animator.BindCharacter(child)
+				R15Animator.BindCharacter(child)
 			end
 		end)
 	end
@@ -298,5 +298,5 @@ if localPlayer.Character then
 end
 localPlayer.CharacterAdded:Connect(bindCharacter)
 
-R6Animator.Start()
+R15Animator.Start()
 createBasicHUD()

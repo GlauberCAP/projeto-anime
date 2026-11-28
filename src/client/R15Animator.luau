@@ -12,17 +12,24 @@ local AnimationPacks = require(Shared:WaitForChild("AnimationPacks"))
 local CharactersFolder = Shared:WaitForChild("Characters")
 local NatsuConfig = require(CharactersFolder:WaitForChild("Natsu"))
 
-local R6Animator = {}
+local R15Animator = {}
 
 type JointMap = {
-	RootJoint: Motor6D?,
+	Root: Motor6D?,
+	Waist: Motor6D?,
 	Neck: Motor6D?,
 	RightShoulder: Motor6D?,
-	LeftShoulder: Motor6D?,
 	RightElbow: Motor6D?,
+	RightWrist: Motor6D?,
+	LeftShoulder: Motor6D?,
 	LeftElbow: Motor6D?,
+	LeftWrist: Motor6D?,
 	RightHip: Motor6D?,
+	RightKnee: Motor6D?,
+	RightAnkle: Motor6D?,
 	LeftHip: Motor6D?,
+	LeftKnee: Motor6D?,
+	LeftAnkle: Motor6D?,
 }
 
 type TrackedRig = {
@@ -65,25 +72,42 @@ local function captureDefaults(rig: TrackedRig)
 	end
 end
 
-local function findR6Joints(character: Model): JointMap?
-	local root = character:FindFirstChild("HumanoidRootPart")
-	local torso = character:FindFirstChild("Torso")
-	if not root or not torso then
+local function getMotor(character: Model, partName: string, motorName: string): Motor6D?
+	local part = character:FindFirstChild(partName)
+	if not part then
+		return nil
+	end
+	local motor = part:FindFirstChild(motorName)
+	if motor and motor:IsA("Motor6D") then
+		return motor
+	end
+	return nil
+end
+
+local function findR15Joints(character: Model): JointMap?
+	local rootPart = character:FindFirstChild("HumanoidRootPart")
+	local lowerTorso = character:FindFirstChild("LowerTorso")
+	local upperTorso = character:FindFirstChild("UpperTorso")
+	if not rootPart or not lowerTorso or not upperTorso then
 		return nil
 	end
 
-	local rightArm = character:FindFirstChild("Right Arm")
-	local leftArm = character:FindFirstChild("Left Arm")
-
 	return {
-		RootJoint = root:FindFirstChild("RootJoint") :: Motor6D?,
-		Neck = torso:FindFirstChild("Neck") :: Motor6D?,
-		RightShoulder = torso:FindFirstChild("Right Shoulder") :: Motor6D?,
-		LeftShoulder = torso:FindFirstChild("Left Shoulder") :: Motor6D?,
-		RightElbow = if rightArm then rightArm:FindFirstChild("Right Elbow") :: Motor6D? else nil,
-		LeftElbow = if leftArm then leftArm:FindFirstChild("Left Elbow") :: Motor6D? else nil,
-		RightHip = torso:FindFirstChild("Right Hip") :: Motor6D?,
-		LeftHip = torso:FindFirstChild("Left Hip") :: Motor6D?,
+		Root = getMotor(character, "LowerTorso", "Root"),
+		Waist = getMotor(character, "UpperTorso", "Waist"),
+		Neck = getMotor(character, "Head", "Neck"),
+		RightShoulder = getMotor(character, "RightUpperArm", "RightShoulder"),
+		RightElbow = getMotor(character, "RightLowerArm", "RightElbow"),
+		RightWrist = getMotor(character, "RightHand", "RightWrist"),
+		LeftShoulder = getMotor(character, "LeftUpperArm", "LeftShoulder"),
+		LeftElbow = getMotor(character, "LeftLowerArm", "LeftElbow"),
+		LeftWrist = getMotor(character, "LeftHand", "LeftWrist"),
+		RightHip = getMotor(character, "RightUpperLeg", "RightHip"),
+		RightKnee = getMotor(character, "RightLowerLeg", "RightKnee"),
+		RightAnkle = getMotor(character, "RightFoot", "RightAnkle"),
+		LeftHip = getMotor(character, "LeftUpperLeg", "LeftHip"),
+		LeftKnee = getMotor(character, "LeftLowerLeg", "LeftKnee"),
+		LeftAnkle = getMotor(character, "LeftFoot", "LeftAnkle"),
 	}
 end
 
@@ -109,7 +133,7 @@ local function spawnSlashVFX(character: Model, comboStep: number)
 	ring.Transparency = 0.62
 	ring.Anchored = true
 	ring.CanCollide = false
-	ring.CFrame = root.CFrame * CFrame.new(0, if comboStep == 4 then -0.5 else 0.2, -2.6) * tilt * CFrame.Angles(0, 0, math.rad(90))
+	ring.CFrame = root.CFrame * CFrame.new(0, if comboStep == 4 then -0.4 else 0.25, -2.6) * tilt * CFrame.Angles(0, 0, math.rad(90))
 	ring.Parent = Workspace
 
 	local targetSize = if isFinisher then Vector3.new(0.06, 6.2, 6.2) else Vector3.new(0.05, 3.8, 3.8)
@@ -134,13 +158,13 @@ local function spawnFistFlame(character: Model, limbName: string, isFinisher: bo
 
 	local flame = Instance.new("Part")
 	flame.Shape = Enum.PartType.Ball
-	flame.Size = if isFinisher then Vector3.new(0.8, 0.8, 0.8) else Vector3.new(0.48, 0.48, 0.48)
+	flame.Size = if isFinisher then Vector3.new(0.75, 0.75, 0.75) else Vector3.new(0.45, 0.45, 0.45)
 	flame.Material = Enum.Material.Neon
 	flame.Color = if isFinisher then Color3.fromRGB(255, 75, 15) else Color3.fromRGB(255, 130, 30)
-	flame.Transparency = 0.52
+	flame.Transparency = 0.55
 	flame.CanCollide = false
 	flame.Massless = true
-	flame.CFrame = limb.CFrame * CFrame.new(0, -0.45, 0)
+	flame.CFrame = limb.CFrame
 	flame.Parent = character
 
 	local weld = Instance.new("WeldConstraint")
@@ -182,18 +206,18 @@ local function getOrLoadTrack(rig: TrackedRig, key: string, animId: string): Ani
 	return track
 end
 
-function R6Animator.BindCharacter(character: Model)
+function R15Animator.BindCharacter(character: Model)
 	if rigs[character] then
 		return
 	end
 
 	local humanoid = character:FindFirstChildOfClass("Humanoid")
 	local root = character:FindFirstChild("HumanoidRootPart") :: BasePart?
-	if not humanoid or not root or humanoid.RigType ~= Enum.HumanoidRigType.R6 then
+	if not humanoid or not root or humanoid.RigType ~= Enum.HumanoidRigType.R15 then
 		return
 	end
 
-	local joints = findR6Joints(character)
+	local joints = findR15Joints(character)
 	if not joints then
 		return
 	end
@@ -223,7 +247,7 @@ function R6Animator.BindCharacter(character: Model)
 	end)
 end
 
-function R6Animator.TriggerHitstop(character: Model, duration: number)
+function R15Animator.TriggerHitstop(character: Model, duration: number)
 	local rig = rigs[character]
 	if not rig then
 		return
@@ -245,16 +269,16 @@ function R6Animator.TriggerHitstop(character: Model, duration: number)
 	end
 end
 
-function R6Animator.PlayM1(character: Model, comboStep: number)
-	R6Animator.BindCharacter(character)
+function R15Animator.PlayM1(character: Model, comboStep: number)
+	R15Animator.BindCharacter(character)
 	local rig = rigs[character]
 	if not rig then
 		return
 	end
 
 	local isFinisher = comboStep >= Constants.Combat.MaxCombo
-	local rightFist = if character:FindFirstChild("Right Forearm") then "Right Forearm" else "Right Arm"
-	local leftFist = if character:FindFirstChild("Left Forearm") then "Left Forearm" else "Left Arm"
+	local rightFist = if character:FindFirstChild("RightHand") then "RightHand" else "RightLowerArm"
+	local leftFist = if character:FindFirstChild("LeftHand") then "LeftHand" else "LeftLowerArm"
 
 	if comboStep == 2 or comboStep == 4 then
 		spawnFistFlame(character, leftFist, false)
@@ -273,7 +297,7 @@ function R6Animator.PlayM1(character: Model, comboStep: number)
 	local track = getOrLoadTrack(rig, "M1_" .. tostring(comboStep), customId)
 	if track then
 		track.Priority = Enum.AnimationPriority.Action2
-		track:Play(0.05, 1, 1.15)
+		track:Play(0.05, 1, 1.0)
 		return
 	end
 
@@ -375,7 +399,7 @@ local function computeStateOffsets(rig: TrackedRig, now: number): { [Motor6D?]: 
 	return pack.Idle(j, now)
 end
 
-function R6Animator.Start()
+function R15Animator.Start()
 	RunService.RenderStepped:Connect(function(dt: number)
 		local now = os.clock()
 		local stateAlpha = math.clamp(dt * 12, 0, 1)
@@ -383,14 +407,6 @@ function R6Animator.Start()
 		for character, rig in rigs do
 			if not character.Parent or rig.Humanoid.Health <= 0 then
 				continue
-			end
-
-			if not rig.Joints.RightElbow then
-				local updated = findR6Joints(character)
-				if updated and updated.RightElbow then
-					rig.Joints = updated
-					captureDefaults(rig)
-				end
 			end
 
 			local actionOffsets = computeActionOffsets(rig, now)
@@ -403,4 +419,4 @@ function R6Animator.Start()
 	end)
 end
 
-return R6Animator
+return R15Animator

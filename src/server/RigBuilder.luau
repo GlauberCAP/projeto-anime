@@ -1,0 +1,228 @@
+--!strict
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local CharactersFolder = Shared:WaitForChild("Characters")
+
+local RigBuilder = {}
+
+type SkinPreset = {
+	Id: string,
+	DisplayName: string,
+	Colors: {
+		Head: Color3,
+		Torso: Color3,
+		Arms: Color3,
+		Legs: Color3,
+	},
+	ShirtId: number?,
+	PantsId: number?,
+}
+
+local function getCharacterSkin(characterId: string, skinId: string?): SkinPreset?
+	local configModule = CharactersFolder:FindFirstChild(characterId)
+	if not configModule or not configModule:IsA("ModuleScript") then
+		return nil
+	end
+	local config = require(configModule) :: any
+	if not config or not config.Skins then
+		return nil
+	end
+	local targetId = skinId or "Default"
+	return config.Skins[targetId] or config.Skins.Default
+end
+
+local function buildR15Description(player: Player?, characterId: string, skinId: string?): HumanoidDescription
+	local desc = Instance.new("HumanoidDescription")
+
+	-- Copia apenas rosto/cabelo/acessórios se vier de um jogador real (mantendo proporções uniformes de combate)
+	if player then
+		local ok, userDesc = pcall(function()
+			return Players:GetHumanoidDescriptionFromUserId(player.UserId)
+		end)
+		if ok and userDesc then
+			desc.Face = userDesc.Face
+			desc.HairAccessory = userDesc.HairAccessory
+		end
+	end
+
+	-- Proporções consistentes estilo Battlegrounds R15 (permite hitboxes e animações uniformes em todas as skins)
+	desc.BodyTypeScale = 0
+	desc.ProportionScale = 0
+	desc.HeightScale = 1
+	desc.WidthScale = 1
+	desc.DepthScale = 1
+	desc.HeadScale = 1
+
+	local skin = getCharacterSkin(characterId, skinId)
+	if skin then
+		desc.HeadColor = skin.Colors.Head
+		desc.TorsoColor = skin.Colors.Torso
+		desc.RightArmColor = skin.Colors.Arms
+		desc.LeftArmColor = skin.Colors.Arms
+		desc.RightLegColor = skin.Colors.Legs
+		desc.LeftLegColor = skin.Colors.Legs
+		if skin.ShirtId and skin.ShirtId > 0 then
+			desc.Shirt = skin.ShirtId
+		end
+		if skin.PantsId and skin.PantsId > 0 then
+			desc.Pants = skin.PantsId
+		end
+	end
+
+	return desc
+end
+
+function RigBuilder.ApplySkinColors(character: Model, characterId: string, skinId: string?)
+	local skin = getCharacterSkin(characterId, skinId)
+	local colors = if skin
+		then skin.Colors
+		else {
+			Head = Color3.fromRGB(232, 200, 155),
+			Torso = Color3.fromRGB(165, 115, 70),
+			Arms = Color3.fromRGB(220, 185, 140),
+			Legs = Color3.fromRGB(95, 95, 105),
+		}
+
+	local bodyColors = character:FindFirstChildOfClass("BodyColors")
+	if bodyColors then
+		bodyColors.HeadColor3 = colors.Head
+		bodyColors.TorsoColor3 = colors.Torso
+		bodyColors.RightArmColor3 = colors.Arms
+		bodyColors.LeftArmColor3 = colors.Arms
+		bodyColors.RightLegColor3 = colors.Legs
+		bodyColors.LeftLegColor3 = colors.Legs
+	end
+
+	local partColors: { [string]: Color3 } = {
+		Head = colors.Head,
+		LowerTorso = colors.Torso,
+		UpperTorso = colors.Torso,
+		RightUpperArm = colors.Arms,
+		RightLowerArm = colors.Arms,
+		RightHand = colors.Head,
+		LeftUpperArm = colors.Arms,
+		LeftLowerArm = colors.Arms,
+		LeftHand = colors.Head,
+		RightUpperLeg = colors.Legs,
+		RightLowerLeg = colors.Legs,
+		RightFoot = colors.Head,
+		LeftUpperLeg = colors.Legs,
+		LeftLowerLeg = colors.Legs,
+		LeftFoot = colors.Head,
+	}
+
+	for partName, color in partColors do
+		local part = character:FindFirstChild(partName)
+		if part and part:IsA("BasePart") then
+			part.Color = color
+			part.Material = Enum.Material.SmoothPlastic
+		end
+	end
+
+	character:SetAttribute("CharacterId", characterId)
+	character:SetAttribute("SkinId", if skin then skin.Id else "Default")
+end
+
+local function createFallbackR15(): Model
+	local model = Instance.new("Model")
+
+	local function makePart(name: string, size: Vector3, pos: Vector3, transparency: number?): Part
+		local p = Instance.new("Part")
+		p.Name = name
+		p.Size = size
+		p.Position = pos
+		p.TopSurface = Enum.SurfaceType.Smooth
+		p.BottomSurface = Enum.SurfaceType.Smooth
+		p.CanCollide = (name == "LowerTorso" or name == "UpperTorso" or name == "Head")
+		p.Transparency = transparency or 0
+		p.Parent = model
+		return p
+	end
+
+	local function link(name: string, p0: BasePart, p1: BasePart, c0: CFrame, c1: CFrame)
+		local m = Instance.new("Motor6D")
+		m.Name = name
+		m.Part0 = p0
+		m.Part1 = p1
+		m.C0 = c0
+		m.C1 = c1
+		m.Parent = p1
+	end
+
+	local root = makePart("HumanoidRootPart", Vector3.new(2, 2, 1), Vector3.new(0, 3, 0), 1)
+	local lowerTorso = makePart("LowerTorso", Vector3.new(2, 0.4, 1), Vector3.new(0, 2.2, 0))
+	local upperTorso = makePart("UpperTorso", Vector3.new(2, 1.6, 1), Vector3.new(0, 3.2, 0))
+	local head = makePart("Head", Vector3.new(1.2, 1.2, 1.2), Vector3.new(0, 4.6, 0))
+
+	local rUA = makePart("RightUpperArm", Vector3.new(1, 0.9, 1), Vector3.new(1.5, 3.55, 0))
+	local rLA = makePart("RightLowerArm", Vector3.new(0.95, 0.8, 0.95), Vector3.new(1.5, 2.7, 0))
+	local rH = makePart("RightHand", Vector3.new(0.9, 0.35, 0.9), Vector3.new(1.5, 2.15, 0))
+
+	local lUA = makePart("LeftUpperArm", Vector3.new(1, 0.9, 1), Vector3.new(-1.5, 3.55, 0))
+	local lLA = makePart("LeftLowerArm", Vector3.new(0.95, 0.8, 0.95), Vector3.new(-1.5, 2.7, 0))
+	local lH = makePart("LeftHand", Vector3.new(0.9, 0.35, 0.9), Vector3.new(-1.5, 2.15, 0))
+
+	local rUL = makePart("RightUpperLeg", Vector3.new(1, 0.9, 1), Vector3.new(0.5, 1.55, 0))
+	local rLL = makePart("RightLowerLeg", Vector3.new(0.95, 0.85, 0.95), Vector3.new(0.5, 0.68, 0))
+	local rF = makePart("RightFoot", Vector3.new(0.95, 0.3, 1.05), Vector3.new(0.5, 0.15, 0))
+
+	local lUL = makePart("LeftUpperLeg", Vector3.new(1, 0.9, 1), Vector3.new(-0.5, 1.55, 0))
+	local lLL = makePart("LeftLowerLeg", Vector3.new(0.95, 0.85, 0.95), Vector3.new(-0.5, 0.68, 0))
+	local lF = makePart("LeftFoot", Vector3.new(0.95, 0.3, 1.05), Vector3.new(-0.5, 0.15, 0))
+
+	link("Root", root, lowerTorso, CFrame.new(0, -0.8, 0), CFrame.new(0, 0, 0))
+	link("Waist", lowerTorso, upperTorso, CFrame.new(0, 0.2, 0), CFrame.new(0, -0.8, 0))
+	link("Neck", upperTorso, head, CFrame.new(0, 0.8, 0), CFrame.new(0, -0.6, 0))
+
+	link("RightShoulder", upperTorso, rUA, CFrame.new(1.5, 0.6, 0), CFrame.new(0, 0.25, 0))
+	link("RightElbow", rUA, rLA, CFrame.new(0, -0.45, 0), CFrame.new(0, 0.4, 0))
+	link("RightWrist", rLA, rH, CFrame.new(0, -0.4, 0), CFrame.new(0, 0.175, 0))
+
+	link("LeftShoulder", upperTorso, lUA, CFrame.new(-1.5, 0.6, 0), CFrame.new(0, 0.25, 0))
+	link("LeftElbow", lUA, lLA, CFrame.new(0, -0.45, 0), CFrame.new(0, 0.4, 0))
+	link("LeftWrist", lLA, lH, CFrame.new(0, -0.4, 0), CFrame.new(0, 0.175, 0))
+
+	link("RightHip", lowerTorso, rUL, CFrame.new(0.5, -0.2, 0), CFrame.new(0, 0.45, 0))
+	link("RightKnee", rUL, rLL, CFrame.new(0, -0.45, 0), CFrame.new(0, 0.425, 0))
+	link("RightAnkle", rLL, rF, CFrame.new(0, -0.425, 0), CFrame.new(0, 0.15, 0))
+
+	link("LeftHip", lowerTorso, lUL, CFrame.new(-0.5, -0.2, 0), CFrame.new(0, 0.45, 0))
+	link("LeftKnee", lUL, lLL, CFrame.new(0, -0.45, 0), CFrame.new(0, 0.425, 0))
+	link("LeftAnkle", lLL, lF, CFrame.new(0, -0.425, 0), CFrame.new(0, 0.15, 0))
+
+	local humanoid = Instance.new("Humanoid")
+	humanoid.RigType = Enum.HumanoidRigType.R15
+	humanoid.HipHeight = 2.0
+	humanoid.Parent = model
+	model.PrimaryPart = root
+
+	return model
+end
+
+function RigBuilder.CreateCharacterRig(player: Player?, characterId: string, skinId: string?): Model
+	local desc = buildR15Description(player, characterId, skinId)
+	local ok, modelOrErr = pcall(function()
+		return Players:CreateHumanoidModelFromDescription(desc, Enum.HumanoidRigType.R15)
+	end)
+
+	local character: Model
+	if ok and typeof(modelOrErr) == "Instance" and modelOrErr:IsA("Model") then
+		character = modelOrErr
+	else
+		character = createFallbackR15()
+	end
+
+	-- Remove qualquer script Animate padrão para não disputar com o animador customizado
+	local defaultAnimate = character:FindFirstChild("Animate")
+	if defaultAnimate then
+		defaultAnimate:Destroy()
+	end
+
+	RigBuilder.ApplySkinColors(character, characterId, skinId)
+	return character
+end
+
+return RigBuilder

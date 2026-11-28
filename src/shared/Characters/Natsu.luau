@@ -9,6 +9,19 @@ export type SkillInfo = {
 	Description: string,
 }
 
+export type SkinConfig = {
+	Id: string,
+	DisplayName: string,
+	Colors: {
+		Head: Color3,
+		Torso: Color3,
+		Arms: Color3,
+		Legs: Color3,
+	},
+	ShirtId: number?,
+	PantsId: number?,
+}
+
 export type CharacterAnimations = {
 	M1: { string },
 	Block: string,
@@ -22,6 +35,7 @@ export type CharacterConfig = {
 	MaxHealth: number,
 	AwakeningName: string,
 	AnimationPack: string,
+	Skins: { [string]: SkinConfig },
 	Animations: CharacterAnimations,
 	BaseSkills: { SkillInfo },
 }
@@ -33,7 +47,45 @@ local Natsu: CharacterConfig = {
 	MaxHealth = 100,
 	AwakeningName = "Dragon Force",
 	AnimationPack = "BrawlerBase",
-	-- Cole IDs do Animation Editor / Moon Animator aqui (ex: "rbxassetid://123456") para substituir as animações procedurais
+	Skins = {
+		Default = {
+			Id = "Default",
+			DisplayName = "Clássico (Cachecol)",
+			Colors = {
+				Head = Color3.fromRGB(245, 205, 175),
+				Torso = Color3.fromRGB(30, 30, 38),
+				Arms = Color3.fromRGB(245, 205, 175),
+				Legs = Color3.fromRGB(235, 235, 240),
+			},
+			ShirtId = 0,
+			PantsId = 0,
+		},
+		Tartaros = {
+			Id = "Tartaros",
+			DisplayName = "Arco Tartaros",
+			Colors = {
+				Head = Color3.fromRGB(245, 205, 175),
+				Torso = Color3.fromRGB(165, 35, 35),
+				Arms = Color3.fromRGB(245, 205, 175),
+				Legs = Color3.fromRGB(28, 28, 34),
+			},
+			ShirtId = 0,
+			PantsId = 0,
+		},
+		DragonForce = {
+			Id = "DragonForce",
+			DisplayName = "Dragon Force",
+			Colors = {
+				Head = Color3.fromRGB(255, 195, 155),
+				Torso = Color3.fromRGB(215, 75, 25),
+				Arms = Color3.fromRGB(255, 145, 70),
+				Legs = Color3.fromRGB(45, 25, 25),
+			},
+			ShirtId = 0,
+			PantsId = 0,
+		},
+	},
+	-- Cole IDs R15 do Animation Editor / Moon Animator aqui (ex: "rbxassetid://123456") para substituir as animações procedurais
 	Animations = {
 		M1 = { "", "", "", "", "" },
 		Block = "",
