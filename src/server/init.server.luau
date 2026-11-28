@@ -76,7 +76,8 @@ combatActionRemote.OnServerEvent:Connect(function(player: Player, action: string
 	elseif action == "Dash" and typeof(payload) == "Vector3" then
 		CombatService.HandleDash(player, payload, combatVfxRemote)
 	elseif action == "DoubleJump" and player.Character then
-		combatVfxRemote:FireAllClients("DoubleJump", { Character = player.Character })
+		local flipDir = if payload == "Back" then "Back" else "Forward"
+		combatVfxRemote:FireAllClients("DoubleJump", { Character = player.Character, Direction = flipDir })
 	end
 end)
 

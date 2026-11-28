@@ -40,4 +40,9 @@ Constants.Remotes = {
 	UseSkill = "UseSkill",
 }
 
+Constants.Sounds = {
+	-- ID público da biblioteca oficial de SFX do Roblox (pode trocar por outro da Creator Store se preferir)
+	DoubleJump = "rbxassetid://9113081793",
+}
+
 return Constants

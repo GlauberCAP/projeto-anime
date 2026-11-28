@@ -330,7 +330,7 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 		end
 	elseif eventType == "DoubleJump" and typeof(data.Character) == "Instance" and data.Character:IsA("Model") then
 		if data.Character ~= localPlayer.Character then
-			R15Animator.PlayDoubleJump(data.Character)
+			R15Animator.PlayDoubleJump(data.Character, (data.Direction :: string?) or "Forward")
 		end
 	end
 end)
@@ -465,9 +465,18 @@ function tryDoubleJump()
 	canDoubleJump = false
 
 	local vel = root.AssemblyLinearVelocity
+	local flatMove = Vector3.new(humanoid.MoveDirection.X, 0, humanoid.MoveDirection.Z)
+	local flipDir = "Forward"
+	if flatMove.Magnitude > 0.1 then
+		local localMove = root.CFrame:VectorToObjectSpace(flatMove)
+		if localMove.Z > 0.35 then
+			flipDir = "Back"
+		end
+	end
+
 	root.AssemblyLinearVelocity = Vector3.new(vel.X, 58, vel.Z)
-	R15Animator.PlayDoubleJump(character)
-	combatActionRemote:FireServer("DoubleJump")
+	R15Animator.PlayDoubleJump(character, flipDir)
+	combatActionRemote:FireServer("DoubleJump", flipDir)
 end
 
 local function bindCharacter(character: Model)

@@ -51,6 +51,7 @@ type TrackedRig = {
 	HitstopFreezeAt: number,
 	ComboStep: number,
 	DashDirection: string,
+	DoubleJumpDirection: string,
 	LoggedCount: boolean,
 }
 
@@ -207,6 +208,23 @@ local function spawnDoubleJumpVFX(character: Model)
 	Debris:AddItem(ring, 0.3)
 end
 
+local function playDoubleJumpSound(character: Model)
+	local root = character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if not root then
+		return
+	end
+
+	local sound = Instance.new("Sound")
+	sound.Name = "DoubleJumpSFX"
+	sound.SoundId = Constants.Sounds.DoubleJump
+	sound.Volume = 0.65
+	sound.PlaybackSpeed = 1.15
+	sound.RollOffMaxDistance = 80
+	sound.Parent = root
+	sound:Play()
+	Debris:AddItem(sound, 1.5)
+end
+
 local function getOrLoadTrack(rig: TrackedRig, key: string, animId: string): AnimationTrack?
 	if animId == "" then
 		return nil
@@ -268,6 +286,7 @@ function R15Animator.BindCharacter(character: Model)
 		HitstopFreezeAt = 0,
 		ComboStep = 1,
 		DashDirection = "Forward",
+		DoubleJumpDirection = "Forward",
 		LoggedCount = false,
 	}
 	refreshJoints(rig)
@@ -356,7 +375,7 @@ function R15Animator.PlayDash(character: Model, direction: string)
 	rig.ActionEnd = os.clock() + duration
 end
 
-function R15Animator.PlayDoubleJump(character: Model)
+function R15Animator.PlayDoubleJump(character: Model, direction: string?)
 	R15Animator.BindCharacter(character)
 	local rig = rigs[character]
 	if not rig then
@@ -364,8 +383,10 @@ function R15Animator.PlayDoubleJump(character: Model)
 	end
 
 	spawnDoubleJumpVFX(character)
+	playDoubleJumpSound(character)
 	rig.ActionStartPose = table.clone(rig.LastPose)
 	rig.ActionName = "DoubleJump"
+	rig.DoubleJumpDirection = direction or "Forward"
 	rig.ActionDuration = 0.54
 	rig.ActionEnd = os.clock() + 0.54
 end
@@ -425,7 +446,7 @@ local function computeActionOffsets(rig: TrackedRig, now: number): { [string]: C
 			return nil
 		end
 
-		local flipPose = pack.DoubleJump(rig.Joints, p)
+		local flipPose = pack.DoubleJump(rig.Joints, p, rig.DoubleJumpDirection)
 		if p < 0.15 and rig.ActionStartPose then
 			local blendT = pack.EaseOutCubic(p / 0.15)
 			return lerpPoseTables(rig.ActionStartPose, flipPose, blendT)

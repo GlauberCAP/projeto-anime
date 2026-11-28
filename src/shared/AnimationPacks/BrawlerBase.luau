@@ -170,8 +170,10 @@ function BrawlerBase.Jump(_j: any): PoseMap
 	}
 end
 
-function BrawlerBase.DoubleJump(_j: any, progress: number): PoseMap
-	-- Mortal frontal estiloso (0 -> 0.15 recolhe, 0.15 -> 0.72 giro 360°, 0.72 -> 1.0 abre para pose aérea)
+function BrawlerBase.DoubleJump(_j: any, progress: number, direction: string?): PoseMap
+	-- Mortal frontal (parado/frente) ou mortal para trás (andando para trás):
+	-- 0 -> 0.15 recolhe, 0.15 -> 0.72 giro 360°, 0.72 -> 1.0 abre para pose aérea
+	local isBack = direction == "Back"
 	local tuckWeight: number
 	local spinDeg = 0
 
@@ -180,7 +182,7 @@ function BrawlerBase.DoubleJump(_j: any, progress: number): PoseMap
 	elseif progress < 0.72 then
 		tuckWeight = 1
 		local spinT = BrawlerBase.EaseInOutCubic((progress - 0.15) / 0.57)
-		spinDeg = -360 * spinT
+		spinDeg = if isBack then 360 * spinT else -360 * spinT
 	else
 		local openT = BrawlerBase.EaseInOutSine((progress - 0.72) / 0.28)
 		tuckWeight = 1 - openT
@@ -189,17 +191,17 @@ function BrawlerBase.DoubleJump(_j: any, progress: number): PoseMap
 	local jumpPose = BrawlerBase.Jump(_j)
 	local tuckPose: PoseMap = {
 		Root = BrawlerBase.AnglesDeg(spinDeg, 0, 0),
-		Waist = BrawlerBase.AnglesDeg(-34, 0, 0),
-		Neck = BrawlerBase.AnglesDeg(-16, 0, 0),
-		RightShoulder = BrawlerBase.AnglesDeg(56, 12, -16),
-		RightElbow = BrawlerBase.ElbowBend(104),
-		LeftShoulder = BrawlerBase.AnglesDeg(56, -12, 16),
-		LeftElbow = BrawlerBase.ElbowBend(104),
-		RightHip = BrawlerBase.AnglesDeg(78, 0, 6),
-		RightKnee = BrawlerBase.KneeBend(124),
+		Waist = BrawlerBase.AnglesDeg(if isBack then 24 else -34, 0, 0),
+		Neck = BrawlerBase.AnglesDeg(if isBack then 14 else -16, 0, 0),
+		RightShoulder = BrawlerBase.AnglesDeg(if isBack then 34 else 56, 12, if isBack then 14 else -16),
+		RightElbow = BrawlerBase.ElbowBend(if isBack then 86 else 104),
+		LeftShoulder = BrawlerBase.AnglesDeg(if isBack then 34 else 56, -12, if isBack then -14 else 16),
+		LeftElbow = BrawlerBase.ElbowBend(if isBack then 86 else 104),
+		RightHip = BrawlerBase.AnglesDeg(if isBack then 64 else 78, 0, 6),
+		RightKnee = BrawlerBase.KneeBend(if isBack then 118 else 124),
 		RightAnkle = BrawlerBase.AnglesDeg(-22, 0, 0),
-		LeftHip = BrawlerBase.AnglesDeg(78, 0, -6),
-		LeftKnee = BrawlerBase.KneeBend(124),
+		LeftHip = BrawlerBase.AnglesDeg(if isBack then 64 else 78, 0, -6),
+		LeftKnee = BrawlerBase.KneeBend(if isBack then 118 else 124),
 		LeftAnkle = BrawlerBase.AnglesDeg(-22, 0, 0),
 	}
 
