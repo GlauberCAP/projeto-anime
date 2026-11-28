@@ -29,9 +29,11 @@ function GrabPaths.GetExplodingFlameBladeVictimCFrame(
 	elapsed: number,
 	victimStartCF: CFrame?
 ): CFrame
-	local bellyHold = originCF * CFrame.new(0, 0.05, -2.65) * CFrame.Angles(0, math.pi, 0)
-	local overheadHold = originCF * CFrame.new(0, 5.45, -0.35) * CFrame.Angles(math.rad(-76), math.pi, 0)
-	local throwDip = originCF * CFrame.new(0, 5.05, -0.15) * CFrame.Angles(math.rad(-82), math.pi, 0)
+	-- Alvo de barriga para baixo (local -Z apontando para -Y do mundo) apoiado nos braços do atacante
+	local bellyDownRot = CFrame.Angles(0, math.rad(90), 0) * CFrame.Angles(math.rad(-90), 0, 0)
+	local bellyHold = originCF * CFrame.new(0, 1.25, -2.15) * bellyDownRot
+	local overheadHold = originCF * CFrame.new(0, 5.15, -0.35) * bellyDownRot
+	local throwDip = originCF * CFrame.new(0, 4.75, -0.15) * CFrame.Angles(0, math.rad(90), 0) * CFrame.Angles(math.rad(-78), 0, 0)
 	local airSuspend = originCF * CFrame.new(0, 17.2, -11.2) * CFrame.Angles(math.rad(-18), math.pi, 0)
 
 	if elapsed < 0.16 then

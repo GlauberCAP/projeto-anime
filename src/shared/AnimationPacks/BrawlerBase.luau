@@ -872,19 +872,19 @@ function BrawlerBase.GetExplodingFlameBladeAttackerPose(_j: any, elapsed: number
 	local idle = BrawlerBase.Idle(_j, elapsed)
 
 	local bellyGrab: PoseMap = {
-		Root = CFrame.new(0, -0.24, -0.10) * BrawlerBase.AnglesDeg(-8, 0, 0),
-		Waist = BrawlerBase.AnglesDeg(-16, 0, 0),
-		Neck = BrawlerBase.AnglesDeg(16, 0, 0),
-		RightShoulder = BrawlerBase.AnglesDeg(86, 14, -20),
-		RightElbow = BrawlerBase.ElbowBend(42),
-		RightWrist = BrawlerBase.AnglesDeg(0, 12, 0),
-		LeftShoulder = BrawlerBase.AnglesDeg(86, -14, 20),
-		LeftElbow = BrawlerBase.ElbowBend(42),
-		LeftWrist = BrawlerBase.AnglesDeg(0, -12, 0),
-		RightHip = BrawlerBase.AnglesDeg(26, 0, 7),
-		RightKnee = BrawlerBase.KneeBend(38),
-		LeftHip = BrawlerBase.AnglesDeg(-22, 0, -7),
-		LeftKnee = BrawlerBase.KneeBend(34),
+		Root = CFrame.new(0, -0.20, -0.10) * BrawlerBase.AnglesDeg(-4, 0, 0),
+		Waist = BrawlerBase.AnglesDeg(-8, 0, 0),
+		Neck = BrawlerBase.AnglesDeg(14, 0, 0),
+		RightShoulder = BrawlerBase.AnglesDeg(104, 8, -14),
+		RightElbow = BrawlerBase.ElbowBend(34),
+		RightWrist = BrawlerBase.AnglesDeg(14, 10, 0),
+		LeftShoulder = BrawlerBase.AnglesDeg(104, -8, 14),
+		LeftElbow = BrawlerBase.ElbowBend(34),
+		LeftWrist = BrawlerBase.AnglesDeg(14, -10, 0),
+		RightHip = BrawlerBase.AnglesDeg(24, 0, 7),
+		RightKnee = BrawlerBase.KneeBend(34),
+		LeftHip = BrawlerBase.AnglesDeg(-20, 0, -7),
+		LeftKnee = BrawlerBase.KneeBend(30),
 	}
 
 	local overheadLift: PoseMap = {
@@ -1026,17 +1026,17 @@ end
 function BrawlerBase.GetExplodingFlameBladeVictimPose(_j: any, elapsed: number): PoseMap
 	local kick = math.sin(elapsed * 18) * 14
 	local bellyGrabbed: PoseMap = {
-		Root = CFrame.new(0, -0.05, 0) * BrawlerBase.AnglesDeg(-12, 0, 0),
-		Waist = BrawlerBase.AnglesDeg(-28, 0, 0),
-		Neck = BrawlerBase.AnglesDeg(-22, 0, 0),
-		RightShoulder = BrawlerBase.AnglesDeg(34, -12, 34),
-		RightElbow = BrawlerBase.ElbowBend(68),
-		LeftShoulder = BrawlerBase.AnglesDeg(34, 12, -34),
-		LeftElbow = BrawlerBase.ElbowBend(68),
-		RightHip = BrawlerBase.AnglesDeg(38, 0, 6),
-		RightKnee = BrawlerBase.KneeBend(58),
-		LeftHip = BrawlerBase.AnglesDeg(34, 0, -6),
-		LeftKnee = BrawlerBase.KneeBend(54),
+		Root = BrawlerBase.AnglesDeg(4, 0, 0),
+		Waist = BrawlerBase.AnglesDeg(-10, 0, 0),
+		Neck = BrawlerBase.AnglesDeg(22, 0, 0),
+		RightShoulder = BrawlerBase.AnglesDeg(24, 0, 44),
+		RightElbow = BrawlerBase.ElbowBend(46),
+		LeftShoulder = BrawlerBase.AnglesDeg(24, 0, -44),
+		LeftElbow = BrawlerBase.ElbowBend(46),
+		RightHip = BrawlerBase.AnglesDeg(18 + kick * 0.6, 0, 8),
+		RightKnee = BrawlerBase.KneeBend(42),
+		LeftHip = BrawlerBase.AnglesDeg(18 - kick * 0.6, 0, -8),
+		LeftKnee = BrawlerBase.KneeBend(42),
 	}
 
 	local overheadDangle: PoseMap = {

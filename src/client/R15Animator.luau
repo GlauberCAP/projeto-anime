@@ -954,17 +954,17 @@ local function spawnExplodingFlameBladeVFX(
 		vfxFolder.Name = "ExplodingFlameBladeVFX"
 		vfxFolder.Parent = Workspace
 
-		local ringCount = 9
+		local ringCount = 12
 		local tornadoRings: { Part } = {}
 		for i = 1, ringCount do
 			local frac = (i - 1) / (ringCount - 1)
-			local diam = 3.6 + frac * 7.6
+			local diam = 11.5 + frac * 14.5
 			local ring = Instance.new("Part")
 			ring.Shape = Enum.PartType.Cylinder
-			ring.Size = Vector3.new(0.22, diam, diam)
+			ring.Size = Vector3.new(0.42, diam, diam)
 			ring.Material = Enum.Material.Neon
 			ring.Color = if i % 2 == 0 then Color3.fromRGB(255, 125, 25) else Color3.fromRGB(255, 185, 55)
-			ring.Transparency = 0.56
+			ring.Transparency = 0.64
 			ring.Anchored = true
 			ring.CanCollide = false
 			ring.CanQuery = false
@@ -972,7 +972,7 @@ local function spawnExplodingFlameBladeVFX(
 			table.insert(tornadoRings, ring)
 		end
 
-		local dnaSegCount = 20
+		local dnaSegCount = 22
 		local strandColors = {
 			Color3.fromRGB(255, 225, 85),
 			Color3.fromRGB(255, 70, 18),
@@ -984,7 +984,7 @@ local function spawnExplodingFlameBladeVFX(
 			for _ = 1, dnaSegCount do
 				local seg = Instance.new("Part")
 				seg.Shape = Enum.PartType.Block
-				seg.Size = Vector3.new(0.45, 0.45, 1)
+				seg.Size = Vector3.new(0.58, 0.58, 1)
 				seg.Material = Enum.Material.Neon
 				seg.Color = strandColors[sIdx]
 				seg.Transparency = 1
@@ -997,7 +997,7 @@ local function spawnExplodingFlameBladeVFX(
 
 			local tip = Instance.new("Part")
 			tip.Shape = Enum.PartType.Ball
-			tip.Size = Vector3.new(1.5, 1.5, 1.5)
+			tip.Size = Vector3.new(2.0, 2.0, 2.0)
 			tip.Material = Enum.Material.Neon
 			tip.Color = strandColors[sIdx]
 			tip.Transparency = 1
@@ -1136,51 +1136,52 @@ local function spawnExplodingFlameBladeVFX(
 			end
 
 			local targetPos = getTargetTorsoPos(elapsed)
-			local tornadoBase = originCF.Position - Vector3.new(0, 1.5, 0)
-			local tornadoAxis = targetPos - tornadoBase
-			local tornadoDir = if tornadoAxis.Magnitude > 0.05 then tornadoAxis.Unit else Vector3.new(0, 1, 0)
+			local tornadoBase = originCF.Position - Vector3.new(0, 3.6, 0)
+			local rawAxis = targetPos - tornadoBase
+			local tornadoDir = if rawAxis.Magnitude > 0.05 then rawAxis.Unit else Vector3.new(0, 1, 0)
+			local tornadoTop = targetPos + tornadoDir * 3.4
 			local safeUp = if math.abs(tornadoDir.Y) > 0.96 then Vector3.new(0, 0, -1) else Vector3.new(0, 1, 0)
 			local tornadoRight = tornadoDir:Cross(safeUp).Unit
 			local tornadoUp = tornadoRight:Cross(tornadoDir).Unit
 
 			local spinClock = elapsed - 1.48
-			local ringScale = math.clamp(spinClock / 0.25, 0.15, 1)
+			local ringScale = math.clamp(spinClock / 0.25, 0.2, 1)
 
-			-- Atualiza anéis giratórios do tornado de fogo ao longo do eixo inclinado
+			-- Atualiza anéis gigantes do tornado cobrindo por inteiro o jogador até envolver o inimigo no ar
 			for i, ring in tornadoRings do
 				local frac = (i - 1) / (ringCount - 1)
 				local slide = (frac + (spinClock * 1.45)) % 1
-				local center = tornadoBase:Lerp(targetPos, slide)
-				local diam = (3.4 + slide * 7.8) * ringScale
-				local wobble = math.sin(spinClock * 14 + i) * 0.45
+				local center = tornadoBase:Lerp(tornadoTop, slide)
+				local diam = (11.5 + slide * 14.5) * ringScale
+				local wobble = math.sin(spinClock * 14 + i) * 0.85
 				local offset = (tornadoRight * math.cos(spinClock * 12 + i) + tornadoUp * math.sin(spinClock * 12 + i)) * wobble
-				ring.Size = Vector3.new(0.22, diam, diam)
-				ring.Transparency = 0.48 + (slide * 0.22)
+				ring.Size = Vector3.new(0.42, diam, diam)
+				ring.Transparency = 0.62 + (slide * 0.18)
 				ring.CFrame = CFrame.lookAt(center + offset, center + offset + tornadoDir, safeUp)
 					* CFrame.Angles(0, math.rad(90), spinClock * 8 + i)
 			end
 
-			-- Partículas/espirais de fogo subindo pelo cone do tornado
-			if (elapsed - lastEmberSpawn) >= 0.032 then
+			-- Partículas/espirais de fogo subindo pelas paredes externas do tornado gigante
+			if (elapsed - lastEmberSpawn) >= 0.025 then
 				lastEmberSpawn = elapsed
 				for side = 0, 1 do
-					local sFrac = math.random() * 0.85
+					local sFrac = math.random() * 0.9
 					local angle = spinClock * 16 + sFrac * 8 + side * math.pi
-					local rad = (1.5 + sFrac * 3.6) * ringScale
-					local startP = tornadoBase:Lerp(targetPos, sFrac)
+					local rad = (5.2 + sFrac * 6.8) * ringScale
+					local startP = tornadoBase:Lerp(tornadoTop, sFrac)
 						+ (tornadoRight * math.cos(angle) + tornadoUp * math.sin(angle)) * rad
 					local endSFrac = math.min(1, sFrac + 0.28)
 					local endAngle = angle + 2.4
-					local endRad = (1.5 + endSFrac * 3.6) * ringScale
-					local endP = tornadoBase:Lerp(targetPos, endSFrac)
+					local endRad = (5.2 + endSFrac * 6.8) * ringScale
+					local endP = tornadoBase:Lerp(tornadoTop, endSFrac)
 						+ (tornadoRight * math.cos(endAngle) + tornadoUp * math.sin(endAngle)) * endRad
 
 					local ember = Instance.new("Part")
 					ember.Shape = Enum.PartType.Ball
-					ember.Size = Vector3.new(1.3, 1.3, 1.3)
+					ember.Size = Vector3.new(2.6, 2.6, 2.6)
 					ember.Material = Enum.Material.Neon
 					ember.Color = if side == 0 then Color3.fromRGB(255, 195, 65) else Color3.fromRGB(255, 90, 20)
-					ember.Transparency = 0.25
+					ember.Transparency = 0.3
 					ember.Anchored = true
 					ember.CanCollide = false
 					ember.CanQuery = false
@@ -1188,10 +1189,10 @@ local function spawnExplodingFlameBladeVFX(
 					ember.Parent = Workspace
 					TweenService:Create(
 						ember,
-						TweenInfo.new(0.24, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-						{ CFrame = CFrame.new(endP), Size = Vector3.new(2.2, 2.2, 2.2), Transparency = 1 }
+						TweenInfo.new(0.28, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+						{ CFrame = CFrame.new(endP), Size = Vector3.new(4.2, 4.2, 4.2), Transparency = 1 }
 					):Play()
-					Debris:AddItem(ember, 0.26)
+					Debris:AddItem(ember, 0.3)
 				end
 			end
 
@@ -1211,7 +1212,7 @@ local function spawnExplodingFlameBladeVFX(
 					for k = 0, dnaSegCount do
 						local u = (k / dnaSegCount) * dnaProgress
 						local twist = u * (3.25 * math.pi * 2) - elapsed * 13 + phaseOffset
-						local helixRad = (math.sin(u * math.pi) * 2.25 + (1 - u) * 0.45) * (1 - (u * u * 0.65))
+						local helixRad = (math.sin(u * math.pi) * 3.1 + (1 - u) * 0.65) * (1 - (u * u * 0.65))
 						local pt = handsOrigin:Lerp(targetPos, u)
 							+ (dnaRight * math.cos(twist) + dnaUp * math.sin(twist)) * helixRad
 
@@ -1220,7 +1221,7 @@ local function spawnExplodingFlameBladeVFX(
 							local delta = pt - prevPt
 							local dist = delta.Magnitude
 							if dist > 0.005 then
-								seg.Size = Vector3.new(0.46, 0.46, dist + 0.14)
+								seg.Size = Vector3.new(0.58, 0.58, dist + 0.16)
 								seg.CFrame = CFrame.lookAt((prevPt + pt) * 0.5, pt)
 								seg.Transparency = 0.08
 							end
