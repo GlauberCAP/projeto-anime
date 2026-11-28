@@ -225,7 +225,8 @@ function CombatService.HandleDash(player: Player, moveDirection: Vector3, vfxRem
 
 	local flatDir = Vector3.new(moveDirection.X, 0, moveDirection.Z)
 	if flatDir.Magnitude < 0.05 then
-		flatDir = Vector3.new(root.CFrame.LookVector.X, 0, root.CFrame.LookVector.Z)
+		-- Quando o jogador está 100% parado, o dash padrão é a esquiva para trás
+		flatDir = -Vector3.new(root.CFrame.LookVector.X, 0, root.CFrame.LookVector.Z)
 	end
 	flatDir = flatDir.Unit
 

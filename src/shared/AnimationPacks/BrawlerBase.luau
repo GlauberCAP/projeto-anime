@@ -219,19 +219,19 @@ function BrawlerBase.GetDashKeyframes(_j: any, direction: string): (PoseMap, Pos
 			Root = CFrame.new(0, 0.34, 0.08) * BrawlerBase.AnglesDeg(10, 0, 0),
 			Waist = BrawlerBase.AnglesDeg(10, 0, 0),
 			Neck = BrawlerBase.AnglesDeg(-18, 0, 0),
-			-- Braços inclinados para fora (se distanciando do torso) com cotovelos levemente dobrados
-			RightShoulder = BrawlerBase.AnglesDeg(20, -10, 42),
+			-- Braços levemente inclinados para fora (metade da abertura) com cotovelos um pouco dobrados
+			RightShoulder = BrawlerBase.AnglesDeg(20, -6, 21),
 			RightElbow = BrawlerBase.ElbowBend(34),
-			RightWrist = BrawlerBase.AnglesDeg(6, 0, -10),
-			LeftShoulder = BrawlerBase.AnglesDeg(20, 10, -42),
+			RightWrist = BrawlerBase.AnglesDeg(6, 0, -6),
+			LeftShoulder = BrawlerBase.AnglesDeg(20, 6, -21),
 			LeftElbow = BrawlerBase.ElbowBend(34),
-			LeftWrist = BrawlerBase.AnglesDeg(6, 0, 10),
-			-- Uma perna totalmente esticada e a outra meio dobrada
+			LeftWrist = BrawlerBase.AnglesDeg(6, 0, 6),
+			-- Uma perna totalmente esticada e a outra bem dobrada (o dobro)
 			RightHip = BrawlerBase.AnglesDeg(16, 0, 6),
 			RightKnee = BrawlerBase.KneeBend(0),
 			RightAnkle = BrawlerBase.AnglesDeg(-20, 0, 0),
-			LeftHip = BrawlerBase.AnglesDeg(50, 0, -6),
-			LeftKnee = BrawlerBase.KneeBend(68),
+			LeftHip = BrawlerBase.AnglesDeg(62, 0, -6),
+			LeftKnee = BrawlerBase.KneeBend(130),
 			LeftAnkle = BrawlerBase.AnglesDeg(-16, 0, 0),
 		}
 		local landing: PoseMap = {
