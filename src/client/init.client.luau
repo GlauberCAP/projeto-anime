@@ -3,6 +3,7 @@
 local Debris = game:GetService("Debris")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
@@ -20,7 +21,13 @@ local useSkillRemote = Remotes:WaitForChild(Constants.Remotes.UseSkill) :: Remot
 
 local localPlayer = Players.LocalPlayer
 local isSprinting = false
+local sprintToggleMode = false -- false = Segurar Shift, true = Alternar com Shift
+local isShiftLock = false
 local m1BufferUntil = 0
+
+local sprintModeButton: TextButton? = nil
+local shiftLockButton: TextButton? = nil
+local crosshairFrame: Frame? = nil
 
 local function getCharacterAndHumanoid(): (Model?, Humanoid?)
 	local character = localPlayer.Character
@@ -28,6 +35,43 @@ local function getCharacterAndHumanoid(): (Model?, Humanoid?)
 		return nil, nil
 	end
 	return character, character:FindFirstChildOfClass("Humanoid")
+end
+
+local function getBaseCameraOffset(): Vector3
+	return if isShiftLock then Vector3.new(1.75, 0.35, 0) else Vector3.zero
+end
+
+local function applyShiftLockVisuals()
+	if shiftLockButton then
+		shiftLockButton.Text = if isShiftLock then "ShiftLock [C]: ON" else "ShiftLock [C]: OFF"
+		shiftLockButton.BackgroundColor3 = if isShiftLock
+			then Color3.fromRGB(220, 105, 30)
+			else Color3.fromRGB(24, 24, 30)
+	end
+	if crosshairFrame then
+		crosshairFrame.Visible = isShiftLock
+	end
+	UserInputService.MouseBehavior = if isShiftLock
+		then Enum.MouseBehavior.LockCenter
+		else Enum.MouseBehavior.Default
+
+	local _, humanoid = getCharacterAndHumanoid()
+	if humanoid then
+		humanoid.AutoRotate = not isShiftLock
+		humanoid.CameraOffset = getBaseCameraOffset()
+	end
+end
+
+local function applySprintButtonVisuals()
+	if not sprintModeButton then
+		return
+	end
+	sprintModeButton.Text = if sprintToggleMode
+		then "Correr [Shift]: Alternar"
+		else "Correr [Shift]: Segurar"
+	sprintModeButton.BackgroundColor3 = if sprintToggleMode
+		then Color3.fromRGB(45, 115, 195)
+		else Color3.fromRGB(24, 24, 30)
 end
 
 local function attachCameraToHumanoid(humanoid: Humanoid)
@@ -40,6 +84,8 @@ local function attachCameraToHumanoid(humanoid: Humanoid)
 			if cam.CameraSubject ~= humanoid then
 				cam.CameraSubject = humanoid
 			end
+			humanoid.AutoRotate = not isShiftLock
+			humanoid.CameraOffset = getBaseCameraOffset()
 		end
 	end
 
@@ -76,17 +122,39 @@ local function createBasicHUD()
 	local screenGui = Instance.new("ScreenGui")
 	screenGui.Name = "BattlegroundsHUD"
 	screenGui.ResetOnSpawn = false
+	screenGui.IgnoreGuiInset = true
 	screenGui.Parent = playerGui
 
+	-- Mira central para o ShiftLock nativo (tecla C)
+	local crosshair = Instance.new("Frame")
+	crosshair.Name = "ShiftLockCrosshair"
+	crosshair.Size = UDim2.fromOffset(8, 8)
+	crosshair.AnchorPoint = Vector2.new(0.5, 0.5)
+	crosshair.Position = UDim2.fromScale(0.5, 0.5)
+	crosshair.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+	crosshair.BackgroundTransparency = 0.15
+	crosshair.Visible = isShiftLock
+	crosshair.Parent = screenGui
+
+	local crossCorner = Instance.new("UICorner")
+	crossCorner.CornerRadius = UDim.new(1, 0)
+	crossCorner.Parent = crosshair
+
+	local crossStroke = Instance.new("UIStroke")
+	crossStroke.Color = Color3.fromRGB(0, 0, 0)
+	crossStroke.Thickness = 1.5
+	crossStroke.Parent = crosshair
+	crosshairFrame = crosshair
+
 	local header = Instance.new("TextLabel")
-	header.Size = UDim2.fromOffset(360, 28)
-	header.Position = UDim2.new(0.5, -180, 1, -110)
+	header.Size = UDim2.fromOffset(440, 28)
+	header.Position = UDim2.new(0.5, -220, 1, -110)
 	header.BackgroundColor3 = Color3.fromRGB(20, 20, 24)
 	header.BackgroundTransparency = 0.25
 	header.TextColor3 = Color3.fromRGB(255, 160, 70)
 	header.Font = Enum.Font.GothamBold
-	header.TextSize = 14
-	header.Text = "Natsu Dragneel | M1: Golpe | F: Block | Q: Dash | Shift: Correr"
+	header.TextSize = 13
+	header.Text = "Natsu Dragneel | M1: Golpe | F: Block | Q: Dash | Shift: Correr | C: Câmera"
 	header.Parent = screenGui
 
 	local corner = Instance.new("UICorner")
@@ -121,6 +189,60 @@ local function createBasicHUD()
 		slotCorner.CornerRadius = UDim.new(0, 8)
 		slotCorner.Parent = slot
 	end
+
+	-- Painel lateral direito de opções rápidas (Modo de Corrida e ShiftLock)
+	local controlsPanel = Instance.new("Frame")
+	controlsPanel.Size = UDim2.fromOffset(180, 74)
+	controlsPanel.Position = UDim2.new(1, -196, 1, -92)
+	controlsPanel.BackgroundTransparency = 1
+	controlsPanel.Parent = screenGui
+
+	local panelLayout = Instance.new("UIListLayout")
+	panelLayout.FillDirection = Enum.FillDirection.Vertical
+	panelLayout.Padding = UDim.new(0, 6)
+	panelLayout.Parent = controlsPanel
+
+	local sprintBtn = Instance.new("TextButton")
+	sprintBtn.Size = UDim2.fromOffset(180, 34)
+	sprintBtn.BackgroundTransparency = 0.15
+	sprintBtn.TextColor3 = Color3.fromRGB(245, 245, 245)
+	sprintBtn.Font = Enum.Font.GothamBold
+	sprintBtn.TextSize = 12
+	sprintBtn.AutoButtonColor = true
+	sprintBtn.Parent = controlsPanel
+	local sprintCorner = Instance.new("UICorner")
+	sprintCorner.CornerRadius = UDim.new(0, 8)
+	sprintCorner.Parent = sprintBtn
+	sprintModeButton = sprintBtn
+	applySprintButtonVisuals()
+
+	sprintBtn.MouseButton1Click:Connect(function()
+		sprintToggleMode = not sprintToggleMode
+		if not sprintToggleMode and not UserInputService:IsKeyDown(Enum.KeyCode.LeftShift) then
+			isSprinting = false
+			updateSprintSpeed()
+		end
+		applySprintButtonVisuals()
+	end)
+
+	local lockBtn = Instance.new("TextButton")
+	lockBtn.Size = UDim2.fromOffset(180, 34)
+	lockBtn.BackgroundTransparency = 0.15
+	lockBtn.TextColor3 = Color3.fromRGB(245, 245, 245)
+	lockBtn.Font = Enum.Font.GothamBold
+	lockBtn.TextSize = 12
+	lockBtn.AutoButtonColor = true
+	lockBtn.Parent = controlsPanel
+	local lockCorner = Instance.new("UICorner")
+	lockCorner.CornerRadius = UDim.new(0, 8)
+	lockCorner.Parent = lockBtn
+	shiftLockButton = lockBtn
+	applyShiftLockVisuals()
+
+	lockBtn.MouseButton1Click:Connect(function()
+		isShiftLock = not isShiftLock
+		applyShiftLockVisuals()
+	end)
 end
 
 local function shakeCamera(intensity: number)
@@ -132,15 +254,16 @@ local function shakeCamera(intensity: number)
 	task.spawn(function()
 		for i = 1, 4 do
 			local decay = (5 - i) / 4
-			humanoid.CameraOffset = Vector3.new(
-				(math.random() - 0.5) * intensity * decay,
-				(math.random() - 0.5) * intensity * decay,
-				0
-			)
+			humanoid.CameraOffset = getBaseCameraOffset()
+				+ Vector3.new(
+					(math.random() - 0.5) * intensity * decay,
+					(math.random() - 0.5) * intensity * decay,
+					0
+				)
 			task.wait(0.025)
 		end
 		if humanoid.Parent then
-			humanoid.CameraOffset = Vector3.zero
+			humanoid.CameraOffset = getBaseCameraOffset()
 		end
 	end)
 end
@@ -222,8 +345,15 @@ UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessed: 
 		local moveDir = if humanoid then humanoid.MoveDirection else Vector3.zero
 		combatActionRemote:FireServer("Dash", moveDir)
 	elseif input.KeyCode == Enum.KeyCode.LeftShift then
-		isSprinting = true
+		if sprintToggleMode then
+			isSprinting = not isSprinting
+		else
+			isSprinting = true
+		end
 		updateSprintSpeed()
+	elseif input.KeyCode == Enum.KeyCode.C then
+		isShiftLock = not isShiftLock
+		applyShiftLockVisuals()
 	elseif input.KeyCode == Enum.KeyCode.One then
 		useSkillRemote:FireServer(1)
 	elseif input.KeyCode == Enum.KeyCode.Two then
@@ -239,8 +369,44 @@ UserInputService.InputEnded:Connect(function(input: InputObject)
 	if input.KeyCode == Enum.KeyCode.F then
 		combatActionRemote:FireServer("Block", false)
 	elseif input.KeyCode == Enum.KeyCode.LeftShift then
-		isSprinting = false
-		updateSprintSpeed()
+		if not sprintToggleMode then
+			isSprinting = false
+			updateSprintSpeed()
+		end
+	end
+end)
+
+-- Atualiza rotação do personagem e trava do mouse quando ShiftLock (C) está ativo
+RunService.RenderStepped:Connect(function()
+	if not isShiftLock then
+		return
+	end
+
+	if UserInputService.MouseBehavior ~= Enum.MouseBehavior.LockCenter then
+		UserInputService.MouseBehavior = Enum.MouseBehavior.LockCenter
+	end
+
+	local character, humanoid = getCharacterAndHumanoid()
+	local cam = Workspace.CurrentCamera
+	if not character or not humanoid or not cam or humanoid.Health <= 0 then
+		return
+	end
+
+	local state = (character:GetAttribute("State") :: string?) or Constants.States.Idle
+	if state == Constants.States.Stunned or state == Constants.States.Ragdolled then
+		return
+	end
+
+	local root = character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if not root then
+		return
+	end
+
+	local look = cam.CFrame.LookVector
+	local flatLook = Vector3.new(look.X, 0, look.Z)
+	if flatLook.Magnitude > 0.05 then
+		local pos = root.Position
+		root.CFrame = CFrame.lookAt(pos, pos + flatLook.Unit)
 	end
 end)
 
@@ -265,6 +431,7 @@ local function bindCharacter(character: Model)
 	if humanoid then
 		attachCameraToHumanoid(humanoid)
 		R15Animator.BindCharacter(character)
+		updateSprintSpeed()
 	end
 end
 

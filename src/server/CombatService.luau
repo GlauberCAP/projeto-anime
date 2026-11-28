@@ -109,6 +109,14 @@ function CombatService.HandleM1(player: Player, vfxRemote: RemoteEvent)
 	lastM1Clock[character] = now
 	character:SetAttribute("Combo", combo)
 
+	if combo > 0 then
+		task.delay(Constants.Combat.ComboResetTime, function()
+			if character.Parent and lastM1Clock[character] == now then
+				character:SetAttribute("Combo", 0)
+			end
+		end)
+	end
+
 	local attackDuration = if isFinisher then Constants.Combat.M1Endlag else Constants.Combat.M1Cooldown
 	StateManager.SetState(character, Constants.States.Attacking, attackDuration)
 
