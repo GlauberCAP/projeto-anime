@@ -1145,10 +1145,11 @@ local function executeWingAttack(
 		end
 
 		local aimDir = getSkillAimDirection(character, cast)
-		local roadLength = 22.0
-		local roadWidth = 10.6
-		local slamBoxCF = safeLookAt(currentRoot.Position + aimDir * (roadLength * 0.5 + 1.5), aimDir)
-		local slamBoxSize = Vector3.new(roadWidth, 8.5, roadLength)
+		-- +50% para todos os lados (22 -> 33 comprimento, 10.6 -> 15.9 largura, 8.5 -> 12.75 altura)
+		local roadLength = 33.0
+		local roadWidth = 15.9
+		local slamBoxCF = safeLookAt(currentRoot.Position + aimDir * 12.5, aimDir)
+		local slamBoxSize = Vector3.new(roadWidth, 12.75, roadLength)
 
 		HitboxDebugger.EmitBox(
 			vfxRemote,
@@ -1203,13 +1204,14 @@ local function executeWingAttack(
 		end
 		flatDir = flatDir.Unit
 
-		local fireOrigin = Vector3.new(currentRoot.Position.X, groundSample.Y, currentRoot.Position.Z) + flatDir * 1.5
+		local fireStart = Vector3.new(currentRoot.Position.X, groundSample.Y, currentRoot.Position.Z) - flatDir * 4.0
 		if not isGrounded then
-			fireOrigin = currentRoot.Position + aimDir * 1.5
+			fireStart = currentRoot.Position - aimDir * 4.0
 		end
 		local fireAimDir = if isGrounded then flatDir else aimDir
-		local fireRoadCF = safeLookAt(fireOrigin + fireAimDir * (roadLength * 0.5) + Vector3.new(0, 1.5, 0), fireAimDir)
-		local fireBoxSize = Vector3.new(10.2, 6.0, roadLength)
+		local fireRoadCF = safeLookAt(fireStart + fireAimDir * (roadLength * 0.5) + Vector3.new(0, 2.0, 0), fireAimDir)
+		local fireWidth = 15.3
+		local fireBoxSize = Vector3.new(fireWidth, 9.0, roadLength)
 
 		local fireDuration = 5.0
 		local fireTicks = 20
@@ -1218,11 +1220,11 @@ local function executeWingAttack(
 
 		vfxRemote:FireAllClients("WingGroundFire", {
 			Attacker = character,
-			StartPos = fireOrigin,
+			StartPos = fireStart,
 			AimDir = fireAimDir,
 			SlamPos = slamBoxCF.Position,
 			Length = roadLength,
-			Width = 10.2,
+			Width = fireWidth,
 			Duration = fireDuration,
 			IsGrounded = isGrounded,
 		})

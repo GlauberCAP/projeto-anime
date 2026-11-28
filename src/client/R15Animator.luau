@@ -474,7 +474,7 @@ local function spawnWingAttackWhipsVFX(character: Model, duration: number)
 		attachHandFire(character, leftHand, 2.25)
 	end)
 
-	-- Etapa 4 (1.50s): Surgem duas colunas volumosas de fogo na horizontal com comportamento de chicote
+	-- Etapa 4 (1.50s): Surgem duas colunas orgânicas de fogo na horizontal com comportamento de chicote
 	task.delay(1.50, function()
 		if not character.Parent or (character:GetAttribute("State") :: string?) ~= Constants.States.Attacking then
 			return
@@ -484,8 +484,8 @@ local function spawnWingAttackWhipsVFX(character: Model, duration: number)
 		vfxFolder.Name = "WingAttackColumnsVFX"
 		vfxFolder.Parent = Workspace
 
-		local nodeCount = 16
-		local segLen = 1.45
+		local nodeCount = 18
+		local segLen = 1.78 -- ~32 studs de alcance visual acompanhando +50% da hitbox
 		local columns: {
 			{
 				Side: number,
@@ -494,6 +494,7 @@ local function spawnWingAttackWhipsVFX(character: Model, duration: number)
 				Nodes: { Vector3 },
 				OuterSegs: { Part },
 				CoreSegs: { Part },
+				Emitters: { ParticleEmitter },
 				Tip: Part,
 			}
 		} = {}
@@ -509,46 +510,62 @@ local function spawnWingAttackWhipsVFX(character: Model, duration: number)
 			local nodes: { Vector3 } = {}
 			local outerSegs: { Part } = {}
 			local coreSegs: { Part } = {}
+			local emitters: { ParticleEmitter } = {}
 
 			for i = 1, nodeCount do
 				local u = i / nodeCount
 				nodes[i] = startPos + Vector3.new(spec.Side * i * 0.25, 0, i * 0.25)
 
-				-- Envoltório espesso cilíndrico formando a coluna de fogo horizontal
+				-- Esferas orgânicas irregulares e translúcidas quebrando qualquer aparência de cilindros empilhados
 				local outer = Instance.new("Part")
-				outer.Shape = Enum.PartType.Cylinder
-				local diam = 3.5 - u * 1.15
-				outer.Size = Vector3.new(segLen, diam, diam)
+				outer.Shape = Enum.PartType.Ball
+				local diam = 4.2 - u * 1.4
+				outer.Size = Vector3.new(diam, diam * 0.85, segLen * 1.35)
 				outer.Material = Enum.Material.Neon
-				outer.Color = if i % 2 == 0 then Color3.fromRGB(255, 110, 20) else Color3.fromRGB(255, 72, 16)
-				outer.Transparency = 0.34
+				outer.Color = if i % 3 == 0
+					then Color3.fromRGB(255, 85, 18)
+					elseif i % 3 == 1 then Color3.fromRGB(255, 130, 25)
+					else Color3.fromRGB(255, 65, 12)
+				outer.Transparency = 0.56
 				outer.Anchored = true
 				outer.CanCollide = false
 				outer.CanQuery = false
 				outer.Parent = vfxFolder
 				table.insert(outerSegs, outer)
 
-				-- Núcleo dourado brilhante dentro da coluna
+				-- Núcleo fino e ondulante de chama viva no interior
 				local core = Instance.new("Part")
-				core.Shape = Enum.PartType.Cylinder
-				local coreDiam = diam * 0.48
-				core.Size = Vector3.new(segLen, coreDiam, coreDiam)
+				core.Shape = Enum.PartType.Ball
+				local coreDiam = diam * 0.42
+				core.Size = Vector3.new(coreDiam, coreDiam * 0.9, segLen * 1.2)
 				core.Material = Enum.Material.Neon
-				core.Color = Color3.fromRGB(255, 225, 95)
-				core.Transparency = 0.14
+				core.Color = Color3.fromRGB(255, 225, 100)
+				core.Transparency = 0.24
 				core.Anchored = true
 				core.CanCollide = false
 				core.CanQuery = false
 				core.Parent = vfxFolder
 				table.insert(coreSegs, core)
+
+				-- Emissores de fogo distribuídos ao longo de toda a coluna
+				if i % 3 == 0 then
+					local em = createFireEmitter(outer, 70, 5, 12)
+					em.Lifetime = NumberRange.new(0.22, 0.45)
+					em.Size = NumberSequence.new({
+						NumberSequenceKeypoint.new(0, 1.5),
+						NumberSequenceKeypoint.new(0.45, 2.3),
+						NumberSequenceKeypoint.new(1, 0),
+					})
+					table.insert(emitters, em)
+				end
 			end
 
 			local tip = Instance.new("Part")
 			tip.Shape = Enum.PartType.Ball
-			tip.Size = Vector3.new(3.6, 3.6, 3.6)
+			tip.Size = Vector3.new(4.2, 4.2, 4.2)
 			tip.Material = Enum.Material.Neon
-			tip.Color = Color3.fromRGB(255, 215, 90)
-			tip.Transparency = 0.18
+			tip.Color = Color3.fromRGB(255, 200, 75)
+			tip.Transparency = 0.35
 			tip.Anchored = true
 			tip.CanCollide = false
 			tip.CanQuery = false
@@ -556,11 +573,12 @@ local function spawnWingAttackWhipsVFX(character: Model, duration: number)
 
 			local tipLight = Instance.new("PointLight")
 			tipLight.Color = Color3.fromRGB(255, 130, 30)
-			tipLight.Range = 16
+			tipLight.Range = 20
 			tipLight.Brightness = 3
 			tipLight.Parent = tip
 
-			createFireEmitter(tip, 95, 5, 12)
+			local tipEm = createFireEmitter(tip, 110, 6, 15)
+			table.insert(emitters, tipEm)
 
 			table.insert(columns, {
 				Side = spec.Side,
@@ -569,11 +587,13 @@ local function spawnWingAttackWhipsVFX(character: Model, duration: number)
 				Nodes = nodes,
 				OuterSegs = outerSegs,
 				CoreSegs = coreSegs,
+				Emitters = emitters,
 				Tip = tip,
 			})
 		end
 
 		local startClock = os.clock() - 1.50
+		local lastPlume = 0
 		local endTime = math.min(duration - 0.35, 3.05)
 		local conn: RBXScriptConnection
 
@@ -608,6 +628,10 @@ local function spawnWingAttackWhipsVFX(character: Model, duration: number)
 			local fadeT = if elapsed > 2.60 then math.clamp((elapsed - 2.60) / (endTime - 2.60), 0, 1) else 0
 			local slamPhaseT = if elapsed > 2.15 then math.clamp((elapsed - 2.15) / 0.37, 0, 1) else 0
 			local safeDt = math.clamp(dt, 1 / 240, 0.05)
+			local spawnPlumes = (elapsed - lastPlume) >= 0.025 and fadeT < 0.4
+			if spawnPlumes then
+				lastPlume = elapsed
+			end
 
 			for _, col in columns do
 				local handPart = (character:FindFirstChild(col.HandName) or character:FindFirstChild(col.FallbackName)) :: BasePart?
@@ -618,24 +642,25 @@ local function spawnWingAttackWhipsVFX(character: Model, duration: number)
 				local handPos = handPart.Position
 
 				-- Etapa 4 (1.50..2.15): Colunas horizontais saindo bem abertas dos braços como asas horizontais
-				-- Etapa 5 (2.15..2.52): Açoitam para frente em duas retas paralelas com atraso progressivo da mão até a ponta
+				-- Etapa 5 (2.15..2.52): Açoitam para frente em duas retas paralelas cobrindo toda a nova área +50%
 				local columnDir: Vector3
 				if elapsed < 2.15 then
 					columnDir = (rightVec * (col.Side * 0.88) - aimDir * 0.45).Unit
 				else
-					local laneTip = currentRoot.Position + rightVec * (col.Side * 2.6) + aimDir * 24.0 - Vector3.new(0, 0.6, 0)
+					local laneTip = currentRoot.Position + rightVec * (col.Side * 3.8) + aimDir * 29.0 - Vector3.new(0, 0.5, 0)
 					columnDir = (laneTip - handPos).Unit
 				end
 
 				local prevPos = handPos
 				for i = 1, nodeCount do
 					local u = i / nodeCount
-					local horizontalSway = math.sin(elapsed * 14 + u * 5) * 0.35 * (1 - fadeT)
-					local wingSweepArc = rightVec * (col.Side * math.sin(u * math.pi) * (1 - slamPhaseT) * 3.8)
+					local organicWave = math.sin(elapsed * 18 + u * 6.5 + col.Side) * 0.65 * (1 - fadeT)
+					local swirlY = math.cos(elapsed * 21 - i * 1.4) * 0.45 * (1 - fadeT)
+					local wingSweepArc = rightVec * (col.Side * math.sin(u * math.pi) * (1 - slamPhaseT) * 4.8)
 					local desiredPos = handPos
 						+ columnDir * (i * segLen * reachScale)
 						+ wingSweepArc
-						+ upVec * horizontalSway
+						+ upVec * (organicWave + swirlY)
 
 					-- Perto da mão acompanha rápido; quanto mais perto da ponta, maior o delay como um chicote
 					local followSpeed = 30 * ((1 - u) ^ 1.95) + 4.0
@@ -655,27 +680,61 @@ local function spawnWingAttackWhipsVFX(character: Model, duration: number)
 					end
 					col.Nodes[i] = updated
 
-					local lookCF = CFrame.lookAt((prevPos + updated) * 0.5, updated) * CFrame.Angles(0, math.rad(90), 0)
-					local diam = (3.5 - u * 1.15) * (1 - fadeT * 0.85)
-					local outer = col.OuterSegs[i]
-					outer.Size = Vector3.new(targetSegLen + 0.45, diam, diam)
-					outer.CFrame = lookCF
-					outer.Transparency = 0.34 + fadeT * 0.66
+					-- Turbulência amorfa por segmento (largura/altura oscilando e inclinação orgânica)
+					local flicker = 1 + math.sin(elapsed * 26 + i * 1.9 + col.Side * 2) * 0.22
+					local twistRoll = elapsed * 6 + i * 0.85
+					local midPos = (prevPos + updated) * 0.5
+					local segCF = CFrame.lookAt(midPos, updated) * CFrame.Angles(0, 0, twistRoll)
 
-					local coreDiam = diam * 0.48
+					local baseDiam = (4.2 - u * 1.35) * flicker * (1 - fadeT * 0.85)
+					local outer = col.OuterSegs[i]
+					outer.Size = Vector3.new(baseDiam * 1.08, baseDiam * 0.86, targetSegLen * 1.45)
+					outer.CFrame = segCF
+					outer.Transparency = 0.54 + fadeT * 0.46
+
+					local coreDiam = baseDiam * 0.42
 					local core = col.CoreSegs[i]
-					core.Size = Vector3.new(targetSegLen + 0.4, coreDiam, coreDiam)
-					core.CFrame = lookCF
-					core.Transparency = 0.14 + fadeT * 0.86
+					core.Size = Vector3.new(coreDiam, coreDiam * 0.9, targetSegLen * 1.25)
+					core.CFrame = segCF
+					core.Transparency = 0.22 + fadeT * 0.78
+
+					-- Línguas soltas de fogo desprendendo da coluna (forma amorfa orgânica)
+					if spawnPlumes and (i % 4 == 0 or i == nodeCount) then
+						local plume = Instance.new("Part")
+						plume.Shape = Enum.PartType.Ball
+						local pSize = 2.0 + math.random() * 1.6
+						plume.Size = Vector3.new(pSize, pSize * 1.35, pSize * 0.9)
+						plume.Material = Enum.Material.Neon
+						plume.Color = if math.random() > 0.45 then Color3.fromRGB(255, 125, 22) else Color3.fromRGB(255, 205, 65)
+						plume.Transparency = 0.35
+						plume.Anchored = true
+						plume.CanCollide = false
+						plume.CanQuery = false
+						plume.CFrame = CFrame.new(midPos + Vector3.new((math.random() - 0.5) * 1.8, (math.random() - 0.5) * 1.2, (math.random() - 0.5) * 1.8))
+							* CFrame.Angles(math.random() * 3, math.random() * 3, math.random() * 3)
+						plume.Parent = Workspace
+						TweenService:Create(
+							plume,
+							TweenInfo.new(0.28, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+							{
+								CFrame = plume.CFrame + Vector3.new((math.random() - 0.5) * 2.5, 2.2 + math.random() * 1.8, (math.random() - 0.5) * 2.5),
+								Size = plume.Size * 1.65,
+								Color = Color3.fromRGB(195, 35, 10),
+								Transparency = 1,
+							}
+						):Play()
+						Debris:AddItem(plume, 0.3)
+					end
 
 					prevPos = updated
 				end
 
 				col.Tip.CFrame = CFrame.new(prevPos)
-				col.Tip.Transparency = 0.18 + fadeT * 0.82
-				local tipEmitter = col.Tip:FindFirstChildOfClass("ParticleEmitter")
-				if tipEmitter and fadeT > 0.25 then
-					tipEmitter.Enabled = false
+				col.Tip.Transparency = 0.35 + fadeT * 0.65
+				if fadeT > 0.25 then
+					for _, em in col.Emitters do
+						em.Enabled = false
+					end
 				end
 			end
 		end)
@@ -720,7 +779,7 @@ function R15Animator.PlayWingGroundFire(
 	roadFolder.Parent = Workspace
 
 	local laneOffset = width * 0.27
-	local cushionsPerLane = 7
+	local cushionsPerLane = 10
 	local padParts: { Part } = {}
 	local emitters: { ParticleEmitter } = {}
 	local lights: { PointLight } = {}
@@ -728,8 +787,8 @@ function R15Animator.PlayWingGroundFire(
 	for laneSign = -1, 1, 2 do
 		for i = 1, cushionsPerLane do
 			local frac = (i - 0.5) / cushionsPerLane
-			local alongDist = 1.5 + frac * (length - 2.0)
-			local jitterX = (math.random() - 0.5) * 0.85
+			local alongDist = 1.5 + frac * (length - 2.5)
+			local jitterX = (math.random() - 0.5) * 1.2
 			local pos = Vector3.new(startPos.X, fireY, startPos.Z)
 				+ dir * alongDist
 				+ rightVec * (laneSign * laneOffset + jitterX)
@@ -737,14 +796,14 @@ function R15Animator.PlayWingGroundFire(
 				pos = startPos + dir * alongDist + rightVec * (laneSign * laneOffset + jitterX)
 			end
 
-			-- Cilindros achatados sobrepostos e arredondados formam duas faixas retas orgânicas sem cantos duros
-			local diam = 4.6 + math.random() * 1.4
+			-- Almofadas de brasa bem translúcidas e sobrepostas para suavizar as duas faixas retas
+			local diam = 6.2 + math.random() * 2.0
 			local cushion = Instance.new("Part")
 			cushion.Shape = Enum.PartType.Cylinder
-			cushion.Size = Vector3.new(0.20, 1.5, 1.5)
+			cushion.Size = Vector3.new(0.20, 1.8, 1.8)
 			cushion.Material = Enum.Material.Neon
 			cushion.Color = if i % 2 == 0 then Color3.fromRGB(255, 95, 18) else Color3.fromRGB(255, 145, 30)
-			cushion.Transparency = 0.62 + (math.random() * 0.12)
+			cushion.Transparency = 0.68 + (math.random() * 0.14)
 			cushion.Anchored = true
 			cushion.CanCollide = false
 			cushion.CanQuery = false
@@ -758,18 +817,23 @@ function R15Animator.PlayWingGroundFire(
 				{ Size = Vector3.new(0.20, diam, diam) }
 			):Play()
 
-			if i == 2 or i == 5 then
+			if i == 3 or i == 8 then
 				local light = Instance.new("PointLight")
 				light.Color = Color3.fromRGB(255, 115, 25)
-				light.Range = 16
-				light.Brightness = 2.4
+				light.Range = 22
+				light.Brightness = 2.6
 				light.Parent = cushion
 				table.insert(lights, light)
 			end
 
 			if i % 2 == 1 then
-				local em = createFireEmitter(cushion, 55, 4, 10)
-				em.Lifetime = NumberRange.new(0.4, 0.75)
+				local em = createFireEmitter(cushion, 65, 5, 12)
+				em.Lifetime = NumberRange.new(0.45, 0.85)
+				em.Size = NumberSequence.new({
+					NumberSequenceKeypoint.new(0, 1.4),
+					NumberSequenceKeypoint.new(0.45, 2.2),
+					NumberSequenceKeypoint.new(1, 0),
+				})
 				table.insert(emitters, em)
 			end
 		end
@@ -779,8 +843,8 @@ function R15Animator.PlayWingGroundFire(
 		local start = os.clock()
 		while roadFolder.Parent and (os.clock() - start) < duration do
 			local laneSign = if math.random() > 0.5 then 1 else -1
-			local along = 1.2 + math.random() * (length - 1.5)
-			local sideJitter = (math.random() - 0.5) * 3.6
+			local along = 1.0 + math.random() * (length - 1.5)
+			local sideJitter = (math.random() - 0.5) * (width * 0.44)
 			local basePos = Vector3.new(startPos.X, fireY, startPos.Z)
 			if not isGrounded then
 				basePos = startPos
@@ -789,29 +853,29 @@ function R15Animator.PlayWingGroundFire(
 
 			local tongue = Instance.new("Part")
 			tongue.Shape = Enum.PartType.Ball
-			tongue.Size = Vector3.new(1.9, 2.4, 1.9)
+			tongue.Size = Vector3.new(2.2, 2.8, 2.2)
 			tongue.Material = Enum.Material.Neon
 			tongue.Color = if math.random() > 0.45 then Color3.fromRGB(255, 130, 25) else Color3.fromRGB(255, 200, 60)
-			tongue.Transparency = 0.28
+			tongue.Transparency = 0.34
 			tongue.Anchored = true
 			tongue.CanCollide = false
 			tongue.CanQuery = false
-			tongue.CFrame = CFrame.new(fxPos + Vector3.new(0, 0.4, 0))
+			tongue.CFrame = CFrame.new(fxPos + Vector3.new(0, 0.5, 0))
 			tongue.Parent = Workspace
 
-			local rise = 2.6 + math.random() * 2.2
+			local rise = 3.2 + math.random() * 2.6
 			TweenService:Create(
 				tongue,
-				TweenInfo.new(0.38, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+				TweenInfo.new(0.40, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
 				{
 					CFrame = CFrame.new(fxPos + Vector3.new(0, rise, 0)),
-					Size = Vector3.new(2.9, 3.8, 2.9),
+					Size = Vector3.new(3.4, 4.4, 3.4),
 					Color = Color3.fromRGB(200, 35, 10),
 					Transparency = 1,
 				}
 			):Play()
-			Debris:AddItem(tongue, 0.4)
-			task.wait(0.055)
+			Debris:AddItem(tongue, 0.42)
+			task.wait(0.04)
 		end
 
 		for _, em in emitters do
