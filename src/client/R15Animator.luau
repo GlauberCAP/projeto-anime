@@ -215,35 +215,21 @@ local function playDoubleJumpSound(character: Model)
 		return
 	end
 
-	-- Impulso seco do corpo cortando o ar
-	local kick = Instance.new("Sound")
-	kick.Name = "DoubleJumpKickSFX"
-	kick.SoundId = Constants.Sounds.DoubleJumpKick
-	kick.Volume = 0.45
-	kick.PlaybackSpeed = 1.35
-	kick.RollOffMaxDistance = 70
-	kick.Parent = root
-	kick:Play()
-	Debris:AddItem(kick, 0.5)
+	local nativeJump = root:FindFirstChild("Jumping")
+	if nativeJump and nativeJump:IsA("Sound") then
+		nativeJump:Play()
+		return
+	end
 
-	-- Rajada curta de vento acompanhando o giro do mortal (com fade-out suave)
-	local wind = Instance.new("Sound")
-	wind.Name = "DoubleJumpWindSFX"
-	wind.SoundId = Constants.Sounds.DoubleJumpWind
-	wind.Volume = 0.9
-	wind.PlaybackSpeed = 1.75
-	wind.TimePosition = 0.25
-	wind.RollOffMaxDistance = 80
-	wind.Parent = root
-	wind:Play()
-
-	TweenService:Create(
-		wind,
-		TweenInfo.new(0.42, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-		{ Volume = 0 }
-	):Play()
-
-	Debris:AddItem(wind, 0.45)
+	local jump = Instance.new("Sound")
+	jump.Name = "DoubleJumpSFX"
+	jump.SoundId = Constants.Sounds.DoubleJump
+	jump.Volume = 0.65
+	jump.PlaybackSpeed = 1
+	jump.RollOffMaxDistance = 80
+	jump.Parent = root
+	jump:Play()
+	Debris:AddItem(jump, 1.0)
 end
 
 local function getOrLoadTrack(rig: TrackedRig, key: string, animId: string): AnimationTrack?
@@ -567,17 +553,14 @@ local function computeStateOffsets(rig: TrackedRig, now: number): { [string]: CF
 end
 
 function R15Animator.Start()
-	-- Pré-carrega os áudios para tocar sem atraso no primeiro pulo duplo
+	-- Pré-carrega o som de pulo para tocar sem atraso no primeiro pulo duplo
 	task.spawn(function()
-		local s1 = Instance.new("Sound")
-		s1.SoundId = Constants.Sounds.DoubleJumpWind
-		local s2 = Instance.new("Sound")
-		s2.SoundId = Constants.Sounds.DoubleJumpKick
+		local s = Instance.new("Sound")
+		s.SoundId = Constants.Sounds.DoubleJump
 		pcall(function()
-			ContentProvider:PreloadAsync({ s1, s2 })
+			ContentProvider:PreloadAsync({ s })
 		end)
-		s1:Destroy()
-		s2:Destroy()
+		s:Destroy()
 	end)
 
 	-- PreSimulation (Stepped) roda após o Animator e antes da simulação física, evitando que .Transform seja sobrescrito
