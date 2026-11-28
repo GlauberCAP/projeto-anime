@@ -1,0 +1,170 @@
+--!strict
+
+local Debris = game:GetService("Debris")
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local UserInputService = game:GetService("UserInputService")
+local Workspace = game:GetService("Workspace")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Constants = require(Shared:WaitForChild("Constants"))
+local NatsuConfig = require(Shared:WaitForChild("Characters"):WaitForChild("Natsu"))
+
+local Remotes = ReplicatedStorage:WaitForChild("Remotes")
+local combatActionRemote = Remotes:WaitForChild(Constants.Remotes.CombatAction) :: RemoteEvent
+local combatVfxRemote = Remotes:WaitForChild(Constants.Remotes.CombatVFX) :: RemoteEvent
+local useSkillRemote = Remotes:WaitForChild(Constants.Remotes.UseSkill) :: RemoteEvent
+
+local localPlayer = Players.LocalPlayer
+local isSprinting = false
+
+local function getCharacterAndHumanoid(): (Model?, Humanoid?)
+	local character = localPlayer.Character
+	if not character then
+		return nil, nil
+	end
+	return character, character:FindFirstChildOfClass("Humanoid")
+end
+
+local function updateSprintSpeed()
+	local character, humanoid = getCharacterAndHumanoid()
+	if not character or not humanoid then
+		return
+	end
+	local state = (character:GetAttribute("State") :: string?) or Constants.States.Idle
+	if state == Constants.States.Idle then
+		humanoid.WalkSpeed = if isSprinting then Constants.Movement.SprintSpeed else Constants.Movement.WalkSpeed
+	end
+end
+
+local function createBasicHUD()
+	local playerGui = localPlayer:WaitForChild("PlayerGui")
+	local existing = playerGui:FindFirstChild("BattlegroundsHUD")
+	if existing then
+		existing:Destroy()
+	end
+
+	local screenGui = Instance.new("ScreenGui")
+	screenGui.Name = "BattlegroundsHUD"
+	screenGui.ResetOnSpawn = false
+	screenGui.Parent = playerGui
+
+	local header = Instance.new("TextLabel")
+	header.Size = UDim2.fromOffset(340, 28)
+	header.Position = UDim2.new(0.5, -170, 1, -110)
+	header.BackgroundColor3 = Color3.fromRGB(20, 20, 24)
+	header.BackgroundTransparency = 0.25
+	header.TextColor3 = Color3.fromRGB(255, 160, 70)
+	header.Font = Enum.Font.GothamBold
+	header.TextSize = 14
+	header.Text = ("Natsu Dragneel | M1: Golpe | F: Block | Q: Dash | Shift: Correr")
+	header.Parent = screenGui
+
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0, 6)
+	corner.Parent = header
+
+	local bar = Instance.new("Frame")
+	bar.Size = UDim2.fromOffset(420, 64)
+	bar.Position = UDim2.new(0.5, -210, 1, -76)
+	bar.BackgroundTransparency = 1
+	bar.Parent = screenGui
+
+	local layout = Instance.new("UIListLayout")
+	layout.FillDirection = Enum.FillDirection.Horizontal
+	layout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+	layout.Padding = UDim.new(0, 8)
+	layout.Parent = bar
+
+	for i, skill in NatsuConfig.BaseSkills do
+		local slot = Instance.new("TextLabel")
+		slot.Size = UDim2.fromOffset(96, 56)
+		slot.BackgroundColor3 = Color3.fromRGB(24, 24, 30)
+		slot.BackgroundTransparency = 0.2
+		slot.TextColor3 = Color3.fromRGB(245, 245, 245)
+		slot.Font = Enum.Font.GothamMedium
+		slot.TextSize = 11
+		slot.TextWrapped = true
+		slot.Text = ("[%d]\n%s"):format(i, skill.Name)
+		slot.Parent = bar
+
+		local slotCorner = Instance.new("UICorner")
+		slotCorner.CornerRadius = UDim.new(0, 8)
+		slotCorner.Parent = slot
+	end
+end
+
+local function spawnHitEffect(target: Model, color: Color3)
+	local root = target:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if not root then
+		return
+	end
+
+	local spark = Instance.new("Part")
+	spark.Shape = Enum.PartType.Ball
+	spark.Size = Vector3.new(2.2, 2.2, 2.2)
+	spark.Anchored = true
+	spark.CanCollide = false
+	spark.Material = Enum.Material.Neon
+	spark.Color = color
+	spark.Transparency = 0.35
+	spark.CFrame = root.CFrame
+	spark.Parent = Workspace
+	Debris:AddItem(spark, 0.14)
+end
+
+combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [string]: any })
+	if eventType == "M1Hit" and typeof(data.Target) == "Instance" and data.Target:IsA("Model") then
+		local color = if data.Finisher then Color3.fromRGB(255, 90, 30) else Color3.fromRGB(255, 210, 120)
+		spawnHitEffect(data.Target, color)
+	elseif eventType == "BlockedHit" and typeof(data.Target) == "Instance" and data.Target:IsA("Model") then
+		spawnHitEffect(data.Target, Color3.fromRGB(110, 190, 255))
+	end
+end)
+
+UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessed: boolean)
+	if gameProcessed then
+		return
+	end
+
+	if input.UserInputType == Enum.UserInputType.MouseButton1 then
+		combatActionRemote:FireServer("M1")
+	elseif input.KeyCode == Enum.KeyCode.F then
+		combatActionRemote:FireServer("Block", true)
+	elseif input.KeyCode == Enum.KeyCode.Q then
+		local _, humanoid = getCharacterAndHumanoid()
+		local moveDir = if humanoid then humanoid.MoveDirection else Vector3.zero
+		combatActionRemote:FireServer("Dash", moveDir)
+	elseif input.KeyCode == Enum.KeyCode.LeftShift then
+		isSprinting = true
+		updateSprintSpeed()
+	elseif input.KeyCode == Enum.KeyCode.One then
+		useSkillRemote:FireServer(1)
+	elseif input.KeyCode == Enum.KeyCode.Two then
+		useSkillRemote:FireServer(2)
+	elseif input.KeyCode == Enum.KeyCode.Three then
+		useSkillRemote:FireServer(3)
+	elseif input.KeyCode == Enum.KeyCode.Four then
+		useSkillRemote:FireServer(4)
+	end
+end)
+
+UserInputService.InputEnded:Connect(function(input: InputObject)
+	if input.KeyCode == Enum.KeyCode.F then
+		combatActionRemote:FireServer("Block", false)
+	elseif input.KeyCode == Enum.KeyCode.LeftShift then
+		isSprinting = false
+		updateSprintSpeed()
+	end
+end)
+
+local function bindCharacter(character: Model)
+	character:GetAttributeChangedSignal("State"):Connect(updateSprintSpeed)
+end
+
+if localPlayer.Character then
+	bindCharacter(localPlayer.Character)
+end
+localPlayer.CharacterAdded:Connect(bindCharacter)
+
+createBasicHUD()

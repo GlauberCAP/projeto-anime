@@ -1,0 +1,289 @@
+--!strict
+
+local Debris = game:GetService("Debris")
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Workspace = game:GetService("Workspace")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Constants = require(Shared:WaitForChild("Constants"))
+local StateManager = require(script.Parent:WaitForChild("StateManager"))
+
+local CombatService = {}
+
+local lastM1Clock: { [Model]: number } = {}
+local lastDashClock: { [Model]: number } = {}
+
+local function getRoot(character: Model): BasePart?
+	return character:FindFirstChild("HumanoidRootPart") :: BasePart?
+end
+
+local function applyKnockback(targetRoot: BasePart, direction: Vector3, power: number, upward: number)
+	local bodyVelocity = Instance.new("BodyVelocity")
+	bodyVelocity.MaxForce = Vector3.new(1e5, 1e5, 1e5)
+	bodyVelocity.Velocity = direction * power + Vector3.new(0, upward, 0)
+	bodyVelocity.Parent = targetRoot
+	Debris:AddItem(bodyVelocity, 0.18)
+end
+
+local function isBlockingAttack(attackerRoot: BasePart, targetCharacter: Model, targetRoot: BasePart): boolean
+	if StateManager.GetState(targetCharacter) ~= Constants.States.Blocking then
+		return false
+	end
+
+	local toAttacker = (attackerRoot.Position - targetRoot.Position)
+	toAttacker = Vector3.new(toAttacker.X, 0, toAttacker.Z)
+	if toAttacker.Magnitude < 0.01 then
+		return true
+	end
+
+	local targetLook = Vector3.new(targetRoot.CFrame.LookVector.X, 0, targetRoot.CFrame.LookVector.Z)
+	if targetLook.Magnitude < 0.01 then
+		return true
+	end
+
+	return targetLook.Unit:Dot(toAttacker.Unit) > -0.15
+end
+
+local function queryHitbox(attacker: Model, size: Vector3, offset: Vector3): { Model }
+	local root = getRoot(attacker)
+	if not root then
+		return {}
+	end
+
+	local overlapParams = OverlapParams.new()
+	overlapParams.FilterType = Enum.RaycastFilterType.Exclude
+	overlapParams.FilterDescendantsInstances = { attacker }
+
+	local boxCFrame = root.CFrame * CFrame.new(offset)
+	local parts = Workspace:GetPartBoundsInBox(boxCFrame, size, overlapParams)
+
+	local hits: { Model } = {}
+	local seen: { [Model]: boolean } = {}
+
+	for _, part in parts do
+		local model = part:FindFirstAncestorOfClass("Model")
+		if model and not seen[model] then
+			local humanoid = model:FindFirstChildOfClass("Humanoid")
+			local targetRoot = getRoot(model)
+			if humanoid and humanoid.Health > 0 and targetRoot then
+				seen[model] = true
+				table.insert(hits, model)
+			end
+		end
+	end
+
+	return hits
+end
+
+function CombatService.HandleM1(player: Player, vfxRemote: RemoteEvent)
+	local character = player.Character
+	if not character or not StateManager.CanAct(character) then
+		return
+	end
+
+	local root = getRoot(character)
+	if not root then
+		return
+	end
+
+	local now = os.clock()
+	local prevM1 = lastM1Clock[character] or 0
+	if now - prevM1 < Constants.Combat.M1Cooldown then
+		return
+	end
+
+	local combo = (character:GetAttribute("Combo") :: number?) or 0
+	if now - prevM1 > Constants.Combat.ComboResetTime then
+		combo = 0
+	end
+
+	combo += 1
+	local isFinisher = combo >= Constants.Combat.MaxCombo
+	if isFinisher then
+		combo = 0
+	end
+
+	lastM1Clock[character] = now
+	character:SetAttribute("Combo", combo)
+
+	local attackDuration = if isFinisher then Constants.Combat.M1Endlag else Constants.Combat.M1Cooldown
+	StateManager.SetState(character, Constants.States.Attacking, attackDuration)
+
+	vfxRemote:FireAllClients("M1Swing", {
+		Attacker = character,
+		Finisher = isFinisher,
+	})
+
+	local hits = queryHitbox(character, Constants.Combat.M1HitboxSize, Constants.Combat.M1HitboxOffset)
+	for _, target in hits do
+		local targetHumanoid = target:FindFirstChildOfClass("Humanoid")
+		local targetRoot = getRoot(target)
+		if not targetHumanoid or not targetRoot then
+			continue
+		end
+
+		if isBlockingAttack(root, target, targetRoot) then
+			vfxRemote:FireAllClients("BlockedHit", { Target = target })
+			continue
+		end
+
+		local damage = if isFinisher then Constants.Combat.M1FinisherDamage else Constants.Combat.M1Damage
+		local stun = if isFinisher then Constants.Combat.M1FinisherStun else Constants.Combat.M1StunDuration
+
+		targetHumanoid:TakeDamage(damage)
+		StateManager.SetState(target, Constants.States.Stunned, stun)
+
+		local knockDir = root.CFrame.LookVector
+		if isFinisher then
+			applyKnockback(targetRoot, knockDir, 55, 18)
+		else
+			applyKnockback(targetRoot, knockDir, 14, 0)
+		end
+
+		vfxRemote:FireAllClients("M1Hit", {
+			Target = target,
+			Damage = damage,
+			Finisher = isFinisher,
+		})
+	end
+end
+
+function CombatService.SetBlocking(player: Player, isBlocking: boolean)
+	local character = player.Character
+	if not character then
+		return
+	end
+
+	local currentState = StateManager.GetState(character)
+	if isBlocking then
+		if StateManager.CanAct(character) then
+			StateManager.SetState(character, Constants.States.Blocking)
+		end
+	else
+		if currentState == Constants.States.Blocking then
+			StateManager.SetState(character, Constants.States.Idle)
+		end
+	end
+end
+
+function CombatService.HandleDash(player: Player, moveDirection: Vector3, vfxRemote: RemoteEvent)
+	local character = player.Character
+	if not character then
+		return
+	end
+
+	local state = StateManager.GetState(character)
+	if state ~= Constants.States.Idle and state ~= Constants.States.Blocking then
+		return
+	end
+
+	local root = getRoot(character)
+	if not root then
+		return
+	end
+
+	local now = os.clock()
+	local prevDash = lastDashClock[character] or 0
+	if now - prevDash < Constants.Movement.DashCooldown then
+		return
+	end
+	lastDashClock[character] = now
+
+	local flatDir = Vector3.new(moveDirection.X, 0, moveDirection.Z)
+	if flatDir.Magnitude < 0.05 then
+		flatDir = Vector3.new(root.CFrame.LookVector.X, 0, root.CFrame.LookVector.Z)
+	end
+	flatDir = flatDir.Unit
+
+	StateManager.SetState(character, Constants.States.Dashing, Constants.Movement.DashDuration)
+
+	local bodyVelocity = Instance.new("BodyVelocity")
+	bodyVelocity.MaxForce = Vector3.new(1e5, 0, 1e5)
+	bodyVelocity.Velocity = flatDir * Constants.Movement.DashSpeed
+	bodyVelocity.Parent = root
+	Debris:AddItem(bodyVelocity, Constants.Movement.DashDuration)
+
+	vfxRemote:FireAllClients("Dash", { Character = character })
+end
+
+function CombatService.SpawnTrainingDummy(position: Vector3)
+	local ok, dummyOrErr = pcall(function()
+		local desc = Instance.new("HumanoidDescription")
+		return Players:CreateHumanoidModelFromDescription(desc, Enum.HumanoidRigType.R6)
+	end)
+
+	local dummy: Model
+	if ok and typeof(dummyOrErr) == "Instance" and dummyOrErr:IsA("Model") then
+		dummy = dummyOrErr
+	else
+		dummy = Instance.new("Model")
+		local root = Instance.new("Part")
+		root.Name = "HumanoidRootPart"
+		root.Size = Vector3.new(2, 2, 1)
+		root.Transparency = 1
+		root.Parent = dummy
+
+		local torso = Instance.new("Part")
+		torso.Name = "Torso"
+		torso.Size = Vector3.new(2, 2, 1)
+		torso.Color = Color3.fromRGB(210, 150, 80)
+		torso.Parent = dummy
+
+		local head = Instance.new("Part")
+		head.Name = "Head"
+		head.Size = Vector3.new(1.2, 1.2, 1.2)
+		head.Color = Color3.fromRGB(235, 200, 140)
+		head.Position = Vector3.new(0, 1.6, 0)
+		head.Parent = dummy
+
+		local weldRoot = Instance.new("WeldConstraint")
+		weldRoot.Part0 = root
+		weldRoot.Part1 = torso
+		weldRoot.Parent = root
+
+		local weldHead = Instance.new("WeldConstraint")
+		weldHead.Part0 = torso
+		weldHead.Part1 = head
+		weldHead.Parent = torso
+
+		local humanoid = Instance.new("Humanoid")
+		humanoid.Parent = dummy
+		dummy.PrimaryPart = root
+	end
+
+	dummy.Name = "TrainingDummy"
+	dummy:PivotTo(CFrame.new(position))
+	dummy.Parent = Workspace
+
+	local humanoid = dummy:FindFirstChildOfClass("Humanoid")
+	if humanoid then
+		humanoid.DisplayName = "Dummy de Treino"
+		humanoid.MaxHealth = 100
+		humanoid.Health = 100
+
+		-- Regenera vida após parar de tomar dano para treino contínuo
+		local lastDamaged = 0
+		humanoid.HealthChanged:Connect(function(newHealth)
+			if newHealth <= 0 then
+				task.delay(2.5, function()
+					dummy:Destroy()
+					CombatService.SpawnTrainingDummy(position)
+				end)
+				return
+			end
+
+			lastDamaged = os.clock()
+			local snapshot = lastDamaged
+			task.delay(4, function()
+				if dummy.Parent and snapshot == lastDamaged and humanoid.Health > 0 then
+					humanoid.Health = humanoid.MaxHealth
+				end
+			end)
+		end)
+	end
+
+	StateManager.InitCharacter(dummy, "Dummy")
+end
+
+return CombatService
