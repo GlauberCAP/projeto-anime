@@ -8,6 +8,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Constants = require(Shared:WaitForChild("Constants"))
 local CharactersFolder = Shared:WaitForChild("Characters")
 local StateManager = require(script.Parent:WaitForChild("StateManager"))
+local HitboxDebugger = require(script.Parent:WaitForChild("HitboxDebugger"))
 
 local SkillService = {}
 
@@ -354,6 +355,16 @@ local function executeRoar(
 			local hits = queryConeTargets(character, mouthPos, aimDir, 48, 2.4, 15.0, cast.IsAirborne)
 			tickCount += 1
 
+			if HitboxDebugger.HasSubscribers() then
+				-- Mostra as 3 zonas da hitbox do cone (Perto, Média, Longe)
+				local z1Mid = mouthPos + aimDir * 2.25
+				local z2Mid = mouthPos + aimDir * 11.25
+				local z3Mid = mouthPos + aimDir * 33.0
+				HitboxDebugger.EmitBox(vfxRemote, safeLookAt(z1Mid, aimDir), Vector3.new(6.0, 5.2, 4.5), Color3.fromRGB(255, 55, 55), tickInterval)
+				HitboxDebugger.EmitBox(vfxRemote, safeLookAt(z2Mid, aimDir), Vector3.new(10.7, 7.6, 13.5), Color3.fromRGB(255, 145, 35), tickInterval)
+				HitboxDebugger.EmitBox(vfxRemote, safeLookAt(z3Mid, aimDir), Vector3.new(22.1, 13.0, 30.0), Color3.fromRGB(255, 225, 65), tickInterval)
+			end
+
 			local pushDir = if cast.IsAirborne
 				then Vector3.new(aimDir.X, aimDir.Y * 0.4, aimDir.Z)
 				else aimDir
@@ -378,15 +389,20 @@ local function executeRoar(
 					elseif minAlong <= zone2End then zone2TickDmg
 					else zone3TickDmg
 
-				if skill.GuardBreak and isBlockingFront(currentRoot, target, targetRoot) then
-					StateManager.SetState(target, Constants.States.Stunned, 0.85)
-					targetHumanoid:TakeDamage(tickDamage)
-					applyPush(targetRoot, pushDir, 5, 0, 0.08)
-					vfxRemote:FireAllClients("GuardBreak", {
-						Attacker = character,
-						Target = target,
-						Damage = tickDamage,
-					})
+				if isBlockingFront(currentRoot, target, targetRoot) then
+					if skill.GuardBreak then
+						StateManager.SetState(target, Constants.States.Stunned, 1.5)
+						targetHumanoid:TakeDamage(tickDamage)
+						applyPush(targetRoot, pushDir, 5, 0, 0.08)
+						vfxRemote:FireAllClients("GuardBreak", {
+							Attacker = character,
+							Target = target,
+							Damage = tickDamage,
+							Duration = 1.5,
+						})
+					else
+						vfxRemote:FireAllClients("BlockedHit", { Target = target })
+					end
 					continue
 				end
 
@@ -459,17 +475,21 @@ local function findValidEnemyFromParts(parts: { BasePart }): Model?
 	return nil
 end
 
-local function queryUpperBodyDashHit(attacker: Model, root: BasePart, aimDir: Vector3): Model?
+local function queryUpperBodyDashHit(attacker: Model, root: BasePart, aimDir: Vector3, vfxRemote: RemoteEvent): Model?
 	local overlapParams = OverlapParams.new()
 	overlapParams.FilterType = Enum.RaycastFilterType.Exclude
 	overlapParams.FilterDescendantsInstances = { attacker }
 
-	-- Verifica todas as partes da cintura para cima com folga contra tunelamento em alta velocidade
+	local showDebug = HitboxDebugger.HasSubscribers()
 	local padding = Vector3.new(1.8, 1.8, 1.8)
 	for _, partName in UPPER_BODY_PART_NAMES do
 		local bodyPart = attacker:FindFirstChild(partName)
 		if bodyPart and bodyPart:IsA("BasePart") then
-			local parts = Workspace:GetPartBoundsInBox(bodyPart.CFrame, bodyPart.Size + padding, overlapParams)
+			local boxSize = bodyPart.Size + padding
+			if showDebug then
+				HitboxDebugger.EmitBox(vfxRemote, bodyPart.CFrame, boxSize, Color3.fromRGB(255, 195, 45), 0.05)
+			end
+			local parts = Workspace:GetPartBoundsInBox(bodyPart.CFrame, boxSize, overlapParams)
 			local hit = findValidEnemyFromParts(parts)
 			if hit then
 				return hit
@@ -477,10 +497,14 @@ local function queryUpperBodyDashHit(attacker: Model, root: BasePart, aimDir: Ve
 		end
 	end
 
-	-- Aura frontal do tamanho aproximado de outro jogador: se a aura tocar qualquer parte do inimigo, acerta
+	-- Aura-hitbox frontal do tamanho aproximado de outro jogador (invisível por padrão; visível quando Ver Hitboxes = ON)
 	local auraCenter = root.Position + aimDir * 3.0
 	local auraCFrame = safeLookAt(auraCenter, aimDir)
-	local auraParts = Workspace:GetPartBoundsInBox(auraCFrame, Vector3.new(6.8, 7.2, 6.8), overlapParams)
+	local auraSize = Vector3.new(6.8, 7.2, 6.8)
+	if showDebug then
+		HitboxDebugger.EmitSphere(vfxRemote, auraCFrame, auraSize, Color3.fromRGB(255, 100, 25), 0.05)
+	end
+	local auraParts = Workspace:GetPartBoundsInBox(auraCFrame, auraSize, overlapParams)
 	return findValidEnemyFromParts(auraParts)
 end
 
@@ -583,7 +607,7 @@ local function executeIronFist(
 			dashDir = getSkillAimDirection(character, cast)
 			dashBV.Velocity = dashDir * 72
 
-			local found = queryUpperBodyDashHit(character, liveRoot, dashDir)
+			local found = queryUpperBodyDashHit(character, liveRoot, dashDir, vfxRemote)
 			if found then
 				hitTarget = found
 				break
@@ -637,6 +661,17 @@ local function executeIronFist(
 				if blocked then
 					applyPush(targetRoot, knockDir, 24, 0, 0.14)
 					vfxRemote:FireAllClients("BlockedHit", { Target = hitTarget })
+				elseif finalRoot and isBlockingFront(finalRoot, hitTarget, targetRoot) and skill.GuardBreak then
+					targetHumanoid:TakeDamage(skill.Damage)
+					StateManager.SetState(hitTarget, Constants.States.Stunned, 1.5)
+					applyPush(targetRoot, knockDir, 95, 24, 0.32)
+
+					vfxRemote:FireAllClients("GuardBreak", {
+						Attacker = character,
+						Target = hitTarget,
+						Damage = skill.Damage,
+						Duration = 1.5,
+					})
 				else
 					targetHumanoid:TakeDamage(skill.Damage)
 					StateManager.SetState(hitTarget, Constants.States.Stunned, 1.15)

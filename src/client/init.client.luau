@@ -27,6 +27,7 @@ local wasFreeAim = false
 local lastAimSyncClock = 0
 local noCooldowns = false
 local showDamageNumbers = true
+local showHitboxes = false
 local m1BufferUntil = 0
 local canDoubleJump = false
 local hasDoubleJumped = false
@@ -37,6 +38,7 @@ local sprintModeButton: TextButton? = nil
 local shiftLockButton: TextButton? = nil
 local noCooldownButton: TextButton? = nil
 local damageNumbersButton: TextButton? = nil
+local hitboxDebugButton: TextButton? = nil
 local crosshairFrame: Frame? = nil
 local skillSlots: { [number]: TextLabel } = {}
 local skillCooldownEnd: { [number]: number } = {}
@@ -107,6 +109,18 @@ local function applyDamageNumbersVisuals()
 		else "Números Dano: OFF"
 	damageNumbersButton.BackgroundColor3 = if showDamageNumbers
 		then Color3.fromRGB(190, 125, 25)
+		else Color3.fromRGB(24, 24, 30)
+end
+
+local function applyHitboxDebugVisuals()
+	if not hitboxDebugButton then
+		return
+	end
+	hitboxDebugButton.Text = if showHitboxes
+		then "Ver Hitboxes: ON"
+		else "Ver Hitboxes: OFF"
+	hitboxDebugButton.BackgroundColor3 = if showHitboxes
+		then Color3.fromRGB(175, 45, 75)
 		else Color3.fromRGB(24, 24, 30)
 end
 
@@ -227,10 +241,10 @@ local function createBasicHUD()
 		skillSlots[i] = slot
 	end
 
-	-- Painel lateral direito de opções rápidas (Modo de Corrida, ShiftLock, Sem Cooldown e Números de Dano)
+	-- Painel lateral direito de opções rápidas (Modo de Corrida, ShiftLock, Sem Cooldown, Números de Dano e Hitboxes)
 	local controlsPanel = Instance.new("Frame")
-	controlsPanel.Size = UDim2.fromOffset(180, 154)
-	controlsPanel.Position = UDim2.new(1, -196, 1, -172)
+	controlsPanel.Size = UDim2.fromOffset(180, 194)
+	controlsPanel.Position = UDim2.new(1, -196, 1, -212)
 	controlsPanel.BackgroundTransparency = 1
 	controlsPanel.Parent = screenGui
 
@@ -329,6 +343,26 @@ local function createBasicHUD()
 		showDamageNumbers = not showDamageNumbers
 		applyDamageNumbersVisuals()
 	end)
+
+	local hbBtn = Instance.new("TextButton")
+	hbBtn.Size = UDim2.fromOffset(180, 34)
+	hbBtn.BackgroundTransparency = 0.15
+	hbBtn.TextColor3 = Color3.fromRGB(245, 245, 245)
+	hbBtn.Font = Enum.Font.GothamBold
+	hbBtn.TextSize = 12
+	hbBtn.AutoButtonColor = true
+	hbBtn.Parent = controlsPanel
+	local hbCorner = Instance.new("UICorner")
+	hbCorner.CornerRadius = UDim.new(0, 8)
+	hbCorner.Parent = hbBtn
+	hitboxDebugButton = hbBtn
+	applyHitboxDebugVisuals()
+
+	hbBtn.MouseButton1Click:Connect(function()
+		showHitboxes = not showHitboxes
+		applyHitboxDebugVisuals()
+		combatActionRemote:FireServer("ToggleHitboxDebug", showHitboxes)
+	end)
 end
 
 local function shakeCamera(intensity: number)
@@ -423,6 +457,44 @@ local function spawnDamageNumber(target: Model, damage: number, color: Color3, i
 	):Play()
 
 	Debris:AddItem(anchor, 0.68)
+end
+
+local function spawnDebugHitbox(data: { [string]: any })
+	if not showHitboxes then
+		return
+	end
+	local cf = data.CFrame
+	local size = data.Size
+	if typeof(cf) ~= "CFrame" or typeof(size) ~= "Vector3" then
+		return
+	end
+
+	local duration = (data.Duration :: number?) or 0.15
+	local color = if typeof(data.Color) == "Color3" then data.Color :: Color3 else Color3.fromRGB(255, 60, 60)
+
+	local box = Instance.new("Part")
+	box.Shape = if data.Shape == "Ball" then Enum.PartType.Ball else Enum.PartType.Block
+	box.Size = size
+	box.CFrame = cf
+	box.Anchored = true
+	box.CanCollide = false
+	box.CanQuery = false
+	box.CanTouch = false
+	box.Material = Enum.Material.ForceField
+	box.Color = color
+	box.Transparency = 0.55
+	box.Parent = Workspace
+
+	if data.Shape ~= "Ball" then
+		local outline = Instance.new("SelectionBox")
+		outline.Adornee = box
+		outline.Color3 = color
+		outline.LineThickness = 0.04
+		outline.SurfaceTransparency = 1
+		outline.Parent = box
+	end
+
+	Debris:AddItem(box, duration)
 end
 
 local function kickFOV(boost: number, duration: number)
@@ -531,11 +603,15 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 			end
 		end
 	elseif eventType == "GuardBreak" and typeof(data.Target) == "Instance" and data.Target:IsA("Model") then
+		local gbDur = (data.Duration :: number?) or 1.5
+		R15Animator.PlayGuardBreak(data.Target, gbDur)
 		spawnHitEffect(data.Target, Color3.fromRGB(255, 65, 50), true)
 		if data.Attacker == localPlayer.Character and typeof(data.Damage) == "number" then
 			spawnDamageNumber(data.Target, data.Damage :: number, Color3.fromRGB(255, 75, 75), true)
 		end
 		shakeCamera(0.7)
+	elseif eventType == "DebugHitbox" then
+		spawnDebugHitbox(data)
 	end
 end)
 

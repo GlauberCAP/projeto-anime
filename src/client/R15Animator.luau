@@ -56,6 +56,7 @@ type TrackedRig = {
 	SkillId: string,
 	SkillWindup: number,
 	SkillStopped: boolean,
+	GuardBrokenEnd: number,
 	RunningSound: Sound?,
 	DefaultRunningVolume: number,
 	LoggedCount: boolean,
@@ -464,42 +465,17 @@ local function spawnIronFistDashVFX(character: Model, duration: number)
 	if old then
 		old:Destroy()
 	end
-	local oldFront = character:FindFirstChild("IronFistFrontAura")
-	if oldFront then
-		oldFront:Destroy()
-	end
 
+	-- Partículas de fogo ao redor do jogador durante o dash (a aura-hitbox frontal fica invisível por padrão)
 	local emitter = createFireEmitter(torso, 140, 8, 16)
 	emitter.Name = "IronFistDashAura"
 	emitter:Emit(18)
-
-	-- Aura frontal flamejante (~tamanho de outro jogador) indicando a área de colisão do golpe
-	local frontAura = Instance.new("Part")
-	frontAura.Name = "IronFistFrontAura"
-	frontAura.Shape = Enum.PartType.Ball
-	frontAura.Size = Vector3.new(5.2, 6.0, 5.2)
-	frontAura.Material = Enum.Material.Neon
-	frontAura.Color = Color3.fromRGB(255, 115, 25)
-	frontAura.Transparency = 0.72
-	frontAura.CanCollide = false
-	frontAura.Massless = true
-	frontAura.CFrame = root.CFrame * CFrame.new(0, 0.2, -3.0)
-	frontAura.Parent = character
-
-	local auraWeld = Instance.new("WeldConstraint")
-	auraWeld.Part0 = root
-	auraWeld.Part1 = frontAura
-	auraWeld.Parent = frontAura
-
-	local frontEmitter = createFireEmitter(frontAura, 130, 5, 11)
-	frontEmitter:Emit(15)
 
 	task.spawn(function()
 		local start = os.clock()
 		while (os.clock() - start) < duration do
 			local rig = rigs[character]
 			if not character.Parent
-				or not frontAura.Parent
 				or (rig and rig.ActionName == "SkillImpact")
 				or (character:GetAttribute("State") :: string?) ~= Constants.States.Attacking
 			then
@@ -528,16 +504,64 @@ local function spawnIronFistDashVFX(character: Model, duration: number)
 			emitter.Enabled = false
 			Debris:AddItem(emitter, 0.5)
 		end
-		if frontEmitter.Parent then
-			frontEmitter.Enabled = false
+	end)
+end
+
+local function spawnGuardBreakStarsVFX(target: Model, duration: number)
+	local head = (target:FindFirstChild("Head") or target:FindFirstChild("HumanoidRootPart")) :: BasePart?
+	if not head then
+		return
+	end
+
+	local starParts: { Part } = {}
+	local starCount = 4
+
+	for i = 1, starCount do
+		local starHolder = Instance.new("Part")
+		starHolder.Name = "GuardBreakStar"
+		starHolder.Size = Vector3.new(0.2, 0.2, 0.2)
+		starHolder.Anchored = true
+		starHolder.CanCollide = false
+		starHolder.Transparency = 1
+		starHolder.Parent = Workspace
+
+		local gui = Instance.new("BillboardGui")
+		gui.Size = UDim2.fromOffset(32, 32)
+		gui.AlwaysOnTop = true
+		gui.Adornee = starHolder
+		gui.Parent = starHolder
+
+		local label = Instance.new("TextLabel")
+		label.Size = UDim2.fromScale(1, 1)
+		label.BackgroundTransparency = 1
+		label.Text = "★"
+		label.TextColor3 = Color3.fromRGB(255, 225, 65)
+		label.TextStrokeColor3 = Color3.fromRGB(40, 20, 0)
+		label.TextStrokeTransparency = 0.1
+		label.Font = Enum.Font.GothamBlack
+		label.TextScaled = true
+		label.Parent = gui
+
+		table.insert(starParts, starHolder)
+	end
+
+	local startClock = os.clock()
+	local conn: RBXScriptConnection
+	conn = RunService.RenderStepped:Connect(function()
+		local elapsed = os.clock() - startClock
+		if elapsed >= duration or not target.Parent or not head.Parent then
+			conn:Disconnect()
+			for _, p in starParts do
+				p:Destroy()
+			end
+			return
 		end
-		if frontAura.Parent then
-			TweenService:Create(
-				frontAura,
-				TweenInfo.new(0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-				{ Size = Vector3.new(6.2, 7.0, 6.2), Transparency = 1 }
-			):Play()
-			Debris:AddItem(frontAura, 0.18)
+
+		local center = head.Position + Vector3.new(0, 1.15, 0)
+		local radius = 1.45
+		for idx, star in starParts do
+			local angle = elapsed * 5.2 + ((idx - 1) * (math.pi * 2 / starCount))
+			star.Position = center + Vector3.new(math.cos(angle) * radius, math.sin(elapsed * 8 + idx) * 0.1, math.sin(angle) * radius)
 		end
 	end)
 end
@@ -664,6 +688,7 @@ function R15Animator.BindCharacter(character: Model)
 		SkillId = "",
 		SkillWindup = 0.28,
 		SkillStopped = false,
+		GuardBrokenEnd = 0,
 		RunningSound = nil,
 		DefaultRunningVolume = 0.65,
 		LoggedCount = false,
@@ -822,6 +847,17 @@ function R15Animator.PlaySkillImpact(character: Model, target: Model?, skillId: 
 			spawnEnemyFlameTrailVFX(target)
 		end
 	end
+end
+
+function R15Animator.PlayGuardBreak(character: Model, duration: number)
+	R15Animator.BindCharacter(character)
+	local rig = rigs[character]
+	if rig then
+		rig.ActionName = nil
+		rig.ActionStartPose = nil
+		rig.GuardBrokenEnd = os.clock() + duration
+	end
+	spawnGuardBreakStarsVFX(character, duration)
 end
 
 function R15Animator.StopSkill(character: Model, skillId: string, recovery: number)
@@ -1022,6 +1058,9 @@ local function computeStateOffsets(rig: TrackedRig, now: number): { [string]: CF
 		local dashDir = (rig.Character:GetAttribute("DashDirection") :: string?) or "Forward"
 		return pack.Dash(rig.Joints, dashDir)
 	elseif state == Constants.States.Stunned or state == Constants.States.Ragdolled then
+		if now < rig.GuardBrokenEnd then
+			return pack.GuardBroken(rig.Joints, now)
+		end
 		return pack.Stunned(rig.Joints, now)
 	end
 

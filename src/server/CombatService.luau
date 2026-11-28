@@ -9,6 +9,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Constants = require(Shared:WaitForChild("Constants"))
 local StateManager = require(script.Parent:WaitForChild("StateManager"))
 local RigBuilder = require(script.Parent:WaitForChild("RigBuilder"))
+local HitboxDebugger = require(script.Parent:WaitForChild("HitboxDebugger"))
 
 local CombatService = {}
 
@@ -46,7 +47,7 @@ local function isBlockingAttack(attackerRoot: BasePart, targetCharacter: Model, 
 	return targetLook.Unit:Dot(toAttacker.Unit) > -0.15
 end
 
-local function queryHitbox(attacker: Model, size: Vector3, offset: Vector3): { Model }
+local function queryHitbox(attacker: Model, size: Vector3, offset: Vector3, vfxRemote: RemoteEvent, isFinisher: boolean): { Model }
 	local root = getRoot(attacker)
 	if not root then
 		return {}
@@ -57,6 +58,14 @@ local function queryHitbox(attacker: Model, size: Vector3, offset: Vector3): { M
 	overlapParams.FilterDescendantsInstances = { attacker }
 
 	local boxCFrame = root.CFrame * CFrame.new(offset)
+	HitboxDebugger.EmitBox(
+		vfxRemote,
+		boxCFrame,
+		size,
+		if isFinisher then Color3.fromRGB(255, 65, 45) else Color3.fromRGB(255, 225, 50),
+		0.18
+	)
+
 	local parts = Workspace:GetPartBoundsInBox(boxCFrame, size, overlapParams)
 
 	local hits: { Model } = {}
@@ -77,9 +86,8 @@ local function queryHitbox(attacker: Model, size: Vector3, offset: Vector3): { M
 	return hits
 end
 
-function CombatService.HandleM1(player: Player, vfxRemote: RemoteEvent)
-	local character = player.Character
-	if not character or not StateManager.CanAct(character) then
+function CombatService.ExecuteM1(character: Model, vfxRemote: RemoteEvent, isNpc: boolean?)
+	if not StateManager.CanAct(character) then
 		return
 	end
 
@@ -120,14 +128,16 @@ function CombatService.HandleM1(player: Player, vfxRemote: RemoteEvent)
 	local attackDuration = if isFinisher then Constants.Combat.M1Endlag else Constants.Combat.M1Cooldown
 	StateManager.SetState(character, Constants.States.Attacking, attackDuration)
 
-	-- Avanço curto para dar peso ao combo sem empurrar o inimigo para fora do 5º golpe
-	local flatLook = Vector3.new(root.CFrame.LookVector.X, 0, root.CFrame.LookVector.Z)
-	if flatLook.Magnitude > 0.05 then
-		local lunge = Instance.new("BodyVelocity")
-		lunge.MaxForce = Vector3.new(3.5e4, 0, 3.5e4)
-		lunge.Velocity = flatLook.Unit * (if isFinisher then 22 else 7)
-		lunge.Parent = root
-		Debris:AddItem(lunge, 0.1)
+	-- Jogador avança um pouco; dummy atacante permanece no posto para testes consistentes
+	if not isNpc then
+		local flatLook = Vector3.new(root.CFrame.LookVector.X, 0, root.CFrame.LookVector.Z)
+		if flatLook.Magnitude > 0.05 then
+			local lunge = Instance.new("BodyVelocity")
+			lunge.MaxForce = Vector3.new(3.5e4, 0, 3.5e4)
+			lunge.Velocity = flatLook.Unit * (if isFinisher then 22 else 7)
+			lunge.Parent = root
+			Debris:AddItem(lunge, 0.1)
+		end
 	end
 
 	vfxRemote:FireAllClients("M1Swing", {
@@ -146,7 +156,7 @@ function CombatService.HandleM1(player: Player, vfxRemote: RemoteEvent)
 			return
 		end
 
-		local hits = queryHitbox(character, Constants.Combat.M1HitboxSize, Constants.Combat.M1HitboxOffset)
+		local hits = queryHitbox(character, Constants.Combat.M1HitboxSize, Constants.Combat.M1HitboxOffset, vfxRemote, isFinisher)
 		for _, target in hits do
 			local targetHumanoid = target:FindFirstChildOfClass("Humanoid")
 			local targetRoot = getRoot(target)
@@ -154,18 +164,31 @@ function CombatService.HandleM1(player: Player, vfxRemote: RemoteEvent)
 				continue
 			end
 
+			local damage = if isFinisher then Constants.Combat.M1FinisherDamage else Constants.Combat.M1Damage
+			local knockDir = currentRoot.CFrame.LookVector
+
 			if isBlockingAttack(currentRoot, target, targetRoot) then
-				vfxRemote:FireAllClients("BlockedHit", { Target = target })
+				-- Apenas o 5º ataque do M1 quebra defesa (entre os M1)
+				if isFinisher then
+					targetHumanoid:TakeDamage(damage)
+					StateManager.SetState(target, Constants.States.Stunned, 1.5)
+					applyKnockback(targetRoot, knockDir, 22, 6)
+					vfxRemote:FireAllClients("GuardBreak", {
+						Attacker = character,
+						Target = target,
+						Damage = damage,
+						Duration = 1.5,
+					})
+				else
+					vfxRemote:FireAllClients("BlockedHit", { Target = target })
+				end
 				continue
 			end
 
-			local damage = if isFinisher then Constants.Combat.M1FinisherDamage else Constants.Combat.M1Damage
 			local stun = if isFinisher then Constants.Combat.M1FinisherStun else Constants.Combat.M1StunDuration
-
 			targetHumanoid:TakeDamage(damage)
 			StateManager.SetState(target, Constants.States.Stunned, stun)
 
-			local knockDir = currentRoot.CFrame.LookVector
 			if isFinisher then
 				applyKnockback(targetRoot, knockDir, 55, 18)
 			else
@@ -180,6 +203,14 @@ function CombatService.HandleM1(player: Player, vfxRemote: RemoteEvent)
 			})
 		end
 	end)
+end
+
+function CombatService.HandleM1(player: Player, vfxRemote: RemoteEvent)
+	local character = player.Character
+	if not character then
+		return
+	end
+	CombatService.ExecuteM1(character, vfxRemote, false)
 end
 
 function CombatService.SetBlocking(player: Player, isBlocking: boolean)
@@ -250,17 +281,26 @@ function CombatService.HandleDash(player: Player, moveDirection: Vector3, vfxRem
 	vfxRemote:FireAllClients("Dash", { Character = character, Direction = dashDir })
 end
 
-function CombatService.SpawnTrainingDummy(position: Vector3)
+function CombatService.SpawnTrainingDummy(position: Vector3, mode: string?, vfxRemote: RemoteEvent?)
+	local dummyMode = mode or "Idle"
 	local dummy = RigBuilder.CreateCharacterRig(nil, "Dummy", "Default")
-	dummy.Name = "TrainingDummy"
-	dummy:PivotTo(CFrame.new(position))
+	dummy.Name = if dummyMode == "Attacking"
+		then "AttackingDummy"
+		elseif dummyMode == "Blocking" then "BlockingDummy"
+		else "TrainingDummy"
+
+	local lookTarget = Vector3.new(position.X, position.Y, position.Z + 10)
+	dummy:PivotTo(CFrame.lookAt(position, lookTarget))
 	dummy.Parent = Workspace
 
 	local humanoid = dummy:FindFirstChildOfClass("Humanoid")
 	if humanoid then
-		humanoid.DisplayName = "Dummy de Treino"
-		humanoid.MaxHealth = 100
-		humanoid.Health = 100
+		humanoid.DisplayName = if dummyMode == "Attacking"
+			then "Dummy Atacante (M1)"
+			elseif dummyMode == "Blocking" then "Dummy Defendendo"
+			else "Dummy de Treino"
+		humanoid.MaxHealth = Constants.DefaultMaxHealth
+		humanoid.Health = Constants.DefaultMaxHealth
 
 		-- Regenera vida após parar de tomar dano para treino contínuo
 		local lastDamaged = 0
@@ -268,7 +308,7 @@ function CombatService.SpawnTrainingDummy(position: Vector3)
 			if newHealth <= 0 then
 				task.delay(2.5, function()
 					dummy:Destroy()
-					CombatService.SpawnTrainingDummy(position)
+					CombatService.SpawnTrainingDummy(position, dummyMode, vfxRemote)
 				end)
 				return
 			end
@@ -284,6 +324,34 @@ function CombatService.SpawnTrainingDummy(position: Vector3)
 	end
 
 	StateManager.InitCharacter(dummy, "Dummy")
+
+	if dummyMode == "Blocking" then
+		StateManager.SetState(dummy, Constants.States.Blocking)
+		-- Volta a bloquear automaticamente após acabar o stun de quebra de defesa
+		dummy:GetAttributeChangedSignal("State"):Connect(function()
+			if dummy.Parent and StateManager.GetState(dummy) == Constants.States.Idle then
+				task.defer(function()
+					if dummy.Parent and StateManager.GetState(dummy) == Constants.States.Idle then
+						StateManager.SetState(dummy, Constants.States.Blocking)
+					end
+				end)
+			end
+		end)
+	elseif dummyMode == "Attacking" and vfxRemote then
+		task.spawn(function()
+			task.wait(1.0)
+			while dummy.Parent do
+				local hum = dummy:FindFirstChildOfClass("Humanoid")
+				if not hum or hum.Health <= 0 then
+					break
+				end
+				if StateManager.CanAct(dummy) then
+					CombatService.ExecuteM1(dummy, vfxRemote, true)
+				end
+				task.wait(0.15)
+			end
+		end)
+	end
 end
 
 return CombatService

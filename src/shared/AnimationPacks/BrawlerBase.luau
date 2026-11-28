@@ -454,6 +454,27 @@ function BrawlerBase.Stunned(_j: any, now: number): PoseMap
 	}
 end
 
+function BrawlerBase.GuardBroken(_j: any, now: number): PoseMap
+	-- Defesa quebrada (1.5s): braços caídos para baixo e cabeça tombada olhando para cima tonto
+	local sway = math.sin(now * 4.5)
+	local tilt = math.cos(now * 4.5)
+	return {
+		Root = CFrame.new(0, -0.14, 0.04) * BrawlerBase.AnglesDeg(4, sway * 4, tilt * 2),
+		Waist = BrawlerBase.AnglesDeg(10, sway * 5, tilt * 3),
+		Neck = BrawlerBase.AnglesDeg(46, sway * 7, 0),
+		RightShoulder = BrawlerBase.AnglesDeg(-4 + sway * 3, 0, 8),
+		RightElbow = BrawlerBase.ElbowBend(10),
+		RightWrist = CFrame.identity,
+		LeftShoulder = BrawlerBase.AnglesDeg(-4 - sway * 3, 0, -8),
+		LeftElbow = BrawlerBase.ElbowBend(10),
+		LeftWrist = CFrame.identity,
+		RightHip = BrawlerBase.AnglesDeg(12, 0, 5),
+		RightKnee = BrawlerBase.KneeBend(22),
+		LeftHip = BrawlerBase.AnglesDeg(-8, 0, -5),
+		LeftKnee = BrawlerBase.KneeBend(20),
+	}
+end
+
 function BrawlerBase.GetM1Keyframes(_j: any, step: number): (PoseMap, PoseMap, PoseMap, PoseMap)
 	local neutralGuard: PoseMap = {
 		Root = CFrame.new(0, -0.14, 0) * BrawlerBase.AnglesDeg(-4, 18, 0),

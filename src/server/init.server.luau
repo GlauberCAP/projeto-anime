@@ -12,6 +12,7 @@ local StateManager = require(script:WaitForChild("StateManager"))
 local CombatService = require(script:WaitForChild("CombatService"))
 local SkillService = require(script:WaitForChild("SkillService"))
 local RigBuilder = require(script:WaitForChild("RigBuilder"))
+local HitboxDebugger = require(script:WaitForChild("HitboxDebugger"))
 
 -- Garante que todos os jogadores usem nosso Rig R15 padronizado (pronto para seleção de personagens e skins)
 Players.CharacterAutoLoads = false
@@ -81,6 +82,8 @@ combatActionRemote.OnServerEvent:Connect(function(player: Player, action: string
 		combatVfxRemote:FireAllClients("DoubleJump", { Character = player.Character, Direction = flipDir })
 	elseif action == "ToggleNoCooldown" then
 		SkillService.SetNoCooldowns(player, payload == true)
+	elseif action == "ToggleHitboxDebug" then
+		HitboxDebugger.SetEnabled(player, payload == true)
 	elseif action == "SkillAim" and typeof(payload) == "Vector3" then
 		SkillService.UpdateAirAim(player, payload)
 	end
@@ -99,12 +102,17 @@ local function onPlayerAdded(player: Player)
 end
 
 Players.PlayerAdded:Connect(onPlayerAdded)
-Players.PlayerRemoving:Connect(SkillService.ClearPlayer)
+Players.PlayerRemoving:Connect(function(player: Player)
+	SkillService.ClearPlayer(player)
+	HitboxDebugger.ClearPlayer(player)
+end)
 for _, player in Players:GetPlayers() do
 	onPlayerAdded(player)
 end
 
--- Spawna um boneco de treino próximo ao SpawnLocation
-CombatService.SpawnTrainingDummy(Vector3.new(0, 3, -18))
+-- Spawna os 3 dummies do mapa de testes: normal, atacante (M1 contínuo) e defensor (Block)
+CombatService.SpawnTrainingDummy(Vector3.new(0, 3, -18), "Idle", combatVfxRemote)
+CombatService.SpawnTrainingDummy(Vector3.new(18, 3, -18), "Attacking", combatVfxRemote)
+CombatService.SpawnTrainingDummy(Vector3.new(-18, 3, -18), "Blocking", combatVfxRemote)
 
 print("[Projeto Anime] Servidor inicializado (Rig R15 articulado). Personagem padrão: Natsu Dragneel")
