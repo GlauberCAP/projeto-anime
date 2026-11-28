@@ -58,7 +58,7 @@ local function queryHitbox(attacker: Model, size: Vector3, offset: Vector3, vfxR
 		if model and not seen[model] then
 			local humanoid = model:FindFirstChildOfClass("Humanoid")
 			local targetRoot = getRoot(model)
-			if humanoid and humanoid.Health > 0 and targetRoot then
+			if humanoid and humanoid.Health > 0 and targetRoot and not model:GetAttribute("GrabLocked") then
 				seen[model] = true
 				table.insert(hits, model)
 			end
@@ -69,7 +69,7 @@ local function queryHitbox(attacker: Model, size: Vector3, offset: Vector3, vfxR
 end
 
 function CombatService.ExecuteM1(character: Model, vfxRemote: RemoteEvent, isNpc: boolean?)
-	if not StateManager.CanAct(character) then
+	if not StateManager.CanAct(character) or character:GetAttribute("GrabLocked") then
 		return
 	end
 

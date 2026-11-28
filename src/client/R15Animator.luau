@@ -9,6 +9,7 @@ local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Constants = require(Shared:WaitForChild("Constants"))
+local GrabPaths = require(Shared:WaitForChild("GrabPaths"))
 local AnimationPacks = require(Shared:WaitForChild("AnimationPacks"))
 local CharactersFolder = Shared:WaitForChild("Characters")
 local NatsuConfig = require(CharactersFolder:WaitForChild("Natsu"))
@@ -57,6 +58,8 @@ type TrackedRig = {
 	SkillWindup: number,
 	SkillStopped: boolean,
 	GuardBrokenEnd: number,
+	GrabOriginCF: CFrame?,
+	VictimStartCF: CFrame?,
 	RunningSound: Sound?,
 	DefaultRunningVolume: number,
 	LoggedCount: boolean,
@@ -410,14 +413,14 @@ local function createFireEmitter(parent: Instance, rate: number, speedMin: numbe
 	return emitter
 end
 
-local function spawnIronFistHandVFX(character: Model, maxDuration: number)
-	local hand = (character:FindFirstChild("RightHand") or character:FindFirstChild("RightLowerArm")) :: BasePart?
-	if not hand then
+local function attachHandFire(character: Model, limbName: string, duration: number)
+	local limb = character:FindFirstChild(limbName) :: BasePart?
+	if not limb then
 		return
 	end
 
 	local glow = Instance.new("Part")
-	glow.Name = "IronFistHandFlame"
+	glow.Name = "SkillHandFlame_" .. limbName
 	glow.Shape = Enum.PartType.Ball
 	glow.Size = Vector3.new(1.1, 1.1, 1.1)
 	glow.Material = Enum.Material.Neon
@@ -425,11 +428,11 @@ local function spawnIronFistHandVFX(character: Model, maxDuration: number)
 	glow.Transparency = 0.25
 	glow.CanCollide = false
 	glow.Massless = true
-	glow.CFrame = hand.CFrame
+	glow.CFrame = limb.CFrame
 	glow.Parent = character
 
 	local weld = Instance.new("WeldConstraint")
-	weld.Part0 = hand
+	weld.Part0 = limb
 	weld.Part1 = glow
 	weld.Parent = glow
 
@@ -441,7 +444,7 @@ local function spawnIronFistHandVFX(character: Model, maxDuration: number)
 
 	local emitter = createFireEmitter(glow, 85, 3, 7)
 
-	task.delay(maxDuration, function()
+	task.delay(duration, function()
 		emitter.Enabled = false
 		if glow.Parent then
 			TweenService:Create(
@@ -452,6 +455,11 @@ local function spawnIronFistHandVFX(character: Model, maxDuration: number)
 			Debris:AddItem(glow, 0.25)
 		end
 	end)
+end
+
+local function spawnIronFistHandVFX(character: Model, maxDuration: number)
+	local handName = if character:FindFirstChild("RightHand") then "RightHand" else "RightLowerArm"
+	attachHandFire(character, handName, maxDuration)
 end
 
 local function spawnIronFistDashVFX(character: Model, duration: number)
@@ -689,6 +697,8 @@ function R15Animator.BindCharacter(character: Model)
 		SkillWindup = 0.28,
 		SkillStopped = false,
 		GuardBrokenEnd = 0,
+		GrabOriginCF = nil,
+		VictimStartCF = nil,
 		RunningSound = nil,
 		DefaultRunningVolume = 0.65,
 		LoggedCount = false,
@@ -874,6 +884,407 @@ function R15Animator.StopSkill(character: Model, skillId: string, recovery: numb
 	rig.ActionEnd = now + rec
 end
 
+local function spawnExplodingFlameBladeVFX(
+	attacker: Model,
+	target: Model,
+	originCF: CFrame,
+	victimStartCF: CFrame,
+	explosionTime: number,
+	_totalDuration: number
+)
+	local grabImpact = Instance.new("Part")
+	grabImpact.Shape = Enum.PartType.Cylinder
+	grabImpact.Size = Vector3.new(0.16, 2.0, 2.0)
+	grabImpact.Material = Enum.Material.Neon
+	grabImpact.Color = Color3.fromRGB(255, 165, 50)
+	grabImpact.Transparency = 0.25
+	grabImpact.Anchored = true
+	grabImpact.CanCollide = false
+	grabImpact.CFrame = originCF * CFrame.new(0, 0.2, -2.5) * CFrame.Angles(0, math.rad(90), 0)
+	grabImpact.Parent = Workspace
+	TweenService:Create(
+		grabImpact,
+		TweenInfo.new(0.24, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+		{ Size = Vector3.new(0.08, 6.2, 6.2), Transparency = 1 }
+	):Play()
+	Debris:AddItem(grabImpact, 0.26)
+
+	-- Incendeia as DUAS mãos antes de arremessar o inimigo para o alto
+	task.delay(0.86, function()
+		if not attacker.Parent then
+			return
+		end
+		local rightHand = if attacker:FindFirstChild("RightHand") then "RightHand" else "RightLowerArm"
+		local leftHand = if attacker:FindFirstChild("LeftHand") then "LeftHand" else "LeftLowerArm"
+		local burnDur = math.max(0.4, (explosionTime - 0.86) + 0.14)
+		attachHandFire(attacker, rightHand, burnDur)
+		attachHandFire(attacker, leftHand, burnDur)
+	end)
+
+	-- Explosão de impulso ao arremessar o inimigo para o alto
+	task.delay(1.14, function()
+		if not attacker.Parent then
+			return
+		end
+		local launchRing = Instance.new("Part")
+		launchRing.Shape = Enum.PartType.Cylinder
+		launchRing.Size = Vector3.new(0.2, 3.0, 3.0)
+		launchRing.Material = Enum.Material.Neon
+		launchRing.Color = Color3.fromRGB(255, 130, 30)
+		launchRing.Transparency = 0.25
+		launchRing.Anchored = true
+		launchRing.CanCollide = false
+		launchRing.CFrame = originCF * CFrame.new(0, 5.2, -0.3) * CFrame.Angles(0, 0, math.rad(90))
+		launchRing.Parent = Workspace
+		TweenService:Create(
+			launchRing,
+			TweenInfo.new(0.32, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+			{ Size = Vector3.new(0.1, 10.5, 10.5), Transparency = 1 }
+		):Play()
+		Debris:AddItem(launchRing, 0.34)
+	end)
+
+	-- Tornado de fogo (do jogador até o inimigo no ar) + duas cordas de chama em hélice dupla de DNA
+	task.delay(1.48, function()
+		if not attacker.Parent then
+			return
+		end
+
+		local vfxFolder = Instance.new("Folder")
+		vfxFolder.Name = "ExplodingFlameBladeVFX"
+		vfxFolder.Parent = Workspace
+
+		local ringCount = 9
+		local tornadoRings: { Part } = {}
+		for i = 1, ringCount do
+			local frac = (i - 1) / (ringCount - 1)
+			local diam = 3.6 + frac * 7.6
+			local ring = Instance.new("Part")
+			ring.Shape = Enum.PartType.Cylinder
+			ring.Size = Vector3.new(0.22, diam, diam)
+			ring.Material = Enum.Material.Neon
+			ring.Color = if i % 2 == 0 then Color3.fromRGB(255, 125, 25) else Color3.fromRGB(255, 185, 55)
+			ring.Transparency = 0.56
+			ring.Anchored = true
+			ring.CanCollide = false
+			ring.CanQuery = false
+			ring.Parent = vfxFolder
+			table.insert(tornadoRings, ring)
+		end
+
+		local dnaSegCount = 20
+		local strandColors = {
+			Color3.fromRGB(255, 225, 85),
+			Color3.fromRGB(255, 70, 18),
+		}
+		local strands: { { Part } } = { {}, {} }
+		local strandTips: { Part } = {}
+
+		for sIdx = 1, 2 do
+			for _ = 1, dnaSegCount do
+				local seg = Instance.new("Part")
+				seg.Shape = Enum.PartType.Block
+				seg.Size = Vector3.new(0.45, 0.45, 1)
+				seg.Material = Enum.Material.Neon
+				seg.Color = strandColors[sIdx]
+				seg.Transparency = 1
+				seg.Anchored = true
+				seg.CanCollide = false
+				seg.CanQuery = false
+				seg.Parent = vfxFolder
+				table.insert(strands[sIdx], seg)
+			end
+
+			local tip = Instance.new("Part")
+			tip.Shape = Enum.PartType.Ball
+			tip.Size = Vector3.new(1.5, 1.5, 1.5)
+			tip.Material = Enum.Material.Neon
+			tip.Color = strandColors[sIdx]
+			tip.Transparency = 1
+			tip.Anchored = true
+			tip.CanCollide = false
+			tip.CanQuery = false
+			tip.Parent = vfxFolder
+
+			local tipLight = Instance.new("PointLight")
+			tipLight.Color = strandColors[sIdx]
+			tipLight.Range = 14
+			tipLight.Brightness = 3
+			tipLight.Parent = tip
+
+			local tipEmitter = createFireEmitter(tip, 70, 3, 7)
+			tipEmitter.Enabled = false
+			table.insert(strandTips, tip)
+		end
+
+		local lastEmberSpawn = 0
+		local dnaStartElapsed = 1.70
+		local startClock = os.clock() - 1.48
+		local cleaned = false
+
+		local function getTargetTorsoPos(elapsed: number): Vector3
+			local torso = (target:FindFirstChild("UpperTorso") or target:FindFirstChild("HumanoidRootPart")) :: BasePart?
+			if target.Parent and torso then
+				return torso.Position
+			end
+			return GrabPaths.GetExplodingFlameBladeVictimCFrame(originCF, elapsed, victimStartCF).Position
+		end
+
+		local conn: RBXScriptConnection
+		conn = RunService.RenderStepped:Connect(function()
+			local elapsed = os.clock() - startClock
+			if elapsed >= explosionTime or not attacker.Parent then
+				if cleaned then
+					return
+				end
+				cleaned = true
+				conn:Disconnect()
+
+				local blastPos = getTargetTorsoPos(explosionTime)
+
+				-- Explosão dupla das cordas de fogo ao tocar no inimigo
+				local core = Instance.new("Part")
+				core.Shape = Enum.PartType.Ball
+				core.Size = Vector3.new(3.5, 3.5, 3.5)
+				core.Material = Enum.Material.Neon
+				core.Color = Color3.fromRGB(255, 245, 190)
+				core.Transparency = 0.05
+				core.Anchored = true
+				core.CanCollide = false
+				core.CFrame = CFrame.new(blastPos)
+				core.Parent = Workspace
+				TweenService:Create(
+					core,
+					TweenInfo.new(0.36, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+					{ Size = Vector3.new(19, 19, 19), Transparency = 1 }
+				):Play()
+				Debris:AddItem(core, 0.38)
+
+				local outerBlast = Instance.new("Part")
+				outerBlast.Shape = Enum.PartType.Ball
+				outerBlast.Size = Vector3.new(5.5, 5.5, 5.5)
+				outerBlast.Material = Enum.Material.Neon
+				outerBlast.Color = Color3.fromRGB(255, 85, 15)
+				outerBlast.Transparency = 0.2
+				outerBlast.Anchored = true
+				outerBlast.CanCollide = false
+				outerBlast.CFrame = CFrame.new(blastPos)
+				outerBlast.Parent = Workspace
+				TweenService:Create(
+					outerBlast,
+					TweenInfo.new(0.48, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+					{ Size = Vector3.new(27, 27, 27), Color = Color3.fromRGB(190, 30, 8), Transparency = 1 }
+				):Play()
+				Debris:AddItem(outerBlast, 0.5)
+
+				for r = 1, 2 do
+					local shockRing = Instance.new("Part")
+					shockRing.Shape = Enum.PartType.Cylinder
+					shockRing.Size = Vector3.new(0.35, 5, 5)
+					shockRing.Material = Enum.Material.Neon
+					shockRing.Color = Color3.fromRGB(255, 175, 55)
+					shockRing.Transparency = 0.15
+					shockRing.Anchored = true
+					shockRing.CanCollide = false
+					shockRing.CFrame = CFrame.new(blastPos)
+						* (if r == 1 then CFrame.Angles(0, 0, math.rad(90)) else CFrame.Angles(math.rad(65), math.rad(30), 0))
+					shockRing.Parent = Workspace
+					TweenService:Create(
+						shockRing,
+						TweenInfo.new(0.44, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+						{ Size = Vector3.new(0.15, 29, 29), Transparency = 1 }
+					):Play()
+					Debris:AddItem(shockRing, 0.46)
+				end
+
+				if target.Parent then
+					spawnEnemyFlameTrailVFX(target)
+				end
+
+				-- Dissipa as cordas de DNA
+				for sIdx = 1, 2 do
+					for _, seg in strands[sIdx] do
+						TweenService:Create(
+							seg,
+							TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+							{ Size = Vector3.new(0.08, 0.08, seg.Size.Z), Transparency = 1 }
+						):Play()
+					end
+					local tip = strandTips[sIdx]
+					local emitter = tip:FindFirstChildOfClass("ParticleEmitter")
+					if emitter then
+						emitter.Enabled = false
+					end
+					TweenService:Create(
+						tip,
+						TweenInfo.new(0.22, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+						{ Size = Vector3.new(5, 5, 5), Transparency = 1 }
+					):Play()
+				end
+
+				-- Dissipa os anéis do tornado expandindo e sumindo
+				for _, ring in tornadoRings do
+					TweenService:Create(
+						ring,
+						TweenInfo.new(0.38, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+						{ Size = ring.Size * Vector3.new(0.6, 2.2, 2.2), Transparency = 1 }
+					):Play()
+				end
+
+				Debris:AddItem(vfxFolder, 0.45)
+				return
+			end
+
+			local targetPos = getTargetTorsoPos(elapsed)
+			local tornadoBase = originCF.Position - Vector3.new(0, 1.5, 0)
+			local tornadoAxis = targetPos - tornadoBase
+			local tornadoDir = if tornadoAxis.Magnitude > 0.05 then tornadoAxis.Unit else Vector3.new(0, 1, 0)
+			local safeUp = if math.abs(tornadoDir.Y) > 0.96 then Vector3.new(0, 0, -1) else Vector3.new(0, 1, 0)
+			local tornadoRight = tornadoDir:Cross(safeUp).Unit
+			local tornadoUp = tornadoRight:Cross(tornadoDir).Unit
+
+			local spinClock = elapsed - 1.48
+			local ringScale = math.clamp(spinClock / 0.25, 0.15, 1)
+
+			-- Atualiza anéis giratórios do tornado de fogo ao longo do eixo inclinado
+			for i, ring in tornadoRings do
+				local frac = (i - 1) / (ringCount - 1)
+				local slide = (frac + (spinClock * 1.45)) % 1
+				local center = tornadoBase:Lerp(targetPos, slide)
+				local diam = (3.4 + slide * 7.8) * ringScale
+				local wobble = math.sin(spinClock * 14 + i) * 0.45
+				local offset = (tornadoRight * math.cos(spinClock * 12 + i) + tornadoUp * math.sin(spinClock * 12 + i)) * wobble
+				ring.Size = Vector3.new(0.22, diam, diam)
+				ring.Transparency = 0.48 + (slide * 0.22)
+				ring.CFrame = CFrame.lookAt(center + offset, center + offset + tornadoDir, safeUp)
+					* CFrame.Angles(0, math.rad(90), spinClock * 8 + i)
+			end
+
+			-- Partículas/espirais de fogo subindo pelo cone do tornado
+			if (elapsed - lastEmberSpawn) >= 0.032 then
+				lastEmberSpawn = elapsed
+				for side = 0, 1 do
+					local sFrac = math.random() * 0.85
+					local angle = spinClock * 16 + sFrac * 8 + side * math.pi
+					local rad = (1.5 + sFrac * 3.6) * ringScale
+					local startP = tornadoBase:Lerp(targetPos, sFrac)
+						+ (tornadoRight * math.cos(angle) + tornadoUp * math.sin(angle)) * rad
+					local endSFrac = math.min(1, sFrac + 0.28)
+					local endAngle = angle + 2.4
+					local endRad = (1.5 + endSFrac * 3.6) * ringScale
+					local endP = tornadoBase:Lerp(targetPos, endSFrac)
+						+ (tornadoRight * math.cos(endAngle) + tornadoUp * math.sin(endAngle)) * endRad
+
+					local ember = Instance.new("Part")
+					ember.Shape = Enum.PartType.Ball
+					ember.Size = Vector3.new(1.3, 1.3, 1.3)
+					ember.Material = Enum.Material.Neon
+					ember.Color = if side == 0 then Color3.fromRGB(255, 195, 65) else Color3.fromRGB(255, 90, 20)
+					ember.Transparency = 0.25
+					ember.Anchored = true
+					ember.CanCollide = false
+					ember.CanQuery = false
+					ember.CFrame = CFrame.new(startP)
+					ember.Parent = Workspace
+					TweenService:Create(
+						ember,
+						TweenInfo.new(0.24, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+						{ CFrame = CFrame.new(endP), Size = Vector3.new(2.2, 2.2, 2.2), Transparency = 1 }
+					):Play()
+					Debris:AddItem(ember, 0.26)
+				end
+			end
+
+			-- Cordas de chama entrelaçadas em formato de DNA saindo das mãos até o corpo do inimigo no ar
+			if elapsed >= dnaStartElapsed then
+				local dnaProgress = math.clamp((elapsed - dnaStartElapsed) / math.max(0.1, explosionTime - dnaStartElapsed), 0.03, 1)
+				local handsOrigin = originCF * Vector3.new(0, 1.65, -1.7)
+				local dnaVec = targetPos - handsOrigin
+				local dnaDir = if dnaVec.Magnitude > 0.05 then dnaVec.Unit else Vector3.new(0, 1, 0)
+				local dnaSafeUp = if math.abs(dnaDir.Y) > 0.96 then Vector3.new(0, 0, -1) else Vector3.new(0, 1, 0)
+				local dnaRight = dnaDir:Cross(dnaSafeUp).Unit
+				local dnaUp = dnaRight:Cross(dnaDir).Unit
+
+				for sIdx = 1, 2 do
+					local phaseOffset = (sIdx - 1) * math.pi
+					local prevPt: Vector3? = nil
+					for k = 0, dnaSegCount do
+						local u = (k / dnaSegCount) * dnaProgress
+						local twist = u * (3.25 * math.pi * 2) - elapsed * 13 + phaseOffset
+						local helixRad = (math.sin(u * math.pi) * 2.25 + (1 - u) * 0.45) * (1 - (u * u * 0.65))
+						local pt = handsOrigin:Lerp(targetPos, u)
+							+ (dnaRight * math.cos(twist) + dnaUp * math.sin(twist)) * helixRad
+
+						if prevPt then
+							local seg = strands[sIdx][k]
+							local delta = pt - prevPt
+							local dist = delta.Magnitude
+							if dist > 0.005 then
+								seg.Size = Vector3.new(0.46, 0.46, dist + 0.14)
+								seg.CFrame = CFrame.lookAt((prevPt + pt) * 0.5, pt)
+								seg.Transparency = 0.08
+							end
+						end
+						prevPt = pt
+					end
+
+					if prevPt then
+						local tip = strandTips[sIdx]
+						tip.CFrame = CFrame.new(prevPt)
+						tip.Transparency = 0.05
+						local emitter = tip:FindFirstChildOfClass("ParticleEmitter")
+						if emitter then
+							emitter.Enabled = true
+						end
+					end
+				end
+			end
+		end)
+	end)
+end
+
+function R15Animator.PlayGrabCutscene(
+	attacker: Model,
+	target: Model,
+	skillId: string,
+	originCF: CFrame,
+	victimStartCF: CFrame,
+	explosionTime: number,
+	duration: number
+)
+	R15Animator.BindCharacter(attacker)
+	R15Animator.BindCharacter(target)
+
+	local now = os.clock()
+	local attRig = rigs[attacker]
+	if attRig then
+		attRig.SkillStopped = false
+		attRig.ActionStartPose = table.clone(attRig.LastPose)
+		attRig.ActionName = "GrabAttacker"
+		attRig.SkillId = skillId
+		attRig.GrabOriginCF = originCF
+		attRig.ActionDuration = duration
+		attRig.ActionEnd = now + duration
+	end
+
+	local tgtRig = rigs[target]
+	if tgtRig then
+		tgtRig.SkillStopped = false
+		tgtRig.GuardBrokenEnd = 0
+		tgtRig.ActionStartPose = table.clone(tgtRig.LastPose)
+		tgtRig.ActionName = "GrabVictim"
+		tgtRig.SkillId = skillId
+		tgtRig.GrabOriginCF = originCF
+		tgtRig.VictimStartCF = victimStartCF
+		tgtRig.ActionDuration = explosionTime
+		tgtRig.ActionEnd = now + explosionTime
+	end
+
+	if skillId == "ExplodingFlameBlade" then
+		spawnExplodingFlameBladeVFX(attacker, target, originCF, victimStartCF, explosionTime, duration)
+	end
+end
+
 local function applyPose(rig: TrackedRig, offsets: { [string]: CFrame }, alpha: number)
 	for jointName, joint in rig.Joints do
 		if not joint.Parent then
@@ -920,6 +1331,16 @@ local function computeActionOffsets(rig: TrackedRig, now: number): { [string]: C
 	local pack = getPackForCharacter(rig.Character)
 	local elapsed = rig.ActionDuration - (rig.ActionEnd - animClock)
 	local p = math.clamp(elapsed / rig.ActionDuration, 0, 1)
+
+	if rig.ActionName == "GrabAttacker" then
+		if rig.SkillId == "ExplodingFlameBlade" then
+			return pack.GetExplodingFlameBladeAttackerPose(rig.Joints, elapsed)
+		end
+	elseif rig.ActionName == "GrabVictim" then
+		if rig.SkillId == "ExplodingFlameBlade" then
+			return pack.GetExplodingFlameBladeVictimPose(rig.Joints, elapsed)
+		end
+	end
 
 	if rig.ActionName == "SkillImpact" then
 		local impactPose = pack.GetSkillImpactPose(rig.Joints, rig.SkillId)
@@ -1146,6 +1567,22 @@ function R15Animator.Start()
 				applyPose(rig, actionOffsets, 1)
 			else
 				applyPose(rig, computeStateOffsets(rig, now), stateAlpha)
+			end
+		end
+	end)
+
+	-- PreRender atualiza a CFrame da vítima do grab a 60/120fps sem engasgo de rede
+	RunService.RenderStepped:Connect(function()
+		local now = os.clock()
+		for character, rig in rigs do
+			if character.Parent
+				and rig.Humanoid.Health > 0
+				and rig.ActionName == "GrabVictim"
+				and rig.GrabOriginCF
+				and now < rig.ActionEnd
+			then
+				local elapsed = math.max(0, rig.ActionDuration - (rig.ActionEnd - now))
+				rig.RootPart.CFrame = GrabPaths.GetExplodingFlameBladeVictimCFrame(rig.GrabOriginCF, elapsed, rig.VictimStartCF)
 			end
 		end
 	end)

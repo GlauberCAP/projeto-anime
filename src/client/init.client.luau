@@ -623,6 +623,38 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 				shakeCamera(0.6)
 			end
 		end
+	elseif eventType == "GrabCutscene"
+		and typeof(data.Attacker) == "Instance" and data.Attacker:IsA("Model")
+		and typeof(data.Target) == "Instance" and data.Target:IsA("Model")
+		and typeof(data.OriginCF) == "CFrame"
+		and typeof(data.VictimStartCF) == "CFrame"
+	then
+		local skillId = (data.SkillId :: string?) or "ExplodingFlameBlade"
+		local explosionTime = (data.ExplosionTime :: number?) or 2.65
+		local dur = (data.Duration :: number?) or 3.05
+		R15Animator.PlayGrabCutscene(
+			data.Attacker,
+			data.Target,
+			skillId,
+			data.OriginCF :: CFrame,
+			data.VictimStartCF :: CFrame,
+			explosionTime,
+			dur
+		)
+		if data.Attacker == localPlayer.Character or data.Target == localPlayer.Character then
+			shakeCamera(0.45)
+			task.delay(1.14, function()
+				shakeCamera(0.55)
+				kickFOV(5, 0.25)
+			end)
+			task.delay(1.50, function()
+				kickFOV(7, 0.45)
+			end)
+			task.delay(explosionTime, function()
+				shakeCamera(1.45)
+				kickFOV(10, 0.35)
+			end)
+		end
 	elseif eventType == "GuardBreak" and typeof(data.Target) == "Instance" and data.Target:IsA("Model") then
 		local gbDur = (data.Duration :: number?) or 1.5
 		R15Animator.PlayGuardBreak(data.Target, gbDur)

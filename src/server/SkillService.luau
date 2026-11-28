@@ -2,10 +2,12 @@
 
 local Debris = game:GetService("Debris")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Constants = require(Shared:WaitForChild("Constants"))
+local GrabPaths = require(Shared:WaitForChild("GrabPaths"))
 local CharactersFolder = Shared:WaitForChild("Characters")
 local StateManager = require(script.Parent:WaitForChild("StateManager"))
 local CombatUtils = require(script.Parent:WaitForChild("CombatUtils"))
@@ -180,7 +182,7 @@ local function queryConeTargets(
 
 		local humanoid = model:FindFirstChildOfClass("Humanoid")
 		local targetRoot = model:FindFirstChild("HumanoidRootPart") :: BasePart?
-		if not humanoid or humanoid.Health <= 0 or not targetRoot then
+		if not humanoid or humanoid.Health <= 0 or not targetRoot or model:GetAttribute("GrabLocked") then
 			continue
 		end
 
@@ -454,7 +456,7 @@ local function findValidEnemyFromParts(parts: { BasePart }): Model?
 		if model then
 			local humanoid = model:FindFirstChildOfClass("Humanoid")
 			local targetRoot = model:FindFirstChild("HumanoidRootPart") :: BasePart?
-			if humanoid and humanoid.Health > 0 and targetRoot then
+			if humanoid and humanoid.Health > 0 and targetRoot and not model:GetAttribute("GrabLocked") then
 				return model
 			end
 		end
@@ -714,6 +716,327 @@ local function executeIronFist(
 	end)
 end
 
+local function executeExplodingFlameBlade(
+	player: Player,
+	character: Model,
+	skill: any,
+	slotIndex: number,
+	initialAimDir: Vector3?,
+	vfxRemote: RemoteEvent
+)
+	local root = character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if not root then
+		return
+	end
+
+	castTokenCounter += 1
+	local myToken = castTokenCounter
+	local windupTime = 0.16
+	local recoveryTime = 0.20
+
+	local cast: ActiveCast = {
+		SkillId = "ExplodingFlameBlade",
+		SlotIndex = slotIndex,
+		Cooldown = skill.Cooldown,
+		Token = myToken,
+		Released = false,
+		IsAirborne = false,
+		AimDirection = nil,
+		AirHold = nil,
+		StateConn = nil,
+	}
+	activeCasts[player] = cast
+
+	StateManager.SetState(character, Constants.States.Attacking, windupTime + recoveryTime + 0.1)
+	setupAirSkillControl(character, cast, initialAimDir)
+
+	local humanoid = character:FindFirstChildOfClass("Humanoid")
+	if humanoid then
+		humanoid.WalkSpeed = 0
+		humanoid.JumpPower = 0
+	end
+
+	startCooldown(player, skill.Id, slotIndex, skill.Cooldown, vfxRemote)
+
+	vfxRemote:FireAllClients("SkillCast", {
+		Character = character,
+		SkillId = "ExplodingFlameBlade",
+		Duration = windupTime + recoveryTime,
+		Windup = windupTime,
+	})
+
+	task.spawn(function()
+		if cast.AirHold then
+			cast.AirHold:Destroy()
+			cast.AirHold = nil
+		end
+
+		local grabDir = getSkillAimDirection(character, cast)
+		local lungeBV = Instance.new("BodyVelocity")
+		lungeBV.Name = "GrabLungeBV"
+		lungeBV.MaxForce = Vector3.new(1e5, if cast.IsAirborne then 1e5 else 0, 1e5)
+		lungeBV.Velocity = grabDir * 28
+		lungeBV.Parent = root
+
+		local hitboxOffset = CFrame.new(0, 0, -3.5)
+		local hitboxSize = Vector3.new(6.8, 6.8, 7.6)
+		local hitboxPart = Instance.new("Part")
+		hitboxPart.Name = "ExplodingFlameBladeHitbox"
+		hitboxPart.Shape = Enum.PartType.Block
+		hitboxPart.Size = hitboxSize
+		hitboxPart.Transparency = 1
+		hitboxPart.CanCollide = false
+		hitboxPart.CanQuery = false
+		hitboxPart.CanTouch = false
+		hitboxPart.Massless = true
+		hitboxPart.CFrame = root.CFrame * hitboxOffset
+		hitboxPart.Parent = character
+
+		local hbWeld = Instance.new("WeldConstraint")
+		hbWeld.Part0 = root
+		hbWeld.Part1 = hitboxPart
+		hbWeld.Parent = hitboxPart
+
+		HitboxDebugger.EmitAttached(vfxRemote, root, hitboxOffset, hitboxSize, "Block", Color3.fromRGB(255, 85, 25), windupTime, "ExplodingFlameBlade")
+
+		local hitTarget: Model? = nil
+		local startWait = os.clock()
+		while (os.clock() - startWait) < windupTime do
+			if not character.Parent or activeCasts[player] ~= cast or StateManager.GetState(character) ~= Constants.States.Attacking then
+				break
+			end
+			grabDir = getSkillAimDirection(character, cast)
+			lungeBV.Velocity = grabDir * 28
+
+			local overlapParams = OverlapParams.new()
+			overlapParams.FilterType = Enum.RaycastFilterType.Exclude
+			overlapParams.FilterDescendantsInstances = { character }
+			local parts = Workspace:GetPartsInPart(hitboxPart, overlapParams)
+			local found = findValidEnemyFromParts(parts)
+			if found then
+				hitTarget = found
+				break
+			end
+			task.wait(0.02)
+		end
+
+		if hitboxPart.Parent then
+			hitboxPart:Destroy()
+		end
+		HitboxDebugger.ClearAttached(vfxRemote, root, "ExplodingFlameBlade")
+		if lungeBV.Parent then
+			lungeBV:Destroy()
+		end
+
+		if not character.Parent or activeCasts[player] ~= cast or StateManager.GetState(character) ~= Constants.States.Attacking then
+			cleanupCast(player, character, cast)
+			return
+		end
+
+		local currentRoot = character:FindFirstChild("HumanoidRootPart") :: BasePart?
+		if not currentRoot then
+			cleanupCast(player, character, cast)
+			return
+		end
+
+		-- Sem alvo -> recuperação curta
+		if not hitTarget then
+			vfxRemote:FireAllClients("SkillStop", {
+				Character = character,
+				SkillId = "ExplodingFlameBlade",
+				Recovery = recoveryTime,
+			})
+			StateManager.SetState(character, Constants.States.Attacking, recoveryTime)
+			task.delay(recoveryTime, function()
+				cleanupCast(player, character, cast)
+			end)
+			return
+		end
+
+		local targetHumanoid = hitTarget:FindFirstChildOfClass("Humanoid")
+		local targetRoot = hitTarget:FindFirstChild("HumanoidRootPart") :: BasePart?
+		if not targetHumanoid or targetHumanoid.Health <= 0 or not targetRoot then
+			cleanupCast(player, character, cast)
+			StateManager.SetState(character, Constants.States.Idle)
+			return
+		end
+
+		-- Skill é bloqueável: se o alvo estiver defendendo de frente, não agarra e aplica 20% (ou 0 a 1 HP)
+		if CombatUtils.IsBlockingAttack(currentRoot, hitTarget, targetRoot) then
+			local knockDir = if cast.IsAirborne
+				then Vector3.new(grabDir.X, grabDir.Y, grabDir.Z).Unit
+				else Vector3.new(grabDir.X, 0, grabDir.Z).Unit
+			local blockedDmg = CombatUtils.ApplyBlockedDamage(targetHumanoid, skill.Damage, false)
+			applyPush(targetRoot, knockDir, 18, 0, 0.12)
+			vfxRemote:FireAllClients("BlockedHit", {
+				Attacker = character,
+				Target = hitTarget,
+				Damage = blockedDmg,
+			})
+			vfxRemote:FireAllClients("SkillStop", {
+				Character = character,
+				SkillId = "ExplodingFlameBlade",
+				Recovery = recoveryTime,
+			})
+			StateManager.SetState(character, Constants.States.Attacking, recoveryTime)
+			task.delay(recoveryTime, function()
+				cleanupCast(player, character, cast)
+			end)
+			return
+		end
+
+		-- GRAB CONECTOU: inicia sequência coreografada sem interrupções e imune à gravidade
+		character:SetAttribute("SkillFreeAim", false)
+		character:SetAttribute("GrabLocked", true)
+		hitTarget:SetAttribute("GrabLocked", true)
+
+		local flatForward = Vector3.new(grabDir.X, 0, grabDir.Z)
+		if flatForward.Magnitude < 0.05 then
+			flatForward = Vector3.new(currentRoot.CFrame.LookVector.X, 0, currentRoot.CFrame.LookVector.Z)
+		end
+		if flatForward.Magnitude < 0.05 then
+			flatForward = Vector3.new(0, 0, -1)
+		end
+		flatForward = flatForward.Unit
+
+		local originCF = CFrame.lookAt(currentRoot.Position, currentRoot.Position + flatForward)
+		local victimStartCF = targetRoot.CFrame
+		local explosionTime = GrabPaths.ExplosionTime
+		local grabTotalDur = GrabPaths.TotalDuration
+
+		local attHum = character:FindFirstChildOfClass("Humanoid")
+		local prevAttAutoRotate = if attHum then attHum.AutoRotate else true
+		local prevTgtAutoRotate = targetHumanoid.AutoRotate
+		if attHum then
+			attHum.AutoRotate = false
+		end
+		targetHumanoid.AutoRotate = false
+
+		currentRoot.AssemblyLinearVelocity = Vector3.zero
+		targetRoot.AssemblyLinearVelocity = Vector3.zero
+		currentRoot.Anchored = true
+		targetRoot.Anchored = true
+		currentRoot.CFrame = originCF
+
+		StateManager.SetState(character, Constants.States.Attacking, grabTotalDur + 0.1)
+		StateManager.SetState(hitTarget, Constants.States.Stunned, explosionTime + 1.35)
+
+		vfxRemote:FireAllClients("GrabCutscene", {
+			Attacker = character,
+			Target = hitTarget,
+			SkillId = "ExplodingFlameBlade",
+			OriginCF = originCF,
+			VictimStartCF = victimStartCF,
+			ExplosionTime = explosionTime,
+			Duration = grabTotalDur,
+		})
+
+		local hbConn: RBXScriptConnection? = nil
+		local function unlockAttacker()
+			if character.Parent then
+				character:SetAttribute("GrabLocked", nil)
+			end
+			if attHum and attHum.Parent then
+				attHum.AutoRotate = prevAttAutoRotate
+			end
+			if currentRoot.Parent then
+				currentRoot.Anchored = false
+				currentRoot.AssemblyLinearVelocity = Vector3.zero
+			end
+		end
+
+		local function unlockVictim()
+			if hitTarget and hitTarget.Parent then
+				hitTarget:SetAttribute("GrabLocked", nil)
+			end
+			if targetHumanoid.Parent then
+				targetHumanoid.AutoRotate = prevTgtAutoRotate
+			end
+			if targetRoot.Parent then
+				targetRoot.Anchored = false
+			end
+		end
+
+		local grabStartClock = os.clock()
+		local exploded = false
+		local finished = false
+
+		hbConn = RunService.Heartbeat:Connect(function()
+			local elapsed = os.clock() - grabStartClock
+			if not character.Parent or not hitTarget.Parent or (attHum and attHum.Health <= 0) then
+				if hbConn then
+					hbConn:Disconnect()
+					hbConn = nil
+				end
+				if not finished then
+					finished = true
+					unlockVictim()
+					unlockAttacker()
+					cleanupCast(player, character, cast)
+					if character.Parent then
+						StateManager.SetState(character, Constants.States.Idle)
+					end
+					if hitTarget.Parent then
+						StateManager.SetState(hitTarget, Constants.States.Idle)
+					end
+				end
+				return
+			end
+
+			if currentRoot.Parent then
+				currentRoot.CFrame = originCF
+				currentRoot.AssemblyLinearVelocity = Vector3.zero
+			end
+
+			if not exploded then
+				if elapsed >= explosionTime then
+					exploded = true
+					local peakCF = GrabPaths.GetExplodingFlameBladeVictimCFrame(originCF, explosionTime, victimStartCF)
+					if targetRoot.Parent then
+						targetRoot.CFrame = peakCF
+						targetRoot.AssemblyLinearVelocity = Vector3.zero
+					end
+					unlockVictim()
+
+					if targetHumanoid.Parent and targetHumanoid.Health > 0 then
+						targetHumanoid:TakeDamage(skill.Damage)
+						StateManager.SetState(hitTarget, Constants.States.Stunned, 1.35)
+						if targetRoot.Parent then
+							local blastDir = (originCF.LookVector * 0.88 + Vector3.new(0, 0.38, 0)).Unit
+							applyPush(targetRoot, blastDir, 88, 22, 0.28)
+						end
+						vfxRemote:FireAllClients("SkillHit", {
+							Attacker = character,
+							Target = hitTarget,
+							SkillId = "ExplodingFlameBlade",
+							Damage = skill.Damage,
+							Heavy = true,
+						})
+					end
+				else
+					if targetRoot.Parent then
+						targetRoot.CFrame = GrabPaths.GetExplodingFlameBladeVictimCFrame(originCF, elapsed, victimStartCF)
+						targetRoot.AssemblyLinearVelocity = Vector3.zero
+					end
+				end
+			elseif elapsed >= grabTotalDur then
+				if hbConn then
+					hbConn:Disconnect()
+					hbConn = nil
+				end
+				if not finished then
+					finished = true
+					unlockAttacker()
+					cleanupCast(player, character, cast)
+					if character.Parent and StateManager.GetState(character) == Constants.States.Attacking then
+						StateManager.SetState(character, Constants.States.Idle)
+					end
+				end
+			end
+		end)
+	end)
+end
+
 function SkillService.SetNoCooldowns(player: Player, enabled: boolean)
 	noCooldowns[player] = enabled
 	player:SetAttribute("NoCooldowns", enabled)
@@ -745,7 +1068,7 @@ function SkillService.HandleUseSkill(
 	end
 
 	local character = player.Character
-	if not character or not StateManager.CanAct(character) then
+	if not character or not StateManager.CanAct(character) or character:GetAttribute("GrabLocked") then
 		return
 	end
 
@@ -767,6 +1090,8 @@ function SkillService.HandleUseSkill(
 		executeRoar(player, character, skill, slotIndex, aimDir, vfxRemote)
 	elseif skill.Id == "IronFist" then
 		executeIronFist(player, character, skill, slotIndex, aimDir, vfxRemote)
+	elseif skill.Id == "ExplodingFlameBlade" then
+		executeExplodingFlameBlade(player, character, skill, slotIndex, aimDir, vfxRemote)
 	else
 		print(("[%s] Skill %d (%s) ainda será implementada."):format(config.DisplayName, slotIndex, skill.Name))
 	end

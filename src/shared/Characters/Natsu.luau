@@ -113,20 +113,20 @@ local Natsu: CharacterConfig = {
 			Description = "Segure para cuspir fogo (até 5s) em cone estilo shotgun: 35 perto, 20 médio, 15 longe.",
 		},
 		{
+			Id = "ExplodingFlameBlade",
+			Name = "Lâmina da Chama Explosiva",
+			Cooldown = 14,
+			Damage = 40,
+			GuardBreak = false,
+			Description = "Agarra o inimigo pela barriga, ergue sobre a cabeça, arremessa para o alto e cria um tornado com chamas em espiral dupla de DNA que explodem no ar.",
+		},
+		{
 			Id = "WingAttack",
 			Name = "Ataque das Asas do Dragão de Fogo",
 			Cooldown = 10,
 			Damage = 16,
 			GuardBreak = false,
 			Description = "Cria duas asas de fogo que golpeiam e lançam inimigos próximos.",
-		},
-		{
-			Id = "Talon",
-			Name = "Garra do Dragão de Fogo",
-			Cooldown = 9,
-			Damage = 15,
-			GuardBreak = false,
-			Description = "Salta e aplica um chute flamejante giratório com knockback.",
 		},
 	},
 }
