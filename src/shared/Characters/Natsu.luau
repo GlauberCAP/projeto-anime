@@ -106,11 +106,11 @@ local Natsu: CharacterConfig = {
 			Id = "Roar",
 			Name = "Rugido do Dragão de Fogo",
 			Cooldown = 12,
-			Damage = 24,
+			Damage = 35,
 			GuardBreak = true,
 			Holdable = true,
 			MaxHoldDuration = 5,
-			Description = "Segure para cuspir uma rajada contínua de fogo pela boca (até 5s), quebrando defesas.",
+			Description = "Segure para cuspir fogo (até 5s) em cone estilo shotgun: 35 perto, 20 médio, 15 longe; quebra defesas.",
 		},
 		{
 			Id = "WingAttack",

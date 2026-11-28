@@ -2,6 +2,8 @@
 
 local Constants = {}
 
+Constants.DefaultMaxHealth = 100
+
 Constants.States = {
 	Idle = "Idle",
 	Attacking = "Attacking",

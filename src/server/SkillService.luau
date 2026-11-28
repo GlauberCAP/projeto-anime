@@ -161,6 +161,11 @@ local function getSkillAimDirection(character: Model, cast: ActiveCast): Vector3
 	return Vector3.new(0, 0, -1)
 end
 
+type ConeHit = {
+	Model: Model,
+	Distance: number,
+}
+
 -- Hitbox em forma de cone: no chão segue o plano horizontal; no ar segue qualquer ângulo 3D da mira livre
 local function queryConeTargets(
 	attacker: Model,
@@ -170,7 +175,7 @@ local function queryConeTargets(
 	startRadius: number,
 	endRadius: number,
 	is3D: boolean
-): { Model }
+): { ConeHit }
 	local dir = aimDir.Unit
 	local overlapParams = OverlapParams.new()
 	overlapParams.FilterType = Enum.RaycastFilterType.Exclude
@@ -181,7 +186,7 @@ local function queryConeTargets(
 	local boxCFrame = safeLookAt(boxCenter, dir)
 	local parts = Workspace:GetPartBoundsInBox(boxCFrame, boxSize, overlapParams)
 
-	local hits: { Model } = {}
+	local hits: { ConeHit } = {}
 	local seen: { [Model]: boolean } = {}
 
 	for _, part in parts do
@@ -206,7 +211,7 @@ local function queryConeTargets(
 			local coneRadius = startRadius + (along / range) * (endRadius - startRadius)
 			if perpDist <= (coneRadius + 1.5) then
 				seen[model] = true
-				table.insert(hits, model)
+				table.insert(hits, { Model = model, Distance = along })
 			end
 		else
 			local flatForward = Vector3.new(dir.X, 0, dir.Z)
@@ -225,7 +230,7 @@ local function queryConeTargets(
 			local coneRadius = startRadius + (along / range) * (endRadius - startRadius)
 			if perpDist <= (coneRadius + 1.2) and math.abs(toTarget.Y) <= (coneRadius + 3.0) then
 				seen[model] = true
-				table.insert(hits, model)
+				table.insert(hits, { Model = model, Distance = along })
 			end
 		end
 	end
@@ -268,8 +273,18 @@ local function executeRoar(
 	local maxChannelTime = (skill.MaxHoldDuration :: number?) or 5.0
 	local recoveryTime = 0.22
 	local maxTotalDuration = windupTime + maxChannelTime + recoveryTime
-	local tickInterval = 0.16
-	local tickDamage = 3
+	local maxTicks = 25
+	local tickInterval = maxChannelTime / maxTicks -- 0.20s -> 25 ticks em 5.0s
+
+	-- Cone estilo shotgun em 3 zonas (dano total exato em 5s: 35 / 20 / 15):
+	-- Zona 1 (bem perto, antes do fim dos socos): 0..4.5 studs -> 1.4/tick (35 total)
+	-- Zona 2 (3x a distância da Zona 1): 4.5..18.0 studs -> 0.8/tick (20 total)
+	-- Zona 3 (restante até 48 studs): 18.0..48.0 studs -> 0.6/tick (15 total)
+	local zone1End = 4.5
+	local zone2End = zone1End + (zone1End * 3) -- 18.0 studs
+	local zone1TickDmg = 35 / maxTicks
+	local zone2TickDmg = 20 / maxTicks
+	local zone3TickDmg = 15 / maxTicks
 
 	local cast: ActiveCast = {
 		SkillId = "Roar",
@@ -318,7 +333,7 @@ local function executeRoar(
 			and StateManager.GetState(character) == Constants.States.Attacking
 		do
 			local channelElapsed = os.clock() - channelStart
-			if channelElapsed >= maxChannelTime then
+			if tickCount >= maxTicks or channelElapsed >= (maxChannelTime + 0.25) then
 				break
 			end
 			if cast.Released and channelElapsed >= minBurstTime then
@@ -336,7 +351,7 @@ local function executeRoar(
 				else (currentRoot.CFrame * CFrame.new(0, 1.4, -0.8)).Position
 
 			local aimDir = getSkillAimDirection(character, cast)
-			local targets = queryConeTargets(character, mouthPos, aimDir, 48, 2.4, 15.0, cast.IsAirborne)
+			local hits = queryConeTargets(character, mouthPos, aimDir, 48, 2.4, 15.0, cast.IsAirborne)
 			tickCount += 1
 
 			local pushDir = if cast.IsAirborne
@@ -346,12 +361,18 @@ local function executeRoar(
 				pushDir = pushDir.Unit
 			end
 
-			for _, target in targets do
+			for _, hit in hits do
+				local target = hit.Model
 				local targetHumanoid = target:FindFirstChildOfClass("Humanoid")
 				local targetRoot = target:FindFirstChild("HumanoidRootPart") :: BasePart?
 				if not targetHumanoid or not targetRoot then
 					continue
 				end
+
+				local tickDamage = if hit.Distance <= zone1End
+					then zone1TickDmg
+					elseif hit.Distance <= zone2End then zone2TickDmg
+					else zone3TickDmg
 
 				if skill.GuardBreak and isBlockingFront(currentRoot, target, targetRoot) then
 					StateManager.SetState(target, Constants.States.Stunned, 0.85)

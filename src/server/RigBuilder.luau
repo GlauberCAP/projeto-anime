@@ -4,6 +4,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Constants = require(Shared:WaitForChild("Constants"))
 local CharactersFolder = Shared:WaitForChild("Characters")
 
 local RigBuilder = {}
@@ -219,6 +220,21 @@ function RigBuilder.CreateCharacterRig(player: Player?, characterId: string, ski
 	local defaultAnimate = character:FindFirstChild("Animate")
 	if defaultAnimate then
 		defaultAnimate:Destroy()
+	end
+
+	-- Vida padrão de todo personagem/NPC/dummy é 100 (a menos que especificado na config)
+	local targetMaxHealth = Constants.DefaultMaxHealth
+	local configModule = CharactersFolder:FindFirstChild(characterId)
+	if configModule and configModule:IsA("ModuleScript") then
+		local config = require(configModule) :: any
+		if config and typeof(config.MaxHealth) == "number" then
+			targetMaxHealth = config.MaxHealth
+		end
+	end
+	local humanoid = character:FindFirstChildOfClass("Humanoid")
+	if humanoid then
+		humanoid.MaxHealth = targetMaxHealth
+		humanoid.Health = targetMaxHealth
 	end
 
 	RigBuilder.ApplySkinColors(character, characterId, skinId)
