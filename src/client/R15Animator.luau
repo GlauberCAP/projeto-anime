@@ -50,6 +50,7 @@ type TrackedRig = {
 	HitstopEnd: number,
 	HitstopFreezeAt: number,
 	ComboStep: number,
+	DashDirection: string,
 	LoggedCount: boolean,
 }
 
@@ -237,6 +238,7 @@ function R15Animator.BindCharacter(character: Model)
 		HitstopEnd = 0,
 		HitstopFreezeAt = 0,
 		ComboStep = 1,
+		DashDirection = "Forward",
 		LoggedCount = false,
 	}
 	refreshJoints(rig)
@@ -309,6 +311,22 @@ function R15Animator.PlayM1(character: Model, comboStep: number)
 	rig.ActionEnd = os.clock() + duration
 end
 
+function R15Animator.PlayDash(character: Model, direction: string)
+	R15Animator.BindCharacter(character)
+	local rig = rigs[character]
+	if not rig then
+		return
+	end
+
+	local dir = direction or "Forward"
+	local duration = if dir == "Back" then 0.48 else 0.38
+	rig.ActionStartPose = table.clone(rig.LastPose)
+	rig.ActionName = "Dash"
+	rig.DashDirection = dir
+	rig.ActionDuration = duration
+	rig.ActionEnd = os.clock() + duration
+end
+
 local function applyPose(rig: TrackedRig, offsets: { [string]: CFrame }, alpha: number)
 	for jointName, joint in rig.Joints do
 		if not joint.Parent then
@@ -355,6 +373,34 @@ local function computeActionOffsets(rig: TrackedRig, now: number): { [string]: C
 	local pack = getPackForCharacter(rig.Character)
 	local elapsed = rig.ActionDuration - (rig.ActionEnd - animClock)
 	local p = math.clamp(elapsed / rig.ActionDuration, 0, 1)
+
+	if rig.ActionName == "Dash" then
+		local state = (rig.Character:GetAttribute("State") :: string?) or Constants.States.Idle
+		if state == Constants.States.Blocking or state == Constants.States.Stunned or state == Constants.States.Ragdolled then
+			rig.ActionName = nil
+			rig.ActionStartPose = nil
+			return nil
+		end
+
+		local takeoffPose, midPose, landingPose = pack.GetDashKeyframes(rig.Joints, rig.DashDirection)
+		local idlePose = pack.Idle(rig.Joints, animClock)
+		local startPose = rig.ActionStartPose or idlePose
+
+		if p < 0.18 then
+			local t = pack.EaseOutCubic(p / 0.18)
+			return lerpPoseTables(startPose, takeoffPose, t)
+		elseif p < 0.58 then
+			local t = pack.EaseOutCubic((p - 0.18) / 0.40)
+			return lerpPoseTables(takeoffPose, midPose, t)
+		elseif p < 0.82 then
+			local t = pack.EaseInOutCubic((p - 0.58) / 0.24)
+			return lerpPoseTables(midPose, landingPose, t)
+		else
+			local t = pack.EaseInOutSine((p - 0.82) / 0.18)
+			return lerpPoseTables(landingPose, idlePose, t)
+		end
+	end
+
 	local guardPose, windupPose, peakPose, followPose = pack.GetM1Keyframes(rig.Joints, rig.ComboStep)
 	local startPose = rig.ActionStartPose or guardPose
 
@@ -397,7 +443,8 @@ local function computeStateOffsets(rig: TrackedRig, now: number): { [string]: CF
 	if state == Constants.States.Blocking then
 		return pack.Block(rig.Joints)
 	elseif state == Constants.States.Dashing then
-		return pack.Dash(rig.Joints)
+		local dashDir = (rig.Character:GetAttribute("DashDirection") :: string?) or "Forward"
+		return pack.Dash(rig.Joints, dashDir)
 	elseif state == Constants.States.Stunned or state == Constants.States.Ragdolled then
 		return pack.Stunned(rig.Joints, now)
 	end

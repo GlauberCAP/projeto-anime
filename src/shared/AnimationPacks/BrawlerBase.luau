@@ -123,9 +123,9 @@ function BrawlerBase.Run(_j: any, now: number, speed: number): PoseMap
 	local rightAnkle = -legSin * 18 + math.max(0, legCos) * 14
 	local leftAnkle = legSin * 18 + math.max(0, -legCos) * 14
 
-	-- Compensa a inclinação de ~48° da coluna para o braço avançar até a frente do peito e ir bem atrás
-	local rightShoulder = -armSin * 58 + 34
-	local leftShoulder = armSin * 58 + 34
+	-- Compensa a inclinação de ~48° da coluna para o braço avançar até 100° na frente e ir bem atrás
+	local rightShoulder = -armSin * 62 + 38
+	local leftShoulder = armSin * 62 + 38
 	local rightElbow = 72 + (0.5 - 0.5 * armSin) * 36
 	local leftElbow = 72 + (0.5 + 0.5 * armSin) * 36
 
@@ -191,23 +191,198 @@ function BrawlerBase.Block(_j: any): PoseMap
 	}
 end
 
-function BrawlerBase.Dash(_j: any): PoseMap
-	-- Braços e pernas jogados para trás durante o dash com coluna bem inclinada
-	return {
-		Root = CFrame.new(0, -0.18, 0) * BrawlerBase.AnglesDeg(-18, 0, 0),
-		Waist = BrawlerBase.AnglesDeg(-24, 0, 0),
-		Neck = BrawlerBase.AnglesDeg(34, 0, 0),
-		RightShoulder = BrawlerBase.AnglesDeg(-54, -10, 16),
-		RightElbow = BrawlerBase.ElbowBend(22),
-		LeftShoulder = BrawlerBase.AnglesDeg(-54, 10, -16),
-		LeftElbow = BrawlerBase.ElbowBend(22),
-		RightHip = BrawlerBase.AnglesDeg(-34, 0, 4),
-		RightKnee = BrawlerBase.KneeBend(28),
-		RightAnkle = BrawlerBase.AnglesDeg(-24, 0, 0),
-		LeftHip = BrawlerBase.AnglesDeg(22, 0, -4),
-		LeftKnee = BrawlerBase.KneeBend(54),
-		LeftAnkle = BrawlerBase.AnglesDeg(-20, 0, 0),
-	}
+function BrawlerBase.Dash(_j: any, direction: string?): PoseMap
+	local _, midPose = BrawlerBase.GetDashKeyframes(_j, direction or "Forward")
+	return midPose
+end
+
+function BrawlerBase.GetDashKeyframes(_j: any, direction: string): (PoseMap, PoseMap, PoseMap)
+	-- Retorna (takeoff = preparação dobrando juntas, mid = pose no ar/movimento, landing = pouso dobrando juntas)
+	if direction == "Back" then
+		-- Salto de esquiva para trás estilo anime: preparação -> salto (1 perna esticada, 1 dobrada, braços abertos) -> pouso
+		local takeoff: PoseMap = {
+			Root = CFrame.new(0, -0.42, 0.06) * BrawlerBase.AnglesDeg(-10, 0, 0),
+			Waist = BrawlerBase.AnglesDeg(-16, 0, 0),
+			Neck = BrawlerBase.AnglesDeg(20, 0, 0),
+			RightShoulder = BrawlerBase.AnglesDeg(24, 0, 18),
+			RightElbow = BrawlerBase.ElbowBend(56),
+			LeftShoulder = BrawlerBase.AnglesDeg(24, 0, -18),
+			LeftElbow = BrawlerBase.ElbowBend(56),
+			RightHip = BrawlerBase.AnglesDeg(44, 0, 5),
+			RightKnee = BrawlerBase.KneeBend(64),
+			RightAnkle = BrawlerBase.AnglesDeg(16, 0, 0),
+			LeftHip = BrawlerBase.AnglesDeg(38, 0, -5),
+			LeftKnee = BrawlerBase.KneeBend(58),
+			LeftAnkle = BrawlerBase.AnglesDeg(14, 0, 0),
+		}
+		local mid: PoseMap = {
+			Root = CFrame.new(0, 0.34, 0.08) * BrawlerBase.AnglesDeg(10, 0, 0),
+			Waist = BrawlerBase.AnglesDeg(10, 0, 0),
+			Neck = BrawlerBase.AnglesDeg(-18, 0, 0),
+			-- Braços inclinados para fora (se distanciando do torso) com cotovelos levemente dobrados
+			RightShoulder = BrawlerBase.AnglesDeg(20, -10, 42),
+			RightElbow = BrawlerBase.ElbowBend(34),
+			RightWrist = BrawlerBase.AnglesDeg(6, 0, -10),
+			LeftShoulder = BrawlerBase.AnglesDeg(20, 10, -42),
+			LeftElbow = BrawlerBase.ElbowBend(34),
+			LeftWrist = BrawlerBase.AnglesDeg(6, 0, 10),
+			-- Uma perna totalmente esticada e a outra meio dobrada
+			RightHip = BrawlerBase.AnglesDeg(16, 0, 6),
+			RightKnee = BrawlerBase.KneeBend(0),
+			RightAnkle = BrawlerBase.AnglesDeg(-20, 0, 0),
+			LeftHip = BrawlerBase.AnglesDeg(50, 0, -6),
+			LeftKnee = BrawlerBase.KneeBend(68),
+			LeftAnkle = BrawlerBase.AnglesDeg(-16, 0, 0),
+		}
+		local landing: PoseMap = {
+			Root = CFrame.new(0, -0.44, -0.04) * BrawlerBase.AnglesDeg(-8, 0, 0),
+			Waist = BrawlerBase.AnglesDeg(-18, 0, 0),
+			Neck = BrawlerBase.AnglesDeg(22, 0, 0),
+			RightShoulder = BrawlerBase.AnglesDeg(28, 0, 26),
+			RightElbow = BrawlerBase.ElbowBend(44),
+			LeftShoulder = BrawlerBase.AnglesDeg(28, 0, -26),
+			LeftElbow = BrawlerBase.ElbowBend(44),
+			RightHip = BrawlerBase.AnglesDeg(40, 0, 6),
+			RightKnee = BrawlerBase.KneeBend(62),
+			RightAnkle = BrawlerBase.AnglesDeg(16, 0, 0),
+			LeftHip = BrawlerBase.AnglesDeg(34, 0, -6),
+			LeftKnee = BrawlerBase.KneeBend(56),
+			LeftAnkle = BrawlerBase.AnglesDeg(14, 0, 0),
+		}
+		return takeoff, mid, landing
+	elseif direction == "Left" then
+		-- Indo para a esquerda (-X): braços e pernas arrastam para a direita (+rz = +X)
+		local takeoff: PoseMap = {
+			Root = CFrame.new(0, -0.32, 0) * BrawlerBase.AnglesDeg(-6, 0, 10),
+			Waist = BrawlerBase.AnglesDeg(-10, 0, 10),
+			Neck = BrawlerBase.AnglesDeg(14, 0, -14),
+			RightShoulder = BrawlerBase.AnglesDeg(12, 0, 22),
+			RightElbow = BrawlerBase.ElbowBend(46),
+			LeftShoulder = BrawlerBase.AnglesDeg(12, 0, 16),
+			LeftElbow = BrawlerBase.ElbowBend(46),
+			RightHip = BrawlerBase.AnglesDeg(24, 0, 12),
+			RightKnee = BrawlerBase.KneeBend(48),
+			LeftHip = BrawlerBase.AnglesDeg(18, 0, 10),
+			LeftKnee = BrawlerBase.KneeBend(42),
+		}
+		local mid: PoseMap = {
+			Root = CFrame.new(0, -0.10, 0) * BrawlerBase.AnglesDeg(-10, -8, 18),
+			Waist = BrawlerBase.AnglesDeg(-14, 8, 18),
+			Neck = BrawlerBase.AnglesDeg(20, 0, -24),
+			RightShoulder = BrawlerBase.AnglesDeg(-14, 0, 44),
+			RightElbow = BrawlerBase.ElbowBend(28),
+			LeftShoulder = BrawlerBase.AnglesDeg(-10, 0, 36),
+			LeftElbow = BrawlerBase.ElbowBend(34),
+			RightHip = BrawlerBase.AnglesDeg(-10, 0, 38),
+			RightKnee = BrawlerBase.KneeBend(22),
+			RightAnkle = BrawlerBase.AnglesDeg(-14, 0, 0),
+			LeftHip = BrawlerBase.AnglesDeg(-6, 0, 28),
+			LeftKnee = BrawlerBase.KneeBend(32),
+			LeftAnkle = BrawlerBase.AnglesDeg(-14, 0, 0),
+		}
+		local landing: PoseMap = {
+			Root = CFrame.new(0, -0.30, 0) * BrawlerBase.AnglesDeg(-6, 0, -6),
+			Waist = BrawlerBase.AnglesDeg(-10, 0, -6),
+			Neck = BrawlerBase.AnglesDeg(14, 0, 10),
+			RightShoulder = BrawlerBase.AnglesDeg(20, 0, 16),
+			RightElbow = BrawlerBase.ElbowBend(38),
+			LeftShoulder = BrawlerBase.AnglesDeg(20, 0, -16),
+			LeftElbow = BrawlerBase.ElbowBend(38),
+			RightHip = BrawlerBase.AnglesDeg(28, 0, 10),
+			RightKnee = BrawlerBase.KneeBend(50),
+			LeftHip = BrawlerBase.AnglesDeg(20, 0, -10),
+			LeftKnee = BrawlerBase.KneeBend(42),
+		}
+		return takeoff, mid, landing
+	elseif direction == "Right" then
+		-- Indo para a direita (+X): braços e pernas arrastam para a esquerda (-rz = -X)
+		local takeoff: PoseMap = {
+			Root = CFrame.new(0, -0.32, 0) * BrawlerBase.AnglesDeg(-6, 0, -10),
+			Waist = BrawlerBase.AnglesDeg(-10, 0, -10),
+			Neck = BrawlerBase.AnglesDeg(14, 0, 14),
+			RightShoulder = BrawlerBase.AnglesDeg(12, 0, -16),
+			RightElbow = BrawlerBase.ElbowBend(46),
+			LeftShoulder = BrawlerBase.AnglesDeg(12, 0, -22),
+			LeftElbow = BrawlerBase.ElbowBend(46),
+			RightHip = BrawlerBase.AnglesDeg(18, 0, -10),
+			RightKnee = BrawlerBase.KneeBend(42),
+			LeftHip = BrawlerBase.AnglesDeg(24, 0, -12),
+			LeftKnee = BrawlerBase.KneeBend(48),
+		}
+		local mid: PoseMap = {
+			Root = CFrame.new(0, -0.10, 0) * BrawlerBase.AnglesDeg(-10, 8, -18),
+			Waist = BrawlerBase.AnglesDeg(-14, -8, -18),
+			Neck = BrawlerBase.AnglesDeg(20, 0, 24),
+			RightShoulder = BrawlerBase.AnglesDeg(-10, 0, -36),
+			RightElbow = BrawlerBase.ElbowBend(34),
+			LeftShoulder = BrawlerBase.AnglesDeg(-14, 0, -44),
+			LeftElbow = BrawlerBase.ElbowBend(28),
+			RightHip = BrawlerBase.AnglesDeg(-6, 0, -28),
+			RightKnee = BrawlerBase.KneeBend(32),
+			RightAnkle = BrawlerBase.AnglesDeg(-14, 0, 0),
+			LeftHip = BrawlerBase.AnglesDeg(-10, 0, -38),
+			LeftKnee = BrawlerBase.KneeBend(22),
+			LeftAnkle = BrawlerBase.AnglesDeg(-14, 0, 0),
+		}
+		local landing: PoseMap = {
+			Root = CFrame.new(0, -0.30, 0) * BrawlerBase.AnglesDeg(-6, 0, 6),
+			Waist = BrawlerBase.AnglesDeg(-10, 0, 6),
+			Neck = BrawlerBase.AnglesDeg(14, 0, -10),
+			RightShoulder = BrawlerBase.AnglesDeg(20, 0, 16),
+			RightElbow = BrawlerBase.ElbowBend(38),
+			LeftShoulder = BrawlerBase.AnglesDeg(20, 0, -16),
+			LeftElbow = BrawlerBase.ElbowBend(38),
+			RightHip = BrawlerBase.AnglesDeg(20, 0, 10),
+			RightKnee = BrawlerBase.KneeBend(42),
+			LeftHip = BrawlerBase.AnglesDeg(28, 0, -10),
+			LeftKnee = BrawlerBase.KneeBend(50),
+		}
+		return takeoff, mid, landing
+	else
+		-- Dash para frente: preparação baixa -> impulso com braços e pernas para trás -> pouso flexionado
+		local takeoff: PoseMap = {
+			Root = CFrame.new(0, -0.34, 0.04) * BrawlerBase.AnglesDeg(-14, 0, 0),
+			Waist = BrawlerBase.AnglesDeg(-18, 0, 0),
+			Neck = BrawlerBase.AnglesDeg(24, 0, 0),
+			RightShoulder = BrawlerBase.AnglesDeg(18, 0, 10),
+			RightElbow = BrawlerBase.ElbowBend(52),
+			LeftShoulder = BrawlerBase.AnglesDeg(18, 0, -10),
+			LeftElbow = BrawlerBase.ElbowBend(52),
+			RightHip = BrawlerBase.AnglesDeg(34, 0, 4),
+			RightKnee = BrawlerBase.KneeBend(54),
+			LeftHip = BrawlerBase.AnglesDeg(26, 0, -4),
+			LeftKnee = BrawlerBase.KneeBend(48),
+		}
+		local mid: PoseMap = {
+			Root = CFrame.new(0, -0.14, 0) * BrawlerBase.AnglesDeg(-18, 0, 0),
+			Waist = BrawlerBase.AnglesDeg(-24, 0, 0),
+			Neck = BrawlerBase.AnglesDeg(34, 0, 0),
+			RightShoulder = BrawlerBase.AnglesDeg(-54, -10, 16),
+			RightElbow = BrawlerBase.ElbowBend(22),
+			LeftShoulder = BrawlerBase.AnglesDeg(-54, 10, -16),
+			LeftElbow = BrawlerBase.ElbowBend(22),
+			RightHip = BrawlerBase.AnglesDeg(-34, 0, 4),
+			RightKnee = BrawlerBase.KneeBend(28),
+			RightAnkle = BrawlerBase.AnglesDeg(-24, 0, 0),
+			LeftHip = BrawlerBase.AnglesDeg(22, 0, -4),
+			LeftKnee = BrawlerBase.KneeBend(54),
+			LeftAnkle = BrawlerBase.AnglesDeg(-20, 0, 0),
+		}
+		local landing: PoseMap = {
+			Root = CFrame.new(0, -0.30, -0.04) * BrawlerBase.AnglesDeg(-10, 0, 0),
+			Waist = BrawlerBase.AnglesDeg(-14, 0, 0),
+			Neck = BrawlerBase.AnglesDeg(18, 0, 0),
+			RightShoulder = BrawlerBase.AnglesDeg(24, 0, 12),
+			RightElbow = BrawlerBase.ElbowBend(42),
+			LeftShoulder = BrawlerBase.AnglesDeg(24, 0, -12),
+			LeftElbow = BrawlerBase.ElbowBend(42),
+			RightHip = BrawlerBase.AnglesDeg(34, 0, 5),
+			RightKnee = BrawlerBase.KneeBend(52),
+			LeftHip = BrawlerBase.AnglesDeg(-12, 0, -5),
+			LeftKnee = BrawlerBase.KneeBend(28),
+		}
+		return takeoff, mid, landing
+	end
 end
 
 function BrawlerBase.Stunned(_j: any, now: number): PoseMap

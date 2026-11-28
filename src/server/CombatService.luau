@@ -229,6 +229,15 @@ function CombatService.HandleDash(player: Player, moveDirection: Vector3, vfxRem
 	end
 	flatDir = flatDir.Unit
 
+	local localDir = root.CFrame:VectorToObjectSpace(flatDir)
+	local dashDir = "Forward"
+	if math.abs(localDir.X) > math.abs(localDir.Z) then
+		dashDir = if localDir.X < 0 then "Left" else "Right"
+	elseif localDir.Z > 0.35 then
+		dashDir = "Back"
+	end
+
+	character:SetAttribute("DashDirection", dashDir)
 	StateManager.SetState(character, Constants.States.Dashing, Constants.Movement.DashDuration)
 
 	local bodyVelocity = Instance.new("BodyVelocity")
@@ -237,7 +246,7 @@ function CombatService.HandleDash(player: Player, moveDirection: Vector3, vfxRem
 	bodyVelocity.Parent = root
 	Debris:AddItem(bodyVelocity, Constants.Movement.DashDuration)
 
-	vfxRemote:FireAllClients("Dash", { Character = character })
+	vfxRemote:FireAllClients("Dash", { Character = character, Direction = dashDir })
 end
 
 function CombatService.SpawnTrainingDummy(position: Vector3)
