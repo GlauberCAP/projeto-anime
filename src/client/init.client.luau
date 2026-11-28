@@ -463,9 +463,8 @@ local function spawnDebugHitbox(data: { [string]: any })
 	if not showHitboxes then
 		return
 	end
-	local cf = data.CFrame
 	local size = data.Size
-	if typeof(cf) ~= "CFrame" or typeof(size) ~= "Vector3" then
+	if typeof(size) ~= "Vector3" then
 		return
 	end
 
@@ -473,17 +472,36 @@ local function spawnDebugHitbox(data: { [string]: any })
 	local color = if typeof(data.Color) == "Color3" then data.Color :: Color3 else Color3.fromRGB(255, 60, 60)
 
 	local box = Instance.new("Part")
+	box.Name = if typeof(data.Tag) == "string" then "DebugHB_" .. (data.Tag :: string) else "DebugHitbox"
 	box.Shape = if data.Shape == "Ball" then Enum.PartType.Ball else Enum.PartType.Block
 	box.Size = size
-	box.CFrame = cf
-	box.Anchored = true
 	box.CanCollide = false
 	box.CanQuery = false
 	box.CanTouch = false
 	box.Material = Enum.Material.ForceField
 	box.Color = color
 	box.Transparency = 0.55
-	box.Parent = Workspace
+
+	local attachTo = data.AttachTo
+	local localOffset = data.LocalOffset
+	if typeof(attachTo) == "Instance" and attachTo:IsA("BasePart") and typeof(localOffset) == "CFrame" then
+		box.Anchored = false
+		box.Massless = true
+		box.CFrame = attachTo.CFrame * localOffset
+		box.Parent = attachTo
+
+		local weld = Instance.new("WeldConstraint")
+		weld.Part0 = attachTo
+		weld.Part1 = box
+		weld.Parent = box
+	elseif typeof(data.CFrame) == "CFrame" then
+		box.Anchored = true
+		box.CFrame = data.CFrame
+		box.Parent = Workspace
+	else
+		box:Destroy()
+		return
+	end
 
 	if data.Shape ~= "Ball" then
 		local outline = Instance.new("SelectionBox")
@@ -612,6 +630,11 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 		shakeCamera(0.7)
 	elseif eventType == "DebugHitbox" then
 		spawnDebugHitbox(data)
+	elseif eventType == "ClearDebugHitbox" and typeof(data.AttachTo) == "Instance" and typeof(data.Tag) == "string" then
+		local found = (data.AttachTo :: Instance):FindFirstChild("DebugHB_" .. (data.Tag :: string))
+		if found then
+			found:Destroy()
+		end
 	end
 end)
 

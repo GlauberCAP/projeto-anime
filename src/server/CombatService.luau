@@ -168,11 +168,11 @@ function CombatService.ExecuteM1(character: Model, vfxRemote: RemoteEvent, isNpc
 			local knockDir = currentRoot.CFrame.LookVector
 
 			if isBlockingAttack(currentRoot, target, targetRoot) then
-				-- Apenas o 5º ataque do M1 quebra defesa (entre os M1)
+				-- Apenas o 5º ataque do M1 quebra defesa (sem repulsão: o inimigo fica parado no lugar)
 				if isFinisher then
 					targetHumanoid:TakeDamage(damage)
+					targetRoot.AssemblyLinearVelocity = Vector3.zero
 					StateManager.SetState(target, Constants.States.Stunned, 1.5)
-					applyKnockback(targetRoot, knockDir, 22, 6)
 					vfxRemote:FireAllClients("GuardBreak", {
 						Attacker = character,
 						Target = target,

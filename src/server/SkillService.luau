@@ -391,9 +391,9 @@ local function executeRoar(
 
 				if isBlockingFront(currentRoot, target, targetRoot) then
 					if skill.GuardBreak then
+						targetRoot.AssemblyLinearVelocity = Vector3.zero
 						StateManager.SetState(target, Constants.States.Stunned, 1.5)
 						targetHumanoid:TakeDamage(tickDamage)
-						applyPush(targetRoot, pushDir, 5, 0, 0.08)
 						vfxRemote:FireAllClients("GuardBreak", {
 							Attacker = character,
 							Target = target,
@@ -475,21 +475,24 @@ local function findValidEnemyFromParts(parts: { BasePart }): Model?
 	return nil
 end
 
-local function queryUpperBodyDashHit(attacker: Model, root: BasePart, aimDir: Vector3, vfxRemote: RemoteEvent): Model?
+local function queryIronFistHit(attacker: Model, hitboxPart: BasePart): Model?
 	local overlapParams = OverlapParams.new()
 	overlapParams.FilterType = Enum.RaycastFilterType.Exclude
 	overlapParams.FilterDescendantsInstances = { attacker }
 
-	local showDebug = HitboxDebugger.HasSubscribers()
+	-- 1) Aura-hitbox soldada na frente do jogador (sempre fixa nele)
+	local frontParts = Workspace:GetPartsInPart(hitboxPart, overlapParams)
+	local frontHit = findValidEnemyFromParts(frontParts)
+	if frontHit then
+		return frontHit
+	end
+
+	-- 2) Qualquer parte da cintura para cima encostando no inimigo
 	local padding = Vector3.new(1.8, 1.8, 1.8)
 	for _, partName in UPPER_BODY_PART_NAMES do
 		local bodyPart = attacker:FindFirstChild(partName)
 		if bodyPart and bodyPart:IsA("BasePart") then
-			local boxSize = bodyPart.Size + padding
-			if showDebug then
-				HitboxDebugger.EmitBox(vfxRemote, bodyPart.CFrame, boxSize, Color3.fromRGB(255, 195, 45), 0.05)
-			end
-			local parts = Workspace:GetPartBoundsInBox(bodyPart.CFrame, boxSize, overlapParams)
+			local parts = Workspace:GetPartBoundsInBox(bodyPart.CFrame, bodyPart.Size + padding, overlapParams)
 			local hit = findValidEnemyFromParts(parts)
 			if hit then
 				return hit
@@ -497,15 +500,7 @@ local function queryUpperBodyDashHit(attacker: Model, root: BasePart, aimDir: Ve
 		end
 	end
 
-	-- Aura-hitbox frontal do tamanho aproximado de outro jogador (invisível por padrão; visível quando Ver Hitboxes = ON)
-	local auraCenter = root.Position + aimDir * 3.0
-	local auraCFrame = safeLookAt(auraCenter, aimDir)
-	local auraSize = Vector3.new(6.8, 7.2, 6.8)
-	if showDebug then
-		HitboxDebugger.EmitSphere(vfxRemote, auraCFrame, auraSize, Color3.fromRGB(255, 100, 25), 0.05)
-	end
-	local auraParts = Workspace:GetPartBoundsInBox(auraCFrame, auraSize, overlapParams)
-	return findValidEnemyFromParts(auraParts)
+	return nil
 end
 
 local function executeIronFist(
@@ -587,6 +582,28 @@ local function executeIronFist(
 		dashBV.Velocity = dashDir * 72
 		dashBV.Parent = currentRoot
 
+		-- Hitbox soldada diretamente no jogador para acompanhar 100% do avanço sem ficar para trás
+		local hitboxLocalOffset = CFrame.new(0, 0.2, -3.5)
+		local hitboxSize = Vector3.new(7.4, 7.6, 8.2)
+		local hitboxPart = Instance.new("Part")
+		hitboxPart.Name = "IronFistHitbox"
+		hitboxPart.Shape = Enum.PartType.Ball
+		hitboxPart.Size = hitboxSize
+		hitboxPart.Transparency = 1
+		hitboxPart.CanCollide = false
+		hitboxPart.CanQuery = false
+		hitboxPart.CanTouch = false
+		hitboxPart.Massless = true
+		hitboxPart.CFrame = currentRoot.CFrame * hitboxLocalOffset
+		hitboxPart.Parent = character
+
+		local hbWeld = Instance.new("WeldConstraint")
+		hbWeld.Part0 = currentRoot
+		hbWeld.Part1 = hitboxPart
+		hbWeld.Parent = hitboxPart
+
+		HitboxDebugger.EmitAttached(vfxRemote, currentRoot, hitboxLocalOffset, hitboxSize, "Ball", Color3.fromRGB(255, 100, 25), dashTime, "IronFist")
+
 		vfxRemote:FireAllClients("SkillDashStart", {
 			Character = character,
 			SkillId = "IronFist",
@@ -607,7 +624,7 @@ local function executeIronFist(
 			dashDir = getSkillAimDirection(character, cast)
 			dashBV.Velocity = dashDir * 72
 
-			local found = queryUpperBodyDashHit(character, liveRoot, dashDir, vfxRemote)
+			local found = queryIronFistHit(character, hitboxPart)
 			if found then
 				hitTarget = found
 				break
@@ -615,6 +632,10 @@ local function executeIronFist(
 			task.wait(0.02)
 		end
 
+		if hitboxPart.Parent then
+			hitboxPart:Destroy()
+		end
+		HitboxDebugger.ClearAttached(vfxRemote, currentRoot, "IronFist")
 		if dashBV.Parent then
 			dashBV:Destroy()
 		end
@@ -640,17 +661,16 @@ local function executeIronFist(
 		if hitTarget then
 			local targetHumanoid = hitTarget:FindFirstChildOfClass("Humanoid")
 			local targetRoot = hitTarget:FindFirstChild("HumanoidRootPart") :: BasePart?
-			local blocked = false
-			if finalRoot and targetRoot and isBlockingFront(finalRoot, hitTarget, targetRoot) and not skill.GuardBreak then
-				blocked = true
-			end
+			local isBlocking = finalRoot ~= nil and targetRoot ~= nil and isBlockingFront(finalRoot, hitTarget, targetRoot)
+			local guardBroken = isBlocking and (skill.GuardBreak == true)
+			local blocked = isBlocking and not guardBroken
 
 			vfxRemote:FireAllClients("SkillImpact", {
 				Attacker = character,
 				Target = hitTarget,
 				SkillId = "IronFist",
 				Duration = impactHoldTime,
-				Blocked = blocked,
+				Blocked = blocked or guardBroken,
 			})
 
 			if targetHumanoid and targetRoot then
@@ -661,10 +681,11 @@ local function executeIronFist(
 				if blocked then
 					applyPush(targetRoot, knockDir, 24, 0, 0.14)
 					vfxRemote:FireAllClients("BlockedHit", { Target = hitTarget })
-				elseif finalRoot and isBlockingFront(finalRoot, hitTarget, targetRoot) and skill.GuardBreak then
+				elseif guardBroken then
+					-- Ao quebrar a defesa, toda repulsão é cancelada e o inimigo fica parado no lugar
+					targetRoot.AssemblyLinearVelocity = Vector3.zero
 					targetHumanoid:TakeDamage(skill.Damage)
 					StateManager.SetState(hitTarget, Constants.States.Stunned, 1.5)
-					applyPush(targetRoot, knockDir, 95, 24, 0.32)
 
 					vfxRemote:FireAllClients("GuardBreak", {
 						Attacker = character,
