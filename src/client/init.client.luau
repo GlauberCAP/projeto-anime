@@ -28,6 +28,31 @@ local function getCharacterAndHumanoid(): (Model?, Humanoid?)
 	return character, character:FindFirstChildOfClass("Humanoid")
 end
 
+local function attachCameraToHumanoid(humanoid: Humanoid)
+	local function apply()
+		local cam = Workspace.CurrentCamera
+		if cam and humanoid.Parent then
+			if cam.CameraType ~= Enum.CameraType.Custom then
+				cam.CameraType = Enum.CameraType.Custom
+			end
+			if cam.CameraSubject ~= humanoid then
+				cam.CameraSubject = humanoid
+			end
+		end
+	end
+
+	apply()
+	task.spawn(function()
+		for _ = 1, 15 do
+			task.wait(0.1)
+			if not humanoid.Parent then
+				break
+			end
+			apply()
+		end
+	end)
+end
+
 local function updateSprintSpeed()
 	local character, humanoid = getCharacterAndHumanoid()
 	if not character or not humanoid then
@@ -96,7 +121,29 @@ local function createBasicHUD()
 	end
 end
 
-local function spawnHitEffect(target: Model, color: Color3)
+local function shakeCamera(intensity: number)
+	local _, humanoid = getCharacterAndHumanoid()
+	if not humanoid then
+		return
+	end
+
+	task.spawn(function()
+		for i = 1, 4 do
+			local decay = (5 - i) / 4
+			humanoid.CameraOffset = Vector3.new(
+				(math.random() - 0.5) * intensity * decay,
+				(math.random() - 0.5) * intensity * decay,
+				0
+			)
+			task.wait(0.025)
+		end
+		if humanoid.Parent then
+			humanoid.CameraOffset = Vector3.zero
+		end
+	end)
+end
+
+local function spawnHitEffect(target: Model, color: Color3, isFinisher: boolean)
 	local root = target:FindFirstChild("HumanoidRootPart") :: BasePart?
 	if not root then
 		return
@@ -104,25 +151,27 @@ local function spawnHitEffect(target: Model, color: Color3)
 
 	local spark = Instance.new("Part")
 	spark.Shape = Enum.PartType.Ball
-	spark.Size = Vector3.new(2.2, 2.2, 2.2)
+	spark.Size = if isFinisher then Vector3.new(3.6, 3.6, 3.6) else Vector3.new(2.2, 2.2, 2.2)
 	spark.Anchored = true
 	spark.CanCollide = false
 	spark.Material = Enum.Material.Neon
 	spark.Color = color
-	spark.Transparency = 0.35
+	spark.Transparency = 0.3
 	spark.CFrame = root.CFrame
 	spark.Parent = Workspace
-	Debris:AddItem(spark, 0.14)
+	Debris:AddItem(spark, 0.15)
 end
 
 combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [string]: any })
 	if eventType == "M1Swing" and typeof(data.Attacker) == "Instance" and data.Attacker:IsA("Model") then
 		R6Animator.PlayM1(data.Attacker, (data.ComboStep :: number?) or 1)
 	elseif eventType == "M1Hit" and typeof(data.Target) == "Instance" and data.Target:IsA("Model") then
-		local color = if data.Finisher then Color3.fromRGB(255, 90, 30) else Color3.fromRGB(255, 210, 120)
-		spawnHitEffect(data.Target, color)
+		local isFinisher = data.Finisher == true
+		local color = if isFinisher then Color3.fromRGB(255, 90, 30) else Color3.fromRGB(255, 210, 120)
+		spawnHitEffect(data.Target, color, isFinisher)
+		shakeCamera(if isFinisher then 0.9 else 0.35)
 	elseif eventType == "BlockedHit" and typeof(data.Target) == "Instance" and data.Target:IsA("Model") then
-		spawnHitEffect(data.Target, Color3.fromRGB(110, 190, 255))
+		spawnHitEffect(data.Target, Color3.fromRGB(110, 190, 255), false)
 	end
 end)
 
@@ -168,12 +217,17 @@ local function bindCharacter(character: Model)
 	character:WaitForChild("Torso", 5)
 	character:WaitForChild("HumanoidRootPart", 5)
 	if humanoid then
-		if Workspace.CurrentCamera then
-			Workspace.CurrentCamera.CameraSubject = humanoid
-		end
+		attachCameraToHumanoid(humanoid)
 		R6Animator.BindCharacter(character)
 	end
 end
+
+Workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(function()
+	local _, humanoid = getCharacterAndHumanoid()
+	if humanoid then
+		attachCameraToHumanoid(humanoid)
+	end
+end)
 
 -- Faz binding de qualquer personagem R6 no Workspace (players + dummies)
 for _, child in Workspace:GetChildren() do
