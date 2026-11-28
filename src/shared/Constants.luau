@@ -41,8 +41,9 @@ Constants.Remotes = {
 }
 
 Constants.Sounds = {
-	-- ID público da biblioteca oficial de SFX do Roblox (pode trocar por outro da Creator Store se preferir)
-	DoubleJump = "rbxassetid://9113081793",
+	-- Sons locais nativos do Roblox (carregamento instantâneo, sem atraso de rede; pode trocar por IDs da Creator Store)
+	DoubleJumpWind = "rbxasset://sounds/action_falling.ogg",
+	DoubleJumpKick = "rbxasset://sounds/action_jump.mp3",
 }
 
 return Constants
