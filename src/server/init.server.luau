@@ -79,14 +79,16 @@ combatActionRemote.OnServerEvent:Connect(function(player: Player, action: string
 	elseif action == "DoubleJump" and player.Character then
 		local flipDir = if payload == "Back" then "Back" else "Forward"
 		combatVfxRemote:FireAllClients("DoubleJump", { Character = player.Character, Direction = flipDir })
+	elseif action == "ToggleNoCooldown" then
+		SkillService.SetNoCooldowns(player, payload == true)
 	end
 end)
 
-useSkillRemote.OnServerEvent:Connect(function(player: Player, slotIndex: number)
+useSkillRemote.OnServerEvent:Connect(function(player: Player, slotIndex: number, isPressed: boolean?)
 	if typeof(slotIndex) ~= "number" then
 		return
 	end
-	SkillService.HandleUseSkill(player, slotIndex, combatVfxRemote)
+	SkillService.HandleUseSkill(player, slotIndex, isPressed ~= false, combatVfxRemote)
 end)
 
 local function onPlayerAdded(player: Player)

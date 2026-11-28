@@ -6,6 +6,8 @@ export type SkillInfo = {
 	Cooldown: number,
 	Damage: number,
 	GuardBreak: boolean,
+	Holdable: boolean?,
+	MaxHoldDuration: number?,
 	Description: string,
 }
 
@@ -106,7 +108,9 @@ local Natsu: CharacterConfig = {
 			Cooldown = 12,
 			Damage = 24,
 			GuardBreak = true,
-			Description = "Dispara uma rajada contínua de fogo pela boca, quebrando defesas.",
+			Holdable = true,
+			MaxHoldDuration = 5,
+			Description = "Segure para cuspir uma rajada contínua de fogo pela boca (até 5s), quebrando defesas.",
 		},
 		{
 			Id = "WingAttack",

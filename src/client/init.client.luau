@@ -23,6 +23,7 @@ local localPlayer = Players.LocalPlayer
 local isSprinting = false
 local sprintToggleMode = true -- true = Alternar com Shift (padrão), false = Segurar Shift
 local isShiftLock = false
+local noCooldowns = false
 local m1BufferUntil = 0
 local canDoubleJump = false
 local hasDoubleJumped = false
@@ -31,6 +32,7 @@ local tryDoubleJump: () -> ()
 
 local sprintModeButton: TextButton? = nil
 local shiftLockButton: TextButton? = nil
+local noCooldownButton: TextButton? = nil
 local crosshairFrame: Frame? = nil
 local skillSlots: { [number]: TextLabel } = {}
 local skillCooldownEnd: { [number]: number } = {}
@@ -77,6 +79,18 @@ local function applySprintButtonVisuals()
 		else "Correr [Shift]: Segurar"
 	sprintModeButton.BackgroundColor3 = if sprintToggleMode
 		then Color3.fromRGB(45, 115, 195)
+		else Color3.fromRGB(24, 24, 30)
+end
+
+local function applyNoCooldownVisuals()
+	if not noCooldownButton then
+		return
+	end
+	noCooldownButton.Text = if noCooldowns
+		then "Desativar CD: ON"
+		else "Desativar CD: OFF"
+	noCooldownButton.BackgroundColor3 = if noCooldowns
+		then Color3.fromRGB(45, 165, 85)
 		else Color3.fromRGB(24, 24, 30)
 end
 
@@ -197,10 +211,10 @@ local function createBasicHUD()
 		skillSlots[i] = slot
 	end
 
-	-- Painel lateral direito de opções rápidas (Modo de Corrida e ShiftLock)
+	-- Painel lateral direito de opções rápidas (Modo de Corrida, ShiftLock e Sem Cooldown)
 	local controlsPanel = Instance.new("Frame")
-	controlsPanel.Size = UDim2.fromOffset(180, 74)
-	controlsPanel.Position = UDim2.new(1, -196, 1, -92)
+	controlsPanel.Size = UDim2.fromOffset(180, 114)
+	controlsPanel.Position = UDim2.new(1, -196, 1, -132)
 	controlsPanel.BackgroundTransparency = 1
 	controlsPanel.Parent = screenGui
 
@@ -249,6 +263,36 @@ local function createBasicHUD()
 	lockBtn.MouseButton1Click:Connect(function()
 		isShiftLock = not isShiftLock
 		applyShiftLockVisuals()
+	end)
+
+	local cdBtn = Instance.new("TextButton")
+	cdBtn.Size = UDim2.fromOffset(180, 34)
+	cdBtn.BackgroundTransparency = 0.15
+	cdBtn.TextColor3 = Color3.fromRGB(245, 245, 245)
+	cdBtn.Font = Enum.Font.GothamBold
+	cdBtn.TextSize = 12
+	cdBtn.AutoButtonColor = true
+	cdBtn.Parent = controlsPanel
+	local cdCorner = Instance.new("UICorner")
+	cdCorner.CornerRadius = UDim.new(0, 8)
+	cdCorner.Parent = cdBtn
+	noCooldownButton = cdBtn
+	applyNoCooldownVisuals()
+
+	cdBtn.MouseButton1Click:Connect(function()
+		noCooldowns = not noCooldowns
+		applyNoCooldownVisuals()
+		combatActionRemote:FireServer("ToggleNoCooldown", noCooldowns)
+		if noCooldowns then
+			for i, skill in NatsuConfig.BaseSkills do
+				skillCooldownEnd[i] = 0
+				local slot = skillSlots[i]
+				if slot then
+					slot.BackgroundColor3 = Color3.fromRGB(24, 24, 30)
+					slot.Text = ("[%d]\n%s"):format(i, skill.Name)
+				end
+			end
+		end
 	end)
 end
 
@@ -365,6 +409,10 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 				kickFOV(5, 0.45)
 			end)
 		end
+	elseif eventType == "SkillStop" and typeof(data.Character) == "Instance" and data.Character:IsA("Model") then
+		local skillId = (data.SkillId :: string?) or ""
+		local recovery = (data.Recovery :: number?) or 0.22
+		R15Animator.StopSkill(data.Character, skillId, recovery)
 	elseif eventType == "SkillHit" and typeof(data.Target) == "Instance" and data.Target:IsA("Model") then
 		local isHeavy = data.Heavy == true
 		spawnHitEffect(data.Target, Color3.fromRGB(255, 110, 25), isHeavy)
@@ -410,13 +458,13 @@ UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessed: 
 		isShiftLock = not isShiftLock
 		applyShiftLockVisuals()
 	elseif input.KeyCode == Enum.KeyCode.One then
-		useSkillRemote:FireServer(1)
+		useSkillRemote:FireServer(1, true)
 	elseif input.KeyCode == Enum.KeyCode.Two then
-		useSkillRemote:FireServer(2)
+		useSkillRemote:FireServer(2, true)
 	elseif input.KeyCode == Enum.KeyCode.Three then
-		useSkillRemote:FireServer(3)
+		useSkillRemote:FireServer(3, true)
 	elseif input.KeyCode == Enum.KeyCode.Four then
-		useSkillRemote:FireServer(4)
+		useSkillRemote:FireServer(4, true)
 	end
 end)
 
@@ -427,6 +475,11 @@ UserInputService.InputEnded:Connect(function(input: InputObject)
 		if not sprintToggleMode then
 			isSprinting = false
 			updateSprintSpeed()
+		end
+	elseif input.KeyCode == Enum.KeyCode.Two then
+		local skill = NatsuConfig.BaseSkills[2]
+		if skill and skill.Holdable then
+			useSkillRemote:FireServer(2, false)
 		end
 	end
 end)

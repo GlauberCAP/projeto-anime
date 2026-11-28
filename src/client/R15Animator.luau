@@ -55,6 +55,7 @@ type TrackedRig = {
 	DoubleJumpDirection: string,
 	SkillId: string,
 	SkillWindup: number,
+	SkillStopped: boolean,
 	RunningSound: Sound?,
 	DefaultRunningVolume: number,
 	LoggedCount: boolean,
@@ -287,7 +288,11 @@ local function spawnRoarFlamethrowerVFX(character: Model, windup: number, durati
 		local stepIdx = 0
 
 		while os.clock() - startClock < fireTime do
-			if not character.Parent or (character:GetAttribute("State") :: string?) ~= Constants.States.Attacking then
+			local rig = rigs[character]
+			if not character.Parent
+				or (rig and rig.SkillStopped)
+				or (character:GetAttribute("State") :: string?) ~= Constants.States.Attacking
+			then
 				break
 			end
 
@@ -440,6 +445,7 @@ function R15Animator.BindCharacter(character: Model)
 		DoubleJumpDirection = "Forward",
 		SkillId = "",
 		SkillWindup = 0.28,
+		SkillStopped = false,
 		RunningSound = nil,
 		DefaultRunningVolume = 0.65,
 		LoggedCount = false,
@@ -553,16 +559,31 @@ function R15Animator.PlaySkill(character: Model, skillId: string, duration: numb
 		return
 	end
 
-	if skillId == "Roar" then
-		spawnRoarFlamethrowerVFX(character, windup, duration)
-	end
-
+	rig.SkillStopped = false
 	rig.ActionStartPose = table.clone(rig.LastPose)
 	rig.ActionName = "Skill"
 	rig.SkillId = skillId
 	rig.SkillWindup = windup
 	rig.ActionDuration = duration
 	rig.ActionEnd = os.clock() + duration
+
+	if skillId == "Roar" then
+		spawnRoarFlamethrowerVFX(character, windup, duration)
+	end
+end
+
+function R15Animator.StopSkill(character: Model, skillId: string, recovery: number)
+	local rig = rigs[character]
+	if not rig or rig.ActionName ~= "Skill" or rig.SkillId ~= skillId then
+		return
+	end
+
+	rig.SkillStopped = true
+	local now = os.clock()
+	local elapsed = math.max(rig.SkillWindup + 0.14, rig.ActionDuration - (rig.ActionEnd - now))
+	local rec = math.max(0.05, recovery)
+	rig.ActionDuration = elapsed + rec
+	rig.ActionEnd = now + rec
 end
 
 local function applyPose(rig: TrackedRig, offsets: { [string]: CFrame }, alpha: number)
@@ -624,7 +645,9 @@ local function computeActionOffsets(rig: TrackedRig, now: number): { [string]: C
 		local idlePose = pack.Idle(rig.Joints, animClock)
 		local startPose = rig.ActionStartPose or idlePose
 		local windup = rig.SkillWindup
-		local recoverStart = math.max(windup + 0.1, rig.ActionDuration - 0.22)
+		local recoverStart = if rig.SkillStopped
+			then math.max(windup + 0.14, rig.ActionDuration - 0.22)
+			else math.max(windup + 0.14, rig.ActionDuration - 0.22)
 
 		if elapsed < windup then
 			local t = pack.EaseOutCubic(math.clamp(elapsed / windup, 0, 1))

@@ -11,7 +11,20 @@ local StateManager = require(script.Parent:WaitForChild("StateManager"))
 
 local SkillService = {}
 
+type ActiveCast = {
+	SkillId: string,
+	SlotIndex: number,
+	Cooldown: number,
+	Token: number,
+	Released: boolean,
+	AirHold: BodyVelocity?,
+	StateConn: RBXScriptConnection?,
+}
+
 local lastUsed: { [Player]: { [string]: number } } = {}
+local noCooldowns: { [Player]: boolean } = {}
+local activeCasts: { [Player]: ActiveCast } = {}
+local castTokenCounter = 0
 
 local function getCharacterConfig(character: Model): any
 	local charId = (character:GetAttribute("CharacterId") :: string?) or "Natsu"
@@ -41,12 +54,64 @@ local function isBlockingFront(attackerRoot: BasePart, targetCharacter: Model, t
 	return targetLook.Unit:Dot(toAttacker.Unit) > -0.15
 end
 
-local function applyPush(targetRoot: BasePart, dir: Vector3, power: number, upward: number)
+local function applyPush(targetRoot: BasePart, dir: Vector3, power: number, upward: number, duration: number?)
 	local bv = Instance.new("BodyVelocity")
 	bv.MaxForce = Vector3.new(1e5, 1e5, 1e5)
 	bv.Velocity = dir * power + Vector3.new(0, upward, 0)
 	bv.Parent = targetRoot
-	Debris:AddItem(bv, 0.14)
+	Debris:AddItem(bv, duration or 0.09)
+end
+
+-- Mantém o jogador suspenso no ar durante a habilidade, mas é removido se uma força/stun externo atingir ele
+local function attachAirHoldIfAirborne(character: Model, cast: ActiveCast)
+	local humanoid = character:FindFirstChildOfClass("Humanoid")
+	local root = character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if not humanoid or not root then
+		return
+	end
+
+	local humState = humanoid:GetState()
+	local isAirborne = humanoid.FloorMaterial == Enum.Material.Air
+		or humState == Enum.HumanoidStateType.Freefall
+		or humState == Enum.HumanoidStateType.Jumping
+	if not isAirborne then
+		return
+	end
+
+	root.AssemblyLinearVelocity = Vector3.zero
+	local airHold = Instance.new("BodyVelocity")
+	airHold.Name = "SkillAirHold"
+	airHold.Velocity = Vector3.zero
+	airHold.MaxForce = Vector3.new(1.5e4, 1e6, 1.5e4)
+	airHold.Parent = root
+	cast.AirHold = airHold
+
+	cast.StateConn = character:GetAttributeChangedSignal("State"):Connect(function()
+		if StateManager.GetState(character) ~= Constants.States.Attacking then
+			if cast.AirHold then
+				cast.AirHold:Destroy()
+				cast.AirHold = nil
+			end
+			if cast.StateConn then
+				cast.StateConn:Disconnect()
+				cast.StateConn = nil
+			end
+		end
+	end)
+end
+
+local function cleanupCast(player: Player, cast: ActiveCast)
+	if cast.AirHold then
+		cast.AirHold:Destroy()
+		cast.AirHold = nil
+	end
+	if cast.StateConn then
+		cast.StateConn:Disconnect()
+		cast.StateConn = nil
+	end
+	if activeCasts[player] == cast then
+		activeCasts[player] = nil
+	end
 end
 
 -- Hitbox em forma de cone: começa estreita na boca e vai alargando conforme a distância
@@ -97,7 +162,6 @@ local function queryConeTargets(
 
 		local perpDist = (flatTo - flatForward * along).Magnitude
 		local coneRadius = startRadius + (along / range) * (endRadius - startRadius)
-		-- Tolerância de 1.2 studs pelo tamanho do tronco do alvo
 		if perpDist <= (coneRadius + 1.2) and math.abs(toTarget.Y) <= (coneRadius + 3.0) then
 			seen[model] = true
 			table.insert(hits, model)
@@ -107,47 +171,92 @@ local function queryConeTargets(
 	return hits
 end
 
+local function startCooldown(player: Player, skillId: string, slotIndex: number, cooldown: number, vfxRemote: RemoteEvent)
+	if noCooldowns[player] then
+		return
+	end
+	local playerCooldowns = lastUsed[player]
+	if not playerCooldowns then
+		playerCooldowns = {}
+		lastUsed[player] = playerCooldowns
+	end
+	playerCooldowns[skillId] = os.clock()
+	vfxRemote:FireClient(player, "SkillCooldown", {
+		Slot = slotIndex,
+		Cooldown = cooldown,
+	})
+end
+
 local function executeRoar(player: Player, character: Model, skill: any, slotIndex: number, vfxRemote: RemoteEvent)
 	local root = character:FindFirstChild("HumanoidRootPart") :: BasePart?
 	if not root then
 		return
 	end
 
-	local totalDuration = 1.28
+	castTokenCounter += 1
+	local myToken = castTokenCounter
 	local windupTime = 0.28
-	local tickCount = 6
-	local tickInterval = 0.14
-	local tickDamage = math.max(1, math.round(skill.Damage / tickCount))
+	local maxChannelTime = (skill.MaxHoldDuration :: number?) or 5.0
+	local recoveryTime = 0.22
+	local maxTotalDuration = windupTime + maxChannelTime + recoveryTime
+	local tickInterval = 0.16
+	local tickDamage = 3
 
-	StateManager.SetState(character, Constants.States.Attacking, totalDuration)
+	local cast: ActiveCast = {
+		SkillId = "Roar",
+		SlotIndex = slotIndex,
+		Cooldown = skill.Cooldown,
+		Token = myToken,
+		Released = false,
+		AirHold = nil,
+		StateConn = nil,
+	}
+	activeCasts[player] = cast
+
+	StateManager.SetState(character, Constants.States.Attacking, maxTotalDuration)
+	attachAirHoldIfAirborne(character, cast)
 
 	local humanoid = character:FindFirstChildOfClass("Humanoid")
 	if humanoid then
-		humanoid.WalkSpeed = 3
+		humanoid.WalkSpeed = 2
 		humanoid.JumpPower = 0
 	end
-
-	vfxRemote:FireClient(player, "SkillCooldown", {
-		Slot = slotIndex,
-		Cooldown = skill.Cooldown,
-	})
 
 	vfxRemote:FireAllClients("SkillCast", {
 		Character = character,
 		SkillId = "Roar",
-		Duration = totalDuration,
+		Duration = maxTotalDuration,
 		Windup = windupTime,
+		MaxChannel = maxChannelTime,
 	})
 
-	for tickIdx = 1, tickCount do
-		local delayTime = windupTime + (tickIdx - 1) * tickInterval
-		task.delay(delayTime, function()
-			if not character.Parent or StateManager.GetState(character) ~= Constants.States.Attacking then
-				return
+	task.spawn(function()
+		task.wait(windupTime)
+
+		if not character.Parent or activeCasts[player] ~= cast or StateManager.GetState(character) ~= Constants.States.Attacking then
+			cleanupCast(player, cast)
+			return
+		end
+
+		local channelStart = os.clock()
+		local minBurstTime = 0.28 -- garante pelo menos 2 ticks mesmo num toque rápido
+		local tickCount = 0
+
+		while character.Parent
+			and activeCasts[player] == cast
+			and StateManager.GetState(character) == Constants.States.Attacking
+		do
+			local channelElapsed = os.clock() - channelStart
+			if channelElapsed >= maxChannelTime then
+				break
 			end
+			if cast.Released and channelElapsed >= minBurstTime then
+				break
+			end
+
 			local currentRoot = character:FindFirstChild("HumanoidRootPart") :: BasePart?
 			if not currentRoot then
-				return
+				break
 			end
 
 			local head = character:FindFirstChild("Head") :: BasePart?
@@ -162,9 +271,8 @@ local function executeRoar(player: Player, character: Model, skill: any, slotInd
 				flatLook = flatLook.Unit
 			end
 
-			-- Cone: começa com 1.2 studs na boca e abre até 7.5 studs de raio a 24 studs de distância
 			local targets = queryConeTargets(character, mouthPos, flatLook, 24, 1.2, 7.5)
-			local isFinalTick = tickIdx == tickCount
+			tickCount += 1
 
 			for _, target in targets do
 				local targetHumanoid = target:FindFirstChildOfClass("Humanoid")
@@ -174,30 +282,73 @@ local function executeRoar(player: Player, character: Model, skill: any, slotInd
 				end
 
 				if skill.GuardBreak and isBlockingFront(currentRoot, target, targetRoot) then
-					-- Rugido do Dragão quebra defesa na hora
-					StateManager.SetState(target, Constants.States.Stunned, 0.9)
+					StateManager.SetState(target, Constants.States.Stunned, 0.85)
 					targetHumanoid:TakeDamage(tickDamage)
-					applyPush(targetRoot, flatLook, 24, 8)
+					applyPush(targetRoot, flatLook, 5, 0, 0.08)
 					vfxRemote:FireAllClients("GuardBreak", { Target = target })
 					continue
 				end
 
 				targetHumanoid:TakeDamage(tickDamage)
-				StateManager.SetState(target, Constants.States.Stunned, if isFinalTick then 0.55 else 0.24)
-				applyPush(targetRoot, flatLook, if isFinalTick then 34 else 12, if isFinalTick then 12 else 0)
+				StateManager.SetState(target, Constants.States.Stunned, 0.24)
+				-- Repulsão bem leve para dar impacto sem tirar o inimigo da hitbox do cone
+				applyPush(targetRoot, flatLook, 3.2, 0, 0.07)
 
 				vfxRemote:FireAllClients("SkillHit", {
 					Attacker = character,
 					Target = target,
 					SkillId = "Roar",
-					Heavy = isFinalTick,
+					Heavy = (tickCount % 4 == 0),
 				})
 			end
+
+			task.wait(tickInterval)
+		end
+
+		if activeCasts[player] ~= cast then
+			return
+		end
+
+		vfxRemote:FireAllClients("SkillStop", {
+			Character = character,
+			SkillId = "Roar",
+			Recovery = recoveryTime,
+		})
+
+		startCooldown(player, skill.Id, slotIndex, skill.Cooldown, vfxRemote)
+
+		if character.Parent and StateManager.GetState(character) == Constants.States.Attacking then
+			StateManager.SetState(character, Constants.States.Attacking, recoveryTime)
+			local hum = character:FindFirstChildOfClass("Humanoid")
+			if hum then
+				hum.WalkSpeed = 2
+				hum.JumpPower = 0
+			end
+		end
+
+		task.delay(recoveryTime, function()
+			cleanupCast(player, cast)
 		end)
+	end)
+end
+
+function SkillService.SetNoCooldowns(player: Player, enabled: boolean)
+	noCooldowns[player] = enabled
+	player:SetAttribute("NoCooldowns", enabled)
+	if enabled then
+		lastUsed[player] = nil
 	end
 end
 
-function SkillService.HandleUseSkill(player: Player, slotIndex: number, vfxRemote: RemoteEvent)
+function SkillService.HandleUseSkill(player: Player, slotIndex: number, isPressed: boolean, vfxRemote: RemoteEvent)
+	if not isPressed then
+		local active = activeCasts[player]
+		if active and active.SlotIndex == slotIndex then
+			active.Released = true
+		end
+		return
+	end
+
 	local character = player.Character
 	if not character or not StateManager.CanAct(character) then
 		return
@@ -209,20 +360,15 @@ function SkillService.HandleUseSkill(player: Player, slotIndex: number, vfxRemot
 		return
 	end
 
-	local playerCooldowns = lastUsed[player]
-	if not playerCooldowns then
-		playerCooldowns = {}
-		lastUsed[player] = playerCooldowns
-	end
-
-	local now = os.clock()
-	local prev = playerCooldowns[skill.Id]
-	if prev and (now - prev) < skill.Cooldown then
-		return
+	if not noCooldowns[player] then
+		local playerCooldowns = lastUsed[player]
+		local prev = if playerCooldowns then playerCooldowns[skill.Id] else nil
+		if prev and (os.clock() - prev) < skill.Cooldown then
+			return
+		end
 	end
 
 	if skill.Id == "Roar" then
-		playerCooldowns[skill.Id] = now
 		executeRoar(player, character, skill, slotIndex, vfxRemote)
 	else
 		print(("[%s] Skill %d (%s) ainda será implementada."):format(config.DisplayName, slotIndex, skill.Name))
@@ -230,7 +376,12 @@ function SkillService.HandleUseSkill(player: Player, slotIndex: number, vfxRemot
 end
 
 function SkillService.ClearPlayer(player: Player)
+	local active = activeCasts[player]
+	if active then
+		cleanupCast(player, active)
+	end
 	lastUsed[player] = nil
+	noCooldowns[player] = nil
 end
 
 return SkillService
