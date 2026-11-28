@@ -123,10 +123,11 @@ function BrawlerBase.Run(_j: any, now: number, speed: number): PoseMap
 	local rightAnkle = -legSin * 18 + math.max(0, legCos) * 14
 	local leftAnkle = legSin * 18 + math.max(0, -legCos) * 14
 
-	local rightShoulder = -armSin * 38 + 10
-	local leftShoulder = armSin * 38 + 10
-	local rightElbow = 88 + math.max(0, -armSin) * 24
-	local leftElbow = 88 + math.max(0, armSin) * 24
+	-- Compensa a inclinação de ~48° da coluna para o braço avançar até a frente do peito e ir bem atrás
+	local rightShoulder = -armSin * 58 + 34
+	local leftShoulder = armSin * 58 + 34
+	local rightElbow = 72 + (0.5 - 0.5 * armSin) * 36
+	local leftElbow = 72 + (0.5 + 0.5 * armSin) * 36
 
 	local hipYaw = legSin * 10
 	local waistYaw = -armSin * 16
