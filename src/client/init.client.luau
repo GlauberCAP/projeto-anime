@@ -550,6 +550,9 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 		end
 	elseif eventType == "BlockedHit" and typeof(data.Target) == "Instance" and data.Target:IsA("Model") then
 		spawnHitEffect(data.Target, Color3.fromRGB(110, 190, 255), false)
+		if data.Attacker == localPlayer.Character and typeof(data.Damage) == "number" then
+			spawnDamageNumber(data.Target, data.Damage :: number, Color3.fromRGB(135, 205, 255), false)
+		end
 	elseif eventType == "Dash" and typeof(data.Character) == "Instance" and data.Character:IsA("Model") then
 		R15Animator.PlayDash(data.Character, (data.Direction :: string?) or "Forward")
 		if data.Character == localPlayer.Character then

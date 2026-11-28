@@ -34,6 +34,7 @@ Constants.Combat = {
 	M1FinisherStun = 1.0,
 	M1HitboxSize = Vector3.new(5, 5, 5.5),
 	M1HitboxOffset = Vector3.new(0, 0, -3.5),
+	BlockDamageMultiplier = 0.2,
 }
 
 Constants.Remotes = {

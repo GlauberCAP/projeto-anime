@@ -8,6 +8,7 @@ local Workspace = game:GetService("Workspace")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Constants = require(Shared:WaitForChild("Constants"))
 local StateManager = require(script.Parent:WaitForChild("StateManager"))
+local CombatUtils = require(script.Parent:WaitForChild("CombatUtils"))
 local RigBuilder = require(script.Parent:WaitForChild("RigBuilder"))
 local HitboxDebugger = require(script.Parent:WaitForChild("HitboxDebugger"))
 
@@ -26,25 +27,6 @@ local function applyKnockback(targetRoot: BasePart, direction: Vector3, power: n
 	bodyVelocity.Velocity = direction * power + Vector3.new(0, upward, 0)
 	bodyVelocity.Parent = targetRoot
 	Debris:AddItem(bodyVelocity, 0.18)
-end
-
-local function isBlockingAttack(attackerRoot: BasePart, targetCharacter: Model, targetRoot: BasePart): boolean
-	if StateManager.GetState(targetCharacter) ~= Constants.States.Blocking then
-		return false
-	end
-
-	local toAttacker = (attackerRoot.Position - targetRoot.Position)
-	toAttacker = Vector3.new(toAttacker.X, 0, toAttacker.Z)
-	if toAttacker.Magnitude < 0.01 then
-		return true
-	end
-
-	local targetLook = Vector3.new(targetRoot.CFrame.LookVector.X, 0, targetRoot.CFrame.LookVector.Z)
-	if targetLook.Magnitude < 0.01 then
-		return true
-	end
-
-	return targetLook.Unit:Dot(toAttacker.Unit) > -0.15
 end
 
 local function queryHitbox(attacker: Model, size: Vector3, offset: Vector3, vfxRemote: RemoteEvent, isFinisher: boolean): { Model }
@@ -167,20 +149,24 @@ function CombatService.ExecuteM1(character: Model, vfxRemote: RemoteEvent, isNpc
 			local damage = if isFinisher then Constants.Combat.M1FinisherDamage else Constants.Combat.M1Damage
 			local knockDir = currentRoot.CFrame.LookVector
 
-			if isBlockingAttack(currentRoot, target, targetRoot) then
+			if CombatUtils.IsBlockingAttack(currentRoot, target, targetRoot) then
+				local blockedDmg = CombatUtils.ApplyBlockedDamage(targetHumanoid, damage, isFinisher)
 				-- Apenas o 5º ataque do M1 quebra defesa (sem repulsão: o inimigo fica parado no lugar)
 				if isFinisher then
-					targetHumanoid:TakeDamage(damage)
 					targetRoot.AssemblyLinearVelocity = Vector3.zero
 					StateManager.SetState(target, Constants.States.Stunned, 1.5)
 					vfxRemote:FireAllClients("GuardBreak", {
 						Attacker = character,
 						Target = target,
-						Damage = damage,
+						Damage = blockedDmg,
 						Duration = 1.5,
 					})
 				else
-					vfxRemote:FireAllClients("BlockedHit", { Target = target })
+					vfxRemote:FireAllClients("BlockedHit", {
+						Attacker = character,
+						Target = target,
+						Damage = blockedDmg,
+					})
 				end
 				continue
 			end

@@ -8,6 +8,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Constants = require(Shared:WaitForChild("Constants"))
 local CharactersFolder = Shared:WaitForChild("Characters")
 local StateManager = require(script.Parent:WaitForChild("StateManager"))
+local CombatUtils = require(script.Parent:WaitForChild("CombatUtils"))
 local HitboxDebugger = require(script.Parent:WaitForChild("HitboxDebugger"))
 
 local SkillService = {}
@@ -42,25 +43,6 @@ local function safeLookAt(origin: Vector3, dir: Vector3): CFrame
 	local unit = if dir.Magnitude > 0.01 then dir.Unit else Vector3.new(0, 0, -1)
 	local up = if math.abs(unit.Y) > 0.96 then Vector3.new(0, 0, -1) else Vector3.new(0, 1, 0)
 	return CFrame.lookAt(origin, origin + unit, up)
-end
-
-local function isBlockingFront(attackerRoot: BasePart, targetCharacter: Model, targetRoot: BasePart): boolean
-	if StateManager.GetState(targetCharacter) ~= Constants.States.Blocking then
-		return false
-	end
-
-	local toAttacker = attackerRoot.Position - targetRoot.Position
-	toAttacker = Vector3.new(toAttacker.X, 0, toAttacker.Z)
-	if toAttacker.Magnitude < 0.01 then
-		return true
-	end
-
-	local targetLook = Vector3.new(targetRoot.CFrame.LookVector.X, 0, targetRoot.CFrame.LookVector.Z)
-	if targetLook.Magnitude < 0.01 then
-		return true
-	end
-
-	return targetLook.Unit:Dot(toAttacker.Unit) > -0.15
 end
 
 local function applyPush(targetRoot: BasePart, dir: Vector3, power: number, upward: number, duration: number?)
@@ -389,19 +371,24 @@ local function executeRoar(
 					elseif minAlong <= zone2End then zone2TickDmg
 					else zone3TickDmg
 
-				if isBlockingFront(currentRoot, target, targetRoot) then
-					if skill.GuardBreak then
+				if CombatUtils.IsBlockingAttack(currentRoot, target, targetRoot) then
+					local isGB = skill.GuardBreak == true
+					local blockedDmg = CombatUtils.ApplyBlockedDamage(targetHumanoid, tickDamage, isGB)
+					if isGB then
 						targetRoot.AssemblyLinearVelocity = Vector3.zero
 						StateManager.SetState(target, Constants.States.Stunned, 1.5)
-						targetHumanoid:TakeDamage(tickDamage)
 						vfxRemote:FireAllClients("GuardBreak", {
 							Attacker = character,
 							Target = target,
-							Damage = tickDamage,
+							Damage = blockedDmg,
 							Duration = 1.5,
 						})
 					else
-						vfxRemote:FireAllClients("BlockedHit", { Target = target })
+						vfxRemote:FireAllClients("BlockedHit", {
+							Attacker = character,
+							Target = target,
+							Damage = blockedDmg,
+						})
 					end
 					continue
 				end
@@ -661,7 +648,7 @@ local function executeIronFist(
 		if hitTarget then
 			local targetHumanoid = hitTarget:FindFirstChildOfClass("Humanoid")
 			local targetRoot = hitTarget:FindFirstChild("HumanoidRootPart") :: BasePart?
-			local isBlocking = finalRoot ~= nil and targetRoot ~= nil and isBlockingFront(finalRoot, hitTarget, targetRoot)
+			local isBlocking = finalRoot ~= nil and targetRoot ~= nil and CombatUtils.IsBlockingAttack(finalRoot, hitTarget, targetRoot)
 			local guardBroken = isBlocking and (skill.GuardBreak == true)
 			local blocked = isBlocking and not guardBroken
 
@@ -679,18 +666,23 @@ local function executeIronFist(
 					else Vector3.new(dashDir.X, 0, dashDir.Z).Unit
 
 				if blocked then
+					local blockedDmg = CombatUtils.ApplyBlockedDamage(targetHumanoid, skill.Damage, false)
 					applyPush(targetRoot, knockDir, 24, 0, 0.14)
-					vfxRemote:FireAllClients("BlockedHit", { Target = hitTarget })
+					vfxRemote:FireAllClients("BlockedHit", {
+						Attacker = character,
+						Target = hitTarget,
+						Damage = blockedDmg,
+					})
 				elseif guardBroken then
 					-- Ao quebrar a defesa, toda repulsão é cancelada e o inimigo fica parado no lugar
 					targetRoot.AssemblyLinearVelocity = Vector3.zero
-					targetHumanoid:TakeDamage(skill.Damage)
+					local blockedDmg = CombatUtils.ApplyBlockedDamage(targetHumanoid, skill.Damage, true)
 					StateManager.SetState(hitTarget, Constants.States.Stunned, 1.5)
 
 					vfxRemote:FireAllClients("GuardBreak", {
 						Attacker = character,
 						Target = hitTarget,
-						Damage = skill.Damage,
+						Damage = blockedDmg,
 						Duration = 1.5,
 					})
 				else
