@@ -954,22 +954,45 @@ local function spawnExplodingFlameBladeVFX(
 		vfxFolder.Name = "ExplodingFlameBladeVFX"
 		vfxFolder.Parent = Workspace
 
-		local ringCount = 12
-		local tornadoRings: { Part } = {}
-		for i = 1, ringCount do
-			local frac = (i - 1) / (ringCount - 1)
-			local diam = 11.5 + frac * 14.5
-			local ring = Instance.new("Part")
-			ring.Shape = Enum.PartType.Cylinder
-			ring.Size = Vector3.new(0.42, diam, diam)
-			ring.Material = Enum.Material.Neon
-			ring.Color = if i % 2 == 0 then Color3.fromRGB(255, 125, 25) else Color3.fromRGB(255, 185, 55)
-			ring.Transparency = 0.64
-			ring.Anchored = true
-			ring.CanCollide = false
-			ring.CanQuery = false
-			ring.Parent = vfxFolder
-			table.insert(tornadoRings, ring)
+		-- Paredes externas do tornado oco (centro 100% vazio em volta do jogador, inimigo e cordas de DNA)
+		local tierCount = 8
+		local segsPerTier = 10
+		local tornadoSegs: { { Part: Part, Tier: number, Slot: number } } = {}
+		for t = 1, tierCount do
+			for s = 1, segsPerTier do
+				local arc = Instance.new("Part")
+				arc.Shape = Enum.PartType.Block
+				arc.Size = Vector3.new(0.55, 0.95, 2.2)
+				arc.Material = Enum.Material.Neon
+				arc.Color = if (t + s) % 2 == 0 then Color3.fromRGB(255, 115, 22) else Color3.fromRGB(255, 195, 65)
+				arc.Transparency = 0.34
+				arc.Anchored = true
+				arc.CanCollide = false
+				arc.CanQuery = false
+				arc.Parent = vfxFolder
+				table.insert(tornadoSegs, { Part = arc, Tier = t, Slot = s })
+			end
+		end
+
+		-- 4 fitas espirais externas subindo pela borda oca do tornado
+		local spiralRibbonCount = 4
+		local spiralSegCount = 14
+		local spiralRibbons: { { Part } } = {}
+		for rIdx = 1, spiralRibbonCount do
+			spiralRibbons[rIdx] = {}
+			for _ = 1, spiralSegCount do
+				local seg = Instance.new("Part")
+				seg.Shape = Enum.PartType.Block
+				seg.Size = Vector3.new(0.65, 0.65, 1)
+				seg.Material = Enum.Material.Neon
+				seg.Color = if rIdx % 2 == 0 then Color3.fromRGB(255, 85, 20) else Color3.fromRGB(255, 165, 45)
+				seg.Transparency = 0.25
+				seg.Anchored = true
+				seg.CanCollide = false
+				seg.CanQuery = false
+				seg.Parent = vfxFolder
+				table.insert(spiralRibbons[rIdx], seg)
+			end
 		end
 
 		local dnaSegCount = 22
@@ -1122,13 +1145,26 @@ local function spawnExplodingFlameBladeVFX(
 					):Play()
 				end
 
-				-- Dissipa os anéis do tornado expandindo e sumindo
-				for _, ring in tornadoRings do
+				-- Dissipa as paredes externas do tornado abrindo para fora e sumindo
+				local basePos = originCF.Position
+				for _, item in tornadoSegs do
+					local seg = item.Part
+					local outVec = Vector3.new(seg.Position.X - basePos.X, 2, seg.Position.Z - basePos.Z)
+					local outDir = if outVec.Magnitude > 0.05 then outVec.Unit else Vector3.new(0, 1, 0)
 					TweenService:Create(
-						ring,
+						seg,
 						TweenInfo.new(0.38, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-						{ Size = ring.Size * Vector3.new(0.6, 2.2, 2.2), Transparency = 1 }
+						{ Position = seg.Position + outDir * 9, Transparency = 1 }
 					):Play()
+				end
+				for rIdx = 1, spiralRibbonCount do
+					for _, seg in spiralRibbons[rIdx] do
+						TweenService:Create(
+							seg,
+							TweenInfo.new(0.36, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+							{ Size = Vector3.new(0.15, 0.15, seg.Size.Z), Transparency = 1 }
+						):Play()
+					end
 				end
 
 				Debris:AddItem(vfxFolder, 0.45)
@@ -1147,32 +1183,61 @@ local function spawnExplodingFlameBladeVFX(
 			local spinClock = elapsed - 1.48
 			local ringScale = math.clamp(spinClock / 0.25, 0.2, 1)
 
-			-- Atualiza anéis gigantes do tornado cobrindo por inteiro o jogador até envolver o inimigo no ar
-			for i, ring in tornadoRings do
-				local frac = (i - 1) / (ringCount - 1)
+			-- Atualiza parede externa oca do tornado apenas ao redor do jogador e do inimigo
+			for _, item in tornadoSegs do
+				local frac = (item.Tier - 1) / (tierCount - 1)
 				local slide = (frac + (spinClock * 1.45)) % 1
-				local center = tornadoBase:Lerp(tornadoTop, slide)
-				local diam = (11.5 + slide * 14.5) * ringScale
-				local wobble = math.sin(spinClock * 14 + i) * 0.85
-				local offset = (tornadoRight * math.cos(spinClock * 12 + i) + tornadoUp * math.sin(spinClock * 12 + i)) * wobble
-				ring.Size = Vector3.new(0.42, diam, diam)
-				ring.Transparency = 0.62 + (slide * 0.18)
-				ring.CFrame = CFrame.lookAt(center + offset, center + offset + tornadoDir, safeUp)
-					* CFrame.Angles(0, math.rad(90), spinClock * 8 + i)
+				local tierCenter = tornadoBase:Lerp(tornadoTop, slide)
+				local rad = (6.0 + slide * 7.2) * ringScale
+				local theta = ((item.Slot - 1) / segsPerTier) * math.pi * 2 + spinClock * 10.5 + item.Tier * 0.55
+
+				local radial = tornadoRight * math.cos(theta) + tornadoUp * math.sin(theta)
+				local pos = tierCenter + radial * rad
+				local tangent = (-tornadoRight * math.sin(theta) + tornadoUp * math.cos(theta) + tornadoDir * 0.26).Unit
+				local arcLen = math.max(1.2, (2 * math.pi * rad / segsPerTier) * 0.72)
+
+				local seg = item.Part
+				seg.Size = Vector3.new(0.55, 0.95 + slide * 0.55, arcLen)
+				seg.Transparency = 0.30 + (slide * 0.26)
+				seg.CFrame = CFrame.lookAt(pos, pos + tangent, tornadoDir)
 			end
 
-			-- Partículas/espirais de fogo subindo pelas paredes externas do tornado gigante
+			-- Atualiza as 4 fitas espirais subindo pela borda externa do cone oco
+			for rIdx = 1, spiralRibbonCount do
+				local basePhase = ((rIdx - 1) / spiralRibbonCount) * math.pi * 2
+				local prevP: Vector3? = nil
+				for k = 0, spiralSegCount do
+					local u = k / spiralSegCount
+					local rad = (6.0 + u * 7.2) * ringScale
+					local angle = basePhase + u * (2.2 * math.pi * 2) + spinClock * 12
+					local radial = tornadoRight * math.cos(angle) + tornadoUp * math.sin(angle)
+					local pt = tornadoBase:Lerp(tornadoTop, u) + radial * rad
+					if prevP then
+						local seg = spiralRibbons[rIdx][k]
+						local delta = pt - prevP
+						local dist = delta.Magnitude
+						if dist > 0.01 then
+							seg.Size = Vector3.new(0.6, 0.6, dist + 0.18)
+							seg.CFrame = CFrame.lookAt((prevP + pt) * 0.5, pt)
+							seg.Transparency = 0.26 + u * 0.22
+						end
+					end
+					prevP = pt
+				end
+			end
+
+			-- Partículas/espirais de fogo subindo exclusivamente pela parede externa do tornado oco
 			if (elapsed - lastEmberSpawn) >= 0.025 then
 				lastEmberSpawn = elapsed
 				for side = 0, 1 do
 					local sFrac = math.random() * 0.9
 					local angle = spinClock * 16 + sFrac * 8 + side * math.pi
-					local rad = (5.2 + sFrac * 6.8) * ringScale
+					local rad = (6.0 + sFrac * 7.2) * ringScale
 					local startP = tornadoBase:Lerp(tornadoTop, sFrac)
 						+ (tornadoRight * math.cos(angle) + tornadoUp * math.sin(angle)) * rad
 					local endSFrac = math.min(1, sFrac + 0.28)
 					local endAngle = angle + 2.4
-					local endRad = (5.2 + endSFrac * 6.8) * ringScale
+					local endRad = (6.0 + endSFrac * 7.2) * ringScale
 					local endP = tornadoBase:Lerp(tornadoTop, endSFrac)
 						+ (tornadoRight * math.cos(endAngle) + tornadoUp * math.sin(endAngle)) * endRad
 
