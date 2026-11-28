@@ -26,6 +26,7 @@ local isShiftLock = false
 local wasFreeAim = false
 local lastAimSyncClock = 0
 local noCooldowns = false
+local showDamageNumbers = true
 local m1BufferUntil = 0
 local canDoubleJump = false
 local hasDoubleJumped = false
@@ -35,6 +36,7 @@ local tryDoubleJump: () -> ()
 local sprintModeButton: TextButton? = nil
 local shiftLockButton: TextButton? = nil
 local noCooldownButton: TextButton? = nil
+local damageNumbersButton: TextButton? = nil
 local crosshairFrame: Frame? = nil
 local skillSlots: { [number]: TextLabel } = {}
 local skillCooldownEnd: { [number]: number } = {}
@@ -93,6 +95,18 @@ local function applyNoCooldownVisuals()
 		else "Desativar CD: OFF"
 	noCooldownButton.BackgroundColor3 = if noCooldowns
 		then Color3.fromRGB(45, 165, 85)
+		else Color3.fromRGB(24, 24, 30)
+end
+
+local function applyDamageNumbersVisuals()
+	if not damageNumbersButton then
+		return
+	end
+	damageNumbersButton.Text = if showDamageNumbers
+		then "Números Dano: ON"
+		else "Números Dano: OFF"
+	damageNumbersButton.BackgroundColor3 = if showDamageNumbers
+		then Color3.fromRGB(190, 125, 25)
 		else Color3.fromRGB(24, 24, 30)
 end
 
@@ -213,10 +227,10 @@ local function createBasicHUD()
 		skillSlots[i] = slot
 	end
 
-	-- Painel lateral direito de opções rápidas (Modo de Corrida, ShiftLock e Sem Cooldown)
+	-- Painel lateral direito de opções rápidas (Modo de Corrida, ShiftLock, Sem Cooldown e Números de Dano)
 	local controlsPanel = Instance.new("Frame")
-	controlsPanel.Size = UDim2.fromOffset(180, 114)
-	controlsPanel.Position = UDim2.new(1, -196, 1, -132)
+	controlsPanel.Size = UDim2.fromOffset(180, 154)
+	controlsPanel.Position = UDim2.new(1, -196, 1, -172)
 	controlsPanel.BackgroundTransparency = 1
 	controlsPanel.Parent = screenGui
 
@@ -296,6 +310,25 @@ local function createBasicHUD()
 			end
 		end
 	end)
+
+	local dmgBtn = Instance.new("TextButton")
+	dmgBtn.Size = UDim2.fromOffset(180, 34)
+	dmgBtn.BackgroundTransparency = 0.15
+	dmgBtn.TextColor3 = Color3.fromRGB(245, 245, 245)
+	dmgBtn.Font = Enum.Font.GothamBold
+	dmgBtn.TextSize = 12
+	dmgBtn.AutoButtonColor = true
+	dmgBtn.Parent = controlsPanel
+	local dmgCorner = Instance.new("UICorner")
+	dmgCorner.CornerRadius = UDim.new(0, 8)
+	dmgCorner.Parent = dmgBtn
+	damageNumbersButton = dmgBtn
+	applyDamageNumbersVisuals()
+
+	dmgBtn.MouseButton1Click:Connect(function()
+		showDamageNumbers = not showDamageNumbers
+		applyDamageNumbersVisuals()
+	end)
 end
 
 local function shakeCamera(intensity: number)
@@ -340,6 +373,58 @@ local function spawnHitEffect(target: Model, color: Color3, isFinisher: boolean)
 	Debris:AddItem(spark, 0.15)
 end
 
+local function spawnDamageNumber(target: Model, damage: number, color: Color3, isHeavy: boolean)
+	if not showDamageNumbers or damage <= 0 then
+		return
+	end
+	local head = (target:FindFirstChild("Head") or target:FindFirstChild("HumanoidRootPart")) :: BasePart?
+	if not head then
+		return
+	end
+
+	local anchor = Instance.new("Part")
+	anchor.Size = Vector3.new(0.2, 0.2, 0.2)
+	anchor.Anchored = true
+	anchor.CanCollide = false
+	anchor.Transparency = 1
+	anchor.Position = head.Position + Vector3.new((math.random() - 0.5) * 2.2, 1.4 + math.random() * 0.7, (math.random() - 0.5) * 1.4)
+	anchor.Parent = Workspace
+
+	local gui = Instance.new("BillboardGui")
+	gui.Size = UDim2.fromOffset(100, 40)
+	gui.AlwaysOnTop = true
+	gui.Adornee = anchor
+	gui.Parent = anchor
+
+	local text = if math.abs(damage - math.round(damage)) < 0.05
+		then tostring(math.round(damage))
+		else string.format("%.1f", damage)
+
+	local label = Instance.new("TextLabel")
+	label.Size = UDim2.fromScale(1, 1)
+	label.BackgroundTransparency = 1
+	label.Text = text
+	label.TextColor3 = color
+	label.TextStrokeColor3 = Color3.fromRGB(0, 0, 0)
+	label.TextStrokeTransparency = 0.15
+	label.Font = Enum.Font.GothamBlack
+	label.TextSize = if isHeavy then 24 else 18
+	label.Parent = gui
+
+	TweenService:Create(
+		anchor,
+		TweenInfo.new(0.65, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+		{ Position = anchor.Position + Vector3.new(0, 2.2, 0) }
+	):Play()
+	TweenService:Create(
+		label,
+		TweenInfo.new(0.65, Enum.EasingStyle.Quad, Enum.EasingDirection.In),
+		{ TextTransparency = 1, TextStrokeTransparency = 1 }
+	):Play()
+
+	Debris:AddItem(anchor, 0.68)
+end
+
 local function kickFOV(boost: number, duration: number)
 	local cam = Workspace.CurrentCamera
 	if not cam then
@@ -366,6 +451,9 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 
 		local color = if isFinisher then Color3.fromRGB(255, 90, 30) else Color3.fromRGB(255, 210, 120)
 		spawnHitEffect(data.Target, color, isFinisher)
+		if data.Attacker == localPlayer.Character and typeof(data.Damage) == "number" then
+			spawnDamageNumber(data.Target, data.Damage :: number, if isFinisher then Color3.fromRGB(255, 95, 45) else Color3.fromRGB(255, 235, 130), isFinisher)
+		end
 		shakeCamera(if isFinisher then 1.0 else 0.35)
 		if isFinisher then
 			kickFOV(5, 0.14)
@@ -418,11 +506,19 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 	elseif eventType == "SkillHit" and typeof(data.Target) == "Instance" and data.Target:IsA("Model") then
 		local isHeavy = data.Heavy == true
 		spawnHitEffect(data.Target, Color3.fromRGB(255, 110, 25), isHeavy)
-		if data.Attacker == localPlayer.Character and isHeavy then
-			shakeCamera(0.6)
+		if data.Attacker == localPlayer.Character then
+			if typeof(data.Damage) == "number" then
+				spawnDamageNumber(data.Target, data.Damage :: number, Color3.fromRGB(255, 150, 40), isHeavy)
+			end
+			if isHeavy then
+				shakeCamera(0.6)
+			end
 		end
 	elseif eventType == "GuardBreak" and typeof(data.Target) == "Instance" and data.Target:IsA("Model") then
 		spawnHitEffect(data.Target, Color3.fromRGB(255, 65, 50), true)
+		if data.Attacker == localPlayer.Character and typeof(data.Damage) == "number" then
+			spawnDamageNumber(data.Target, data.Damage :: number, Color3.fromRGB(255, 75, 75), true)
+		end
 		shakeCamera(0.7)
 	end
 end)

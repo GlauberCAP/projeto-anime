@@ -361,6 +361,8 @@ local function executeRoar(
 				pushDir = pushDir.Unit
 			end
 
+			local bodyHalfDepth = 0.6
+
 			for _, hit in hits do
 				local target = hit.Model
 				local targetHumanoid = target:FindFirstChildOfClass("Humanoid")
@@ -369,16 +371,22 @@ local function executeRoar(
 					continue
 				end
 
-				local tickDamage = if hit.Distance <= zone1End
+				-- Se o inimigo encostar na linha entre duas hitboxes, toma apenas o dano da hitbox maior
+				local minAlong = hit.Distance - bodyHalfDepth
+				local tickDamage = if minAlong <= zone1End
 					then zone1TickDmg
-					elseif hit.Distance <= zone2End then zone2TickDmg
+					elseif minAlong <= zone2End then zone2TickDmg
 					else zone3TickDmg
 
 				if skill.GuardBreak and isBlockingFront(currentRoot, target, targetRoot) then
 					StateManager.SetState(target, Constants.States.Stunned, 0.85)
 					targetHumanoid:TakeDamage(tickDamage)
 					applyPush(targetRoot, pushDir, 5, 0, 0.08)
-					vfxRemote:FireAllClients("GuardBreak", { Target = target })
+					vfxRemote:FireAllClients("GuardBreak", {
+						Attacker = character,
+						Target = target,
+						Damage = tickDamage,
+					})
 					continue
 				end
 
@@ -390,6 +398,7 @@ local function executeRoar(
 					Attacker = character,
 					Target = target,
 					SkillId = "Roar",
+					Damage = tickDamage,
 					Heavy = (tickCount % 4 == 0),
 				})
 			end
