@@ -99,6 +99,7 @@ function CombatService.HandleM1(player: Player, vfxRemote: RemoteEvent)
 	end
 
 	combo += 1
+	local comboStep = combo
 	local isFinisher = combo >= Constants.Combat.MaxCombo
 	if isFinisher then
 		combo = 0
@@ -112,6 +113,7 @@ function CombatService.HandleM1(player: Player, vfxRemote: RemoteEvent)
 
 	vfxRemote:FireAllClients("M1Swing", {
 		Attacker = character,
+		ComboStep = comboStep,
 		Finisher = isFinisher,
 	})
 

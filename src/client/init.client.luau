@@ -10,6 +10,8 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Constants = require(Shared:WaitForChild("Constants"))
 local NatsuConfig = require(Shared:WaitForChild("Characters"):WaitForChild("Natsu"))
 
+local R6Animator = require(script:WaitForChild("R6Animator"))
+
 local Remotes = ReplicatedStorage:WaitForChild("Remotes")
 local combatActionRemote = Remotes:WaitForChild(Constants.Remotes.CombatAction) :: RemoteEvent
 local combatVfxRemote = Remotes:WaitForChild(Constants.Remotes.CombatVFX) :: RemoteEvent
@@ -50,14 +52,14 @@ local function createBasicHUD()
 	screenGui.Parent = playerGui
 
 	local header = Instance.new("TextLabel")
-	header.Size = UDim2.fromOffset(340, 28)
-	header.Position = UDim2.new(0.5, -170, 1, -110)
+	header.Size = UDim2.fromOffset(360, 28)
+	header.Position = UDim2.new(0.5, -180, 1, -110)
 	header.BackgroundColor3 = Color3.fromRGB(20, 20, 24)
 	header.BackgroundTransparency = 0.25
 	header.TextColor3 = Color3.fromRGB(255, 160, 70)
 	header.Font = Enum.Font.GothamBold
 	header.TextSize = 14
-	header.Text = ("Natsu Dragneel | M1: Golpe | F: Block | Q: Dash | Shift: Correr")
+	header.Text = "Natsu Dragneel | M1: Golpe | F: Block | Q: Dash | Shift: Correr"
 	header.Parent = screenGui
 
 	local corner = Instance.new("UICorner")
@@ -114,7 +116,9 @@ local function spawnHitEffect(target: Model, color: Color3)
 end
 
 combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [string]: any })
-	if eventType == "M1Hit" and typeof(data.Target) == "Instance" and data.Target:IsA("Model") then
+	if eventType == "M1Swing" and typeof(data.Attacker) == "Instance" and data.Attacker:IsA("Model") then
+		R6Animator.PlayM1(data.Attacker, (data.ComboStep :: number?) or 1)
+	elseif eventType == "M1Hit" and typeof(data.Target) == "Instance" and data.Target:IsA("Model") then
 		local color = if data.Finisher then Color3.fromRGB(255, 90, 30) else Color3.fromRGB(255, 210, 120)
 		spawnHitEffect(data.Target, color)
 	elseif eventType == "BlockedHit" and typeof(data.Target) == "Instance" and data.Target:IsA("Model") then
@@ -160,11 +164,39 @@ end)
 
 local function bindCharacter(character: Model)
 	character:GetAttributeChangedSignal("State"):Connect(updateSprintSpeed)
+	local humanoid = character:WaitForChild("Humanoid", 5) :: Humanoid?
+	character:WaitForChild("Torso", 5)
+	character:WaitForChild("HumanoidRootPart", 5)
+	if humanoid then
+		if Workspace.CurrentCamera then
+			Workspace.CurrentCamera.CameraSubject = humanoid
+		end
+		R6Animator.BindCharacter(character)
+	end
 end
+
+-- Faz binding de qualquer personagem R6 no Workspace (players + dummies)
+for _, child in Workspace:GetChildren() do
+	if child:IsA("Model") and child:FindFirstChildOfClass("Humanoid") then
+		R6Animator.BindCharacter(child)
+	end
+end
+Workspace.ChildAdded:Connect(function(child: Instance)
+	if child:IsA("Model") then
+		task.spawn(function()
+			local humanoid = child:WaitForChild("Humanoid", 3)
+			child:WaitForChild("Torso", 3)
+			if humanoid then
+				R6Animator.BindCharacter(child)
+			end
+		end)
+	end
+end)
 
 if localPlayer.Character then
 	bindCharacter(localPlayer.Character)
 end
 localPlayer.CharacterAdded:Connect(bindCharacter)
 
+R6Animator.Start()
 createBasicHUD()
