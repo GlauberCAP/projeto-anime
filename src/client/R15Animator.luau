@@ -32,17 +32,14 @@ local JOINT_SPECS = {
 	{ Key = "LeftAnkle", Part = "LeftFoot", Motor = "LeftAnkle" },
 }
 
-type JointEntry = {
-	Motor: Motor6D,
-	DefaultC0: CFrame,
-}
+type JointInstance = AnimationConstraint | Motor6D
 
 type TrackedRig = {
 	Character: Model,
 	Humanoid: Humanoid,
 	RootPart: BasePart,
 	Animator: Animator?,
-	Joints: { [string]: JointEntry },
+	Joints: { [string]: JointInstance },
 	JointCount: number,
 	LastPose: { [string]: CFrame },
 	ActionStartPose: { [string]: CFrame }?,
@@ -53,9 +50,14 @@ type TrackedRig = {
 	HitstopEnd: number,
 	HitstopFreezeAt: number,
 	ComboStep: number,
+	LoggedCount: boolean,
 }
 
 local rigs: { [Model]: TrackedRig } = {}
+
+local function isAnimJoint(inst: Instance?): boolean
+	return inst ~= nil and (inst:IsA("AnimationConstraint") or inst:IsA("Motor6D"))
+end
 
 local function getPackForCharacter(character: Model): any
 	local charId = (character:GetAttribute("CharacterId") :: string?) or "Natsu"
@@ -73,22 +75,36 @@ local function refreshJoints(rig: TrackedRig)
 	local count = 0
 	for _, spec in JOINT_SPECS do
 		local existing = rig.Joints[spec.Key]
-		if existing and existing.Motor.Parent then
+		if existing and existing.Parent then
 			count += 1
 			continue
 		end
 
 		local part = rig.Character:FindFirstChild(spec.Part)
-		local motor = if part then part:FindFirstChild(spec.Motor) else nil
-		if motor and motor:IsA("Motor6D") then
-			rig.Joints[spec.Key] = {
-				Motor = motor,
-				DefaultC0 = motor.C0,
-			}
+		local joint: Instance? = if part then part:FindFirstChild(spec.Motor) else nil
+		if not isAnimJoint(joint) and part then
+			joint = part:FindFirstChildWhichIsA("AnimationConstraint") or part:FindFirstChildOfClass("Motor6D")
+		end
+		if not isAnimJoint(joint) then
+			local found = rig.Character:FindFirstChild(spec.Motor, true)
+			if isAnimJoint(found) then
+				joint = found
+			end
+		end
+
+		if isAnimJoint(joint) then
+			rig.Joints[spec.Key] = joint :: JointInstance
 			count += 1
 		end
 	end
 	rig.JointCount = count
+
+	if not rig.LoggedCount and count > 0 then
+		rig.LoggedCount = true
+		local sample = rig.Joints.Waist or rig.Joints.RightShoulder
+		local kind = if sample then sample.ClassName else "Unknown"
+		print(("[R15Animator] %s vinculado (%d/15 juntas, tipo: %s)"):format(rig.Character.Name, count, kind))
+	end
 end
 
 local function spawnSlashVFX(character: Model, comboStep: number)
@@ -194,7 +210,9 @@ function R15Animator.BindCharacter(character: Model)
 
 	local humanoid = character:FindFirstChildOfClass("Humanoid")
 	local root = character:FindFirstChild("HumanoidRootPart") :: BasePart?
-	if not humanoid or not root or humanoid.RigType ~= Enum.HumanoidRigType.R15 then
+	local isR15 = humanoid ~= nil
+		and (humanoid.RigType == Enum.HumanoidRigType.R15 or character:FindFirstChild("UpperTorso") ~= nil)
+	if not humanoid or not root or not isR15 then
 		return
 	end
 
@@ -219,6 +237,7 @@ function R15Animator.BindCharacter(character: Model)
 		HitstopEnd = 0,
 		HitstopFreezeAt = 0,
 		ComboStep = 1,
+		LoggedCount = false,
 	}
 	refreshJoints(rig)
 	rigs[character] = rig
@@ -291,12 +310,16 @@ function R15Animator.PlayM1(character: Model, comboStep: number)
 end
 
 local function applyPose(rig: TrackedRig, offsets: { [string]: CFrame }, alpha: number)
-	for jointName, entry in rig.Joints do
+	for jointName, joint in rig.Joints do
+		if not joint.Parent then
+			continue
+		end
 		local targetOffset = offsets[jointName] or CFrame.identity
 		local prevOffset = rig.LastPose[jointName] or CFrame.identity
 		local blendedOffset = if alpha >= 1 then targetOffset else prevOffset:Lerp(targetOffset, alpha)
 		rig.LastPose[jointName] = blendedOffset
-		entry.Motor.C0 = entry.DefaultC0 * blendedOffset
+		-- .Transform funciona tanto em AnimationConstraint (Avatar Joint Upgrade) quanto em Motor6D legado
+		(joint :: any).Transform = blendedOffset
 	end
 end
 
@@ -378,7 +401,8 @@ local function computeStateOffsets(rig: TrackedRig, now: number): { [string]: CF
 end
 
 function R15Animator.Start()
-	RunService.RenderStepped:Connect(function(dt: number)
+	-- PreSimulation (Stepped) roda após o Animator e antes da simulação física, evitando que .Transform seja sobrescrito
+	RunService.PreSimulation:Connect(function(dt: number)
 		local now = os.clock()
 		local stateAlpha = math.clamp(dt * 12, 0, 1)
 
