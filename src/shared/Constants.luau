@@ -16,8 +16,8 @@ Constants.Movement = {
 	SprintSpeed = 24,
 	AttackWalkSpeed = 8,
 	BlockWalkSpeed = 8,
-	DashSpeed = 62,
-	DashDuration = 0.26,
+	DashSpeed = 50,
+	DashDuration = 0.44,
 	DashCooldown = 1.6,
 }
 

@@ -319,7 +319,7 @@ function R15Animator.PlayDash(character: Model, direction: string)
 	end
 
 	local dir = direction or "Forward"
-	local duration = if dir == "Back" then 0.48 else 0.38
+	local duration = if dir == "Back" then 0.52 else 0.44
 	rig.ActionStartPose = table.clone(rig.LastPose)
 	rig.ActionName = "Dash"
 	rig.DashDirection = dir
@@ -386,17 +386,17 @@ local function computeActionOffsets(rig: TrackedRig, now: number): { [string]: C
 		local idlePose = pack.Idle(rig.Joints, animClock)
 		local startPose = rig.ActionStartPose or idlePose
 
-		if p < 0.18 then
-			local t = pack.EaseOutCubic(p / 0.18)
+		if p < 0.16 then
+			local t = pack.EaseOutCubic(p / 0.16)
 			return lerpPoseTables(startPose, takeoffPose, t)
-		elseif p < 0.58 then
-			local t = pack.EaseOutCubic((p - 0.18) / 0.40)
+		elseif p < 0.62 then
+			local t = pack.EaseOutCubic((p - 0.16) / 0.46)
 			return lerpPoseTables(takeoffPose, midPose, t)
-		elseif p < 0.82 then
-			local t = pack.EaseInOutCubic((p - 0.58) / 0.24)
+		elseif p < 0.84 then
+			local t = pack.EaseInOutCubic((p - 0.62) / 0.22)
 			return lerpPoseTables(midPose, landingPose, t)
 		else
-			local t = pack.EaseInOutSine((p - 0.82) / 0.18)
+			local t = pack.EaseInOutSine((p - 0.84) / 0.16)
 			return lerpPoseTables(landingPose, idlePose, t)
 		end
 	end

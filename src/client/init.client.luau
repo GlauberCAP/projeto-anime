@@ -322,7 +322,7 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 	elseif eventType == "Dash" and typeof(data.Character) == "Instance" and data.Character:IsA("Model") then
 		R15Animator.PlayDash(data.Character, (data.Direction :: string?) or "Forward")
 		if data.Character == localPlayer.Character then
-			kickFOV(6, 0.16)
+			kickFOV(6, 0.26)
 		end
 	end
 end)
