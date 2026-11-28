@@ -14,22 +14,27 @@ local NatsuConfig = require(CharactersFolder:WaitForChild("Natsu"))
 
 local R15Animator = {}
 
-type JointMap = {
-	Root: Motor6D?,
-	Waist: Motor6D?,
-	Neck: Motor6D?,
-	RightShoulder: Motor6D?,
-	RightElbow: Motor6D?,
-	RightWrist: Motor6D?,
-	LeftShoulder: Motor6D?,
-	LeftElbow: Motor6D?,
-	LeftWrist: Motor6D?,
-	RightHip: Motor6D?,
-	RightKnee: Motor6D?,
-	RightAnkle: Motor6D?,
-	LeftHip: Motor6D?,
-	LeftKnee: Motor6D?,
-	LeftAnkle: Motor6D?,
+local JOINT_SPECS = {
+	{ Key = "Root", Part = "LowerTorso", Motor = "Root" },
+	{ Key = "Waist", Part = "UpperTorso", Motor = "Waist" },
+	{ Key = "Neck", Part = "Head", Motor = "Neck" },
+	{ Key = "RightShoulder", Part = "RightUpperArm", Motor = "RightShoulder" },
+	{ Key = "RightElbow", Part = "RightLowerArm", Motor = "RightElbow" },
+	{ Key = "RightWrist", Part = "RightHand", Motor = "RightWrist" },
+	{ Key = "LeftShoulder", Part = "LeftUpperArm", Motor = "LeftShoulder" },
+	{ Key = "LeftElbow", Part = "LeftLowerArm", Motor = "LeftElbow" },
+	{ Key = "LeftWrist", Part = "LeftHand", Motor = "LeftWrist" },
+	{ Key = "RightHip", Part = "RightUpperLeg", Motor = "RightHip" },
+	{ Key = "RightKnee", Part = "RightLowerLeg", Motor = "RightKnee" },
+	{ Key = "RightAnkle", Part = "RightFoot", Motor = "RightAnkle" },
+	{ Key = "LeftHip", Part = "LeftUpperLeg", Motor = "LeftHip" },
+	{ Key = "LeftKnee", Part = "LeftLowerLeg", Motor = "LeftKnee" },
+	{ Key = "LeftAnkle", Part = "LeftFoot", Motor = "LeftAnkle" },
+}
+
+type JointEntry = {
+	Motor: Motor6D,
+	DefaultC0: CFrame,
 }
 
 type TrackedRig = {
@@ -37,10 +42,10 @@ type TrackedRig = {
 	Humanoid: Humanoid,
 	RootPart: BasePart,
 	Animator: Animator?,
-	Joints: JointMap,
-	Defaults: { [Motor6D]: CFrame },
-	LastPose: { [Motor6D?]: CFrame },
-	ActionStartPose: { [Motor6D?]: CFrame }?,
+	Joints: { [string]: JointEntry },
+	JointCount: number,
+	LastPose: { [string]: CFrame },
+	ActionStartPose: { [string]: CFrame }?,
 	Tracks: { [string]: AnimationTrack },
 	ActionName: string?,
 	ActionEnd: number,
@@ -64,51 +69,26 @@ local function getPackForCharacter(character: Model): any
 	return AnimationPacks.BrawlerBase
 end
 
-local function captureDefaults(rig: TrackedRig)
-	for _, joint in rig.Joints :: { [string]: Motor6D? } do
-		if joint and not rig.Defaults[joint] then
-			rig.Defaults[joint] = joint.C0
+local function refreshJoints(rig: TrackedRig)
+	local count = 0
+	for _, spec in JOINT_SPECS do
+		local existing = rig.Joints[spec.Key]
+		if existing and existing.Motor.Parent then
+			count += 1
+			continue
+		end
+
+		local part = rig.Character:FindFirstChild(spec.Part)
+		local motor = if part then part:FindFirstChild(spec.Motor) else nil
+		if motor and motor:IsA("Motor6D") then
+			rig.Joints[spec.Key] = {
+				Motor = motor,
+				DefaultC0 = motor.C0,
+			}
+			count += 1
 		end
 	end
-end
-
-local function getMotor(character: Model, partName: string, motorName: string): Motor6D?
-	local part = character:FindFirstChild(partName)
-	if not part then
-		return nil
-	end
-	local motor = part:FindFirstChild(motorName)
-	if motor and motor:IsA("Motor6D") then
-		return motor
-	end
-	return nil
-end
-
-local function findR15Joints(character: Model): JointMap?
-	local rootPart = character:FindFirstChild("HumanoidRootPart")
-	local lowerTorso = character:FindFirstChild("LowerTorso")
-	local upperTorso = character:FindFirstChild("UpperTorso")
-	if not rootPart or not lowerTorso or not upperTorso then
-		return nil
-	end
-
-	return {
-		Root = getMotor(character, "LowerTorso", "Root"),
-		Waist = getMotor(character, "UpperTorso", "Waist"),
-		Neck = getMotor(character, "Head", "Neck"),
-		RightShoulder = getMotor(character, "RightUpperArm", "RightShoulder"),
-		RightElbow = getMotor(character, "RightLowerArm", "RightElbow"),
-		RightWrist = getMotor(character, "RightHand", "RightWrist"),
-		LeftShoulder = getMotor(character, "LeftUpperArm", "LeftShoulder"),
-		LeftElbow = getMotor(character, "LeftLowerArm", "LeftElbow"),
-		LeftWrist = getMotor(character, "LeftHand", "LeftWrist"),
-		RightHip = getMotor(character, "RightUpperLeg", "RightHip"),
-		RightKnee = getMotor(character, "RightLowerLeg", "RightKnee"),
-		RightAnkle = getMotor(character, "RightFoot", "RightAnkle"),
-		LeftHip = getMotor(character, "LeftUpperLeg", "LeftHip"),
-		LeftKnee = getMotor(character, "LeftLowerLeg", "LeftKnee"),
-		LeftAnkle = getMotor(character, "LeftFoot", "LeftAnkle"),
-	}
+	rig.JointCount = count
 end
 
 local function spawnSlashVFX(character: Model, comboStep: number)
@@ -208,6 +188,7 @@ end
 
 function R15Animator.BindCharacter(character: Model)
 	if rigs[character] then
+		refreshJoints(rigs[character])
 		return
 	end
 
@@ -217,9 +198,9 @@ function R15Animator.BindCharacter(character: Model)
 		return
 	end
 
-	local joints = findR15Joints(character)
-	if not joints then
-		return
+	local animateScript = character:FindFirstChild("Animate")
+	if animateScript and animateScript:IsA("LocalScript") then
+		animateScript.Enabled = false
 	end
 
 	local rig: TrackedRig = {
@@ -227,8 +208,8 @@ function R15Animator.BindCharacter(character: Model)
 		Humanoid = humanoid,
 		RootPart = root,
 		Animator = humanoid:FindFirstChildOfClass("Animator"),
-		Joints = joints,
-		Defaults = {},
+		Joints = {},
+		JointCount = 0,
 		LastPose = {},
 		ActionStartPose = nil,
 		Tracks = {},
@@ -239,7 +220,7 @@ function R15Animator.BindCharacter(character: Model)
 		HitstopFreezeAt = 0,
 		ComboStep = 1,
 	}
-	captureDefaults(rig)
+	refreshJoints(rig)
 	rigs[character] = rig
 
 	character.Destroying:Connect(function()
@@ -309,34 +290,32 @@ function R15Animator.PlayM1(character: Model, comboStep: number)
 	rig.ActionEnd = os.clock() + duration
 end
 
-local function applyPose(rig: TrackedRig, offsets: { [Motor6D?]: CFrame }, alpha: number)
-	for joint, defaultC0 in rig.Defaults do
-		local targetOffset = offsets[joint] or CFrame.identity
-		local prevOffset = rig.LastPose[joint] or CFrame.identity
+local function applyPose(rig: TrackedRig, offsets: { [string]: CFrame }, alpha: number)
+	for jointName, entry in rig.Joints do
+		local targetOffset = offsets[jointName] or CFrame.identity
+		local prevOffset = rig.LastPose[jointName] or CFrame.identity
 		local blendedOffset = if alpha >= 1 then targetOffset else prevOffset:Lerp(targetOffset, alpha)
-		rig.LastPose[joint] = blendedOffset
-		joint.C0 = defaultC0 * blendedOffset
+		rig.LastPose[jointName] = blendedOffset
+		entry.Motor.C0 = entry.DefaultC0 * blendedOffset
 	end
 end
 
 local function lerpPoseTables(
-	a: { [Motor6D?]: CFrame },
-	b: { [Motor6D?]: CFrame },
-	t: number,
-	joints: JointMap
-): { [Motor6D?]: CFrame }
-	local result: { [Motor6D?]: CFrame } = {}
-	for _, joint in joints :: { [string]: Motor6D? } do
-		if joint then
-			local cfA = a[joint] or CFrame.identity
-			local cfB = b[joint] or CFrame.identity
-			result[joint] = cfA:Lerp(cfB, t)
-		end
+	a: { [string]: CFrame },
+	b: { [string]: CFrame },
+	t: number
+): { [string]: CFrame }
+	local result: { [string]: CFrame } = {}
+	for _, spec in JOINT_SPECS do
+		local key = spec.Key
+		local cfA = a[key] or CFrame.identity
+		local cfB = b[key] or CFrame.identity
+		result[key] = cfA:Lerp(cfB, t)
 	end
 	return result
 end
 
-local function computeActionOffsets(rig: TrackedRig, now: number): { [Motor6D?]: CFrame }?
+local function computeActionOffsets(rig: TrackedRig, now: number): { [string]: CFrame }?
 	if not rig.ActionName then
 		return nil
 	end
@@ -357,30 +336,29 @@ local function computeActionOffsets(rig: TrackedRig, now: number): { [Motor6D?]:
 
 	if p < 0.24 then
 		local t = pack.EaseOutCubic(p / 0.24)
-		return lerpPoseTables(startPose, windupPose, t, rig.Joints)
+		return lerpPoseTables(startPose, windupPose, t)
 	elseif p < 0.46 then
 		local t = pack.EaseOutQuint((p - 0.24) / 0.22)
-		return lerpPoseTables(windupPose, peakPose, t, rig.Joints)
+		return lerpPoseTables(windupPose, peakPose, t)
 	elseif p < 0.72 then
 		local t = pack.EaseInOutCubic((p - 0.46) / 0.26)
-		return lerpPoseTables(peakPose, followPose, t, rig.Joints)
+		return lerpPoseTables(peakPose, followPose, t)
 	else
 		local t = pack.EaseInOutSine((p - 0.72) / 0.28)
-		return lerpPoseTables(followPose, guardPose, t, rig.Joints)
+		return lerpPoseTables(followPose, guardPose, t)
 	end
 end
 
-local function computeStateOffsets(rig: TrackedRig, now: number): { [Motor6D?]: CFrame }
+local function computeStateOffsets(rig: TrackedRig, now: number): { [string]: CFrame }
 	local pack = getPackForCharacter(rig.Character)
-	local j = rig.Joints
 	local state = (rig.Character:GetAttribute("State") :: string?) or Constants.States.Idle
 
 	if state == Constants.States.Blocking then
-		return pack.Block(j)
+		return pack.Block(rig.Joints)
 	elseif state == Constants.States.Dashing then
-		return pack.Dash(j)
+		return pack.Dash(rig.Joints)
 	elseif state == Constants.States.Stunned or state == Constants.States.Ragdolled then
-		return pack.Stunned(j, now)
+		return pack.Stunned(rig.Joints, now)
 	end
 
 	local velocity = rig.RootPart.AssemblyLinearVelocity
@@ -388,15 +366,15 @@ local function computeStateOffsets(rig: TrackedRig, now: number): { [Motor6D?]: 
 	local humState = rig.Humanoid:GetState()
 
 	if humState == Enum.HumanoidStateType.Jumping or humState == Enum.HumanoidStateType.Freefall then
-		return pack.Jump(j)
+		return pack.Jump(rig.Joints)
 	elseif flatSpeed > 2 then
 		if flatSpeed > 20 then
-			return pack.Run(j, now, flatSpeed)
+			return pack.Run(rig.Joints, now, flatSpeed)
 		end
-		return pack.Walk(j, now, flatSpeed)
+		return pack.Walk(rig.Joints, now, flatSpeed)
 	end
 
-	return pack.Idle(j, now)
+	return pack.Idle(rig.Joints, now)
 end
 
 function R15Animator.Start()
@@ -407,6 +385,10 @@ function R15Animator.Start()
 		for character, rig in rigs do
 			if not character.Parent or rig.Humanoid.Health <= 0 then
 				continue
+			end
+
+			if rig.JointCount < #JOINT_SPECS then
+				refreshJoints(rig)
 			end
 
 			local actionOffsets = computeActionOffsets(rig, now)

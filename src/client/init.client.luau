@@ -286,6 +286,7 @@ Workspace.ChildAdded:Connect(function(child: Instance)
 		task.spawn(function()
 			local humanoid = child:WaitForChild("Humanoid", 3)
 			child:WaitForChild("UpperTorso", 3)
+			child:WaitForChild("HumanoidRootPart", 3)
 			if humanoid then
 				R15Animator.BindCharacter(child)
 			end
