@@ -1056,12 +1056,12 @@ local function findGroundBelow(originPos: Vector3, maxDrop: number): (Vector3, b
 	return originPos, false
 end
 
-local function collectModelsInRadius(attacker: Model, center: Vector3, radius: number): { Model }
+local function collectModelsInOrientedBox(attacker: Model, boxCF: CFrame, boxSize: Vector3): { Model }
 	local overlapParams = OverlapParams.new()
 	overlapParams.FilterType = Enum.RaycastFilterType.Exclude
 	overlapParams.FilterDescendantsInstances = { attacker }
 
-	local parts = Workspace:GetPartBoundsInRadius(center, radius, overlapParams)
+	local parts = Workspace:GetPartBoundsInBox(boxCF, boxSize, overlapParams)
 	local hits: { Model } = {}
 	local seen: { [Model]: boolean } = {}
 
@@ -1095,9 +1095,9 @@ local function executeWingAttack(
 
 	castTokenCounter += 1
 	local myToken = castTokenCounter
-	local totalAnimDur = 1.65
-	local slamTime = 1.02
-	local windupTime = 0.78
+	local totalAnimDur = 3.50
+	local slamTime = 2.52
+	local windupTime = 1.50
 
 	local cast: ActiveCast = {
 		SkillId = "WingAttack",
@@ -1145,21 +1145,21 @@ local function executeWingAttack(
 		end
 
 		local aimDir = getSkillAimDirection(character, cast)
-		local slamOffset = if cast.IsAirborne then aimDir * 12.0 else aimDir * 12.0 - Vector3.new(0, 0.8, 0)
-		local slamCenter = currentRoot.Position + slamOffset
-		local aoeRadius = 12.5
+		local roadLength = 22.0
+		local roadWidth = 10.6
+		local slamBoxCF = safeLookAt(currentRoot.Position + aimDir * (roadLength * 0.5 + 1.5), aimDir)
+		local slamBoxSize = Vector3.new(roadWidth, 8.5, roadLength)
 
 		HitboxDebugger.EmitBox(
 			vfxRemote,
-			CFrame.new(slamCenter),
-			Vector3.new(aoeRadius * 2, aoeRadius * 2, aoeRadius * 2),
+			slamBoxCF,
+			slamBoxSize,
 			Color3.fromRGB(255, 110, 25),
-			0.25,
-			"Ball"
+			0.28
 		)
 
-		-- Impacto inicial em área causando 30 de dano (bloqueável)
-		local hits = collectModelsInRadius(character, slamCenter, aoeRadius)
+		-- Impacto inicial em área (formato de duas colunas à frente) causando 30 de dano
+		local hits = collectModelsInOrientedBox(character, slamBoxCF, slamBoxSize)
 		for _, target in hits do
 			local targetHumanoid = target:FindFirstChildOfClass("Humanoid")
 			local targetRoot = target:FindFirstChild("HumanoidRootPart") :: BasePart?
@@ -1180,7 +1180,7 @@ local function executeWingAttack(
 
 			local away = targetRoot.Position - currentRoot.Position
 			local awayDir = if away.Magnitude > 0.1 then away.Unit else aimDir
-			local knockDir = (awayDir * 0.75 + aimDir * 0.25).Unit
+			local knockDir = (awayDir * 0.6 + aimDir * 0.4).Unit
 			targetHumanoid:TakeDamage(skill.Damage)
 			StateManager.SetState(target, Constants.States.Stunned, 0.65)
 			applyPush(targetRoot, knockDir, 32, 12, 0.2)
@@ -1194,9 +1194,23 @@ local function executeWingAttack(
 			})
 		end
 
-		-- Incendeia o chão onde os chicotes tocam (5s, 25 de dano ao longo dos 5s)
-		local groundPos, isGrounded = findGroundBelow(slamCenter, 28)
-		local fireRadius = 11.5
+		-- Incendeia o chão formando duas estradas retas de fogo suavizadas (5s, 25 de dano)
+		local midSamplePos = currentRoot.Position + aimDir * 12.5
+		local groundSample, isGrounded = findGroundBelow(midSamplePos, 28)
+		local flatDir = Vector3.new(aimDir.X, 0, aimDir.Z)
+		if flatDir.Magnitude < 0.05 then
+			flatDir = Vector3.new(0, 0, -1)
+		end
+		flatDir = flatDir.Unit
+
+		local fireOrigin = Vector3.new(currentRoot.Position.X, groundSample.Y, currentRoot.Position.Z) + flatDir * 1.5
+		if not isGrounded then
+			fireOrigin = currentRoot.Position + aimDir * 1.5
+		end
+		local fireAimDir = if isGrounded then flatDir else aimDir
+		local fireRoadCF = safeLookAt(fireOrigin + fireAimDir * (roadLength * 0.5) + Vector3.new(0, 1.5, 0), fireAimDir)
+		local fireBoxSize = Vector3.new(10.2, 6.0, roadLength)
+
 		local fireDuration = 5.0
 		local fireTicks = 20
 		local tickInterval = fireDuration / fireTicks -- 0.25s
@@ -1204,54 +1218,36 @@ local function executeWingAttack(
 
 		vfxRemote:FireAllClients("WingGroundFire", {
 			Attacker = character,
-			Center = groundPos,
-			SlamPos = slamCenter,
-			Radius = fireRadius,
+			StartPos = fireOrigin,
+			AimDir = fireAimDir,
+			SlamPos = slamBoxCF.Position,
+			Length = roadLength,
+			Width = 10.2,
 			Duration = fireDuration,
 			IsGrounded = isGrounded,
 		})
 
 		-- Dano contínuo do fogo no chão roda independente enquanto o jogador já se recupera
 		task.spawn(function()
-			local overlapParams = OverlapParams.new()
-			overlapParams.FilterType = Enum.RaycastFilterType.Exclude
-			overlapParams.FilterDescendantsInstances = { character }
-
 			for _ = 1, fireTicks do
 				task.wait(tickInterval)
 
 				HitboxDebugger.EmitBox(
 					vfxRemote,
-					CFrame.new(groundPos + Vector3.new(0, 1.5, 0)),
-					Vector3.new(fireRadius * 2, 5.5, fireRadius * 2),
+					fireRoadCF,
+					fireBoxSize,
 					Color3.fromRGB(255, 80, 15),
 					tickInterval
 				)
 
-				local parts = Workspace:GetPartBoundsInBox(
-					CFrame.new(groundPos + Vector3.new(0, 1.5, 0)),
-					Vector3.new(fireRadius * 2, 6.0, fireRadius * 2),
-					overlapParams
-				)
-				local seen: { [Model]: boolean } = {}
-				for _, part in parts do
-					local model = part:FindFirstAncestorOfClass("Model")
-					if not model or seen[model] or model:GetAttribute("GrabLocked") then
-						continue
-					end
-
+				local fireHits = collectModelsInOrientedBox(character, fireRoadCF, fireBoxSize)
+				for _, model in fireHits do
 					local targetHumanoid = model:FindFirstChildOfClass("Humanoid")
 					local targetRoot = model:FindFirstChild("HumanoidRootPart") :: BasePart?
-					if not targetHumanoid or targetHumanoid.Health <= 0 or not targetRoot then
+					if not targetHumanoid or not targetRoot then
 						continue
 					end
 
-					local flatDist = Vector3.new(targetRoot.Position.X - groundPos.X, 0, targetRoot.Position.Z - groundPos.Z).Magnitude
-					if flatDist > fireRadius + 1.0 then
-						continue
-					end
-
-					seen[model] = true
 					if StateManager.GetState(model) == Constants.States.Blocking then
 						local blockedDmg = CombatUtils.ApplyBlockedDamage(targetHumanoid, tickDamage, false)
 						vfxRemote:FireAllClients("BlockedHit", {

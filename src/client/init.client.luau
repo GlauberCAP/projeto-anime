@@ -624,20 +624,24 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 			end
 		end
 	elseif eventType == "WingGroundFire"
-		and typeof(data.Center) == "Vector3"
+		and typeof(data.StartPos) == "Vector3"
+		and typeof(data.AimDir) == "Vector3"
 		and typeof(data.SlamPos) == "Vector3"
 	then
-		local radius = (data.Radius :: number?) or 11.5
+		local length = (data.Length :: number?) or 22.0
+		local width = (data.Width :: number?) or 10.2
 		local dur = (data.Duration :: number?) or 5.0
 		R15Animator.PlayWingGroundFire(
-			data.Center :: Vector3,
+			data.StartPos :: Vector3,
+			data.AimDir :: Vector3,
 			data.SlamPos :: Vector3,
-			radius,
+			length,
+			width,
 			dur,
 			data.IsGrounded == true
 		)
 		if data.Attacker == localPlayer.Character then
-			shakeCamera(1.1)
+			shakeCamera(1.15)
 			kickFOV(8, 0.28)
 		end
 	elseif eventType == "GrabCutscene"

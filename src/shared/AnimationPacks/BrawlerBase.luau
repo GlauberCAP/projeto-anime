@@ -1085,7 +1085,7 @@ end
 function BrawlerBase.GetWingAttackPose(_j: any, elapsed: number): PoseMap
 	local idle = BrawlerBase.Idle(_j, elapsed)
 
-	-- 0.00..0.36: Forma um X na frente do peito e incendeia as duas mãos
+	-- Etapa 1 (0.00..0.55): Braços cruzados em X na frente do peito
 	local crossX: PoseMap = {
 		Root = CFrame.new(0, -0.18, 0.04) * BrawlerBase.AnglesDeg(-6, 0, 0),
 		Waist = BrawlerBase.AnglesDeg(-10, 0, 0),
@@ -1102,57 +1102,83 @@ function BrawlerBase.GetWingAttackPose(_j: any, elapsed: number): PoseMap
 		LeftKnee = BrawlerBase.KneeBend(28),
 	}
 
-	-- 0.36..0.78: Joga ambos os braços bem para trás formando asas com dois chicotes gigantes
+	-- Etapa 2 (0.55..1.05): Segura o X firme enquanto incendeia as duas mãos
+	local crossIgnite: PoseMap = {
+		Root = CFrame.new(0, -0.22, 0.06) * BrawlerBase.AnglesDeg(-8, 0, 0),
+		Waist = BrawlerBase.AnglesDeg(-14, 0, 0),
+		Neck = BrawlerBase.AnglesDeg(20, 0, 0),
+		RightShoulder = BrawlerBase.AnglesDeg(74, 30, -52),
+		RightElbow = BrawlerBase.ElbowBend(98),
+		RightWrist = BrawlerBase.AnglesDeg(0, 18, 0),
+		LeftShoulder = BrawlerBase.AnglesDeg(70, -30, 52),
+		LeftElbow = BrawlerBase.ElbowBend(100),
+		LeftWrist = BrawlerBase.AnglesDeg(0, -18, 0),
+		RightHip = BrawlerBase.AnglesDeg(24, 0, 7),
+		RightKnee = BrawlerBase.KneeBend(38),
+		LeftHip = BrawlerBase.AnglesDeg(-20, 0, -7),
+		LeftKnee = BrawlerBase.KneeBend(32),
+	}
+
+	-- Etapas 3 e 4 (1.05..2.15): Joga as mãos bem para trás na horizontal -> colunas de fogo brotam como asas
 	local wingsSpreadBack: PoseMap = {
-		Root = CFrame.new(0, -0.22, 0.12) * BrawlerBase.AnglesDeg(6, 0, 0),
+		Root = CFrame.new(0, -0.20, 0.12) * BrawlerBase.AnglesDeg(6, 0, 0),
 		Waist = BrawlerBase.AnglesDeg(16, 0, 0),
 		Neck = BrawlerBase.AnglesDeg(6, 0, 0),
-		RightShoulder = BrawlerBase.AnglesDeg(-30, -24, 72),
-		RightElbow = BrawlerBase.ElbowBend(16),
-		RightWrist = BrawlerBase.AnglesDeg(-10, 0, -12),
-		LeftShoulder = BrawlerBase.AnglesDeg(-30, 24, -72),
-		LeftElbow = BrawlerBase.ElbowBend(16),
-		LeftWrist = BrawlerBase.AnglesDeg(-10, 0, 12),
+		RightShoulder = BrawlerBase.AnglesDeg(-24, -22, 78),
+		RightElbow = BrawlerBase.ElbowBend(14),
+		RightWrist = BrawlerBase.AnglesDeg(-8, 0, -12),
+		LeftShoulder = BrawlerBase.AnglesDeg(-24, 22, -78),
+		LeftElbow = BrawlerBase.ElbowBend(14),
+		LeftWrist = BrawlerBase.AnglesDeg(-8, 0, 12),
 		RightHip = BrawlerBase.AnglesDeg(26, 0, 8),
 		RightKnee = BrawlerBase.KneeBend(42),
 		LeftHip = BrawlerBase.AnglesDeg(-22, 0, -8),
 		LeftKnee = BrawlerBase.KneeBend(34),
 	}
 
-	-- 0.78..1.04: Açoita os braços para frente batendo os chicotes de fogo na frente
+	-- Etapa 5 (2.15..2.52): Açoita os braços para frente batendo as duas colunas horizontais no alvo
 	local whipSlam: PoseMap = {
-		Root = CFrame.new(0, -0.28, -0.26) * BrawlerBase.AnglesDeg(-14, 0, 0),
+		Root = CFrame.new(0, -0.28, -0.28) * BrawlerBase.AnglesDeg(-14, 0, 0),
 		Waist = BrawlerBase.AnglesDeg(-24, 0, 0),
 		Neck = BrawlerBase.AnglesDeg(32, 0, 0),
-		RightShoulder = BrawlerBase.AnglesDeg(74, 14, -22),
-		RightElbow = BrawlerBase.ElbowBend(14),
-		RightWrist = BrawlerBase.AnglesDeg(-14, 8, 0),
-		LeftShoulder = BrawlerBase.AnglesDeg(74, -14, 22),
-		LeftElbow = BrawlerBase.ElbowBend(14),
-		LeftWrist = BrawlerBase.AnglesDeg(-14, -8, 0),
-		RightHip = BrawlerBase.AnglesDeg(32, 0, 8),
-		RightKnee = BrawlerBase.KneeBend(46),
-		LeftHip = BrawlerBase.AnglesDeg(-28, 0, -8),
-		LeftKnee = BrawlerBase.KneeBend(26),
+		RightShoulder = BrawlerBase.AnglesDeg(76, 10, -14),
+		RightElbow = BrawlerBase.ElbowBend(12),
+		RightWrist = BrawlerBase.AnglesDeg(-14, 6, 0),
+		LeftShoulder = BrawlerBase.AnglesDeg(76, -10, 14),
+		LeftElbow = BrawlerBase.ElbowBend(12),
+		LeftWrist = BrawlerBase.AnglesDeg(-14, -6, 0),
+		RightHip = BrawlerBase.AnglesDeg(34, 0, 8),
+		RightKnee = BrawlerBase.KneeBend(48),
+		LeftHip = BrawlerBase.AnglesDeg(-30, 0, -8),
+		LeftKnee = BrawlerBase.KneeBend(24),
 	}
 
-	if elapsed < 0.20 then
-		local t = BrawlerBase.EaseOutCubic(math.clamp(elapsed / 0.20, 0, 1))
+	if elapsed < 0.30 then
+		local t = BrawlerBase.EaseOutCubic(math.clamp(elapsed / 0.30, 0, 1))
 		return lerpPose(idle, crossX, t)
-	elseif elapsed < 0.36 then
+	elseif elapsed < 0.55 then
 		return crossX
-	elseif elapsed < 0.74 then
-		local t = BrawlerBase.EaseInOutCubic(math.clamp((elapsed - 0.36) / 0.38, 0, 1))
-		return lerpPose(crossX, wingsSpreadBack, t)
-	elseif elapsed < 0.80 then
-		return wingsSpreadBack
-	elseif elapsed < 1.04 then
-		local t = BrawlerBase.EaseOutQuint(math.clamp((elapsed - 0.80) / 0.24, 0, 1))
+	elseif elapsed < 0.72 then
+		local t = BrawlerBase.EaseInOutSine(math.clamp((elapsed - 0.55) / 0.17, 0, 1))
+		return lerpPose(crossX, crossIgnite, t)
+	elseif elapsed < 1.05 then
+		return crossIgnite
+	elseif elapsed < 1.50 then
+		local t = BrawlerBase.EaseInOutCubic(math.clamp((elapsed - 1.05) / 0.45, 0, 1))
+		return lerpPose(crossIgnite, wingsSpreadBack, t)
+	elseif elapsed < 2.15 then
+		local tremble = math.sin((elapsed - 1.50) * 28) * 1.2
+		local pose = table.clone(wingsSpreadBack)
+		pose.RightShoulder = BrawlerBase.AnglesDeg(-24 + tremble, -22, 78)
+		pose.LeftShoulder = BrawlerBase.AnglesDeg(-24 - tremble, 22, -78)
+		return pose
+	elseif elapsed < 2.52 then
+		local t = BrawlerBase.EaseOutQuint(math.clamp((elapsed - 2.15) / 0.37, 0, 1))
 		return lerpPose(wingsSpreadBack, whipSlam, t)
-	elseif elapsed < 1.28 then
+	elseif elapsed < 2.98 then
 		return whipSlam
 	else
-		local t = BrawlerBase.EaseInOutSine(math.clamp((elapsed - 1.28) / 0.37, 0, 1))
+		local t = BrawlerBase.EaseInOutSine(math.clamp((elapsed - 2.98) / 0.52, 0, 1))
 		return lerpPose(whipSlam, idle, t)
 	end
 end
