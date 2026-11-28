@@ -1082,6 +1082,81 @@ function BrawlerBase.GetExplodingFlameBladeVictimPose(_j: any, elapsed: number):
 	end
 end
 
+function BrawlerBase.GetWingAttackPose(_j: any, elapsed: number): PoseMap
+	local idle = BrawlerBase.Idle(_j, elapsed)
+
+	-- 0.00..0.36: Forma um X na frente do peito e incendeia as duas mãos
+	local crossX: PoseMap = {
+		Root = CFrame.new(0, -0.18, 0.04) * BrawlerBase.AnglesDeg(-6, 0, 0),
+		Waist = BrawlerBase.AnglesDeg(-10, 0, 0),
+		Neck = BrawlerBase.AnglesDeg(16, 0, 0),
+		RightShoulder = BrawlerBase.AnglesDeg(68, 28, -48),
+		RightElbow = BrawlerBase.ElbowBend(94),
+		RightWrist = BrawlerBase.AnglesDeg(0, 16, 0),
+		LeftShoulder = BrawlerBase.AnglesDeg(64, -28, 48),
+		LeftElbow = BrawlerBase.ElbowBend(96),
+		LeftWrist = BrawlerBase.AnglesDeg(0, -16, 0),
+		RightHip = BrawlerBase.AnglesDeg(22, 0, 7),
+		RightKnee = BrawlerBase.KneeBend(34),
+		LeftHip = BrawlerBase.AnglesDeg(-18, 0, -7),
+		LeftKnee = BrawlerBase.KneeBend(28),
+	}
+
+	-- 0.36..0.78: Joga ambos os braços bem para trás formando asas com dois chicotes gigantes
+	local wingsSpreadBack: PoseMap = {
+		Root = CFrame.new(0, -0.22, 0.12) * BrawlerBase.AnglesDeg(6, 0, 0),
+		Waist = BrawlerBase.AnglesDeg(16, 0, 0),
+		Neck = BrawlerBase.AnglesDeg(6, 0, 0),
+		RightShoulder = BrawlerBase.AnglesDeg(-30, -24, 72),
+		RightElbow = BrawlerBase.ElbowBend(16),
+		RightWrist = BrawlerBase.AnglesDeg(-10, 0, -12),
+		LeftShoulder = BrawlerBase.AnglesDeg(-30, 24, -72),
+		LeftElbow = BrawlerBase.ElbowBend(16),
+		LeftWrist = BrawlerBase.AnglesDeg(-10, 0, 12),
+		RightHip = BrawlerBase.AnglesDeg(26, 0, 8),
+		RightKnee = BrawlerBase.KneeBend(42),
+		LeftHip = BrawlerBase.AnglesDeg(-22, 0, -8),
+		LeftKnee = BrawlerBase.KneeBend(34),
+	}
+
+	-- 0.78..1.04: Açoita os braços para frente batendo os chicotes de fogo na frente
+	local whipSlam: PoseMap = {
+		Root = CFrame.new(0, -0.28, -0.26) * BrawlerBase.AnglesDeg(-14, 0, 0),
+		Waist = BrawlerBase.AnglesDeg(-24, 0, 0),
+		Neck = BrawlerBase.AnglesDeg(32, 0, 0),
+		RightShoulder = BrawlerBase.AnglesDeg(74, 14, -22),
+		RightElbow = BrawlerBase.ElbowBend(14),
+		RightWrist = BrawlerBase.AnglesDeg(-14, 8, 0),
+		LeftShoulder = BrawlerBase.AnglesDeg(74, -14, 22),
+		LeftElbow = BrawlerBase.ElbowBend(14),
+		LeftWrist = BrawlerBase.AnglesDeg(-14, -8, 0),
+		RightHip = BrawlerBase.AnglesDeg(32, 0, 8),
+		RightKnee = BrawlerBase.KneeBend(46),
+		LeftHip = BrawlerBase.AnglesDeg(-28, 0, -8),
+		LeftKnee = BrawlerBase.KneeBend(26),
+	}
+
+	if elapsed < 0.20 then
+		local t = BrawlerBase.EaseOutCubic(math.clamp(elapsed / 0.20, 0, 1))
+		return lerpPose(idle, crossX, t)
+	elseif elapsed < 0.36 then
+		return crossX
+	elseif elapsed < 0.74 then
+		local t = BrawlerBase.EaseInOutCubic(math.clamp((elapsed - 0.36) / 0.38, 0, 1))
+		return lerpPose(crossX, wingsSpreadBack, t)
+	elseif elapsed < 0.80 then
+		return wingsSpreadBack
+	elseif elapsed < 1.04 then
+		local t = BrawlerBase.EaseOutQuint(math.clamp((elapsed - 0.80) / 0.24, 0, 1))
+		return lerpPose(wingsSpreadBack, whipSlam, t)
+	elseif elapsed < 1.28 then
+		return whipSlam
+	else
+		local t = BrawlerBase.EaseInOutSine(math.clamp((elapsed - 1.28) / 0.37, 0, 1))
+		return lerpPose(whipSlam, idle, t)
+	end
+end
+
 function BrawlerBase.GetSkillImpactPose(_j: any, skillId: string): PoseMap
 	if skillId == "IronFist" then
 		local rootRot = BrawlerBase.AnglesDeg(-12, 14, 0)

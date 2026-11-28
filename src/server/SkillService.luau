@@ -1037,6 +1037,249 @@ local function executeExplodingFlameBlade(
 	end)
 end
 
+local function findGroundBelow(originPos: Vector3, maxDrop: number): (Vector3, boolean)
+	local excluded: { Instance } = {}
+	for _, child in Workspace:GetChildren() do
+		if child:IsA("Model") and child:FindFirstChildOfClass("Humanoid") then
+			table.insert(excluded, child)
+		end
+	end
+
+	local rayParams = RaycastParams.new()
+	rayParams.FilterType = Enum.RaycastFilterType.Exclude
+	rayParams.FilterDescendantsInstances = excluded
+
+	local result = Workspace:Raycast(originPos + Vector3.new(0, 4, 0), Vector3.new(0, -(maxDrop + 4), 0), rayParams)
+	if result then
+		return result.Position, true
+	end
+	return originPos, false
+end
+
+local function collectModelsInRadius(attacker: Model, center: Vector3, radius: number): { Model }
+	local overlapParams = OverlapParams.new()
+	overlapParams.FilterType = Enum.RaycastFilterType.Exclude
+	overlapParams.FilterDescendantsInstances = { attacker }
+
+	local parts = Workspace:GetPartBoundsInRadius(center, radius, overlapParams)
+	local hits: { Model } = {}
+	local seen: { [Model]: boolean } = {}
+
+	for _, part in parts do
+		local model = part:FindFirstAncestorOfClass("Model")
+		if model and not seen[model] and not model:GetAttribute("GrabLocked") then
+			local hum = model:FindFirstChildOfClass("Humanoid")
+			local r = model:FindFirstChild("HumanoidRootPart") :: BasePart?
+			if hum and hum.Health > 0 and r then
+				seen[model] = true
+				table.insert(hits, model)
+			end
+		end
+	end
+
+	return hits
+end
+
+local function executeWingAttack(
+	player: Player,
+	character: Model,
+	skill: any,
+	slotIndex: number,
+	initialAimDir: Vector3?,
+	vfxRemote: RemoteEvent
+)
+	local root = character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if not root then
+		return
+	end
+
+	castTokenCounter += 1
+	local myToken = castTokenCounter
+	local totalAnimDur = 1.65
+	local slamTime = 1.02
+	local windupTime = 0.78
+
+	local cast: ActiveCast = {
+		SkillId = "WingAttack",
+		SlotIndex = slotIndex,
+		Cooldown = skill.Cooldown,
+		Token = myToken,
+		Released = false,
+		IsAirborne = false,
+		AimDirection = nil,
+		AirHold = nil,
+		StateConn = nil,
+	}
+	activeCasts[player] = cast
+
+	StateManager.SetState(character, Constants.States.Attacking, totalAnimDur)
+	setupAirSkillControl(character, cast, initialAimDir)
+
+	local humanoid = character:FindFirstChildOfClass("Humanoid")
+	if humanoid then
+		humanoid.WalkSpeed = 0
+		humanoid.JumpPower = 0
+	end
+
+	startCooldown(player, skill.Id, slotIndex, skill.Cooldown, vfxRemote)
+
+	vfxRemote:FireAllClients("SkillCast", {
+		Character = character,
+		SkillId = "WingAttack",
+		Duration = totalAnimDur,
+		Windup = windupTime,
+	})
+
+	task.spawn(function()
+		task.wait(slamTime)
+
+		if not character.Parent or activeCasts[player] ~= cast or StateManager.GetState(character) ~= Constants.States.Attacking then
+			cleanupCast(player, character, cast)
+			return
+		end
+
+		local currentRoot = character:FindFirstChild("HumanoidRootPart") :: BasePart?
+		if not currentRoot then
+			cleanupCast(player, character, cast)
+			return
+		end
+
+		local aimDir = getSkillAimDirection(character, cast)
+		local slamOffset = if cast.IsAirborne then aimDir * 12.0 else aimDir * 12.0 - Vector3.new(0, 0.8, 0)
+		local slamCenter = currentRoot.Position + slamOffset
+		local aoeRadius = 12.5
+
+		HitboxDebugger.EmitBox(
+			vfxRemote,
+			CFrame.new(slamCenter),
+			Vector3.new(aoeRadius * 2, aoeRadius * 2, aoeRadius * 2),
+			Color3.fromRGB(255, 110, 25),
+			0.25,
+			"Ball"
+		)
+
+		-- Impacto inicial em área causando 30 de dano (bloqueável)
+		local hits = collectModelsInRadius(character, slamCenter, aoeRadius)
+		for _, target in hits do
+			local targetHumanoid = target:FindFirstChildOfClass("Humanoid")
+			local targetRoot = target:FindFirstChild("HumanoidRootPart") :: BasePart?
+			if not targetHumanoid or not targetRoot then
+				continue
+			end
+
+			if CombatUtils.IsBlockingAttack(currentRoot, target, targetRoot) then
+				local blockedDmg = CombatUtils.ApplyBlockedDamage(targetHumanoid, skill.Damage, false)
+				applyPush(targetRoot, aimDir, 18, 0, 0.12)
+				vfxRemote:FireAllClients("BlockedHit", {
+					Attacker = character,
+					Target = target,
+					Damage = blockedDmg,
+				})
+				continue
+			end
+
+			local away = targetRoot.Position - currentRoot.Position
+			local awayDir = if away.Magnitude > 0.1 then away.Unit else aimDir
+			local knockDir = (awayDir * 0.75 + aimDir * 0.25).Unit
+			targetHumanoid:TakeDamage(skill.Damage)
+			StateManager.SetState(target, Constants.States.Stunned, 0.65)
+			applyPush(targetRoot, knockDir, 32, 12, 0.2)
+
+			vfxRemote:FireAllClients("SkillHit", {
+				Attacker = character,
+				Target = target,
+				SkillId = "WingAttack",
+				Damage = skill.Damage,
+				Heavy = true,
+			})
+		end
+
+		-- Incendeia o chão onde os chicotes tocam (5s, 25 de dano ao longo dos 5s)
+		local groundPos, isGrounded = findGroundBelow(slamCenter, 28)
+		local fireRadius = 11.5
+		local fireDuration = 5.0
+		local fireTicks = 20
+		local tickInterval = fireDuration / fireTicks -- 0.25s
+		local tickDamage = 25 / fireTicks -- 1.25 por tick -> 25 total
+
+		vfxRemote:FireAllClients("WingGroundFire", {
+			Attacker = character,
+			Center = groundPos,
+			SlamPos = slamCenter,
+			Radius = fireRadius,
+			Duration = fireDuration,
+			IsGrounded = isGrounded,
+		})
+
+		-- Dano contínuo do fogo no chão roda independente enquanto o jogador já se recupera
+		task.spawn(function()
+			local overlapParams = OverlapParams.new()
+			overlapParams.FilterType = Enum.RaycastFilterType.Exclude
+			overlapParams.FilterDescendantsInstances = { character }
+
+			for _ = 1, fireTicks do
+				task.wait(tickInterval)
+
+				HitboxDebugger.EmitBox(
+					vfxRemote,
+					CFrame.new(groundPos + Vector3.new(0, 1.5, 0)),
+					Vector3.new(fireRadius * 2, 5.5, fireRadius * 2),
+					Color3.fromRGB(255, 80, 15),
+					tickInterval
+				)
+
+				local parts = Workspace:GetPartBoundsInBox(
+					CFrame.new(groundPos + Vector3.new(0, 1.5, 0)),
+					Vector3.new(fireRadius * 2, 6.0, fireRadius * 2),
+					overlapParams
+				)
+				local seen: { [Model]: boolean } = {}
+				for _, part in parts do
+					local model = part:FindFirstAncestorOfClass("Model")
+					if not model or seen[model] or model:GetAttribute("GrabLocked") then
+						continue
+					end
+
+					local targetHumanoid = model:FindFirstChildOfClass("Humanoid")
+					local targetRoot = model:FindFirstChild("HumanoidRootPart") :: BasePart?
+					if not targetHumanoid or targetHumanoid.Health <= 0 or not targetRoot then
+						continue
+					end
+
+					local flatDist = Vector3.new(targetRoot.Position.X - groundPos.X, 0, targetRoot.Position.Z - groundPos.Z).Magnitude
+					if flatDist > fireRadius + 1.0 then
+						continue
+					end
+
+					seen[model] = true
+					if StateManager.GetState(model) == Constants.States.Blocking then
+						local blockedDmg = CombatUtils.ApplyBlockedDamage(targetHumanoid, tickDamage, false)
+						vfxRemote:FireAllClients("BlockedHit", {
+							Attacker = character,
+							Target = model,
+							Damage = blockedDmg,
+						})
+					else
+						targetHumanoid:TakeDamage(tickDamage)
+						vfxRemote:FireAllClients("SkillHit", {
+							Attacker = character,
+							Target = model,
+							SkillId = "WingAttack",
+							Damage = tickDamage,
+							Heavy = false,
+						})
+					end
+				end
+			end
+		end)
+
+		local remaining = math.max(0.05, totalAnimDur - slamTime)
+		task.delay(remaining, function()
+			cleanupCast(player, character, cast)
+		end)
+	end)
+end
+
 function SkillService.SetNoCooldowns(player: Player, enabled: boolean)
 	noCooldowns[player] = enabled
 	player:SetAttribute("NoCooldowns", enabled)
@@ -1092,6 +1335,8 @@ function SkillService.HandleUseSkill(
 		executeIronFist(player, character, skill, slotIndex, aimDir, vfxRemote)
 	elseif skill.Id == "ExplodingFlameBlade" then
 		executeExplodingFlameBlade(player, character, skill, slotIndex, aimDir, vfxRemote)
+	elseif skill.Id == "WingAttack" then
+		executeWingAttack(player, character, skill, slotIndex, aimDir, vfxRemote)
 	else
 		print(("[%s] Skill %d (%s) ainda será implementada."):format(config.DisplayName, slotIndex, skill.Name))
 	end

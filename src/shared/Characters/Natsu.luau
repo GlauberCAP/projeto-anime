@@ -124,9 +124,9 @@ local Natsu: CharacterConfig = {
 			Id = "WingAttack",
 			Name = "Ataque das Asas do Dragão de Fogo",
 			Cooldown = 10,
-			Damage = 16,
+			Damage = 30,
 			GuardBreak = false,
-			Description = "Cria duas asas de fogo que golpeiam e lançam inimigos próximos.",
+			Description = "Cruza os braços em X, incendeia as mãos e açoita dois chicotes gigantes de fogo à frente: 30 de dano em área + chão incendiado por 5s (25 de dano contínuo).",
 		},
 	},
 }

@@ -462,6 +462,329 @@ local function spawnIronFistHandVFX(character: Model, maxDuration: number)
 	attachHandFire(character, handName, maxDuration)
 end
 
+local function spawnWingAttackWhipsVFX(character: Model, duration: number)
+	-- 0.16s: Incendeia as duas mãos ao formar o X
+	task.delay(0.16, function()
+		if not character.Parent then
+			return
+		end
+		local rightHand = if character:FindFirstChild("RightHand") then "RightHand" else "RightLowerArm"
+		local leftHand = if character:FindFirstChild("LeftHand") then "LeftHand" else "LeftLowerArm"
+		attachHandFire(character, rightHand, 1.05)
+		attachHandFire(character, leftHand, 1.05)
+	end)
+
+	-- 0.34s: Surgem dois chicotes enormes de fogo com atraso progressivo da mão até a ponta
+	task.delay(0.34, function()
+		if not character.Parent or (character:GetAttribute("State") :: string?) ~= Constants.States.Attacking then
+			return
+		end
+
+		local vfxFolder = Instance.new("Folder")
+		vfxFolder.Name = "WingAttackWhipsVFX"
+		vfxFolder.Parent = Workspace
+
+		local nodeCount = 18
+		local segLen = 1.25
+		local whips: {
+			{
+				Side: number,
+				HandName: string,
+				FallbackName: string,
+				Nodes: { Vector3 },
+				Segments: { Part },
+				Tip: Part,
+			}
+		} = {}
+
+		local handSpecs = {
+			{ Side = 1, Hand = "RightHand", Fallback = "RightLowerArm" },
+			{ Side = -1, Hand = "LeftHand", Fallback = "LeftLowerArm" },
+		}
+
+		for _, spec in handSpecs do
+			local handPart = (character:FindFirstChild(spec.Hand) or character:FindFirstChild(spec.Fallback)) :: BasePart?
+			local startPos = if handPart then handPart.Position else Vector3.zero
+			local nodes: { Vector3 } = {}
+			local segs: { Part } = {}
+
+			for i = 1, nodeCount do
+				local u = i / nodeCount
+				nodes[i] = startPos + Vector3.new(spec.Side * i * 0.25, 0.15 * i, i * 0.25)
+
+				local seg = Instance.new("Part")
+				seg.Shape = Enum.PartType.Block
+				local thick = 0.92 - u * 0.50
+				seg.Size = Vector3.new(thick, thick, segLen)
+				seg.Material = Enum.Material.Neon
+				seg.Color = if i <= 5
+					then Color3.fromRGB(255, 220, 80)
+					elseif i <= 12 then Color3.fromRGB(255, 110, 20)
+					else Color3.fromRGB(255, 65, 15)
+				seg.Transparency = 0.12
+				seg.Anchored = true
+				seg.CanCollide = false
+				seg.CanQuery = false
+				seg.Parent = vfxFolder
+				table.insert(segs, seg)
+			end
+
+			local tip = Instance.new("Part")
+			tip.Shape = Enum.PartType.Ball
+			tip.Size = Vector3.new(1.85, 1.85, 1.85)
+			tip.Material = Enum.Material.Neon
+			tip.Color = Color3.fromRGB(255, 235, 120)
+			tip.Transparency = 0.08
+			tip.Anchored = true
+			tip.CanCollide = false
+			tip.CanQuery = false
+			tip.Parent = vfxFolder
+
+			local tipLight = Instance.new("PointLight")
+			tipLight.Color = Color3.fromRGB(255, 130, 30)
+			tipLight.Range = 12
+			tipLight.Brightness = 2.6
+			tipLight.Parent = tip
+
+			createFireEmitter(tip, 75, 4, 10)
+
+			table.insert(whips, {
+				Side = spec.Side,
+				HandName = spec.Hand,
+				FallbackName = spec.Fallback,
+				Nodes = nodes,
+				Segments = segs,
+				Tip = tip,
+			})
+		end
+
+		local startClock = os.clock() - 0.34
+		local endTime = math.min(duration - 0.18, 1.38)
+		local conn: RBXScriptConnection
+
+		conn = RunService.RenderStepped:Connect(function(dt: number)
+			local elapsed = os.clock() - startClock
+			if elapsed >= endTime or not character.Parent then
+				conn:Disconnect()
+				vfxFolder:Destroy()
+				return
+			end
+
+			local currentRoot = character:FindFirstChild("HumanoidRootPart") :: BasePart?
+			if not currentRoot then
+				conn:Disconnect()
+				vfxFolder:Destroy()
+				return
+			end
+
+			local isFreeAim = character:GetAttribute("SkillFreeAim") == true
+			local aimDir: Vector3
+			if isFreeAim then
+				aimDir = currentRoot.CFrame.LookVector.Unit
+			else
+				local flat = Vector3.new(currentRoot.CFrame.LookVector.X, 0, currentRoot.CFrame.LookVector.Z)
+				aimDir = if flat.Magnitude > 0.05 then flat.Unit else Vector3.new(0, 0, -1)
+			end
+			local safeUp = if math.abs(aimDir.Y) > 0.96 then Vector3.new(0, 0, -1) else Vector3.new(0, 1, 0)
+			local rightVec = aimDir:Cross(safeUp).Unit
+			local upVec = rightVec:Cross(aimDir).Unit
+
+			local reachScale = math.clamp((elapsed - 0.34) / 0.24, 0.15, 1)
+			local fadeT = if elapsed > 1.10 then math.clamp((elapsed - 1.10) / (endTime - 1.10), 0, 1) else 0
+			local slamPhaseT = if elapsed > 0.78 then math.clamp((elapsed - 0.78) / 0.28, 0, 1) else 0
+			local safeDt = math.clamp(dt, 1 / 240, 0.05)
+
+			for _, whip in whips do
+				local handPart = (character:FindFirstChild(whip.HandName) or character:FindFirstChild(whip.FallbackName)) :: BasePart?
+				if not handPart then
+					continue
+				end
+
+				local handPos = handPart.Position
+				local outVec = handPos - currentRoot.Position
+				local outDir = if outVec.Magnitude > 0.05 then outVec.Unit else rightVec * whip.Side
+
+				local wingDir: Vector3
+				if elapsed < 0.78 then
+					wingDir = (outDir * 0.72 - aimDir * 0.58 + upVec * 0.28).Unit
+				else
+					local slamTarget = currentRoot.Position + aimDir * 12.5 - Vector3.new(0, 0.8, 0) + rightVec * (whip.Side * 1.6)
+					wingDir = (slamTarget - handPos).Unit
+				end
+
+				local prevPos = handPos
+				for i = 1, nodeCount do
+					local u = i / nodeCount
+					local arcOut = rightVec * (whip.Side * math.sin(u * math.pi) * (1 - slamPhaseT) * 5.0)
+					local sag = -upVec * (math.sin(u * math.pi) * 1.1 * (1 - slamPhaseT * 0.5))
+					local desiredPos = handPos + wingDir * (i * segLen * reachScale) + arcOut + sag
+
+					-- Quanto mais perto da mão mais rápido acompanha; quanto mais na ponta, maior o delay como chicote real
+					local followSpeed = 36 * ((1 - u) ^ 2.0) + 4.4
+					if elapsed >= 1.00 then
+						followSpeed = followSpeed * 1.45
+					end
+					local alpha = 1 - math.exp(-safeDt * followSpeed)
+					local updated = whip.Nodes[i]:Lerp(desiredPos, alpha)
+
+					local delta = updated - prevPos
+					local dist = delta.Magnitude
+					local targetSegLen = segLen * reachScale
+					if dist > 0.005 then
+						updated = prevPos + delta.Unit * targetSegLen
+					else
+						updated = prevPos + wingDir * targetSegLen
+					end
+					whip.Nodes[i] = updated
+
+					local seg = whip.Segments[i]
+					local thick = (0.92 - u * 0.50) * (1 - fadeT * 0.85)
+					seg.Size = Vector3.new(thick, thick, targetSegLen + 0.16)
+					seg.CFrame = CFrame.lookAt((prevPos + updated) * 0.5, updated)
+					seg.Transparency = 0.12 + fadeT * 0.88
+
+					prevPos = updated
+				end
+
+				whip.Tip.CFrame = CFrame.new(prevPos)
+				whip.Tip.Transparency = 0.08 + fadeT * 0.92
+				local tipEmitter = whip.Tip:FindFirstChildOfClass("ParticleEmitter")
+				if tipEmitter and fadeT > 0.3 then
+					tipEmitter.Enabled = false
+				end
+			end
+		end)
+	end)
+end
+
+function R15Animator.PlayWingGroundFire(center: Vector3, slamPos: Vector3, radius: number, duration: number, isGrounded: boolean)
+	-- Onda de choque e explosão no impacto dos dois chicotes
+	local slamRing = Instance.new("Part")
+	slamRing.Shape = Enum.PartType.Cylinder
+	slamRing.Size = Vector3.new(0.4, 4, 4)
+	slamRing.Material = Enum.Material.Neon
+	slamRing.Color = Color3.fromRGB(255, 165, 45)
+	slamRing.Transparency = 0.18
+	slamRing.Anchored = true
+	slamRing.CanCollide = false
+	slamRing.CFrame = CFrame.new(slamPos) * CFrame.Angles(0, 0, math.rad(90))
+	slamRing.Parent = Workspace
+	TweenService:Create(
+		slamRing,
+		TweenInfo.new(0.35, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+		{ Size = Vector3.new(0.15, radius * 2.35, radius * 2.35), Transparency = 1 }
+	):Play()
+	Debris:AddItem(slamRing, 0.37)
+
+	local slamBurst = Instance.new("Part")
+	slamBurst.Shape = Enum.PartType.Ball
+	slamBurst.Size = Vector3.new(4, 4, 4)
+	slamBurst.Material = Enum.Material.Neon
+	slamBurst.Color = Color3.fromRGB(255, 115, 20)
+	slamBurst.Transparency = 0.25
+	slamBurst.Anchored = true
+	slamBurst.CanCollide = false
+	slamBurst.CFrame = CFrame.new(slamPos)
+	slamBurst.Parent = Workspace
+	TweenService:Create(
+		slamBurst,
+		TweenInfo.new(0.32, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+		{ Size = Vector3.new(radius * 1.9, radius * 1.9, radius * 1.9), Transparency = 1 }
+	):Play()
+	Debris:AddItem(slamBurst, 0.34)
+
+	-- Área incendiada que dura 5 segundos onde os chicotes tocaram
+	local fireY = if isGrounded then center.Y + 0.12 else center.Y
+	local firePad = Instance.new("Part")
+	firePad.Name = "WingGroundFirePad"
+	firePad.Shape = Enum.PartType.Cylinder
+	firePad.Size = Vector3.new(0.22, 2, 2)
+	firePad.Material = Enum.Material.Neon
+	firePad.Color = Color3.fromRGB(255, 90, 18)
+	firePad.Transparency = 0.56
+	firePad.Anchored = true
+	firePad.CanCollide = false
+	firePad.CanQuery = false
+	firePad.CFrame = CFrame.new(center.X, fireY, center.Z) * CFrame.Angles(0, 0, math.rad(90))
+	firePad.Parent = Workspace
+
+	local padLight = Instance.new("PointLight")
+	padLight.Color = Color3.fromRGB(255, 115, 25)
+	padLight.Range = radius * 2.2
+	padLight.Brightness = 2.8
+	padLight.Parent = firePad
+
+	TweenService:Create(
+		firePad,
+		TweenInfo.new(0.24, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+		{ Size = Vector3.new(0.22, radius * 2, radius * 2) }
+	):Play()
+
+	local emitters: { ParticleEmitter } = {}
+	for i = 1, 4 do
+		local ang = ((i - 1) / 4) * math.pi * 2
+		local node = Instance.new("Part")
+		node.Size = Vector3.new(0.5, 0.5, 0.5)
+		node.Transparency = 1
+		node.Anchored = true
+		node.CanCollide = false
+		node.CFrame = CFrame.new(center.X + math.cos(ang) * (radius * 0.48), fireY + 0.3, center.Z + math.sin(ang) * (radius * 0.48))
+		node.Parent = firePad
+		local em = createFireEmitter(node, 65, 5, 11)
+		em.Lifetime = NumberRange.new(0.4, 0.75)
+		table.insert(emitters, em)
+	end
+
+	task.spawn(function()
+		local start = os.clock()
+		while firePad.Parent and (os.clock() - start) < duration do
+			local angle = math.random() * math.pi * 2
+			local dist = math.sqrt(math.random()) * (radius * 0.92)
+			local fx = center.X + math.cos(angle) * dist
+			local fz = center.Z + math.sin(angle) * dist
+
+			local tongue = Instance.new("Part")
+			tongue.Shape = Enum.PartType.Ball
+			tongue.Size = Vector3.new(1.8, 2.2, 1.8)
+			tongue.Material = Enum.Material.Neon
+			tongue.Color = if math.random() > 0.45 then Color3.fromRGB(255, 130, 25) else Color3.fromRGB(255, 200, 60)
+			tongue.Transparency = 0.28
+			tongue.Anchored = true
+			tongue.CanCollide = false
+			tongue.CanQuery = false
+			tongue.CFrame = CFrame.new(fx, fireY + 0.5, fz)
+			tongue.Parent = Workspace
+
+			local rise = 2.6 + math.random() * 2.2
+			TweenService:Create(
+				tongue,
+				TweenInfo.new(0.38, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+				{
+					CFrame = CFrame.new(fx, fireY + rise, fz),
+					Size = Vector3.new(2.8, 3.6, 2.8),
+					Color = Color3.fromRGB(200, 35, 10),
+					Transparency = 1,
+				}
+			):Play()
+			Debris:AddItem(tongue, 0.4)
+			task.wait(0.065)
+		end
+
+		for _, em in emitters do
+			em.Enabled = false
+		end
+		if firePad.Parent then
+			TweenService:Create(
+				firePad,
+				TweenInfo.new(0.4, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+				{ Transparency = 1 }
+			):Play()
+			TweenService:Create(padLight, TweenInfo.new(0.4), { Brightness = 0 }):Play()
+			Debris:AddItem(firePad, 0.45)
+		end
+	end)
+end
+
 local function spawnIronFistDashVFX(character: Model, duration: number)
 	local root = character:FindFirstChild("HumanoidRootPart") :: BasePart?
 	local torso = (character:FindFirstChild("UpperTorso") or root) :: BasePart?
@@ -824,6 +1147,8 @@ function R15Animator.PlaySkill(character: Model, skillId: string, duration: numb
 		spawnRoarFlamethrowerVFX(character, windup, duration)
 	elseif skillId == "IronFist" then
 		spawnIronFistHandVFX(character, duration)
+	elseif skillId == "WingAttack" then
+		spawnWingAttackWhipsVFX(character, duration)
 	end
 end
 
@@ -1429,6 +1754,10 @@ local function computeActionOffsets(rig: TrackedRig, now: number): { [string]: C
 			rig.ActionName = nil
 			rig.ActionStartPose = nil
 			return nil
+		end
+
+		if rig.SkillId == "WingAttack" then
+			return pack.GetWingAttackPose(rig.Joints, elapsed)
 		end
 
 		local prepPose, channelPose, recoveryPose = pack.GetSkillKeyframes(rig.Joints, rig.SkillId, animClock)
