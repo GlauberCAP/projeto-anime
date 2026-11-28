@@ -53,6 +53,8 @@ type TrackedRig = {
 	ComboStep: number,
 	DashDirection: string,
 	DoubleJumpDirection: string,
+	SkillId: string,
+	SkillWindup: number,
 	RunningSound: Sound?,
 	DefaultRunningVolume: number,
 	LoggedCount: boolean,
@@ -234,6 +236,146 @@ local function playDoubleJumpSound(character: Model)
 	Debris:AddItem(jump, 1.0)
 end
 
+local function spawnRoarFlamethrowerVFX(character: Model, windup: number, duration: number)
+	task.spawn(function()
+		local head = character:FindFirstChild("Head") :: BasePart?
+		local root = character:FindFirstChild("HumanoidRootPart") :: BasePart?
+		if not head and not root then
+			return
+		end
+
+		-- Brilho inicial na boca enquanto puxa o ar
+		local charge = Instance.new("Part")
+		charge.Shape = Enum.PartType.Ball
+		charge.Size = Vector3.new(0.6, 0.6, 0.6)
+		charge.Material = Enum.Material.Neon
+		charge.Color = Color3.fromRGB(255, 190, 60)
+		charge.Transparency = 0.25
+		charge.CanCollide = false
+		charge.Massless = true
+		local anchor = head or root :: BasePart
+		charge.CFrame = anchor.CFrame * CFrame.new(0, -0.1, -0.65)
+		charge.Parent = character
+
+		local weld = Instance.new("WeldConstraint")
+		weld.Part0 = anchor
+		weld.Part1 = charge
+		weld.Parent = charge
+
+		local light = Instance.new("PointLight")
+		light.Color = Color3.fromRGB(255, 140, 35)
+		light.Range = 14
+		light.Brightness = 3
+		light.Parent = charge
+
+		TweenService:Create(
+			charge,
+			TweenInfo.new(windup, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+			{ Size = Vector3.new(1.5, 1.5, 1.5), Transparency = 0.1 }
+		):Play()
+
+		task.wait(windup)
+		if not character.Parent or (character:GetAttribute("State") :: string?) ~= Constants.States.Attacking then
+			charge:Destroy()
+			return
+		end
+		charge:Destroy()
+
+		-- Jato contínuo de lança-chamas abrindo em cone por toda a duração do rugido
+		local fireTime = math.max(0.2, duration - windup - 0.22)
+		local startClock = os.clock()
+		local stepIdx = 0
+
+		while os.clock() - startClock < fireTime do
+			if not character.Parent or (character:GetAttribute("State") :: string?) ~= Constants.States.Attacking then
+				break
+			end
+
+			local currentHead = character:FindFirstChild("Head") :: BasePart?
+			local currentRoot = character:FindFirstChild("HumanoidRootPart") :: BasePart?
+			if not currentRoot then
+				break
+			end
+
+			local mouthCF = if currentHead
+				then currentHead.CFrame * CFrame.new(0, -0.1, -0.6)
+				else currentRoot.CFrame * CFrame.new(0, 1.35, -0.8)
+
+			local flatLook = Vector3.new(currentRoot.CFrame.LookVector.X, 0, currentRoot.CFrame.LookVector.Z)
+			if flatLook.Magnitude < 0.05 then
+				flatLook = Vector3.new(0, 0, -1)
+			else
+				flatLook = flatLook.Unit
+			end
+
+			local origin = mouthCF.Position
+			local rightVec = Vector3.new(-flatLook.Z, 0, flatLook.X)
+			local spreadX = (math.random() - 0.5) * 10.5
+			local spreadY = (math.random() - 0.5) * 4.5
+			local travelDist = 22 + math.random() * 4
+			local targetPos = origin + flatLook * travelDist + rightVec * spreadX + Vector3.new(0, spreadY, 0)
+
+			-- Bola de fogo que nasce pequena na boca e cresce formando o cone do lança-chamas
+			local puff = Instance.new("Part")
+			puff.Shape = Enum.PartType.Ball
+			puff.Size = Vector3.new(1.1, 1.1, 1.1)
+			puff.Material = Enum.Material.Neon
+			puff.Color = if stepIdx % 2 == 0
+				then Color3.fromRGB(255, 200, 65)
+				else Color3.fromRGB(255, 95, 20)
+			puff.Transparency = 0.2
+			puff.Anchored = true
+			puff.CanCollide = false
+			puff.CFrame = CFrame.new(origin)
+			puff.Parent = Workspace
+
+			local endScale = 4.6 + math.random() * 2.4
+			local life = 0.28 + math.random() * 0.08
+			TweenService:Create(
+				puff,
+				TweenInfo.new(life, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+				{
+					CFrame = CFrame.new(targetPos),
+					Size = Vector3.new(endScale, endScale, endScale),
+					Color = Color3.fromRGB(220, 45, 10),
+					Transparency = 1,
+				}
+			):Play()
+			Debris:AddItem(puff, life + 0.02)
+
+			-- Anel de fogo expandindo ao longo do cone a cada 3 ticks
+			if stepIdx % 3 == 0 then
+				local ring = Instance.new("Part")
+				ring.Shape = Enum.PartType.Cylinder
+				ring.Size = Vector3.new(0.18, 2.2, 2.2)
+				ring.Material = Enum.Material.Neon
+				ring.Color = Color3.fromRGB(255, 130, 30)
+				ring.Transparency = 0.45
+				ring.Anchored = true
+				ring.CanCollide = false
+				ring.CFrame = CFrame.lookAt(origin + flatLook * 1.5, origin + flatLook * 10)
+					* CFrame.Angles(0, math.rad(90), 0)
+				ring.Parent = Workspace
+
+				TweenService:Create(
+					ring,
+					TweenInfo.new(0.32, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+					{
+						CFrame = CFrame.lookAt(origin + flatLook * 21, origin + flatLook * 30)
+							* CFrame.Angles(0, math.rad(90), 0),
+						Size = Vector3.new(0.12, 13.0, 13.0),
+						Transparency = 1,
+					}
+				):Play()
+				Debris:AddItem(ring, 0.34)
+			end
+
+			stepIdx += 1
+			task.wait(0.03)
+		end
+	end)
+end
+
 local function getOrLoadTrack(rig: TrackedRig, key: string, animId: string): AnimationTrack?
 	if animId == "" then
 		return nil
@@ -296,6 +438,8 @@ function R15Animator.BindCharacter(character: Model)
 		ComboStep = 1,
 		DashDirection = "Forward",
 		DoubleJumpDirection = "Forward",
+		SkillId = "",
+		SkillWindup = 0.28,
 		RunningSound = nil,
 		DefaultRunningVolume = 0.65,
 		LoggedCount = false,
@@ -402,6 +546,25 @@ function R15Animator.PlayDoubleJump(character: Model, direction: string?)
 	rig.ActionEnd = os.clock() + 0.54
 end
 
+function R15Animator.PlaySkill(character: Model, skillId: string, duration: number, windup: number)
+	R15Animator.BindCharacter(character)
+	local rig = rigs[character]
+	if not rig then
+		return
+	end
+
+	if skillId == "Roar" then
+		spawnRoarFlamethrowerVFX(character, windup, duration)
+	end
+
+	rig.ActionStartPose = table.clone(rig.LastPose)
+	rig.ActionName = "Skill"
+	rig.SkillId = skillId
+	rig.SkillWindup = windup
+	rig.ActionDuration = duration
+	rig.ActionEnd = os.clock() + duration
+end
+
 local function applyPose(rig: TrackedRig, offsets: { [string]: CFrame }, alpha: number)
 	for jointName, joint in rig.Joints do
 		if not joint.Parent then
@@ -448,6 +611,38 @@ local function computeActionOffsets(rig: TrackedRig, now: number): { [string]: C
 	local pack = getPackForCharacter(rig.Character)
 	local elapsed = rig.ActionDuration - (rig.ActionEnd - animClock)
 	local p = math.clamp(elapsed / rig.ActionDuration, 0, 1)
+
+	if rig.ActionName == "Skill" then
+		local state = (rig.Character:GetAttribute("State") :: string?) or Constants.States.Idle
+		if state == Constants.States.Stunned or state == Constants.States.Ragdolled then
+			rig.ActionName = nil
+			rig.ActionStartPose = nil
+			return nil
+		end
+
+		local prepPose, channelPose, recoveryPose = pack.GetSkillKeyframes(rig.Joints, rig.SkillId, animClock)
+		local idlePose = pack.Idle(rig.Joints, animClock)
+		local startPose = rig.ActionStartPose or idlePose
+		local windup = rig.SkillWindup
+		local recoverStart = math.max(windup + 0.1, rig.ActionDuration - 0.22)
+
+		if elapsed < windup then
+			local t = pack.EaseOutCubic(math.clamp(elapsed / windup, 0, 1))
+			return lerpPoseTables(startPose, prepPose, t)
+		elseif elapsed < windup + 0.14 then
+			local t = pack.EaseOutCubic(math.clamp((elapsed - windup) / 0.14, 0, 1))
+			return lerpPoseTables(prepPose, channelPose, t)
+		elseif elapsed < recoverStart then
+			return channelPose
+		else
+			local rem = math.max(0.01, rig.ActionDuration - recoverStart)
+			local u = math.clamp((elapsed - recoverStart) / rem, 0, 1)
+			if u < 0.55 then
+				return lerpPoseTables(channelPose, recoveryPose, pack.EaseInOutSine(u / 0.55))
+			end
+			return lerpPoseTables(recoveryPose, idlePose, pack.EaseInOutSine((u - 0.55) / 0.45))
+		end
+	end
 
 	if rig.ActionName == "DoubleJump" then
 		local state = (rig.Character:GetAttribute("State") :: string?) or Constants.States.Idle

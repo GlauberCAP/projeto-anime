@@ -699,4 +699,60 @@ function BrawlerBase.GetM1Keyframes(_j: any, step: number): (PoseMap, PoseMap, P
 	end
 end
 
+function BrawlerBase.GetSkillKeyframes(_j: any, skillId: string, now: number): (PoseMap, PoseMap, PoseMap)
+	-- Retorna (prep = mãos na boca puxando ar, channel = cuspindo fogo contínuo, recovery = abaixando braços)
+	if skillId == "Roar" then
+		local shake = math.sin(now * 36) * 1.6
+		local prep: PoseMap = {
+			Root = CFrame.new(0, -0.18, 0.06) * BrawlerBase.AnglesDeg(-6, 0, 0),
+			Waist = BrawlerBase.AnglesDeg(10, 0, 0),
+			Neck = BrawlerBase.AnglesDeg(12, 0, 0),
+			RightShoulder = BrawlerBase.AnglesDeg(108, 18, -32),
+			RightElbow = BrawlerBase.ElbowBend(118),
+			RightWrist = BrawlerBase.AnglesDeg(12, 24, 0),
+			LeftShoulder = BrawlerBase.AnglesDeg(108, -18, 32),
+			LeftElbow = BrawlerBase.ElbowBend(118),
+			LeftWrist = BrawlerBase.AnglesDeg(12, -24, 0),
+			RightHip = BrawlerBase.AnglesDeg(-12, 0, 6),
+			RightKnee = BrawlerBase.KneeBend(24),
+			LeftHip = BrawlerBase.AnglesDeg(20, 0, -6),
+			LeftKnee = BrawlerBase.KneeBend(30),
+		}
+		local channel: PoseMap = {
+			Root = CFrame.new(0, -0.26, 0.12) * BrawlerBase.AnglesDeg(-8, 0, 0),
+			Waist = BrawlerBase.AnglesDeg(-16 + shake * 0.6, shake * 0.4, 0),
+			Neck = BrawlerBase.AnglesDeg(14 - shake * 0.4, 0, 0),
+			RightShoulder = BrawlerBase.AnglesDeg(118 + shake, 18, -30),
+			RightElbow = BrawlerBase.ElbowBend(116),
+			RightWrist = BrawlerBase.AnglesDeg(12, 22, 0),
+			LeftShoulder = BrawlerBase.AnglesDeg(118 - shake, -18, 30),
+			LeftElbow = BrawlerBase.ElbowBend(116),
+			LeftWrist = BrawlerBase.AnglesDeg(12, -22, 0),
+			RightHip = BrawlerBase.AnglesDeg(-18, 0, 8),
+			RightKnee = BrawlerBase.KneeBend(28),
+			RightAnkle = BrawlerBase.AnglesDeg(-8, 0, 0),
+			LeftHip = BrawlerBase.AnglesDeg(26, 0, -8),
+			LeftKnee = BrawlerBase.KneeBend(38),
+			LeftAnkle = BrawlerBase.AnglesDeg(10, 0, 0),
+		}
+		local recovery: PoseMap = {
+			Root = CFrame.new(0, -0.14, 0.04) * BrawlerBase.AnglesDeg(-4, 0, 0),
+			Waist = BrawlerBase.AnglesDeg(-6, 0, 0),
+			Neck = BrawlerBase.AnglesDeg(8, 0, 0),
+			RightShoulder = BrawlerBase.AnglesDeg(46, 10, 12),
+			RightElbow = BrawlerBase.ElbowBend(68),
+			LeftShoulder = BrawlerBase.AnglesDeg(46, -10, -12),
+			LeftElbow = BrawlerBase.ElbowBend(68),
+			RightHip = BrawlerBase.AnglesDeg(-10, 0, 5),
+			RightKnee = BrawlerBase.KneeBend(18),
+			LeftHip = BrawlerBase.AnglesDeg(14, 0, -5),
+			LeftKnee = BrawlerBase.KneeBend(22),
+		}
+		return prep, channel, recovery
+	end
+
+	local idle = BrawlerBase.Idle(_j, now)
+	return idle, idle, idle
+end
+
 return BrawlerBase

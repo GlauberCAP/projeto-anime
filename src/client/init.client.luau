@@ -32,6 +32,8 @@ local tryDoubleJump: () -> ()
 local sprintModeButton: TextButton? = nil
 local shiftLockButton: TextButton? = nil
 local crosshairFrame: Frame? = nil
+local skillSlots: { [number]: TextLabel } = {}
+local skillCooldownEnd: { [number]: number } = {}
 
 local function getCharacterAndHumanoid(): (Model?, Humanoid?)
 	local character = localPlayer.Character
@@ -192,6 +194,7 @@ local function createBasicHUD()
 		local slotCorner = Instance.new("UICorner")
 		slotCorner.CornerRadius = UDim.new(0, 8)
 		slotCorner.Parent = slot
+		skillSlots[i] = slot
 	end
 
 	-- Painel lateral direito de opções rápidas (Modo de Corrida e ShiftLock)
@@ -332,6 +335,45 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 		if data.Character ~= localPlayer.Character then
 			R15Animator.PlayDoubleJump(data.Character, (data.Direction :: string?) or "Forward")
 		end
+	elseif eventType == "SkillCooldown" and typeof(data.Slot) == "number" and typeof(data.Cooldown) == "number" then
+		local slotIdx = data.Slot :: number
+		local cd = data.Cooldown :: number
+		skillCooldownEnd[slotIdx] = os.clock() + cd
+		task.spawn(function()
+			local slot = skillSlots[slotIdx]
+			local skill = NatsuConfig.BaseSkills[slotIdx]
+			if not slot or not skill then
+				return
+			end
+			slot.BackgroundColor3 = Color3.fromRGB(55, 28, 24)
+			while os.clock() < (skillCooldownEnd[slotIdx] or 0) do
+				local left = math.max(0, (skillCooldownEnd[slotIdx] or 0) - os.clock())
+				slot.Text = ("[%d] %.1fs\n%s"):format(slotIdx, left, skill.Name)
+				task.wait(0.1)
+			end
+			slot.BackgroundColor3 = Color3.fromRGB(24, 24, 30)
+			slot.Text = ("[%d]\n%s"):format(slotIdx, skill.Name)
+		end)
+	elseif eventType == "SkillCast" and typeof(data.Character) == "Instance" and data.Character:IsA("Model") then
+		local skillId = (data.SkillId :: string?) or ""
+		local dur = (data.Duration :: number?) or 1.28
+		local windup = (data.Windup :: number?) or 0.28
+		R15Animator.PlaySkill(data.Character, skillId, dur, windup)
+		if data.Character == localPlayer.Character and skillId == "Roar" then
+			task.delay(windup, function()
+				shakeCamera(0.45)
+				kickFOV(5, 0.45)
+			end)
+		end
+	elseif eventType == "SkillHit" and typeof(data.Target) == "Instance" and data.Target:IsA("Model") then
+		local isHeavy = data.Heavy == true
+		spawnHitEffect(data.Target, Color3.fromRGB(255, 110, 25), isHeavy)
+		if data.Attacker == localPlayer.Character and isHeavy then
+			shakeCamera(0.6)
+		end
+	elseif eventType == "GuardBreak" and typeof(data.Target) == "Instance" and data.Target:IsA("Model") then
+		spawnHitEffect(data.Target, Color3.fromRGB(255, 65, 50), true)
+		shakeCamera(0.7)
 	end
 end)
 

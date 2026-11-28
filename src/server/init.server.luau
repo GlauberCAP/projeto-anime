@@ -10,6 +10,7 @@ local NatsuConfig = require(Shared:WaitForChild("Characters"):WaitForChild("Nats
 
 local StateManager = require(script:WaitForChild("StateManager"))
 local CombatService = require(script:WaitForChild("CombatService"))
+local SkillService = require(script:WaitForChild("SkillService"))
 local RigBuilder = require(script:WaitForChild("RigBuilder"))
 
 -- Garante que todos os jogadores usem nosso Rig R15 padronizado (pronto para seleção de personagens e skins)
@@ -85,12 +86,7 @@ useSkillRemote.OnServerEvent:Connect(function(player: Player, slotIndex: number)
 	if typeof(slotIndex) ~= "number" then
 		return
 	end
-	local skill = NatsuConfig.BaseSkills[slotIndex]
-	if not skill then
-		return
-	end
-	-- Placeholder para a Fase 3 (skills do Natsu)
-	print(("[Natsu] %s tentou usar a skill %d: %s"):format(player.Name, slotIndex, skill.Name))
+	SkillService.HandleUseSkill(player, slotIndex, combatVfxRemote)
 end)
 
 local function onPlayerAdded(player: Player)
@@ -98,6 +94,7 @@ local function onPlayerAdded(player: Player)
 end
 
 Players.PlayerAdded:Connect(onPlayerAdded)
+Players.PlayerRemoving:Connect(SkillService.ClearPlayer)
 for _, player in Players:GetPlayers() do
 	onPlayerAdded(player)
 end
