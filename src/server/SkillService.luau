@@ -17,6 +17,8 @@ type ActiveCast = {
 	Cooldown: number,
 	Token: number,
 	Released: boolean,
+	IsAirborne: boolean,
+	AimDirection: Vector3?,
 	AirHold: BodyVelocity?,
 	StateConn: RBXScriptConnection?,
 }
@@ -33,6 +35,12 @@ local function getCharacterConfig(character: Model): any
 		return require(mod)
 	end
 	return require(CharactersFolder:WaitForChild("Natsu"))
+end
+
+local function safeLookAt(origin: Vector3, dir: Vector3): CFrame
+	local unit = if dir.Magnitude > 0.01 then dir.Unit else Vector3.new(0, 0, -1)
+	local up = if math.abs(unit.Y) > 0.96 then Vector3.new(0, 0, -1) else Vector3.new(0, 1, 0)
+	return CFrame.lookAt(origin, origin + unit, up)
 end
 
 local function isBlockingFront(attackerRoot: BasePart, targetCharacter: Model, targetRoot: BasePart): boolean
@@ -62,11 +70,13 @@ local function applyPush(targetRoot: BasePart, dir: Vector3, power: number, upwa
 	Debris:AddItem(bv, duration or 0.09)
 end
 
--- Mantém o jogador suspenso no ar durante a habilidade, mas é removido se uma força/stun externo atingir ele
-local function attachAirHoldIfAirborne(character: Model, cast: ActiveCast)
+-- Mecânica padrão do projeto: no chão a mira fica presa no plano horizontal;
+-- no ar, suspende o personagem (até uma força maior empurrar) e libera mira 3D em 360° (cima/baixo/qualquer ângulo).
+local function setupAirSkillControl(character: Model, cast: ActiveCast, initialAimDir: Vector3?)
 	local humanoid = character:FindFirstChildOfClass("Humanoid")
 	local root = character:FindFirstChild("HumanoidRootPart") :: BasePart?
 	if not humanoid or not root then
+		character:SetAttribute("SkillFreeAim", false)
 		return
 	end
 
@@ -74,11 +84,23 @@ local function attachAirHoldIfAirborne(character: Model, cast: ActiveCast)
 	local isAirborne = humanoid.FloorMaterial == Enum.Material.Air
 		or humState == Enum.HumanoidStateType.Freefall
 		or humState == Enum.HumanoidStateType.Jumping
+
 	if not isAirborne then
+		cast.IsAirborne = false
+		character:SetAttribute("SkillFreeAim", false)
 		return
 	end
 
+	cast.IsAirborne = true
+	if initialAimDir and initialAimDir.Magnitude > 0.05 then
+		cast.AimDirection = initialAimDir.Unit
+	else
+		cast.AimDirection = root.CFrame.LookVector
+	end
+
+	character:SetAttribute("SkillFreeAim", true)
 	root.AssemblyLinearVelocity = Vector3.zero
+
 	local airHold = Instance.new("BodyVelocity")
 	airHold.Name = "SkillAirHold"
 	airHold.Velocity = Vector3.zero
@@ -88,6 +110,7 @@ local function attachAirHoldIfAirborne(character: Model, cast: ActiveCast)
 
 	cast.StateConn = character:GetAttributeChangedSignal("State"):Connect(function()
 		if StateManager.GetState(character) ~= Constants.States.Attacking then
+			character:SetAttribute("SkillFreeAim", false)
 			if cast.AirHold then
 				cast.AirHold:Destroy()
 				cast.AirHold = nil
@@ -100,7 +123,10 @@ local function attachAirHoldIfAirborne(character: Model, cast: ActiveCast)
 	end)
 end
 
-local function cleanupCast(player: Player, cast: ActiveCast)
+local function cleanupCast(player: Player, character: Model?, cast: ActiveCast)
+	if character and character.Parent then
+		character:SetAttribute("SkillFreeAim", false)
+	end
 	if cast.AirHold then
 		cast.AirHold:Destroy()
 		cast.AirHold = nil
@@ -114,22 +140,45 @@ local function cleanupCast(player: Player, cast: ActiveCast)
 	end
 end
 
--- Hitbox em forma de cone: começa estreita na boca e vai alargando conforme a distância
+local function getSkillAimDirection(character: Model, cast: ActiveCast): Vector3
+	local root = character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if cast.IsAirborne then
+		if cast.AimDirection and cast.AimDirection.Magnitude > 0.05 then
+			return cast.AimDirection.Unit
+		end
+		if root then
+			return root.CFrame.LookVector.Unit
+		end
+		return Vector3.new(0, 0, -1)
+	end
+
+	if root then
+		local flatLook = Vector3.new(root.CFrame.LookVector.X, 0, root.CFrame.LookVector.Z)
+		if flatLook.Magnitude > 0.05 then
+			return flatLook.Unit
+		end
+	end
+	return Vector3.new(0, 0, -1)
+end
+
+-- Hitbox em forma de cone: no chão segue o plano horizontal; no ar segue qualquer ângulo 3D da mira livre
 local function queryConeTargets(
 	attacker: Model,
 	mouthPos: Vector3,
-	forward: Vector3,
+	aimDir: Vector3,
 	range: number,
 	startRadius: number,
-	endRadius: number
+	endRadius: number,
+	is3D: boolean
 ): { Model }
+	local dir = aimDir.Unit
 	local overlapParams = OverlapParams.new()
 	overlapParams.FilterType = Enum.RaycastFilterType.Exclude
 	overlapParams.FilterDescendantsInstances = { attacker }
 
-	local boxCenter = mouthPos + forward * (range * 0.5)
+	local boxCenter = mouthPos + dir * (range * 0.5)
 	local boxSize = Vector3.new(endRadius * 2 + 4, endRadius * 2 + 4, range + 2)
-	local boxCFrame = CFrame.lookAt(boxCenter, boxCenter + forward)
+	local boxCFrame = safeLookAt(boxCenter, dir)
 	local parts = Workspace:GetPartBoundsInBox(boxCFrame, boxSize, overlapParams)
 
 	local hits: { Model } = {}
@@ -148,23 +197,36 @@ local function queryConeTargets(
 		end
 
 		local toTarget = targetRoot.Position - mouthPos
-		local flatForward = Vector3.new(forward.X, 0, forward.Z)
-		if flatForward.Magnitude < 0.01 then
-			continue
-		end
-		flatForward = flatForward.Unit
+		if is3D then
+			local along = toTarget:Dot(dir)
+			if along < 0 or along > range then
+				continue
+			end
+			local perpDist = (toTarget - dir * along).Magnitude
+			local coneRadius = startRadius + (along / range) * (endRadius - startRadius)
+			if perpDist <= (coneRadius + 1.5) then
+				seen[model] = true
+				table.insert(hits, model)
+			end
+		else
+			local flatForward = Vector3.new(dir.X, 0, dir.Z)
+			if flatForward.Magnitude < 0.01 then
+				continue
+			end
+			flatForward = flatForward.Unit
 
-		local flatTo = Vector3.new(toTarget.X, 0, toTarget.Z)
-		local along = flatTo:Dot(flatForward)
-		if along < 0 or along > range then
-			continue
-		end
+			local flatTo = Vector3.new(toTarget.X, 0, toTarget.Z)
+			local along = flatTo:Dot(flatForward)
+			if along < 0 or along > range then
+				continue
+			end
 
-		local perpDist = (flatTo - flatForward * along).Magnitude
-		local coneRadius = startRadius + (along / range) * (endRadius - startRadius)
-		if perpDist <= (coneRadius + 1.2) and math.abs(toTarget.Y) <= (coneRadius + 3.0) then
-			seen[model] = true
-			table.insert(hits, model)
+			local perpDist = (flatTo - flatForward * along).Magnitude
+			local coneRadius = startRadius + (along / range) * (endRadius - startRadius)
+			if perpDist <= (coneRadius + 1.2) and math.abs(toTarget.Y) <= (coneRadius + 3.0) then
+				seen[model] = true
+				table.insert(hits, model)
+			end
 		end
 	end
 
@@ -187,7 +249,14 @@ local function startCooldown(player: Player, skillId: string, slotIndex: number,
 	})
 end
 
-local function executeRoar(player: Player, character: Model, skill: any, slotIndex: number, vfxRemote: RemoteEvent)
+local function executeRoar(
+	player: Player,
+	character: Model,
+	skill: any,
+	slotIndex: number,
+	initialAimDir: Vector3?,
+	vfxRemote: RemoteEvent
+)
 	local root = character:FindFirstChild("HumanoidRootPart") :: BasePart?
 	if not root then
 		return
@@ -208,13 +277,15 @@ local function executeRoar(player: Player, character: Model, skill: any, slotInd
 		Cooldown = skill.Cooldown,
 		Token = myToken,
 		Released = false,
+		IsAirborne = false,
+		AimDirection = nil,
 		AirHold = nil,
 		StateConn = nil,
 	}
 	activeCasts[player] = cast
 
 	StateManager.SetState(character, Constants.States.Attacking, maxTotalDuration)
-	attachAirHoldIfAirborne(character, cast)
+	setupAirSkillControl(character, cast, initialAimDir)
 
 	local humanoid = character:FindFirstChildOfClass("Humanoid")
 	if humanoid then
@@ -234,12 +305,12 @@ local function executeRoar(player: Player, character: Model, skill: any, slotInd
 		task.wait(windupTime)
 
 		if not character.Parent or activeCasts[player] ~= cast or StateManager.GetState(character) ~= Constants.States.Attacking then
-			cleanupCast(player, cast)
+			cleanupCast(player, character, cast)
 			return
 		end
 
 		local channelStart = os.clock()
-		local minBurstTime = 0.28 -- garante pelo menos 2 ticks mesmo num toque rápido
+		local minBurstTime = 0.28
 		local tickCount = 0
 
 		while character.Parent
@@ -264,15 +335,16 @@ local function executeRoar(player: Player, character: Model, skill: any, slotInd
 				then (head.CFrame * CFrame.new(0, -0.1, -0.6)).Position
 				else (currentRoot.CFrame * CFrame.new(0, 1.4, -0.8)).Position
 
-			local flatLook = Vector3.new(currentRoot.CFrame.LookVector.X, 0, currentRoot.CFrame.LookVector.Z)
-			if flatLook.Magnitude < 0.05 then
-				flatLook = Vector3.new(0, 0, -1)
-			else
-				flatLook = flatLook.Unit
-			end
-
-			local targets = queryConeTargets(character, mouthPos, flatLook, 24, 1.2, 7.5)
+			local aimDir = getSkillAimDirection(character, cast)
+			local targets = queryConeTargets(character, mouthPos, aimDir, 24, 1.2, 7.5, cast.IsAirborne)
 			tickCount += 1
+
+			local pushDir = if cast.IsAirborne
+				then Vector3.new(aimDir.X, aimDir.Y * 0.4, aimDir.Z)
+				else aimDir
+			if pushDir.Magnitude > 0.01 then
+				pushDir = pushDir.Unit
+			end
 
 			for _, target in targets do
 				local targetHumanoid = target:FindFirstChildOfClass("Humanoid")
@@ -284,15 +356,14 @@ local function executeRoar(player: Player, character: Model, skill: any, slotInd
 				if skill.GuardBreak and isBlockingFront(currentRoot, target, targetRoot) then
 					StateManager.SetState(target, Constants.States.Stunned, 0.85)
 					targetHumanoid:TakeDamage(tickDamage)
-					applyPush(targetRoot, flatLook, 5, 0, 0.08)
+					applyPush(targetRoot, pushDir, 5, 0, 0.08)
 					vfxRemote:FireAllClients("GuardBreak", { Target = target })
 					continue
 				end
 
 				targetHumanoid:TakeDamage(tickDamage)
 				StateManager.SetState(target, Constants.States.Stunned, 0.24)
-				-- Repulsão bem leve para dar impacto sem tirar o inimigo da hitbox do cone
-				applyPush(targetRoot, flatLook, 3.2, 0, 0.07)
+				applyPush(targetRoot, pushDir, 3.2, 0, 0.07)
 
 				vfxRemote:FireAllClients("SkillHit", {
 					Attacker = character,
@@ -327,7 +398,7 @@ local function executeRoar(player: Player, character: Model, skill: any, slotInd
 		end
 
 		task.delay(recoveryTime, function()
-			cleanupCast(player, cast)
+			cleanupCast(player, character, cast)
 		end)
 	end)
 end
@@ -340,7 +411,20 @@ function SkillService.SetNoCooldowns(player: Player, enabled: boolean)
 	end
 end
 
-function SkillService.HandleUseSkill(player: Player, slotIndex: number, isPressed: boolean, vfxRemote: RemoteEvent)
+function SkillService.UpdateAirAim(player: Player, aimDir: Vector3)
+	local cast = activeCasts[player]
+	if cast and cast.IsAirborne and aimDir.Magnitude > 0.05 then
+		cast.AimDirection = aimDir.Unit
+	end
+end
+
+function SkillService.HandleUseSkill(
+	player: Player,
+	slotIndex: number,
+	isPressed: boolean,
+	aimDir: Vector3?,
+	vfxRemote: RemoteEvent
+)
 	if not isPressed then
 		local active = activeCasts[player]
 		if active and active.SlotIndex == slotIndex then
@@ -369,7 +453,7 @@ function SkillService.HandleUseSkill(player: Player, slotIndex: number, isPresse
 	end
 
 	if skill.Id == "Roar" then
-		executeRoar(player, character, skill, slotIndex, vfxRemote)
+		executeRoar(player, character, skill, slotIndex, aimDir, vfxRemote)
 	else
 		print(("[%s] Skill %d (%s) ainda será implementada."):format(config.DisplayName, slotIndex, skill.Name))
 	end
@@ -378,7 +462,7 @@ end
 function SkillService.ClearPlayer(player: Player)
 	local active = activeCasts[player]
 	if active then
-		cleanupCast(player, active)
+		cleanupCast(player, player.Character, active)
 	end
 	lastUsed[player] = nil
 	noCooldowns[player] = nil

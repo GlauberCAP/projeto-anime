@@ -23,6 +23,8 @@ local localPlayer = Players.LocalPlayer
 local isSprinting = false
 local sprintToggleMode = true -- true = Alternar com Shift (padrão), false = Segurar Shift
 local isShiftLock = false
+local wasFreeAim = false
+local lastAimSyncClock = 0
 local noCooldowns = false
 local m1BufferUntil = 0
 local canDoubleJump = false
@@ -458,13 +460,17 @@ UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessed: 
 		isShiftLock = not isShiftLock
 		applyShiftLockVisuals()
 	elseif input.KeyCode == Enum.KeyCode.One then
-		useSkillRemote:FireServer(1, true)
+		local cam = Workspace.CurrentCamera
+		useSkillRemote:FireServer(1, true, if cam then cam.CFrame.LookVector else nil)
 	elseif input.KeyCode == Enum.KeyCode.Two then
-		useSkillRemote:FireServer(2, true)
+		local cam = Workspace.CurrentCamera
+		useSkillRemote:FireServer(2, true, if cam then cam.CFrame.LookVector else nil)
 	elseif input.KeyCode == Enum.KeyCode.Three then
-		useSkillRemote:FireServer(3, true)
+		local cam = Workspace.CurrentCamera
+		useSkillRemote:FireServer(3, true, if cam then cam.CFrame.LookVector else nil)
 	elseif input.KeyCode == Enum.KeyCode.Four then
-		useSkillRemote:FireServer(4, true)
+		local cam = Workspace.CurrentCamera
+		useSkillRemote:FireServer(4, true, if cam then cam.CFrame.LookVector else nil)
 	end
 end)
 
@@ -484,29 +490,71 @@ UserInputService.InputEnded:Connect(function(input: InputObject)
 	end
 end)
 
--- Atualiza rotação do personagem e trava do mouse quando ShiftLock (C) está ativo
+-- Atualiza rotação do personagem: mira 3D livre ao usar habilidade no ar, e ShiftLock (C) no plano horizontal
 RunService.RenderStepped:Connect(function()
-	if not isShiftLock then
-		return
-	end
-
-	if UserInputService.MouseBehavior ~= Enum.MouseBehavior.LockCenter then
+	if isShiftLock and UserInputService.MouseBehavior ~= Enum.MouseBehavior.LockCenter then
 		UserInputService.MouseBehavior = Enum.MouseBehavior.LockCenter
 	end
 
 	local character, humanoid = getCharacterAndHumanoid()
 	local cam = Workspace.CurrentCamera
 	if not character or not humanoid or not cam or humanoid.Health <= 0 then
-		return
-	end
-
-	local state = (character:GetAttribute("State") :: string?) or Constants.States.Idle
-	if state == Constants.States.Stunned or state == Constants.States.Ragdolled then
+		wasFreeAim = false
 		return
 	end
 
 	local root = character:FindFirstChild("HumanoidRootPart") :: BasePart?
 	if not root then
+		return
+	end
+
+	local state = (character:GetAttribute("State") :: string?) or Constants.States.Idle
+	local isFreeAim = (character:GetAttribute("SkillFreeAim") == true)
+		and state == Constants.States.Attacking
+
+	if isFreeAim then
+		wasFreeAim = true
+		humanoid.AutoRotate = false
+
+		local gyro = root:FindFirstChild("SkillAirGyro") :: BodyGyro?
+		if not gyro then
+			gyro = Instance.new("BodyGyro")
+			gyro.Name = "SkillAirGyro"
+			gyro.MaxTorque = Vector3.new(1e6, 1e6, 1e6)
+			gyro.P = 28000
+			gyro.D = 500
+			gyro.Parent = root
+		end
+		gyro.CFrame = cam.CFrame.Rotation
+
+		local now = os.clock()
+		if now - lastAimSyncClock >= 0.05 then
+			lastAimSyncClock = now
+			combatActionRemote:FireServer("SkillAim", cam.CFrame.LookVector)
+		end
+		return
+	end
+
+	if wasFreeAim then
+		wasFreeAim = false
+		local oldGyro = root:FindFirstChild("SkillAirGyro")
+		if oldGyro then
+			oldGyro:Destroy()
+		end
+		-- Endireita o personagem na vertical ao terminar a habilidade no ar
+		local flat = Vector3.new(root.CFrame.LookVector.X, 0, root.CFrame.LookVector.Z)
+		if flat.Magnitude > 0.05 then
+			local pos = root.Position
+			root.CFrame = CFrame.lookAt(pos, pos + flat.Unit)
+		end
+		humanoid.AutoRotate = not isShiftLock
+	end
+
+	if not isShiftLock then
+		return
+	end
+
+	if state == Constants.States.Stunned or state == Constants.States.Ragdolled then
 		return
 	end
 

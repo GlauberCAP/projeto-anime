@@ -306,19 +306,22 @@ local function spawnRoarFlamethrowerVFX(character: Model, windup: number, durati
 				then currentHead.CFrame * CFrame.new(0, -0.1, -0.6)
 				else currentRoot.CFrame * CFrame.new(0, 1.35, -0.8)
 
-			local flatLook = Vector3.new(currentRoot.CFrame.LookVector.X, 0, currentRoot.CFrame.LookVector.Z)
-			if flatLook.Magnitude < 0.05 then
-				flatLook = Vector3.new(0, 0, -1)
+			local isFreeAim = character:GetAttribute("SkillFreeAim") == true
+			local aimDir: Vector3
+			if isFreeAim then
+				aimDir = currentRoot.CFrame.LookVector.Unit
 			else
-				flatLook = flatLook.Unit
+				local flat = Vector3.new(currentRoot.CFrame.LookVector.X, 0, currentRoot.CFrame.LookVector.Z)
+				aimDir = if flat.Magnitude > 0.05 then flat.Unit else Vector3.new(0, 0, -1)
 			end
 
 			local origin = mouthCF.Position
-			local rightVec = Vector3.new(-flatLook.Z, 0, flatLook.X)
+			local safeUp = if math.abs(aimDir.Y) > 0.96 then Vector3.new(0, 0, -1) else Vector3.new(0, 1, 0)
+			local aimCF = CFrame.lookAt(origin, origin + aimDir, safeUp)
 			local spreadX = (math.random() - 0.5) * 10.5
-			local spreadY = (math.random() - 0.5) * 4.5
+			local spreadY = (math.random() - 0.5) * (if isFreeAim then 8.5 else 4.5)
 			local travelDist = 22 + math.random() * 4
-			local targetPos = origin + flatLook * travelDist + rightVec * spreadX + Vector3.new(0, spreadY, 0)
+			local targetPos = origin + aimDir * travelDist + aimCF.RightVector * spreadX + aimCF.UpVector * spreadY
 
 			-- Bola de fogo que nasce pequena na boca e cresce formando o cone do lança-chamas
 			local puff = Instance.new("Part")
@@ -358,7 +361,7 @@ local function spawnRoarFlamethrowerVFX(character: Model, windup: number, durati
 				ring.Transparency = 0.45
 				ring.Anchored = true
 				ring.CanCollide = false
-				ring.CFrame = CFrame.lookAt(origin + flatLook * 1.5, origin + flatLook * 10)
+				ring.CFrame = CFrame.lookAt(origin + aimDir * 1.5, origin + aimDir * 10, safeUp)
 					* CFrame.Angles(0, math.rad(90), 0)
 				ring.Parent = Workspace
 
@@ -366,7 +369,7 @@ local function spawnRoarFlamethrowerVFX(character: Model, windup: number, durati
 					ring,
 					TweenInfo.new(0.32, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
 					{
-						CFrame = CFrame.lookAt(origin + flatLook * 21, origin + flatLook * 30)
+						CFrame = CFrame.lookAt(origin + aimDir * 21, origin + aimDir * 30, safeUp)
 							* CFrame.Angles(0, math.rad(90), 0),
 						Size = Vector3.new(0.12, 13.0, 13.0),
 						Transparency = 1,
