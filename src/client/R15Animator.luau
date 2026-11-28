@@ -272,7 +272,7 @@ local function spawnRoarFlamethrowerVFX(character: Model, windup: number, durati
 		TweenService:Create(
 			charge,
 			TweenInfo.new(windup, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-			{ Size = Vector3.new(1.5, 1.5, 1.5), Transparency = 0.1 }
+			{ Size = Vector3.new(2.6, 2.6, 2.6), Transparency = 0.1 }
 		):Play()
 
 		task.wait(windup)
@@ -318,15 +318,15 @@ local function spawnRoarFlamethrowerVFX(character: Model, windup: number, durati
 			local origin = mouthCF.Position
 			local safeUp = if math.abs(aimDir.Y) > 0.96 then Vector3.new(0, 0, -1) else Vector3.new(0, 1, 0)
 			local aimCF = CFrame.lookAt(origin, origin + aimDir, safeUp)
-			local spreadX = (math.random() - 0.5) * 10.5
-			local spreadY = (math.random() - 0.5) * (if isFreeAim then 8.5 else 4.5)
-			local travelDist = 22 + math.random() * 4
+			local spreadX = (math.random() - 0.5) * 21.0
+			local spreadY = (math.random() - 0.5) * (if isFreeAim then 17.0 else 9.0)
+			local travelDist = 44 + math.random() * 8
 			local targetPos = origin + aimDir * travelDist + aimCF.RightVector * spreadX + aimCF.UpVector * spreadY
 
-			-- Bola de fogo que nasce pequena na boca e cresce formando o cone do lança-chamas
+			-- Bola de fogo gigante (escala dobrada) formando o cone do lança-chamas
 			local puff = Instance.new("Part")
 			puff.Shape = Enum.PartType.Ball
-			puff.Size = Vector3.new(1.1, 1.1, 1.1)
+			puff.Size = Vector3.new(2.2, 2.2, 2.2)
 			puff.Material = Enum.Material.Neon
 			puff.Color = if stepIdx % 2 == 0
 				then Color3.fromRGB(255, 200, 65)
@@ -337,8 +337,8 @@ local function spawnRoarFlamethrowerVFX(character: Model, windup: number, durati
 			puff.CFrame = CFrame.new(origin)
 			puff.Parent = Workspace
 
-			local endScale = 4.6 + math.random() * 2.4
-			local life = 0.28 + math.random() * 0.08
+			local endScale = 9.2 + math.random() * 4.8
+			local life = 0.42 + math.random() * 0.1
 			TweenService:Create(
 				puff,
 				TweenInfo.new(life, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
@@ -355,27 +355,27 @@ local function spawnRoarFlamethrowerVFX(character: Model, windup: number, durati
 			if stepIdx % 3 == 0 then
 				local ring = Instance.new("Part")
 				ring.Shape = Enum.PartType.Cylinder
-				ring.Size = Vector3.new(0.18, 2.2, 2.2)
+				ring.Size = Vector3.new(0.3, 4.4, 4.4)
 				ring.Material = Enum.Material.Neon
 				ring.Color = Color3.fromRGB(255, 130, 30)
 				ring.Transparency = 0.45
 				ring.Anchored = true
 				ring.CanCollide = false
-				ring.CFrame = CFrame.lookAt(origin + aimDir * 1.5, origin + aimDir * 10, safeUp)
+				ring.CFrame = CFrame.lookAt(origin + aimDir * 2.5, origin + aimDir * 12, safeUp)
 					* CFrame.Angles(0, math.rad(90), 0)
 				ring.Parent = Workspace
 
 				TweenService:Create(
 					ring,
-					TweenInfo.new(0.32, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+					TweenInfo.new(0.45, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
 					{
-						CFrame = CFrame.lookAt(origin + aimDir * 21, origin + aimDir * 30, safeUp)
+						CFrame = CFrame.lookAt(origin + aimDir * 42, origin + aimDir * 52, safeUp)
 							* CFrame.Angles(0, math.rad(90), 0),
-						Size = Vector3.new(0.12, 13.0, 13.0),
+						Size = Vector3.new(0.22, 26.0, 26.0),
 						Transparency = 1,
 					}
 				):Play()
-				Debris:AddItem(ring, 0.34)
+				Debris:AddItem(ring, 0.47)
 			end
 
 			stepIdx += 1

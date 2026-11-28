@@ -336,7 +336,7 @@ local function executeRoar(
 				else (currentRoot.CFrame * CFrame.new(0, 1.4, -0.8)).Position
 
 			local aimDir = getSkillAimDirection(character, cast)
-			local targets = queryConeTargets(character, mouthPos, aimDir, 24, 1.2, 7.5, cast.IsAirborne)
+			local targets = queryConeTargets(character, mouthPos, aimDir, 48, 2.4, 15.0, cast.IsAirborne)
 			tickCount += 1
 
 			local pushDir = if cast.IsAirborne
