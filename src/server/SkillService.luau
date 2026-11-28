@@ -433,15 +433,19 @@ local function executeRoar(
 	end)
 end
 
-local function queryForwardHit(attacker: Model, root: BasePart, aimDir: Vector3): Model?
-	local overlapParams = OverlapParams.new()
-	overlapParams.FilterType = Enum.RaycastFilterType.Exclude
-	overlapParams.FilterDescendantsInstances = { attacker }
+local UPPER_BODY_PART_NAMES = {
+	"UpperTorso",
+	"Head",
+	"RightUpperArm",
+	"RightLowerArm",
+	"RightHand",
+	"LeftUpperArm",
+	"LeftLowerArm",
+	"LeftHand",
+	"Torso",
+}
 
-	local boxCenter = root.Position + aimDir * 2.4
-	local boxCFrame = safeLookAt(boxCenter, aimDir)
-	local parts = Workspace:GetPartBoundsInBox(boxCFrame, Vector3.new(5.4, 5.4, 5.4), overlapParams)
-
+local function findValidEnemyFromParts(parts: { BasePart }): Model?
 	for _, part in parts do
 		local model = part:FindFirstAncestorOfClass("Model")
 		if model then
@@ -453,6 +457,31 @@ local function queryForwardHit(attacker: Model, root: BasePart, aimDir: Vector3)
 		end
 	end
 	return nil
+end
+
+local function queryUpperBodyDashHit(attacker: Model, root: BasePart, aimDir: Vector3): Model?
+	local overlapParams = OverlapParams.new()
+	overlapParams.FilterType = Enum.RaycastFilterType.Exclude
+	overlapParams.FilterDescendantsInstances = { attacker }
+
+	-- Verifica todas as partes da cintura para cima com folga contra tunelamento em alta velocidade
+	local padding = Vector3.new(1.4, 1.4, 1.4)
+	for _, partName in UPPER_BODY_PART_NAMES do
+		local bodyPart = attacker:FindFirstChild(partName)
+		if bodyPart and bodyPart:IsA("BasePart") then
+			local parts = Workspace:GetPartBoundsInBox(bodyPart.CFrame, bodyPart.Size + padding, overlapParams)
+			local hit = findValidEnemyFromParts(parts)
+			if hit then
+				return hit
+			end
+		end
+	end
+
+	-- Varredura ampla à frente para garantir detecção mesmo entre frames rápidos do dash
+	local boxCenter = root.Position + aimDir * 2.5
+	local boxCFrame = safeLookAt(boxCenter, aimDir)
+	local sweepParts = Workspace:GetPartBoundsInBox(boxCFrame, Vector3.new(7.0, 7.0, 7.0), overlapParams)
+	return findValidEnemyFromParts(sweepParts)
 end
 
 local function executeIronFist(
@@ -554,7 +583,7 @@ local function executeIronFist(
 			dashDir = getSkillAimDirection(character, cast)
 			dashBV.Velocity = dashDir * 72
 
-			local found = queryForwardHit(character, liveRoot, dashDir)
+			local found = queryUpperBodyDashHit(character, liveRoot, dashDir)
 			if found then
 				hitTarget = found
 				break
