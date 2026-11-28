@@ -111,6 +111,16 @@ function CombatService.HandleM1(player: Player, vfxRemote: RemoteEvent)
 	local attackDuration = if isFinisher then Constants.Combat.M1Endlag else Constants.Combat.M1Cooldown
 	StateManager.SetState(character, Constants.States.Attacking, attackDuration)
 
+	-- Avanço curto para dar peso ao combo (estilo battlegrounds)
+	local flatLook = Vector3.new(root.CFrame.LookVector.X, 0, root.CFrame.LookVector.Z)
+	if flatLook.Magnitude > 0.05 then
+		local lunge = Instance.new("BodyVelocity")
+		lunge.MaxForce = Vector3.new(3.5e4, 0, 3.5e4)
+		lunge.Velocity = flatLook.Unit * (if isFinisher then 24 else 14)
+		lunge.Parent = root
+		Debris:AddItem(lunge, 0.1)
+	end
+
 	vfxRemote:FireAllClients("M1Swing", {
 		Attacker = character,
 		ComboStep = comboStep,
@@ -144,6 +154,7 @@ function CombatService.HandleM1(player: Player, vfxRemote: RemoteEvent)
 		end
 
 		vfxRemote:FireAllClients("M1Hit", {
+			Attacker = character,
 			Target = target,
 			Damage = damage,
 			Finisher = isFinisher,

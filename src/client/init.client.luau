@@ -3,6 +3,7 @@
 local Debris = game:GetService("Debris")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
 
@@ -162,16 +163,40 @@ local function spawnHitEffect(target: Model, color: Color3, isFinisher: boolean)
 	Debris:AddItem(spark, 0.15)
 end
 
+local function kickFOV(boost: number, duration: number)
+	local cam = Workspace.CurrentCamera
+	if not cam then
+		return
+	end
+	cam.FieldOfView = 70 + boost
+	TweenService:Create(
+		cam,
+		TweenInfo.new(duration, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+		{ FieldOfView = 70 }
+	):Play()
+end
+
 combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [string]: any })
 	if eventType == "M1Swing" and typeof(data.Attacker) == "Instance" and data.Attacker:IsA("Model") then
 		R6Animator.PlayM1(data.Attacker, (data.ComboStep :: number?) or 1)
 	elseif eventType == "M1Hit" and typeof(data.Target) == "Instance" and data.Target:IsA("Model") then
 		local isFinisher = data.Finisher == true
+		local hitstop = if isFinisher then 0.085 else 0.045
+		if typeof(data.Attacker) == "Instance" and data.Attacker:IsA("Model") then
+			R6Animator.TriggerHitstop(data.Attacker, hitstop)
+		end
+		R6Animator.TriggerHitstop(data.Target, hitstop)
+
 		local color = if isFinisher then Color3.fromRGB(255, 90, 30) else Color3.fromRGB(255, 210, 120)
 		spawnHitEffect(data.Target, color, isFinisher)
-		shakeCamera(if isFinisher then 0.9 else 0.35)
+		shakeCamera(if isFinisher then 1.0 else 0.35)
+		if isFinisher then
+			kickFOV(5, 0.14)
+		end
 	elseif eventType == "BlockedHit" and typeof(data.Target) == "Instance" and data.Target:IsA("Model") then
 		spawnHitEffect(data.Target, Color3.fromRGB(110, 190, 255), false)
+	elseif eventType == "Dash" and data.Character == localPlayer.Character then
+		kickFOV(6, 0.16)
 	end
 end)
 
