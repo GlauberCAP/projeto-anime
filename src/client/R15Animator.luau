@@ -53,6 +53,8 @@ type TrackedRig = {
 	ComboStep: number,
 	DashDirection: string,
 	DoubleJumpDirection: string,
+	RunningSound: Sound?,
+	DefaultRunningVolume: number,
 	LoggedCount: boolean,
 }
 
@@ -294,6 +296,8 @@ function R15Animator.BindCharacter(character: Model)
 		ComboStep = 1,
 		DashDirection = "Forward",
 		DoubleJumpDirection = "Forward",
+		RunningSound = nil,
+		DefaultRunningVolume = 0.65,
 		LoggedCount = false,
 	}
 	refreshJoints(rig)
@@ -552,6 +556,42 @@ local function computeStateOffsets(rig: TrackedRig, now: number): { [string]: CF
 	return pack.Idle(rig.Joints, now)
 end
 
+local function updateFootstepSound(rig: TrackedRig)
+	local running = rig.RunningSound
+	if not running or not running.Parent then
+		local found = rig.RootPart:FindFirstChild("Running")
+		if found and found:IsA("Sound") then
+			running = found
+			rig.RunningSound = found
+			if found.Volume > 0 then
+				rig.DefaultRunningVolume = found.Volume
+			end
+		else
+			return
+		end
+	end
+
+	local state = (rig.Character:GetAttribute("State") :: string?) or Constants.States.Idle
+	if state == Constants.States.Attacking or rig.ActionName == "M1" then
+		running.Volume = 0
+		if running.IsPlaying then
+			running:Stop()
+		end
+		return
+	end
+
+	running.Volume = rig.DefaultRunningVolume
+	local vel = rig.RootPart.AssemblyLinearVelocity
+	local flatSpeed = Vector3.new(vel.X, 0, vel.Z).Magnitude
+	if flatSpeed > 20 then
+		-- Correndo: velocidade normal do som de passos do Roblox
+		running.PlaybackSpeed = 1.85
+	else
+		-- Andando normal: som de caminhada mais lento
+		running.PlaybackSpeed = 1.15
+	end
+end
+
 function R15Animator.Start()
 	-- Pré-carrega o som de pulo para tocar sem atraso no primeiro pulo duplo
 	task.spawn(function()
@@ -582,6 +622,15 @@ function R15Animator.Start()
 				applyPose(rig, actionOffsets, 1)
 			else
 				applyPose(rig, computeStateOffsets(rig, now), stateAlpha)
+			end
+		end
+	end)
+
+	-- Heartbeat roda depois do RbxCharacterSounds para controlar velocidade e silêncio dos passos
+	RunService.Heartbeat:Connect(function()
+		for character, rig in rigs do
+			if character.Parent and rig.Humanoid.Health > 0 then
+				updateFootstepSound(rig)
 			end
 		end
 	end)
