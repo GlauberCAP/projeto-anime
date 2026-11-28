@@ -24,8 +24,10 @@ local isSprinting = false
 local sprintToggleMode = true -- true = Alternar com Shift (padrão), false = Segurar Shift
 local isShiftLock = false
 local m1BufferUntil = 0
-local hasDoubleJump = true
-local inAirSince = 0
+local canDoubleJump = false
+local hasDoubleJumped = false
+local airToken = 0
+local tryDoubleJump: () -> ()
 
 local sprintModeButton: TextButton? = nil
 local shiftLockButton: TextButton? = nil
@@ -347,6 +349,8 @@ UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessed: 
 		else
 			m1BufferUntil = os.clock() + 0.22
 		end
+	elseif input.KeyCode == Enum.KeyCode.Space then
+		tryDoubleJump()
 	elseif input.KeyCode == Enum.KeyCode.F then
 		combatActionRemote:FireServer("Block", true)
 	elseif input.KeyCode == Enum.KeyCode.Q then
@@ -432,35 +436,11 @@ local function onStateChanged()
 	end
 end
 
-local function bindCharacter(character: Model)
-	hasDoubleJump = true
-	inAirSince = 0
-	character:GetAttributeChangedSignal("State"):Connect(onStateChanged)
-	local humanoid = character:WaitForChild("Humanoid", 5) :: Humanoid?
-	character:WaitForChild("UpperTorso", 5)
-	character:WaitForChild("HumanoidRootPart", 5)
-	if humanoid then
-		attachCameraToHumanoid(humanoid)
-		R15Animator.BindCharacter(character)
-		updateSprintSpeed()
-
-		humanoid.StateChanged:Connect(function(_oldState, newState)
-			if newState == Enum.HumanoidStateType.Jumping or newState == Enum.HumanoidStateType.Freefall then
-				if inAirSince == 0 then
-					inAirSince = os.clock()
-				end
-			elseif newState == Enum.HumanoidStateType.Landed
-				or newState == Enum.HumanoidStateType.Running
-				or newState == Enum.HumanoidStateType.RunningNoPhysics
-			then
-				hasDoubleJump = true
-				inAirSince = 0
-			end
-		end)
+function tryDoubleJump()
+	if not canDoubleJump or hasDoubleJumped then
+		return
 	end
-end
 
-UserInputService.JumpRequest:Connect(function()
 	local character, humanoid = getCharacterAndHumanoid()
 	if not character or not humanoid or humanoid.Health <= 0 then
 		return
@@ -472,20 +452,64 @@ UserInputService.JumpRequest:Connect(function()
 	end
 
 	local humState = humanoid:GetState()
-	local isAirborne = humanoid.FloorMaterial == Enum.Material.Air
-		and (humState == Enum.HumanoidStateType.Freefall or humState == Enum.HumanoidStateType.Jumping)
-	if isAirborne and hasDoubleJump and inAirSince > 0 and (os.clock() - inAirSince) >= 0.12 then
-		local root = character:FindFirstChild("HumanoidRootPart") :: BasePart?
-		if not root then
-			return
-		end
-		hasDoubleJump = false
-		local vel = root.AssemblyLinearVelocity
-		root.AssemblyLinearVelocity = Vector3.new(vel.X, 54, vel.Z)
-		R15Animator.PlayDoubleJump(character)
-		combatActionRemote:FireServer("DoubleJump")
+	if humState ~= Enum.HumanoidStateType.Freefall and humState ~= Enum.HumanoidStateType.Jumping then
+		return
 	end
-end)
+
+	local root = character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if not root then
+		return
+	end
+
+	hasDoubleJumped = true
+	canDoubleJump = false
+
+	local vel = root.AssemblyLinearVelocity
+	root.AssemblyLinearVelocity = Vector3.new(vel.X, 58, vel.Z)
+	R15Animator.PlayDoubleJump(character)
+	combatActionRemote:FireServer("DoubleJump")
+end
+
+local function bindCharacter(character: Model)
+	canDoubleJump = false
+	hasDoubleJumped = false
+	airToken += 1
+	character:GetAttributeChangedSignal("State"):Connect(onStateChanged)
+	local humanoid = character:WaitForChild("Humanoid", 5) :: Humanoid?
+	character:WaitForChild("UpperTorso", 5)
+	character:WaitForChild("HumanoidRootPart", 5)
+	if humanoid then
+		attachCameraToHumanoid(humanoid)
+		R15Animator.BindCharacter(character)
+		updateSprintSpeed()
+
+		humanoid.StateChanged:Connect(function(_oldState, newState)
+			if newState == Enum.HumanoidStateType.Jumping or newState == Enum.HumanoidStateType.Freefall then
+				if not canDoubleJump and not hasDoubleJumped then
+					airToken += 1
+					local myToken = airToken
+					task.delay(0.12, function()
+						if airToken == myToken and not hasDoubleJumped then
+							local s = humanoid:GetState()
+							if s == Enum.HumanoidStateType.Freefall or s == Enum.HumanoidStateType.Jumping then
+								canDoubleJump = true
+							end
+						end
+					end)
+				end
+			elseif newState == Enum.HumanoidStateType.Landed
+				or newState == Enum.HumanoidStateType.Running
+				or newState == Enum.HumanoidStateType.RunningNoPhysics
+			then
+				airToken += 1
+				canDoubleJump = false
+				hasDoubleJumped = false
+			end
+		end)
+	end
+end
+
+UserInputService.JumpRequest:Connect(tryDoubleJump)
 
 Workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(function()
 	local _, humanoid = getCharacterAndHumanoid()
