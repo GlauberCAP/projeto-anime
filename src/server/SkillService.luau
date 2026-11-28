@@ -465,7 +465,7 @@ local function queryUpperBodyDashHit(attacker: Model, root: BasePart, aimDir: Ve
 	overlapParams.FilterDescendantsInstances = { attacker }
 
 	-- Verifica todas as partes da cintura para cima com folga contra tunelamento em alta velocidade
-	local padding = Vector3.new(1.4, 1.4, 1.4)
+	local padding = Vector3.new(1.8, 1.8, 1.8)
 	for _, partName in UPPER_BODY_PART_NAMES do
 		local bodyPart = attacker:FindFirstChild(partName)
 		if bodyPart and bodyPart:IsA("BasePart") then
@@ -477,11 +477,11 @@ local function queryUpperBodyDashHit(attacker: Model, root: BasePart, aimDir: Ve
 		end
 	end
 
-	-- Varredura ampla à frente para garantir detecção mesmo entre frames rápidos do dash
-	local boxCenter = root.Position + aimDir * 2.5
-	local boxCFrame = safeLookAt(boxCenter, aimDir)
-	local sweepParts = Workspace:GetPartBoundsInBox(boxCFrame, Vector3.new(7.0, 7.0, 7.0), overlapParams)
-	return findValidEnemyFromParts(sweepParts)
+	-- Aura frontal do tamanho aproximado de outro jogador: se a aura tocar qualquer parte do inimigo, acerta
+	local auraCenter = root.Position + aimDir * 3.0
+	local auraCFrame = safeLookAt(auraCenter, aimDir)
+	local auraParts = Workspace:GetPartBoundsInBox(auraCFrame, Vector3.new(6.8, 7.2, 6.8), overlapParams)
+	return findValidEnemyFromParts(auraParts)
 end
 
 local function executeIronFist(

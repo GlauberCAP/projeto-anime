@@ -454,8 +454,9 @@ local function spawnIronFistHandVFX(character: Model, maxDuration: number)
 end
 
 local function spawnIronFistDashVFX(character: Model, duration: number)
-	local torso = (character:FindFirstChild("UpperTorso") or character:FindFirstChild("HumanoidRootPart")) :: BasePart?
-	if not torso then
+	local root = character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	local torso = (character:FindFirstChild("UpperTorso") or root) :: BasePart?
+	if not torso or not root then
 		return
 	end
 
@@ -463,15 +464,45 @@ local function spawnIronFistDashVFX(character: Model, duration: number)
 	if old then
 		old:Destroy()
 	end
+	local oldFront = character:FindFirstChild("IronFistFrontAura")
+	if oldFront then
+		oldFront:Destroy()
+	end
 
 	local emitter = createFireEmitter(torso, 140, 8, 16)
 	emitter.Name = "IronFistDashAura"
 	emitter:Emit(18)
 
+	-- Aura frontal flamejante (~tamanho de outro jogador) indicando a área de colisão do golpe
+	local frontAura = Instance.new("Part")
+	frontAura.Name = "IronFistFrontAura"
+	frontAura.Shape = Enum.PartType.Ball
+	frontAura.Size = Vector3.new(5.2, 6.0, 5.2)
+	frontAura.Material = Enum.Material.Neon
+	frontAura.Color = Color3.fromRGB(255, 115, 25)
+	frontAura.Transparency = 0.72
+	frontAura.CanCollide = false
+	frontAura.Massless = true
+	frontAura.CFrame = root.CFrame * CFrame.new(0, 0.2, -3.0)
+	frontAura.Parent = character
+
+	local auraWeld = Instance.new("WeldConstraint")
+	auraWeld.Part0 = root
+	auraWeld.Part1 = frontAura
+	auraWeld.Parent = frontAura
+
+	local frontEmitter = createFireEmitter(frontAura, 130, 5, 11)
+	frontEmitter:Emit(15)
+
 	task.spawn(function()
 		local start = os.clock()
 		while (os.clock() - start) < duration do
-			if not character.Parent or (character:GetAttribute("State") :: string?) ~= Constants.States.Attacking then
+			local rig = rigs[character]
+			if not character.Parent
+				or not frontAura.Parent
+				or (rig and rig.ActionName == "SkillImpact")
+				or (character:GetAttribute("State") :: string?) ~= Constants.States.Attacking
+			then
 				break
 			end
 			local spark = Instance.new("Part")
@@ -496,6 +527,17 @@ local function spawnIronFistDashVFX(character: Model, duration: number)
 		if emitter.Parent then
 			emitter.Enabled = false
 			Debris:AddItem(emitter, 0.5)
+		end
+		if frontEmitter.Parent then
+			frontEmitter.Enabled = false
+		end
+		if frontAura.Parent then
+			TweenService:Create(
+				frontAura,
+				TweenInfo.new(0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+				{ Size = Vector3.new(6.2, 7.0, 6.2), Transparency = 1 }
+			):Play()
+			Debris:AddItem(frontAura, 0.18)
 		end
 	end)
 end
