@@ -430,11 +430,15 @@ function BrawlerBase.GetM1Keyframes(_j: any, step: number): (PoseMap, PoseMap, P
 			LeftHip = BrawlerBase.AnglesDeg(24, 0, -8),
 			LeftKnee = BrawlerBase.KneeBend(28),
 		}
+		local peakRootRot = BrawlerBase.AnglesDeg(-12, 14, 0)
+		local peakWaistRot = BrawlerBase.AnglesDeg(-18, 22, 0)
+		local peakShoulder = (peakRootRot * peakWaistRot):Inverse() * CFrame.Angles(math.rad(90), 0, 0)
+
 		local peak: PoseMap = {
-			Root = CFrame.new(0, -0.10, -0.42) * BrawlerBase.AnglesDeg(-12, 14, 0),
-			Waist = BrawlerBase.AnglesDeg(-18, 22, 0),
+			Root = CFrame.new(0, -0.10, -0.42) * peakRootRot,
+			Waist = peakWaistRot,
 			Neck = BrawlerBase.AnglesDeg(24, -36, 0),
-			RightShoulder = BrawlerBase.AnglesDeg(90, 0, 32),
+			RightShoulder = peakShoulder,
 			RightElbow = BrawlerBase.ElbowBend(0),
 			RightWrist = CFrame.identity,
 			LeftShoulder = BrawlerBase.AnglesDeg(-36, 0, -18),
@@ -444,11 +448,16 @@ function BrawlerBase.GetM1Keyframes(_j: any, step: number): (PoseMap, PoseMap, P
 			LeftHip = BrawlerBase.AnglesDeg(-36, 0, -8),
 			LeftKnee = BrawlerBase.KneeBend(12),
 		}
+
+		local followRootRot = BrawlerBase.AnglesDeg(-12, 14, 0)
+		local followWaistRot = BrawlerBase.AnglesDeg(-16, 22, 0)
+		local followShoulder = (followRootRot * followWaistRot):Inverse() * CFrame.Angles(math.rad(90), 0, 0)
+
 		local follow: PoseMap = {
-			Root = CFrame.new(0, -0.10, -0.40) * BrawlerBase.AnglesDeg(-12, 14, 0),
-			Waist = BrawlerBase.AnglesDeg(-16, 22, 0),
+			Root = CFrame.new(0, -0.10, -0.40) * followRootRot,
+			Waist = followWaistRot,
 			Neck = BrawlerBase.AnglesDeg(22, -36, 0),
-			RightShoulder = BrawlerBase.AnglesDeg(90, 0, 32),
+			RightShoulder = followShoulder,
 			RightElbow = BrawlerBase.ElbowBend(0),
 			RightWrist = CFrame.identity,
 			LeftShoulder = BrawlerBase.AnglesDeg(-28, 0, -16),
