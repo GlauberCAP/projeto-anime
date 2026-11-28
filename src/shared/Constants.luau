@@ -22,7 +22,7 @@ Constants.Movement = {
 }
 
 Constants.Combat = {
-	MaxCombo = 4,
+	MaxCombo = 5,
 	ComboResetTime = 1.4,
 	M1Cooldown = 0.32,
 	M1Endlag = 0.75,

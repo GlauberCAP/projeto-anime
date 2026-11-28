@@ -10,6 +10,7 @@ local NatsuConfig = require(Shared:WaitForChild("Characters"):WaitForChild("Nats
 
 local StateManager = require(script:WaitForChild("StateManager"))
 local CombatService = require(script:WaitForChild("CombatService"))
+local R6RigBuilder = require(script:WaitForChild("R6RigBuilder"))
 
 -- Garante que todos os jogadores usem R6 mesmo sem publicar o place ainda
 Players.CharacterAutoLoads = false
@@ -62,6 +63,7 @@ local function spawnPlayerR6(player: Player)
 	local spawnCF = if spawnLoc then spawnLoc.CFrame * CFrame.new(0, 4, 0) else CFrame.new(0, 5, 0)
 	r6Char:PivotTo(spawnCF)
 	r6Char.Parent = Workspace
+	R6RigBuilder.AddElbows(r6Char)
 	player.Character = r6Char
 
 	StateManager.InitCharacter(r6Char, "Natsu")

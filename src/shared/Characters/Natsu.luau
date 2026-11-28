@@ -21,6 +21,7 @@ export type CharacterConfig = {
 	Anime: string,
 	MaxHealth: number,
 	AwakeningName: string,
+	AnimationPack: string,
 	Animations: CharacterAnimations,
 	BaseSkills: { SkillInfo },
 }
@@ -31,6 +32,7 @@ local Natsu: CharacterConfig = {
 	Anime = "Fairy Tail",
 	MaxHealth = 100,
 	AwakeningName = "Dragon Force",
+	AnimationPack = "BrawlerBase",
 	-- Cole IDs do Animation Editor / Moon Animator aqui (ex: "rbxassetid://123456") para substituir as animações procedurais
 	Animations = {
 		M1 = { "", "", "", "" },

@@ -8,6 +8,7 @@ local Workspace = game:GetService("Workspace")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Constants = require(Shared:WaitForChild("Constants"))
 local StateManager = require(script.Parent:WaitForChild("StateManager"))
+local R6RigBuilder = require(script.Parent:WaitForChild("R6RigBuilder"))
 
 local CombatService = {}
 
@@ -268,6 +269,7 @@ function CombatService.SpawnTrainingDummy(position: Vector3)
 	dummy.Name = "TrainingDummy"
 	dummy:PivotTo(CFrame.new(position))
 	dummy.Parent = Workspace
+	R6RigBuilder.AddElbows(dummy)
 
 	local humanoid = dummy:FindFirstChildOfClass("Humanoid")
 	if humanoid then
