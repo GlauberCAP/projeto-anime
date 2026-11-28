@@ -32,7 +32,7 @@ local JOINT_SPECS = {
 	{ Key = "LeftAnkle", Part = "LeftFoot", Motor = "LeftAnkle" },
 }
 
-type JointInstance = AnimationConstraint | Motor6D
+type JointInstance = Instance
 
 type TrackedRig = {
 	Character: Model,
@@ -319,7 +319,8 @@ local function applyPose(rig: TrackedRig, offsets: { [string]: CFrame }, alpha: 
 		local blendedOffset = if alpha >= 1 then targetOffset else prevOffset:Lerp(targetOffset, alpha)
 		rig.LastPose[jointName] = blendedOffset
 		-- .Transform funciona tanto em AnimationConstraint (Avatar Joint Upgrade) quanto em Motor6D legado
-		(joint :: any).Transform = blendedOffset
+		local animJoint: any = joint
+		animJoint.Transform = blendedOffset
 	end
 end
 
