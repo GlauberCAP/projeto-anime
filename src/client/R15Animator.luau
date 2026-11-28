@@ -286,7 +286,7 @@ function R15Animator.PlayM1(character: Model, comboStep: number)
 		spawnFistFlame(character, rightFist, isFinisher)
 	end
 
-	local slashDelay = if isFinisher then 0.14 else 0.09
+	local slashDelay = if isFinisher then 0.24 else 0.09
 	task.delay(slashDelay, function()
 		if character.Parent then
 			spawnSlashVFX(character, comboStep)
@@ -301,7 +301,7 @@ function R15Animator.PlayM1(character: Model, comboStep: number)
 		return
 	end
 
-	local duration = if isFinisher then 0.68 else 0.48
+	local duration = if isFinisher then 0.76 else 0.48
 	rig.ActionStartPose = table.clone(rig.LastPose)
 	rig.ActionName = "M1"
 	rig.ComboStep = comboStep
@@ -357,6 +357,23 @@ local function computeActionOffsets(rig: TrackedRig, now: number): { [string]: C
 	local p = math.clamp(elapsed / rig.ActionDuration, 0, 1)
 	local guardPose, windupPose, peakPose, followPose = pack.GetM1Keyframes(rig.Joints, rig.ComboStep)
 	local startPose = rig.ActionStartPose or guardPose
+
+	if rig.ComboStep >= Constants.Combat.MaxCombo then
+		-- Finisher (0.76s): 0.16s preparação -> 0.18s esticando o braço -> 0.25s segurando reto -> 0.17s retorno
+		if elapsed < 0.16 then
+			local t = pack.EaseOutCubic(elapsed / 0.16)
+			return lerpPoseTables(startPose, windupPose, t)
+		elseif elapsed < 0.34 then
+			local t = pack.EaseOutCubic((elapsed - 0.16) / 0.18)
+			return lerpPoseTables(windupPose, peakPose, t)
+		elseif elapsed < 0.59 then
+			local t = pack.EaseInOutSine((elapsed - 0.34) / 0.25)
+			return lerpPoseTables(peakPose, followPose, t)
+		else
+			local t = pack.EaseInOutSine(math.clamp((elapsed - 0.59) / (rig.ActionDuration - 0.59), 0, 1))
+			return lerpPoseTables(followPose, guardPose, t)
+		end
+	end
 
 	if p < 0.24 then
 		local t = pack.EaseOutCubic(p / 0.24)

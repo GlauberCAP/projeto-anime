@@ -136,7 +136,7 @@ function CombatService.HandleM1(player: Player, vfxRemote: RemoteEvent)
 		Finisher = isFinisher,
 	})
 
-	local hitDelay = if isFinisher then 0.16 else 0.10
+	local hitDelay = if isFinisher then 0.28 else 0.10
 	task.delay(hitDelay, function()
 		if not character.Parent or StateManager.GetState(character) ~= Constants.States.Attacking then
 			return
