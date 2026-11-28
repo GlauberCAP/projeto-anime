@@ -32,11 +32,14 @@ type TrackedRig = {
 	Animator: Animator?,
 	Joints: JointMap,
 	Defaults: { [Motor6D]: CFrame },
+	LastPose: { [Motor6D?]: CFrame },
+	ActionStartPose: { [Motor6D?]: CFrame }?,
 	Tracks: { [string]: AnimationTrack },
 	ActionName: string?,
 	ActionEnd: number,
 	ActionDuration: number,
 	HitstopEnd: number,
+	HitstopFreezeAt: number,
 	ComboStep: number,
 }
 
@@ -100,27 +103,27 @@ local function spawnSlashVFX(character: Model, comboStep: number)
 
 	local ring = Instance.new("Part")
 	ring.Shape = Enum.PartType.Cylinder
-	ring.Size = Vector3.new(0.16, 2.2, 2.2)
+	ring.Size = Vector3.new(0.08, 1.5, 1.5)
 	ring.Material = Enum.Material.Neon
 	ring.Color = if isFinisher then Color3.fromRGB(255, 70, 15) else Color3.fromRGB(255, 145, 40)
-	ring.Transparency = 0.25
+	ring.Transparency = 0.62
 	ring.Anchored = true
 	ring.CanCollide = false
-	ring.CFrame = root.CFrame * CFrame.new(0, if comboStep == 4 then -0.5 else 0.2, -2.5) * tilt * CFrame.Angles(0, 0, math.rad(90))
+	ring.CFrame = root.CFrame * CFrame.new(0, if comboStep == 4 then -0.5 else 0.2, -2.6) * tilt * CFrame.Angles(0, 0, math.rad(90))
 	ring.Parent = Workspace
 
-	local targetSize = if isFinisher then Vector3.new(0.12, 8.5, 8.5) else Vector3.new(0.1, 5.2, 5.2)
+	local targetSize = if isFinisher then Vector3.new(0.06, 6.2, 6.2) else Vector3.new(0.05, 3.8, 3.8)
 	TweenService:Create(
 		ring,
-		TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+		TweenInfo.new(0.24, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
 		{
 			Size = targetSize,
 			Transparency = 1,
-			CFrame = ring.CFrame * CFrame.new(0, 0, -1.2),
+			CFrame = ring.CFrame * CFrame.new(0, 0, -1.0),
 		}
 	):Play()
 
-	Debris:AddItem(ring, 0.2)
+	Debris:AddItem(ring, 0.26)
 end
 
 local function spawnFistFlame(character: Model, limbName: string, isFinisher: boolean)
@@ -131,10 +134,10 @@ local function spawnFistFlame(character: Model, limbName: string, isFinisher: bo
 
 	local flame = Instance.new("Part")
 	flame.Shape = Enum.PartType.Ball
-	flame.Size = if isFinisher then Vector3.new(1.4, 1.4, 1.4) else Vector3.new(0.9, 0.9, 0.9)
+	flame.Size = if isFinisher then Vector3.new(0.8, 0.8, 0.8) else Vector3.new(0.48, 0.48, 0.48)
 	flame.Material = Enum.Material.Neon
 	flame.Color = if isFinisher then Color3.fromRGB(255, 75, 15) else Color3.fromRGB(255, 130, 30)
-	flame.Transparency = 0.2
+	flame.Transparency = 0.52
 	flame.CanCollide = false
 	flame.Massless = true
 	flame.CFrame = limb.CFrame * CFrame.new(0, -0.45, 0)
@@ -147,11 +150,11 @@ local function spawnFistFlame(character: Model, limbName: string, isFinisher: bo
 
 	TweenService:Create(
 		flame,
-		TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-		{ Size = flame.Size * 1.4, Transparency = 1 }
+		TweenInfo.new(0.28, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+		{ Size = flame.Size * 1.3, Transparency = 1 }
 	):Play()
 
-	Debris:AddItem(flame, 0.22)
+	Debris:AddItem(flame, 0.3)
 end
 
 local function getOrLoadTrack(rig: TrackedRig, key: string, animId: string): AnimationTrack?
@@ -202,11 +205,14 @@ function R6Animator.BindCharacter(character: Model)
 		Animator = humanoid:FindFirstChildOfClass("Animator"),
 		Joints = joints,
 		Defaults = {},
+		LastPose = {},
+		ActionStartPose = nil,
 		Tracks = {},
 		ActionName = nil,
 		ActionEnd = 0,
-		ActionDuration = 0.28,
+		ActionDuration = 0.48,
 		HitstopEnd = 0,
+		HitstopFreezeAt = 0,
 		ComboStep = 1,
 	}
 	captureDefaults(rig)
@@ -223,6 +229,7 @@ function R6Animator.TriggerHitstop(character: Model, duration: number)
 		return
 	end
 	local now = os.clock()
+	rig.HitstopFreezeAt = now
 	rig.HitstopEnd = now + duration
 	rig.ActionEnd += duration
 
@@ -254,7 +261,13 @@ function R6Animator.PlayM1(character: Model, comboStep: number)
 	else
 		spawnFistFlame(character, rightFist, isFinisher)
 	end
-	spawnSlashVFX(character, comboStep)
+
+	local slashDelay = if isFinisher then 0.14 else 0.09
+	task.delay(slashDelay, function()
+		if character.Parent then
+			spawnSlashVFX(character, comboStep)
+		end
+	end)
 
 	local customId = NatsuConfig.Animations.M1[comboStep] or ""
 	local track = getOrLoadTrack(rig, "M1_" .. tostring(comboStep), customId)
@@ -264,7 +277,8 @@ function R6Animator.PlayM1(character: Model, comboStep: number)
 		return
 	end
 
-	local duration = if isFinisher then 0.42 else 0.28
+	local duration = if isFinisher then 0.68 else 0.48
+	rig.ActionStartPose = table.clone(rig.LastPose)
 	rig.ActionName = "M1"
 	rig.ComboStep = comboStep
 	rig.ActionDuration = duration
@@ -274,8 +288,10 @@ end
 local function applyPose(rig: TrackedRig, offsets: { [Motor6D?]: CFrame }, alpha: number)
 	for joint, defaultC0 in rig.Defaults do
 		local targetOffset = offsets[joint] or CFrame.identity
-		local goalC0 = defaultC0 * targetOffset
-		joint.C0 = if alpha >= 1 then goalC0 else joint.C0:Lerp(goalC0, alpha)
+		local prevOffset = rig.LastPose[joint] or CFrame.identity
+		local blendedOffset = if alpha >= 1 then targetOffset else prevOffset:Lerp(targetOffset, alpha)
+		rig.LastPose[joint] = blendedOffset
+		joint.C0 = defaultC0 * blendedOffset
 	end
 end
 
@@ -300,30 +316,32 @@ local function computeActionOffsets(rig: TrackedRig, now: number): { [Motor6D?]:
 	if not rig.ActionName then
 		return nil
 	end
+	local animClock = now
 	if now < rig.HitstopEnd then
-		now = rig.HitstopEnd - 0.01
-	end
-	if now >= rig.ActionEnd then
+		animClock = rig.HitstopFreezeAt
+	elseif now >= rig.ActionEnd then
 		rig.ActionName = nil
+		rig.ActionStartPose = nil
 		return nil
 	end
 
 	local pack = getPackForCharacter(rig.Character)
-	local elapsed = rig.ActionDuration - (rig.ActionEnd - now)
+	local elapsed = rig.ActionDuration - (rig.ActionEnd - animClock)
 	local p = math.clamp(elapsed / rig.ActionDuration, 0, 1)
 	local guardPose, windupPose, peakPose, followPose = pack.GetM1Keyframes(rig.Joints, rig.ComboStep)
+	local startPose = rig.ActionStartPose or guardPose
 
-	if p < 0.14 then
-		local t = pack.EaseOutQuart(p / 0.14)
-		return lerpPoseTables(guardPose, windupPose, t, rig.Joints)
-	elseif p < 0.34 then
-		local t = pack.EaseOutBack((p - 0.14) / 0.20)
+	if p < 0.24 then
+		local t = pack.EaseOutCubic(p / 0.24)
+		return lerpPoseTables(startPose, windupPose, t, rig.Joints)
+	elseif p < 0.46 then
+		local t = pack.EaseOutQuint((p - 0.24) / 0.22)
 		return lerpPoseTables(windupPose, peakPose, t, rig.Joints)
-	elseif p < 0.58 then
-		local t = pack.EaseInOutSine((p - 0.34) / 0.24)
+	elseif p < 0.72 then
+		local t = pack.EaseInOutCubic((p - 0.46) / 0.26)
 		return lerpPoseTables(peakPose, followPose, t, rig.Joints)
 	else
-		local t = pack.EaseInOutSine((p - 0.58) / 0.42)
+		local t = pack.EaseInOutSine((p - 0.72) / 0.28)
 		return lerpPoseTables(followPose, guardPose, t, rig.Joints)
 	end
 end
@@ -360,7 +378,7 @@ end
 function R6Animator.Start()
 	RunService.RenderStepped:Connect(function(dt: number)
 		local now = os.clock()
-		local stateAlpha = math.clamp(dt * 18, 0, 1)
+		local stateAlpha = math.clamp(dt * 12, 0, 1)
 
 		for character, rig in rigs do
 			if not character.Parent or rig.Humanoid.Health <= 0 then

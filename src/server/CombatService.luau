@@ -90,7 +90,7 @@ function CombatService.HandleM1(player: Player, vfxRemote: RemoteEvent)
 
 	local now = os.clock()
 	local prevM1 = lastM1Clock[character] or 0
-	if now - prevM1 < Constants.Combat.M1Cooldown then
+	if now - prevM1 < (Constants.Combat.M1Cooldown - 0.03) then
 		return
 	end
 
@@ -112,12 +112,12 @@ function CombatService.HandleM1(player: Player, vfxRemote: RemoteEvent)
 	local attackDuration = if isFinisher then Constants.Combat.M1Endlag else Constants.Combat.M1Cooldown
 	StateManager.SetState(character, Constants.States.Attacking, attackDuration)
 
-	-- Avanço curto para dar peso ao combo (estilo battlegrounds)
+	-- Avanço curto para dar peso ao combo sem empurrar o inimigo para fora do 5º golpe
 	local flatLook = Vector3.new(root.CFrame.LookVector.X, 0, root.CFrame.LookVector.Z)
 	if flatLook.Magnitude > 0.05 then
 		local lunge = Instance.new("BodyVelocity")
 		lunge.MaxForce = Vector3.new(3.5e4, 0, 3.5e4)
-		lunge.Velocity = flatLook.Unit * (if isFinisher then 24 else 14)
+		lunge.Velocity = flatLook.Unit * (if isFinisher then 22 else 7)
 		lunge.Parent = root
 		Debris:AddItem(lunge, 0.1)
 	end
@@ -128,39 +128,50 @@ function CombatService.HandleM1(player: Player, vfxRemote: RemoteEvent)
 		Finisher = isFinisher,
 	})
 
-	local hits = queryHitbox(character, Constants.Combat.M1HitboxSize, Constants.Combat.M1HitboxOffset)
-	for _, target in hits do
-		local targetHumanoid = target:FindFirstChildOfClass("Humanoid")
-		local targetRoot = getRoot(target)
-		if not targetHumanoid or not targetRoot then
-			continue
+	local hitDelay = if isFinisher then 0.16 else 0.10
+	task.delay(hitDelay, function()
+		if not character.Parent or StateManager.GetState(character) ~= Constants.States.Attacking then
+			return
+		end
+		local currentRoot = getRoot(character)
+		if not currentRoot then
+			return
 		end
 
-		if isBlockingAttack(root, target, targetRoot) then
-			vfxRemote:FireAllClients("BlockedHit", { Target = target })
-			continue
+		local hits = queryHitbox(character, Constants.Combat.M1HitboxSize, Constants.Combat.M1HitboxOffset)
+		for _, target in hits do
+			local targetHumanoid = target:FindFirstChildOfClass("Humanoid")
+			local targetRoot = getRoot(target)
+			if not targetHumanoid or not targetRoot then
+				continue
+			end
+
+			if isBlockingAttack(currentRoot, target, targetRoot) then
+				vfxRemote:FireAllClients("BlockedHit", { Target = target })
+				continue
+			end
+
+			local damage = if isFinisher then Constants.Combat.M1FinisherDamage else Constants.Combat.M1Damage
+			local stun = if isFinisher then Constants.Combat.M1FinisherStun else Constants.Combat.M1StunDuration
+
+			targetHumanoid:TakeDamage(damage)
+			StateManager.SetState(target, Constants.States.Stunned, stun)
+
+			local knockDir = currentRoot.CFrame.LookVector
+			if isFinisher then
+				applyKnockback(targetRoot, knockDir, 55, 18)
+			else
+				applyKnockback(targetRoot, knockDir, 5, 0)
+			end
+
+			vfxRemote:FireAllClients("M1Hit", {
+				Attacker = character,
+				Target = target,
+				Damage = damage,
+				Finisher = isFinisher,
+			})
 		end
-
-		local damage = if isFinisher then Constants.Combat.M1FinisherDamage else Constants.Combat.M1Damage
-		local stun = if isFinisher then Constants.Combat.M1FinisherStun else Constants.Combat.M1StunDuration
-
-		targetHumanoid:TakeDamage(damage)
-		StateManager.SetState(target, Constants.States.Stunned, stun)
-
-		local knockDir = root.CFrame.LookVector
-		if isFinisher then
-			applyKnockback(targetRoot, knockDir, 55, 18)
-		else
-			applyKnockback(targetRoot, knockDir, 14, 0)
-		end
-
-		vfxRemote:FireAllClients("M1Hit", {
-			Attacker = character,
-			Target = target,
-			Damage = damage,
-			Finisher = isFinisher,
-		})
-	end
+	end)
 end
 
 function CombatService.SetBlocking(player: Player, isBlocking: boolean)

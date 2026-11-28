@@ -20,6 +20,7 @@ local useSkillRemote = Remotes:WaitForChild(Constants.Remotes.UseSkill) :: Remot
 
 local localPlayer = Players.LocalPlayer
 local isSprinting = false
+local m1BufferUntil = 0
 
 local function getCharacterAndHumanoid(): (Model?, Humanoid?)
 	local character = localPlayer.Character
@@ -206,7 +207,14 @@ UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessed: 
 	end
 
 	if input.UserInputType == Enum.UserInputType.MouseButton1 then
-		combatActionRemote:FireServer("M1")
+		local character = localPlayer.Character
+		local state = if character then (character:GetAttribute("State") :: string?) else nil
+		if state == Constants.States.Idle or state == nil then
+			m1BufferUntil = 0
+			combatActionRemote:FireServer("M1")
+		else
+			m1BufferUntil = os.clock() + 0.22
+		end
 	elseif input.KeyCode == Enum.KeyCode.F then
 		combatActionRemote:FireServer("Block", true)
 	elseif input.KeyCode == Enum.KeyCode.Q then
@@ -236,8 +244,21 @@ UserInputService.InputEnded:Connect(function(input: InputObject)
 	end
 end)
 
+local function onStateChanged()
+	updateSprintSpeed()
+	local character = localPlayer.Character
+	if not character then
+		return
+	end
+	local state = (character:GetAttribute("State") :: string?) or Constants.States.Idle
+	if state == Constants.States.Idle and os.clock() <= m1BufferUntil then
+		m1BufferUntil = 0
+		combatActionRemote:FireServer("M1")
+	end
+end
+
 local function bindCharacter(character: Model)
-	character:GetAttributeChangedSignal("State"):Connect(updateSprintSpeed)
+	character:GetAttributeChangedSignal("State"):Connect(onStateChanged)
 	local humanoid = character:WaitForChild("Humanoid", 5) :: Humanoid?
 	character:WaitForChild("Torso", 5)
 	character:WaitForChild("HumanoidRootPart", 5)

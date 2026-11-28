@@ -16,16 +16,16 @@ Constants.Movement = {
 	SprintSpeed = 24,
 	AttackWalkSpeed = 8,
 	BlockWalkSpeed = 8,
-	DashSpeed = 65,
-	DashDuration = 0.22,
+	DashSpeed = 62,
+	DashDuration = 0.26,
 	DashCooldown = 1.6,
 }
 
 Constants.Combat = {
 	MaxCombo = 5,
-	ComboResetTime = 1.4,
-	M1Cooldown = 0.32,
-	M1Endlag = 0.75,
+	ComboResetTime = 1.6,
+	M1Cooldown = 0.42,
+	M1Endlag = 0.78,
 	M1Damage = 5,
 	M1FinisherDamage = 8,
 	M1StunDuration = 0.55,

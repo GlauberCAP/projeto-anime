@@ -35,7 +35,7 @@ local Natsu: CharacterConfig = {
 	AnimationPack = "BrawlerBase",
 	-- Cole IDs do Animation Editor / Moon Animator aqui (ex: "rbxassetid://123456") para substituir as animações procedurais
 	Animations = {
-		M1 = { "", "", "", "" },
+		M1 = { "", "", "", "", "" },
 		Block = "",
 		Dash = "",
 	},
