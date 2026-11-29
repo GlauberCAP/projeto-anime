@@ -32,7 +32,13 @@ local function makeVFXFolder(): Folder
 	return folder
 end
 
-type CloneJointMap = { [string]: Motor6D }
+type CloneJointEntry = {
+	Joint: Instance,
+	RestC0: CFrame,
+	IsMotor6D: boolean,
+}
+
+type CloneJointMap = { [string]: CloneJointEntry }
 
 local function clonePuppetFromAttacker(attacker: Model, startCF: CFrame): (Model?, BasePart?, CloneJointMap)
 	local joints: CloneJointMap = {}
@@ -63,9 +69,12 @@ local function clonePuppetFromAttacker(attacker: Model, startCF: CFrame): (Model
 			or d:IsA("AlignPosition")
 			or d:IsA("AlignOrientation")
 			or d:IsA("VectorForce")
-			or d:IsA("Animator")
 		then
 			d:Destroy()
+		elseif d:IsA("Animator") then
+			for _, tr in d:GetPlayingAnimationTracks() do
+				tr:Stop(0)
+			end
 		elseif d:IsA("Folder") or d:IsA("Highlight") then
 			if d.Name:sub(1, 7) == "DebugHB" or d.Name == "CelOutline" or d.Name == "AnimeCelOutline" then
 				d:Destroy()
@@ -82,7 +91,19 @@ local function clonePuppetFromAttacker(attacker: Model, startCF: CFrame): (Model
 			d.CastShadow = false
 			table.insert(cloneParts, d)
 		elseif d:IsA("Motor6D") then
-			joints[d.Name] = d
+			joints[d.Name] = {
+				Joint = d,
+				RestC0 = d.C0,
+				IsMotor6D = true,
+			}
+			d.Transform = CFrame.identity
+		elseif d:IsA("AnimationConstraint") then
+			joints[d.Name] = {
+				Joint = d,
+				RestC0 = CFrame.identity,
+				IsMotor6D = false,
+			}
+			(d :: any).Transform = CFrame.identity
 		elseif d:IsA("Humanoid") then
 			d.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
 			d.AutoRotate = false
@@ -139,14 +160,18 @@ local function lerpCloneJoints(
 )
 	local alpha = math.clamp(t, 0, 1)
 	local direct = (poseA == poseB) or alpha >= 0.999
-	for name, motor in joints do
-		if motor.Parent then
-			if direct then
-				motor.Transform = poseB[name] or CFrame.identity
+	for name, entry in joints do
+		local joint = entry.Joint
+		if joint.Parent then
+			local offset = if direct
+				then (poseB[name] or CFrame.identity)
+				else (poseA[name] or CFrame.identity):Lerp(poseB[name] or CFrame.identity, alpha)
+			if entry.IsMotor6D then
+				local motor = joint :: Motor6D
+				motor.Transform = CFrame.identity
+				motor.C0 = entry.RestC0 * offset
 			else
-				local a = poseA[name] or CFrame.identity
-				local b = poseB[name] or CFrame.identity
-				motor.Transform = a:Lerp(b, alpha)
+				(joint :: any).Transform = offset
 			end
 		end
 	end
@@ -420,6 +445,7 @@ function NarutoVFX.SpawnRasenganCharge(character: Model, formDuration: number, i
 
 	local chargeStart = os.clock()
 	local lastClock = chargeStart
+	local wavePhase = 0
 	local finished = false
 	local renderConn: RBXScriptConnection
 
@@ -463,36 +489,40 @@ function NarutoVFX.SpawnRasenganCharge(character: Model, formDuration: number, i
 
 		local palmPos = (hand.CFrame * CFrame.new(0, -0.42, -0.08)).Position
 
-		-- Clone à direita do Rasengan faz "soquinhos" alternados rápidos para a esquerda em direção à palma do Naruto original
+		-- Clone à direita do Rasengan movimenta os braços alternadamente para trás e para frente em direção à esfera
 		if cloneModel and cloneModel.Parent and cloneRoot and cloneRoot.Parent then
 			local curLookFlat = Vector3.new(root.CFrame.LookVector.X, 0, root.CFrame.LookVector.Z)
 			local fwd = if curLookFlat.Magnitude > 0.05 then curLookFlat.Unit else baseFwd
 			local right = fwd:Cross(Vector3.new(0, 1, 0)).Unit
 			local targetPos = root.Position + right * 5.25 + fwd * 0.6
 			cloneRoot.CFrame = CFrame.lookAt(targetPos, Vector3.new(palmPos.X, targetPos.Y, palmPos.Z))
-			local punchWave = math.sin(elapsed * 26)
-			local rAmt = math.max(0, punchWave)
-			local lAmt = math.max(0, -punchWave)
+
+			wavePhase += (8.5 + 5.5 * p) * dt
+			local wave = math.sin(wavePhase)
+			local rFwd = (wave + 1) * 0.5
+			local lFwd = (-wave + 1) * 0.5
 			applyCloneJointPose(cloneJoints, {
-				Root = CFrame.new(0, -0.20, -0.04) * degAngles(-14, punchWave * 10, 0),
-				Waist = degAngles(-16, -punchWave * 14, 0),
-				Neck = degAngles(18, 0, 0),
-				RightShoulder = degAngles(68 + rAmt * 24, -10 + rAmt * 18, 12 - rAmt * 18),
-				RightElbow = degAngles(92 - rAmt * 66, 0, 0),
-				LeftShoulder = degAngles(68 + lAmt * 24, 10 - lAmt * 18, -12 + lAmt * 18),
-				LeftElbow = degAngles(92 - lAmt * 66, 0, 0),
-				RightHip = degAngles(24, 0, 7),
-				RightKnee = degAngles(-36, 0, 0),
-				LeftHip = degAngles(-20, 0, -7),
+				Root = CFrame.new(0, -0.18, 0) * degAngles(-10, wave * 9, 0),
+				Waist = degAngles(-14, -wave * 13, 0),
+				Neck = degAngles(14, 0, 0),
+				RightShoulder = degAngles(22 + rFwd * 66, -14 + rFwd * 20, 20 - rFwd * 14),
+				RightElbow = degAngles(90 - rFwd * 66, 0, 0),
+				RightWrist = degAngles(8 * rFwd, 0, -12 * rFwd),
+				LeftShoulder = degAngles(22 + lFwd * 66, 14 - lFwd * 20, -20 + lFwd * 14),
+				LeftElbow = degAngles(90 - lFwd * 66, 0, 0),
+				LeftWrist = degAngles(8 * lFwd, 0, 12 * lFwd),
+				RightHip = degAngles(22, 0, 8),
+				RightKnee = degAngles(-34, 0, 0),
+				LeftHip = degAngles(-18, 0, -8),
 				LeftKnee = degAngles(-28, 0, 0),
 			})
 		end
 
-		-- Vento azul girando cada vez mais rápido, denso e grosso na mão
-		local angSpeed = 8 + 46 * (p ^ 1.65)
-		local thickness = 0.055 + 0.24 * (p ^ 1.35)
+		-- Vento azul girando progressivamente mais rápido, denso e grosso na mão
+		local angSpeed = 5 + 34 * (p ^ 1.75)
+		local thickness = 0.05 + 0.24 * (p ^ 1.35)
 		local lenScale = 0.65 + 0.95 * p
-		local orbitRadius = 1.95 - 1.15 * easeOutCubic(p)
+		local orbitRadius = 2.05 - 1.20 * easeOutCubic(p)
 
 		for _, r in ribbons do
 			if p < r.UnlockAt then
@@ -599,8 +629,11 @@ function NarutoVFX.SpawnRasenganSpinTarget(target: Model, totalDuration: number,
 			end
 			tickIdx += 1
 			local pos = torso.Position
-			local rot = CFrame.Angles((os.clock() * 14) % 6.28, (os.clock() * 19) % 6.28, (os.clock() * 11) % 6.28)
-			AnimeVFX.SpawnCrescentSlash(CFrame.new(pos) * rot, 1.4, 4.4, 235, 0.58, coreCol, mainCol, 0.18, 46)
+			local spinYaw = (os.clock() * 18) % (math.pi * 2)
+			local bandY = ((tickIdx % 3) - 1) * 0.75
+			local tilt = if tickIdx % 2 == 0 then math.rad(10) else math.rad(-10)
+			local rot = CFrame.Angles(tilt, spinYaw, 0)
+			AnimeVFX.SpawnCrescentSlash(CFrame.new(pos + Vector3.new(0, bandY, 0)) * rot, 1.5, 4.2, 240, 0.52, coreCol, mainCol, 0.16, 42)
 			if tickIdx % 2 == 0 then
 				AnimeVFX.SpawnSparkShards(pos, 4, coreCol, mainCol, 20, 0.38, 0)
 			end

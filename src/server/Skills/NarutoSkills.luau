@@ -818,7 +818,7 @@ function NarutoSkills.ExecuteRasengan(
 		return
 	end
 
-	local formTime = 1.05
+	local formTime = 2.20
 	local holdDuration = 5.0
 
 	local cast = ctx.BeginCast(player, character, "Rasengan", slotIndex, skill.Cooldown, formTime + 0.25, initialAimDir)
@@ -1025,7 +1025,7 @@ function NarutoSkills.ExecuteRasengan(
 		for _, child in Workspace:GetChildren() do
 			if child:IsA("Model") and child:FindFirstChildOfClass("Humanoid") then
 				table.insert(excludeList, child)
-			elseif child.Name == "AnimeVFX" or child.Name == "HitboxDebug" then
+			elseif child.Name == "AnimeVFX" or child.Name == "AnimeVFXFolder" or child.Name == "HitboxDebug" then
 				table.insert(excludeList, child)
 			end
 		end
@@ -1106,7 +1106,7 @@ function NarutoSkills.ExecuteRasengan(
 			if floorHit and nextPos.Y < (floorHit.Position.Y + 3.0) then
 				nextPos = Vector3.new(nextPos.X, floorHit.Position.Y + 3.0, nextPos.Z)
 			end
-			tRoot.CFrame = CFrame.lookAt(nextPos, nextPos + launchDir)
+			tRoot.CFrame = CFrame.lookAt(nextPos, nextPos - launchDir)
 		end
 
 		if not hitWall then
