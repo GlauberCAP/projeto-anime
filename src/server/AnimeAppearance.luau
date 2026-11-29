@@ -370,7 +370,8 @@ local function applyIchigoWeapon(character: Model, skinId: string?)
 		addWedge(hand, swordModel, "TipSteelWedge", Vector3.new(0.052, tipStW, tipSteelLen), tipSteelCF * CFrame.new(0, -tipStW * 0.5, 0) * CFrame.Angles(0, 0, math.pi), steelBevel, Enum.Material.Metal)
 
 		-- Carrier invisível `BladeBody` para os rastros `SwordBase`/`SwordTip` em `IchigoVFX`
-		bladeMain = addPart(hand, character, "BladeBody", Vector3.new(0.05, 0.05, 5.28), gripOffset * CFrame.new(0, -0.02, -3.80), spineDark, Enum.Material.Metal, 1, swordModel)
+		bladeMain = addPart(hand, character, "BladeBody", Vector3.new(0.05, 0.05, 5.28), gripOffset * CFrame.new(0, -0.02, -3.80), spineDark, Enum.Material.Metal, nil, swordModel)
+		bladeMain.Transparency = 1
 		bladeMain.CastShadow = false
 	end
 
