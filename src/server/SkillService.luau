@@ -45,6 +45,7 @@ local noCooldowns: { [Player]: boolean } = {}
 local activeCasts: { [Player]: ActiveCast } = {}
 local pendingLockedTarget: { [Player]: Model? } = {}
 local castTokenCounter = 0
+local runPathDashSkill: (opts: any) -> ()
 
 local function getCharacterConfig(character: Model): any
 	local charId = (character:GetAttribute("CharacterId") :: string?) or "Natsu"
@@ -1213,7 +1214,7 @@ function SkillService.TriggerBlackFlashTiming(player: Player, vfxRemote: RemoteE
 	end
 end
 
-local function runPathDashSkill(opts: {
+runPathDashSkill = function(opts: {
 	Player: Player,
 	Character: Model,
 	Cast: ActiveCast,

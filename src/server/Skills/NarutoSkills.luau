@@ -449,10 +449,11 @@ function NarutoSkills.ExecuteCloneRush(
 			local cRoot = getRoot(clone)
 			local cHum = clone:FindFirstChildOfClass("Humanoid")
 			if cRoot and cHum then
+				local casterHum = character:FindFirstChildOfClass("Humanoid")
 				cHum.MaxHealth = 1
 				cHum.Health = 1
 				cHum.BreakJointsOnDeath = false
-				cHum.DisplayName = character.DisplayName or character.Name
+				cHum.DisplayName = if casterHum and casterHum.DisplayName ~= "" then casterHum.DisplayName else character.Name
 				cHum.AutoRotate = true
 
 				local noCollideCaster = Instance.new("NoCollisionConstraint")
