@@ -20,7 +20,23 @@ local Ichigo: CharacterConfig = {
 	Skins = {
 		Default = {
 			Id = "Default",
-			DisplayName = "Soul Society (Resgate da Rukia)",
+			DisplayName = "Clássico (Início do Anime)",
+			Colors = {
+				Head = Color3.fromRGB(246, 212, 184),
+				Torso = Color3.fromRGB(246, 212, 184),
+				Arms = Color3.fromRGB(246, 212, 184),
+				Legs = Color3.fromRGB(246, 212, 184),
+			},
+			ShirtId = 4783721611,
+			PantsId = 4783732008,
+			Accessories = {
+				Hair = "14197312170",
+				Face = "13717278908",
+			},
+		},
+		SoulSociety = {
+			Id = "SoulSociety",
+			DisplayName = "Soul Society (Zangetsu Shikai)",
 			Colors = {
 				Head = Color3.fromRGB(246, 212, 184),
 				Torso = Color3.fromRGB(246, 212, 184),
@@ -30,8 +46,8 @@ local Ichigo: CharacterConfig = {
 			ShirtId = 10762429214,
 			PantsId = 4783732008,
 			Accessories = {
-				Hair = "14472872375",
-				Face = "134972044786445",
+				Hair = "14197312170",
+				Face = "13717278908",
 			},
 		},
 		Bankai = {
@@ -46,8 +62,8 @@ local Ichigo: CharacterConfig = {
 			ShirtId = 15798340808,
 			PantsId = 121353820196064,
 			Accessories = {
-				Hair = "14472872375",
-				Face = "134972044786445",
+				Hair = "14197312170",
+				Face = "13717278908",
 			},
 		},
 		HollowMask = {
@@ -59,7 +75,7 @@ local Ichigo: CharacterConfig = {
 				Arms = Color3.fromRGB(246, 212, 184),
 				Legs = Color3.fromRGB(246, 212, 184),
 			},
-			ShirtId = 10762429214,
+			ShirtId = 4783721611,
 			PantsId = 4783732008,
 			Accessories = {
 				-- 139669946803055 já integra a máscara Hollow com o cabelo laranja do Ichigo

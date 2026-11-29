@@ -533,9 +533,9 @@ local SKILL_AUDIO: { [string]: SkillAudioRule } = {
 	BlackSlash = { Style = "Slash", Element = "AntiMagic" },
 	BlackMeteorite = { Style = "Slash", Element = "AntiMagic" },
 	BlackDivider = { Style = "Slash", Element = "AntiMagic", ExplosionOnHeavy = true },
-	-- Goku: golpes marciais + energia / eletricidade do Kaioken; explosão em Kamehameha / Genki Dama
+	-- Goku: golpes marciais + pressão de Ki (sem eletricidade); explosão apenas em Kamehameha / Genki Dama
 	KiBarrage = { Style = "Punch", Element = "Energy" },
-	KaiokenAssault = { Style = "Punch", Element = "Lightning" },
+	KaiokenAssault = { Style = "Punch", Element = "Energy" },
 	Kamehameha = { Style = "Punch", Element = "Energy", ExplosionOnHeavy = true },
 	SpiritBomb = { Style = "Punch", Element = "Energy", ExplosionOnHeavy = true },
 	-- Naruto: taijutsu seco / vento no Rasengan / chamas da Kyuubi
@@ -602,10 +602,11 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 		R15Animator.PlayM1(data.Attacker, step)
 		local attRoot = data.Attacker:FindFirstChild("HumanoidRootPart") :: BasePart?
 		if attRoot then
-			local attCfg = CharacterRegistry.Get(data.Attacker:GetAttribute("CharacterId") :: string?)
-			local isSword = attCfg.AttackSoundStyle == "Slash"
-			local elem = (attCfg.DefaultElement :: CombatSFX.ElementType?) or "None"
-			CombatSFX.PlaySwing(attRoot.Position, isSword, step >= Constants.Combat.MaxCombo, elem)
+			local attCharId = data.Attacker:GetAttribute("CharacterId") :: string?
+			local isDummy = attCharId == "Dummy"
+			local attCfg = CharacterRegistry.Get(attCharId)
+			local isSword = (not isDummy) and (attCfg.AttackSoundStyle == "Slash")
+			CombatSFX.PlaySwing(attRoot.Position, isSword, step >= Constants.Combat.MaxCombo, "None")
 		end
 	elseif eventType == "M1Hit" and typeof(data.Target) == "Instance" and data.Target:IsA("Model") then
 		local isFinisher = data.Finisher == true
@@ -616,11 +617,19 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 		end
 		R15Animator.TriggerHitstop(data.Target, hitstop)
 
-		local attCfg = if attackerModel
-			then CharacterRegistry.Get(attackerModel:GetAttribute("CharacterId") :: string?)
+		local attCharId = if attackerModel then attackerModel:GetAttribute("CharacterId") :: string? else nil
+		local isDummy = attCharId == "Dummy"
+		local attCfg = if attackerModel and not isDummy
+			then CharacterRegistry.Get(attCharId)
 			else getActiveConfig()
-		local attackStyle: CombatSFX.AttackStyle = (attCfg.AttackSoundStyle :: CombatSFX.AttackStyle?) or "Punch"
-		local color, dmgCol = getM1Palette(attCfg, attackerModel, isFinisher)
+		local attackStyle: CombatSFX.AttackStyle = if isDummy then "Punch" else ((attCfg.AttackSoundStyle :: CombatSFX.AttackStyle?) or "Punch")
+		local color, dmgCol
+		if isDummy then
+			color = if isFinisher then Color3.fromRGB(255, 190, 80) else Color3.fromRGB(255, 225, 145)
+			dmgCol = Color3.fromRGB(255, 230, 135)
+		else
+			color, dmgCol = getM1Palette(attCfg, attackerModel, isFinisher)
+		end
 		spawnHitEffect(data.Target, color, isFinisher)
 		local tgtRoot = data.Target:FindFirstChild("HumanoidRootPart") :: BasePart?
 		if tgtRoot then
@@ -663,8 +672,7 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 		R15Animator.PlayDash(data.Character, (data.Direction :: string?) or "Forward")
 		local dashRoot = data.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
 		if dashRoot then
-			local charCfg = CharacterRegistry.Get(data.Character:GetAttribute("CharacterId") :: string?)
-			CombatSFX.PlayDash(dashRoot.Position, charCfg.DefaultElement :: CombatSFX.ElementType?)
+			CombatSFX.PlayDash(dashRoot.Position, nil)
 		end
 		if data.Character == localPlayer.Character then
 			kickFOV(6, 0.26)
@@ -722,7 +730,7 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 		local skillId = (data.SkillId :: string?) or ""
 		local dur = (data.Duration :: number?) or 0.42
 		local dashRoot = data.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
-		if dashRoot then
+		if dashRoot and skillId ~= "ShunpoStrike" then
 			local dashRule = SKILL_AUDIO[skillId]
 			CombatSFX.PlayDash(dashRoot.Position, if dashRule then dashRule.Element else nil)
 		end
@@ -907,6 +915,18 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 		local dur = (data.Duration :: number?) or 0.56
 		CombatSFX.PlayDash(startPos, "Wind")
 		R15Animator.PlayCloneRush(data.Attacker, startPos, data.AimDir :: Vector3, dist, dur)
+	elseif eventType == "ShunpoBlink"
+		and typeof(data.Character) == "Instance" and data.Character:IsA("Model")
+		and typeof(data.VanishPos) == "Vector3"
+		and typeof(data.AimDir) == "Vector3"
+	then
+		local vanishPos = data.VanishPos :: Vector3
+		local vanishDur = (data.VanishDuration :: number?) or 0.14
+		CombatSFX.PlayDash(vanishPos, nil)
+		R15Animator.PlayShunpoBlink(data.Character, vanishPos, data.AimDir :: Vector3, vanishDur)
+		if data.Character == localPlayer.Character then
+			kickFOV(9, 0.20)
+		end
 	elseif eventType == "GetsugaWave"
 		and typeof(data.StartPos) == "Vector3"
 		and typeof(data.AimDir) == "Vector3"

@@ -348,9 +348,16 @@ function R15Animator.PlayM1(character: Model, comboStep: number)
 		return
 	end
 
+	local charId = character:GetAttribute("CharacterId") :: string?
 	local config = getCharacterConfig(character)
 	local isFinisher = comboStep >= Constants.Combat.MaxCombo
-	if config.VFXStyle == "CursedEnergy" then
+	if charId == "Dummy" then
+		local handName = if comboStep == 2
+			then (if character:FindFirstChild("RightFoot") then "RightFoot" else "RightLowerLeg")
+			elseif comboStep == 4 then (if character:FindFirstChild("LeftHand") then "LeftHand" else "LeftLowerArm")
+			else (if character:FindFirstChild("RightHand") then "RightHand" else "RightLowerArm")
+		AnimeVFX.AttachLimbTrail(character, handName, Color3.fromRGB(255, 245, 225), Color3.fromRGB(255, 195, 95), if isFinisher then 0.30 else 0.18, 0.55)
+	elseif config.VFXStyle == "CursedEnergy" then
 		YujiVFX.SpawnM1Energy(character, comboStep)
 	elseif config.VFXStyle == "AntiMagic" then
 		AstaVFX.SpawnM1AntiMagic(character, comboStep)
@@ -368,7 +375,12 @@ function R15Animator.PlayM1(character: Model, comboStep: number)
 	local slashDelay = if isFinisher then 0.24 else 0.09
 	task.delay(slashDelay, function()
 		if character.Parent then
-			if config.VFXStyle == "CursedEnergy" then
+			if charId == "Dummy" then
+				local dummyRoot = character:FindFirstChild("HumanoidRootPart") :: BasePart?
+				if dummyRoot then
+					AnimeVFX.SpawnCrescentSlash(dummyRoot.CFrame * CFrame.new(0, 0.2, -2.2), 1.0, 3.0, 120, 0.42, Color3.fromRGB(255, 245, 225), Color3.fromRGB(255, 195, 95), 0.15, 24)
+				end
+			elseif config.VFXStyle == "CursedEnergy" then
 				YujiVFX.SpawnSlashVFX(character, comboStep)
 			elseif config.VFXStyle == "AntiMagic" then
 				AstaVFX.SpawnM1Slash(character, comboStep)
@@ -586,6 +598,10 @@ end
 
 function R15Animator.PlayGetsugaWave(startPos: Vector3, aimDir: Vector3, travelDistance: number, duration: number, bankaiColors: boolean)
 	IchigoVFX.SpawnGetsugaWave(startPos, aimDir, travelDistance, duration, bankaiColors)
+end
+
+function R15Animator.PlayShunpoBlink(character: Model, vanishPos: Vector3, aimDir: Vector3, vanishDuration: number)
+	IchigoVFX.SpawnShunpoBlink(character, vanishPos, aimDir, vanishDuration)
 end
 
 function R15Animator.PlayWingGroundFire(

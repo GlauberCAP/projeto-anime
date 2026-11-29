@@ -1,12 +1,12 @@
 --!strict
 
--- Sistema de áudio espacial reutilizável com Pool de Sounds + Equalizador (zero GC em combate).
+-- Sistema de áudio espacial reutilizável com canais permanentes pré-carregados (0ms delay / zero GC em combate).
 -- Regras padrão para todos os personagens atuais e futuros:
 --   • Style = "Punch": som seco de soco em saco de areia (sem explosão)
 --   • Style = "Slash": som de corte de espada/lâmina de anime (Asta, Ichigo, futuros espadachins)
 --   • Blocked = true : reutiliza o som base porém abafado por Equalizer (som falho de "colchão")
 --   • GuardBreak     : som nítido de vidro quebrando
---   • Element        : camadas combináveis de Fogo ("Fire"), Eletricidade ("Lightning"), Energia ("Energy"), Vento ("Wind") ou Antimagia ("AntiMagic")
+--   • Element        : camadas combináveis de Fogo ("Fire"), Eletricidade ("Lightning" - só quando há raios reais), Energia ("Energy"), Vento ("Wind") ou Antimagia ("AntiMagic")
 --   • HasExplosion   : reservado exclusivamente para habilidades com impacto explosivo real
 
 local ContentProvider = game:GetService("ContentProvider")
@@ -25,59 +25,70 @@ export type HitAudioProfile = {
 	Blocked: boolean?,
 }
 
--- IDs oficiais públicos verificados (ProSoundEffects / Roblox) + nativos locais em fallback
-local SOUNDS = {
-	-- Socos secos (saco de areia)
-	PunchBag1 = "rbxassetid://9117969420",
-	PunchBag2 = "rbxassetid://9117969314",
-	PunchBag3 = "rbxassetid://9117968656",
-	PunchHeavy1 = "rbxassetid://9117969687",
-	PunchHeavy2 = "rbxassetid://9117970193",
-	PunchWhoosh = "rbxassetid://9120728815",
-
-	-- Cortes / espadas de anime
-	SwordSwing = "rbxassetid://9120972321",
-	SwordSwoosh = "rbxassetid://12222200",
-	SwordSliceHit = "rbxassetid://9113449585",
-	SwordSever = "rbxassetid://9119028721",
-	SwordSharp = "rbxassetid://9118775709",
-
-	-- Quebra de defesa (vidro quebrando)
-	GlassBreak1 = "rbxassetid://9114591515",
-	GlassBreak2 = "rbxassetid://9114590297",
-
-	-- Eletricidade / raios
-	ElectricBurst = "rbxassetid://9116279339",
-	ElectricArc = "rbxassetid://9114237705",
-
-	-- Fogo
-	FireWhoosh = "rbxassetid://9114428748",
-	FireRoar = "rbxassetid://9125934760",
-	FireFlame = "rbxassetid://9112780462",
-
-	-- Energia / Vento / Antimagia / Explosão
-	EnergyBlast = "rbxassetid://9114314399",
-	EnergyCharge = "rbxassetid://9125973984",
-	WindBoom = "rbxassetid://9120769331",
-	AntiMagicGrind = "rbxassetid://9116524165",
-	ExplosionHeavy = "rbxassetid://9120705982",
-	ExplosionQuake = "rbxassetid://9114224675",
-	DashFallback = "rbxasset://sounds/action_falling.ogg",
+type SoundDef = {
+	Id: string,
+	Polyphony: number,
+	StartAt: number?,
+	MaxDuration: number?,
 }
 
-local PUNCH_POOL = { SOUNDS.PunchBag1, SOUNDS.PunchBag2, SOUNDS.PunchBag3 }
+-- IDs oficiais públicos verificados (ProSoundEffects / Roblox) selecionados por duração curta e ataque instantâneo
+local SOUND_DEFS: { [string]: SoundDef } = {
+	-- Socos secos em saco de areia (0.5s - 0.8s, sem cauda longa nem explosão)
+	PunchBag1 = { Id = "rbxassetid://9113570289", Polyphony = 4, StartAt = 0.02, MaxDuration = 0.45 },
+	PunchBag2 = { Id = "rbxassetid://9113565281", Polyphony = 4, StartAt = 0.02, MaxDuration = 0.45 },
+	PunchBag3 = { Id = "rbxassetid://9113569029", Polyphony = 4, StartAt = 0.02, MaxDuration = 0.45 },
+	PunchBag4 = { Id = "rbxassetid://9113566937", Polyphony = 4, StartAt = 0.01, MaxDuration = 0.40 },
+	PunchHeavy = { Id = "rbxassetid://9113567601", Polyphony = 3, StartAt = 0.02, MaxDuration = 0.55 },
+	PunchWhoosh = { Id = "rbxassetid://9120729007", Polyphony = 4, StartAt = 0.04, MaxDuration = 0.36 },
 
-local POOL_SIZE = 24
+	-- Cortes de espada de anime (sem eletricidade, ataque rápido)
+	SwordSwing = { Id = "rbxassetid://9120972321", Polyphony = 4, StartAt = 0.02, MaxDuration = 0.40 },
+	SwordSwoosh = { Id = "rbxassetid://9119749263", Polyphony = 3, StartAt = 0.03, MaxDuration = 0.45 },
+	SwordSliceHit = { Id = "rbxassetid://9114485291", Polyphony = 4, StartAt = 0.02, MaxDuration = 0.45 },
+	SwordMetalHit = { Id = "rbxassetid://9113449585", Polyphony = 3, StartAt = 0.02, MaxDuration = 0.45 },
+
+	-- Quebra de defesa (vidro quebrando)
+	GlassBreak1 = { Id = "rbxassetid://9114591515", Polyphony = 2, StartAt = 0.02, MaxDuration = 1.25 },
+	GlassBreak2 = { Id = "rbxassetid://9114590297", Polyphony = 2, StartAt = 0.02, MaxDuration = 1.25 },
+
+	-- Eletricidade / raios (uso exclusivo em golpes elétricos como Fulgor Negro)
+	ElectricBurst = { Id = "rbxassetid://9114246999", Polyphony = 3, StartAt = 0.0, MaxDuration = 0.45 },
+	ElectricArc = { Id = "rbxassetid://9114251361", Polyphony = 2, StartAt = 0.0, MaxDuration = 0.60 },
+
+	-- Fogo (Natsu / Kyuubi - buracos curtos sem loop infinito)
+	FireWhoosh = { Id = "rbxassetid://9114446852", Polyphony = 3, StartAt = 0.04, MaxDuration = 0.70 },
+	FireBurst = { Id = "rbxassetid://9117987278", Polyphony = 3, StartAt = 0.04, MaxDuration = 0.85 },
+
+	-- Vento / Dash / Pressão de Energia / Ki / Reiatsu (totalmente SEM eletricidade nem explosão)
+	DashWind = { Id = "rbxassetid://9120704978", Polyphony = 4, StartAt = 0.02, MaxDuration = 0.42 },
+	EnergyWhoosh = { Id = "rbxassetid://9125648149", Polyphony = 3, StartAt = 0.03, MaxDuration = 0.62 },
+	EnergyPressure = { Id = "rbxassetid://9125577419", Polyphony = 3, StartAt = 0.04, MaxDuration = 0.78 },
+	EnergyCharge = { Id = "rbxassetid://9125805579", Polyphony = 2, StartAt = 0.02, MaxDuration = 0.95 },
+
+	-- Impacto pesado / Explosão real (som grave de impacto explosivo, sem zaps elétricos)
+	ExplosionImpact = { Id = "rbxassetid://9116973350", Polyphony = 3, StartAt = 0.01, MaxDuration = 0.70 },
+	ExplosionHeavy = { Id = "rbxassetid://9116973593", Polyphony = 3, StartAt = 0.01, MaxDuration = 0.95 },
+}
+
+local PUNCH_KEYS = { "PunchBag1", "PunchBag2", "PunchBag3", "PunchBag4" }
 local POOL_HIDE_POS = Vector3.new(0, -5000, 0)
 
-type AudioSlot = {
+type ChannelSlot = {
 	Part: Part,
 	Sound: Sound,
 	MuffleEq: EqualizerSoundEffect,
+	Token: number,
+	MaxDuration: number?,
+	StartAt: number,
 }
 
-local pool: { AudioSlot } = {}
-local nextIdx = 1
+type KeyBank = {
+	Slots: { ChannelSlot },
+	Cursor: number,
+}
+
+local banks: { [string]: KeyBank } = {}
 local initialized = false
 
 function CombatSFX.Init()
@@ -87,76 +98,98 @@ function CombatSFX.Init()
 	initialized = true
 
 	local folder = Workspace:FindFirstChild("CombatSFXPool")
-	if not folder then
-		folder = Instance.new("Folder")
-		folder.Name = "CombatSFXPool"
-		folder.Parent = Workspace
+	if folder then
+		folder:Destroy()
 	end
+	folder = Instance.new("Folder")
+	folder.Name = "CombatSFXPool"
+	folder.Parent = Workspace
 
-	for i = 1, POOL_SIZE do
-		local p = Instance.new("Part")
-		p.Name = "SFXNode_" .. tostring(i)
-		p.Size = Vector3.new(0.2, 0.2, 0.2)
-		p.Transparency = 1
-		p.Anchored = true
-		p.CanCollide = false
-		p.CanQuery = false
-		p.CanTouch = false
-		p.CastShadow = false
-		p.Position = POOL_HIDE_POS
-		p.Parent = folder
+	local preloadSounds: { Instance } = {}
 
-		local s = Instance.new("Sound")
-		s.RollOffMode = Enum.RollOffMode.InverseTapered
-		s.RollOffMinDistance = 14
-		s.RollOffMaxDistance = 95
-		s.Parent = p
+	for key, def in SOUND_DEFS do
+		local slots: { ChannelSlot } = {}
+		for i = 1, def.Polyphony do
+			local p = Instance.new("Part")
+			p.Name = key .. "_" .. tostring(i)
+			p.Size = Vector3.new(0.2, 0.2, 0.2)
+			p.Transparency = 1
+			p.Anchored = true
+			p.CanCollide = false
+			p.CanQuery = false
+			p.CanTouch = false
+			p.CastShadow = false
+			p.Position = POOL_HIDE_POS
+			p.Parent = folder
 
-		-- Equalizador para transformar golpes bloqueados no mesmo som abafado/falho ("colchão")
-		local eq = Instance.new("EqualizerSoundEffect")
-		eq.Name = "BlockMuffle"
-		eq.LowGain = 3.5
-		eq.MidGain = -22
-		eq.HighGain = -55
-		eq.Enabled = false
-		eq.Parent = s
+			-- SoundId definido uma única vez e nunca mutado em combate => 0ms de atraso ao tocar
+			local s = Instance.new("Sound")
+			s.SoundId = def.Id
+			s.RollOffMode = Enum.RollOffMode.InverseTapered
+			s.RollOffMinDistance = 14
+			s.RollOffMaxDistance = 95
+			s.Parent = p
 
-		pool[i] = { Part = p, Sound = s, MuffleEq = eq }
+			local eq = Instance.new("EqualizerSoundEffect")
+			eq.Name = "BlockMuffle"
+			eq.LowGain = 4.0
+			eq.MidGain = -24
+			eq.HighGain = -60
+			eq.Enabled = false
+			eq.Parent = s
+
+			table.insert(preloadSounds, s)
+			table.insert(slots, {
+				Part = p,
+				Sound = s,
+				MuffleEq = eq,
+				Token = 0,
+				MaxDuration = def.MaxDuration,
+				StartAt = def.StartAt or 0,
+			})
+		end
+		banks[key] = { Slots = slots, Cursor = 1 }
 	end
 
 	task.spawn(function()
-		local preloadList: { Instance } = {}
-		for _, id in SOUNDS do
-			local tmp = Instance.new("Sound")
-			tmp.SoundId = id
-			table.insert(preloadList, tmp)
-		end
 		pcall(function()
-			ContentProvider:PreloadAsync(preloadList)
+			ContentProvider:PreloadAsync(preloadSounds)
 		end)
-		for _, inst in preloadList do
-			inst:Destroy()
-		end
 	end)
 end
 
-local function playAt(pos: Vector3, soundId: string, volume: number, speed: number, timePos: number?, muffled: boolean?)
+local function playKey(key: string, pos: Vector3, volume: number, speed: number, muffled: boolean?)
 	if not initialized then
 		CombatSFX.Init()
 	end
-	local slot = pool[nextIdx]
-	nextIdx = (nextIdx % POOL_SIZE) + 1
+	local bank = banks[key]
+	if not bank then
+		return
+	end
 
+	local slot = bank.Slots[bank.Cursor]
+	bank.Cursor = (bank.Cursor % #bank.Slots) + 1
+
+	slot.Token += 1
+	local myToken = slot.Token
 	slot.Part.Position = pos
 	slot.MuffleEq.Enabled = (muffled == true)
 
 	local s = slot.Sound
 	s:Stop()
-	s.SoundId = soundId
 	s.Volume = volume
-	s.PlaybackSpeed = speed * (0.95 + math.random() * 0.10)
-	s.TimePosition = timePos or 0
+	s.PlaybackSpeed = speed * (0.96 + math.random() * 0.08)
+	s.TimePosition = slot.StartAt
 	s:Play()
+
+	if slot.MaxDuration then
+		local dur = slot.MaxDuration
+		task.delay(dur / math.max(0.5, s.PlaybackSpeed), function()
+			if slot.Token == myToken and s.IsPlaying then
+				s:Stop()
+			end
+		end)
+	end
 end
 
 local function playElementLayer(pos: Vector3, element: ElementType?, heavy: boolean?)
@@ -164,19 +197,20 @@ local function playElementLayer(pos: Vector3, element: ElementType?, heavy: bool
 		return
 	end
 	if element == "Fire" then
-		playAt(pos, if heavy then SOUNDS.FireRoar else SOUNDS.FireWhoosh, if heavy then 0.56 else 0.36, if heavy then 0.98 else 1.15)
+		playKey(if heavy then "FireBurst" else "FireWhoosh", pos, if heavy then 0.56 else 0.36, if heavy then 1.0 else 1.15)
 	elseif element == "Lightning" then
-		playAt(pos, SOUNDS.ElectricBurst, if heavy then 0.62 else 0.44, if heavy then 0.96 else 1.15)
+		playKey("ElectricBurst", pos, if heavy then 0.62 else 0.44, if heavy then 0.96 else 1.15)
 		if heavy then
-			playAt(pos, SOUNDS.ElectricArc, 0.48, 1.05)
+			playKey("ElectricArc", pos, 0.46, 1.05)
 		end
 	elseif element == "Energy" then
-		playAt(pos, SOUNDS.EnergyBlast, if heavy then 0.52 else 0.34, if heavy then 0.95 else 1.18)
+		-- Energia (Ki do Goku / Reiatsu do Ichigo): pressão aérea limpa, sem som elétrico
+		playKey(if heavy then "EnergyPressure" else "EnergyWhoosh", pos, if heavy then 0.46 else 0.30, if heavy then 1.02 else 1.18)
 	elseif element == "Wind" then
-		playAt(pos, SOUNDS.WindBoom, if heavy then 0.50 else 0.34, if heavy then 1.02 else 1.24)
+		playKey("DashWind", pos, if heavy then 0.52 else 0.36, if heavy then 0.96 else 1.14)
 	elseif element == "AntiMagic" then
 		if heavy then
-			playAt(pos, SOUNDS.AntiMagicGrind, 0.28, 1.22)
+			playKey("SwordMetalHit", pos, 0.28, 0.82)
 		end
 	end
 end
@@ -184,10 +218,10 @@ end
 -- Swing de ataque (soco no ar ou corte de espada de anime)
 function CombatSFX.PlaySwing(pos: Vector3, isSword: boolean, isFinisher: boolean, element: ElementType?)
 	if isSword then
-		playAt(pos, SOUNDS.SwordSwing, if isFinisher then 0.52 else 0.38, if isFinisher then 0.92 else 1.12)
-		playAt(pos, SOUNDS.SwordSwoosh, if isFinisher then 0.34 else 0.24, if isFinisher then 1.05 else 1.32)
+		playKey("SwordSwing", pos, if isFinisher then 0.50 else 0.36, if isFinisher then 0.94 else 1.14)
+		playKey("SwordSwoosh", pos, if isFinisher then 0.32 else 0.22, if isFinisher then 1.05 else 1.24)
 	else
-		playAt(pos, SOUNDS.PunchWhoosh, if isFinisher then 0.44 else 0.30, if isFinisher then 1.02 else 1.28)
+		playKey("PunchWhoosh", pos, if isFinisher then 0.40 else 0.28, if isFinisher then 1.0 else 1.24)
 	end
 	if isFinisher and element and element ~= "None" and element ~= "AntiMagic" then
 		playElementLayer(pos, element, false)
@@ -204,24 +238,24 @@ function CombatSFX.PlayImpact(pos: Vector3, profile: HitAudioProfile)
 	if blocked then
 		-- Mesmo som base do ataque porém abafado e sem brilho (som falho de socar um colchão)
 		if style == "Slash" then
-			playAt(pos, SOUNDS.SwordSliceHit, 0.40, 0.66, 0, true)
+			playKey("SwordSliceHit", pos, 0.42, 0.68, true)
 		else
-			local punchId = PUNCH_POOL[math.random(1, #PUNCH_POOL)]
-			playAt(pos, punchId, 0.44, 0.70, 0, true)
+			local punchKey = PUNCH_KEYS[math.random(1, #PUNCH_KEYS)]
+			playKey(punchKey, pos, 0.46, 0.72, true)
 		end
 		return
 	end
 
 	if style == "Slash" then
-		playAt(pos, SOUNDS.SwordSliceHit, if heavy then 0.62 else 0.46, if heavy then 0.94 else 1.10)
-		playAt(pos, SOUNDS.SwordSever, if heavy then 0.46 else 0.30, if heavy then 0.96 else 1.18)
+		playKey("SwordSliceHit", pos, if heavy then 0.62 else 0.48, if heavy then 0.96 else 1.12)
+		playKey("SwordMetalHit", pos, if heavy then 0.42 else 0.26, if heavy then 0.98 else 1.18)
 	else
 		if heavy then
-			playAt(pos, SOUNDS.PunchHeavy1, 0.68, 0.94)
-			playAt(pos, SOUNDS.PunchHeavy2, 0.52, 0.90)
+			playKey("PunchHeavy", pos, 0.68, 0.88)
+			playKey("PunchBag1", pos, 0.44, 0.82)
 		else
-			local punchId = PUNCH_POOL[math.random(1, #PUNCH_POOL)]
-			playAt(pos, punchId, 0.56, 1.0)
+			local punchKey = PUNCH_KEYS[math.random(1, #PUNCH_KEYS)]
+			playKey(punchKey, pos, 0.58, 1.02)
 		end
 	end
 
@@ -230,7 +264,7 @@ function CombatSFX.PlayImpact(pos: Vector3, profile: HitAudioProfile)
 	end
 
 	if profile.HasExplosion then
-		playAt(pos, SOUNDS.ExplosionHeavy, if heavy then 0.62 else 0.46, if heavy then 0.94 else 1.08)
+		playKey(if heavy then "ExplosionHeavy" else "ExplosionImpact", pos, if heavy then 0.66 else 0.48, if heavy then 0.96 else 1.08)
 	end
 end
 
@@ -257,42 +291,44 @@ end
 
 -- Quebra de defesa: som nítido de vidro quebrando
 function CombatSFX.PlayGuardBreak(pos: Vector3)
-	playAt(pos, SOUNDS.GlassBreak1, 0.72, 1.02)
-	playAt(pos, SOUNDS.GlassBreak2, 0.48, 0.94)
+	playKey("GlassBreak1", pos, 0.72, 1.04)
+	playKey("GlassBreak2", pos, 0.48, 0.96)
 end
 
--- Dash / Shunpo / Avanço rápido
+-- Dash / Shunpo / Avanço rápido (corte seco no ar, sem explosão)
 function CombatSFX.PlayDash(pos: Vector3, element: ElementType?)
-	playAt(pos, SOUNDS.WindBoom, 0.32, 1.38)
+	playKey("DashWind", pos, 0.38, 1.15)
 	if element == "Fire" then
-		playAt(pos, SOUNDS.FireWhoosh, 0.32, 1.25)
+		playKey("FireWhoosh", pos, 0.30, 1.24)
 	elseif element == "Lightning" then
-		playAt(pos, SOUNDS.ElectricBurst, 0.34, 1.25)
+		playKey("ElectricBurst", pos, 0.34, 1.22)
+	elseif element == "Energy" then
+		playKey("EnergyWhoosh", pos, 0.28, 1.18)
 	end
 end
 
 -- Carregamento de habilidade (Kamehameha, Rasengan, Black Flash, etc.)
 function CombatSFX.PlayCharge(pos: Vector3, element: ElementType)
 	if element == "Energy" then
-		playAt(pos, SOUNDS.EnergyCharge, 0.48, 1.0)
+		playKey("EnergyCharge", pos, 0.46, 1.02)
 	elseif element == "Fire" then
-		playAt(pos, SOUNDS.FireFlame, 0.48, 1.05)
+		playKey("FireWhoosh", pos, 0.46, 0.98)
 	elseif element == "Lightning" then
-		playAt(pos, SOUNDS.ElectricArc, 0.50, 1.12)
+		playKey("ElectricArc", pos, 0.50, 1.12)
 	elseif element == "Wind" then
-		playAt(pos, SOUNDS.WindBoom, 0.42, 1.18)
+		playKey("EnergyCharge", pos, 0.44, 1.18)
 	elseif element == "AntiMagic" then
-		playAt(pos, SOUNDS.AntiMagicGrind, 0.36, 1.15)
+		playKey("SwordMetalHit", pos, 0.36, 0.92)
 	end
 end
 
 -- Explosão real (reservada apenas para skills de impacto explosivo / crateras)
 function CombatSFX.PlayExplosion(pos: Vector3, heavy: boolean?, element: ElementType?)
 	if heavy then
-		playAt(pos, SOUNDS.ExplosionHeavy, 0.70, 0.94)
-		playAt(pos, SOUNDS.ExplosionQuake, 0.46, 0.96)
+		playKey("ExplosionHeavy", pos, 0.72, 0.96)
+		playKey("ExplosionImpact", pos, 0.50, 0.88)
 	else
-		playAt(pos, SOUNDS.ExplosionHeavy, 0.48, 1.12)
+		playKey("ExplosionImpact", pos, 0.52, 1.08)
 	end
 	if element and element ~= "None" then
 		playElementLayer(pos, element, heavy)

@@ -33,9 +33,9 @@ function IchigoSkills.ExecuteShunpoStrike(
 		return
 	end
 
-	local windupTime = 0.10
-	local dashTime = 0.26
-	local recoveryTime = 0.16
+	local windupTime = 0.08
+	local dashTime = 0.14
+	local recoveryTime = 0.18
 	local cast = ctx.BeginCast(player, character, "ShunpoStrike", slotIndex, skill.Cooldown, windupTime + dashTime + recoveryTime, initialAimDir)
 	ctx.StartCooldown(player, skill.Id, slotIndex, skill.Cooldown, vfxRemote)
 
@@ -60,10 +60,18 @@ function IchigoSkills.ExecuteShunpoStrike(
 		ctx.ReleaseAirHold(cast)
 
 		local aimDir = ctx.GetSkillAimDirection(character, cast)
+		local vanishPos = curRoot.Position
+		vfxRemote:FireAllClients("ShunpoBlink", {
+			Character = character,
+			VanishPos = vanishPos,
+			AimDir = aimDir,
+			VanishDuration = dashTime,
+		})
+
 		local bv = Instance.new("BodyVelocity")
 		bv.Name = "ShunpoBV"
 		bv.MaxForce = Vector3.new(1e5, if cast.IsAirborne then 1e5 else 0, 1e5)
-		bv.Velocity = aimDir * 108
+		bv.Velocity = aimDir * 175
 		bv.Parent = curRoot
 
 		vfxRemote:FireAllClients("SkillDashStart", {
@@ -73,7 +81,8 @@ function IchigoSkills.ExecuteShunpoStrike(
 		})
 
 		local hitAlready: { [Model]: boolean } = {}
-		local boxSize = Vector3.new(8.4, 7.0, 8.2)
+		local firstTarget: Model? = nil
+		local boxSize = Vector3.new(8.6, 7.0, 9.2)
 		local startDash = os.clock()
 
 		while (os.clock() - startDash) < dashTime do
@@ -96,6 +105,7 @@ function IchigoSkills.ExecuteShunpoStrike(
 				local hum = target:FindFirstChildOfClass("Humanoid")
 				local tRoot = getRoot(target)
 				if hum and hum.Health > 0 and tRoot and not target:GetAttribute("GrabLocked") then
+					firstTarget = firstTarget or target
 					if ctx.CombatUtils.IsBlockingAttack(latestRoot, target, tRoot) then
 						local bDmg = ctx.CombatUtils.ApplyBlockedDamage(hum, skill.Damage, false)
 						vfxRemote:FireAllClients("BlockedHit", {
@@ -107,7 +117,7 @@ function IchigoSkills.ExecuteShunpoStrike(
 					else
 						hum:TakeDamage(skill.Damage)
 						ctx.StateManager.SetState(target, ctx.Constants.States.Stunned, 0.72)
-						ctx.ApplyPush(tRoot, safeFlatDir(aimDir), 28, 8, 0.12)
+						ctx.ApplyPush(tRoot, safeFlatDir(aimDir), 24, 6, 0.12)
 						vfxRemote:FireAllClients("SkillHit", {
 							Attacker = character,
 							Target = target,
@@ -118,7 +128,7 @@ function IchigoSkills.ExecuteShunpoStrike(
 					end
 				end
 			end
-			task.wait(0.025)
+			task.wait(0.02)
 		end
 
 		if bv.Parent then
@@ -130,6 +140,16 @@ function IchigoSkills.ExecuteShunpoStrike(
 			if cast.IsAirborne then
 				ctx.ReattachAirHold(character, endRoot, cast)
 			end
+		end
+
+		if firstTarget then
+			vfxRemote:FireAllClients("SkillImpact", {
+				Attacker = character,
+				Target = firstTarget,
+				SkillId = "ShunpoStrike",
+				Duration = 0.22,
+				Blocked = false,
+			})
 		end
 
 		task.delay(recoveryTime, function()

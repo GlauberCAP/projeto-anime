@@ -107,20 +107,159 @@ function IchigoVFX.SpawnM1Slash(character: Model, comboStep: number)
 end
 
 function IchigoVFX.SpawnShunpoDash(character: Model, duration: number)
-	local root = character:FindFirstChild("HumanoidRootPart") :: BasePart?
-	if not root then
-		return
-	end
-	local bankai = isBankaiSkin(character)
-	local col = if bankai then BANKAI_RED else REIATSU_BLUE
-
-	IchigoVFX.AttachSwordTrail(character, duration + 0.15, true)
-	AnimeVFX.SpawnShockwaveRing(root.CFrame * CFrame.Angles(math.rad(90), 0, 0), 0.8, 6.2, 0.65, col, 0.20)
-	AnimeVFX.SpawnAfterimage(character, col, 0.26)
-	task.delay(duration * 0.45, function()
+	-- Rastro discreto preparado na espada para quando o Ichigo reaparecer no corte
+	task.delay(math.max(0.02, duration * 0.75), function()
 		if character.Parent then
-			AnimeVFX.SpawnAfterimage(character, col, 0.22)
+			IchigoVFX.AttachSwordTrail(character, 0.24, true)
 		end
+	end)
+end
+
+-- Shunpo autêntico de Bleach: o personagem some momentaneamente e deixa apenas "riscos pretos" finos no lugar de origem
+function IchigoVFX.SpawnShunpoBlink(character: Model, vanishPos: Vector3, aimDir: Vector3, vanishDuration: number)
+	local dir = if aimDir.Magnitude > 0.01 then aimDir.Unit else Vector3.new(0, 0, -1)
+	local folder = makeVFXFolder()
+
+	-- 1. Oculta o personagem temporariamente durante o flash-step sem alterar permanentemente transparências originais
+	local savedPartT: { [BasePart]: number } = {}
+	local savedDecalT: { [Decal]: number } = {}
+	for _, desc in character:GetDescendants() do
+		if desc:IsA("BasePart") then
+			if desc.Transparency < 0.99 then
+				savedPartT[desc] = desc.Transparency
+				desc.Transparency = 1
+			end
+		elseif desc:IsA("Decal") or desc:IsA("Texture") then
+			if (desc :: Decal).Transparency < 0.99 then
+				savedDecalT[desc :: Decal] = (desc :: Decal).Transparency
+				;(desc :: Decal).Transparency = 1
+			end
+		end
+	end
+	local outline = character:FindFirstChild("AnimeCelOutline")
+	local outlineWasEnabled = false
+	if outline and outline:IsA("Highlight") then
+		outlineWasEnabled = outline.Enabled
+		outline.Enabled = false
+	end
+
+	task.delay(vanishDuration, function()
+		for part, origT in savedPartT do
+			if part.Parent then
+				part.Transparency = origT
+			end
+		end
+		for dec, origT in savedDecalT do
+			if dec.Parent then
+				dec.Transparency = origT
+			end
+		end
+		if outline and outline:IsA("Highlight") and outline.Parent then
+			outline.Enabled = outlineWasEnabled
+		end
+		local reappearRoot = character:FindFirstChild("HumanoidRootPart") :: BasePart?
+		if reappearRoot then
+			local bankai = isBankaiSkin(character)
+			local edgeCol = if bankai then BANKAI_RED else REIATSU_BLUE
+			local coreCol = if bankai then BANKAI_BLACK else REIATSU_CORE
+			AnimeVFX.SpawnCrescentSlash(reappearRoot.CFrame * CFrame.new(0, 0.2, -2.5) * CFrame.Angles(0, 0, math.rad(28)), 1.5, 5.2, 175, 0.65, coreCol, edgeCol, 0.20, 32)
+		end
+	end)
+
+	-- 2. Riscos pretos de Shunpo deixados exatamente no ponto onde o Ichigo estava anteriormente
+	local originCF = CFrame.lookAt(vanishPos, vanishPos + dir)
+	local streakModel = Instance.new("Model")
+	streakModel.Name = "ShunpoBlackStreaks"
+	streakModel.Parent = folder
+
+	type StreakInfo = {
+		Part: Part,
+		BaseCF: CFrame,
+		W: number,
+		H: number,
+		L: number,
+		Drift: Vector3,
+	}
+	local streaks: { StreakInfo } = {}
+	local streakCount = 14
+	local inkBlack = Color3.fromRGB(5, 5, 8)
+
+	for i = 1, streakCount do
+		local st = Instance.new("Part")
+		st.Color = inkBlack
+		st.Material = Enum.Material.SmoothPlastic
+		st.Transparency = 0.04
+		st.Anchored = true
+		st.CanCollide = false
+		st.CanQuery = false
+		st.CanTouch = false
+		st.CastShadow = false
+
+		-- Mistura riscos verticais de silhueta e riscos diagonais apontando no sentido do passo
+		local ox = (math.random() - 0.5) * 3.0
+		local oy = (math.random() - 0.5) * 3.8
+		local oz = (math.random() - 0.5) * 1.4
+		local isVertical = (i % 3 == 0)
+		local w = 0.05 + math.random() * 0.04
+		local h = if isVertical then (3.4 + math.random() * 2.4) else (0.06 + math.random() * 0.05)
+		local l = if isVertical then (0.08 + math.random() * 0.06) else (3.6 + math.random() * 3.2)
+		local tilt = CFrame.Angles(
+			math.rad((math.random() - 0.5) * 16),
+			math.rad((math.random() - 0.5) * 18),
+			math.rad((math.random() - 0.5) * 12)
+		)
+		local baseCF = originCF * CFrame.new(ox, oy, oz) * tilt
+		st.Size = Vector3.new(w, h, l)
+		st.CFrame = baseCF
+		st.Parent = streakModel
+
+		table.insert(streaks, {
+			Part = st,
+			BaseCF = baseCF,
+			W = w,
+			H = h,
+			L = l,
+			Drift = (dir * (2.2 + math.random() * 2.5)) + Vector3.new(0, (math.random() - 0.4) * 1.2, 0),
+		})
+	end
+
+	-- Disco sutil de sombra escura no chão onde estava parado
+	local ring = Instance.new("Part")
+	ring.Shape = Enum.PartType.Cylinder
+	ring.Size = Vector3.new(0.08, 3.8, 3.8)
+	ring.CFrame = CFrame.new(vanishPos - Vector3.new(0, 2.4, 0)) * CFrame.Angles(0, 0, math.rad(90))
+	ring.Color = inkBlack
+	ring.Material = Enum.Material.SmoothPlastic
+	ring.Transparency = 0.18
+	ring.Anchored = true
+	ring.CanCollide = false
+	ring.CanQuery = false
+	ring.CanTouch = false
+	ring.CastShadow = false
+	ring.Parent = streakModel
+
+	local life = 0.40
+	local t0 = os.clock()
+	local conn: RBXScriptConnection
+	conn = RunService.RenderStepped:Connect(function()
+		local elapsed = os.clock() - t0
+		local p = math.clamp(elapsed / life, 0, 1)
+		if p >= 1 then
+			conn:Disconnect()
+			streakModel:Destroy()
+			return
+		end
+		local stretch = if p < 0.25 then (0.85 + p * 1.4) else (1.20 - (p - 0.25) * 0.55)
+		local thin = math.max(0.15, 1 - p * 0.82)
+		local fade = p ^ 1.35
+		for _, info in streaks do
+			info.Part.Size = Vector3.new(info.W * thin, info.H * thin, info.L * stretch)
+			info.Part.CFrame = info.BaseCF + info.Drift * (p * 0.35)
+			info.Part.Transparency = math.clamp(0.04 + fade * 0.96, 0, 1)
+		end
+		local ringR = 3.8 * (1 + p * 0.6)
+		ring.Size = Vector3.new(0.06, ringR, ringR)
+		ring.Transparency = math.clamp(0.18 + fade * 0.82, 0, 1)
 	end)
 end
 
