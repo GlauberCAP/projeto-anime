@@ -43,9 +43,12 @@ type TrackedRig = {
 	Humanoid: Humanoid,
 	RootPart: BasePart,
 	Animator: Animator?,
+	Config: any,
+	Pack: any,
 	Joints: { [string]: JointInstance },
 	JointCount: number,
 	LastPose: { [string]: CFrame },
+	WorkPose: { [string]: CFrame },
 	ActionStartPose: { [string]: CFrame }?,
 	Tracks: { [string]: AnimationTrack },
 	ActionName: string?,
@@ -73,12 +76,31 @@ local function isAnimJoint(inst: Instance?): boolean
 	return inst ~= nil and (inst:IsA("AnimationConstraint") or inst:IsA("Motor6D"))
 end
 
+local function refreshRigPackCache(rig: TrackedRig)
+	local charId = (rig.Character:GetAttribute("CharacterId") :: string?) or "Natsu"
+	local cfg = CharacterRegistry.Get(charId)
+	rig.Config = cfg
+	if cfg and cfg.AnimationPack and AnimationPacks[cfg.AnimationPack] then
+		rig.Pack = AnimationPacks[cfg.AnimationPack]
+	else
+		rig.Pack = AnimationPacks.BrawlerBase
+	end
+end
+
 local function getCharacterConfig(character: Model): any
+	local rig = rigs[character]
+	if rig and rig.Config then
+		return rig.Config
+	end
 	local charId = (character:GetAttribute("CharacterId") :: string?) or "Natsu"
 	return CharacterRegistry.Get(charId)
 end
 
 local function getPackForCharacter(character: Model): any
+	local rig = rigs[character]
+	if rig and rig.Pack then
+		return rig.Pack
+	end
 	local config = getCharacterConfig(character)
 	if config and config.AnimationPack and AnimationPacks[config.AnimationPack] then
 		return AnimationPacks[config.AnimationPack]
@@ -255,9 +277,12 @@ function R15Animator.BindCharacter(character: Model)
 		Humanoid = humanoid,
 		RootPart = root,
 		Animator = humanoid:FindFirstChildOfClass("Animator"),
+		Config = nil,
+		Pack = nil,
 		Joints = {},
 		JointCount = 0,
 		LastPose = {},
+		WorkPose = {},
 		ActionStartPose = nil,
 		Tracks = {},
 		ActionName = nil,
@@ -278,8 +303,13 @@ function R15Animator.BindCharacter(character: Model)
 		DefaultRunningVolume = 0.65,
 		LoggedCount = false,
 	}
+	refreshRigPackCache(rig)
 	refreshJoints(rig)
 	rigs[character] = rig
+
+	character:GetAttributeChangedSignal("CharacterId"):Connect(function()
+		refreshRigPackCache(rig)
+	end)
 
 	character.Destroying:Connect(function()
 		rigs[character] = nil
@@ -364,14 +394,15 @@ function R15Animator.PlayDash(character: Model, direction: string)
 	local config = getCharacterConfig(character)
 	local accent = if config and config.AccentColor then config.AccentColor else Color3.fromRGB(220, 235, 255)
 	AnimeVFX.SpawnShockwaveRing(rig.RootPart.CFrame * CFrame.Angles(math.rad(90), 0, 0), 0.8, 4.4, 0.5, accent, 0.24)
+	AnimeVFX.SpawnDustBurst(rig.RootPart.Position - Vector3.new(0, 2.2, 0), Color3.fromRGB(210, 214, 224), 5)
 	task.spawn(function()
-		for i = 1, 3 do
+		for i = 1, 2 do
 			if not character.Parent then
 				break
 			end
 			AnimeVFX.SpawnAfterimage(character, accent, 0.20)
-			if i < 3 then
-				task.wait(0.08)
+			if i < 2 then
+				task.wait(0.10)
 			end
 		end
 	end)
@@ -591,8 +622,8 @@ local function applyPose(rig: TrackedRig, offsets: { [string]: CFrame }, alpha: 
 	end
 end
 
-local function lerpPoseTables(a: { [string]: CFrame }, b: { [string]: CFrame }, t: number): { [string]: CFrame }
-	local result: { [string]: CFrame } = {}
+local function lerpPoseTables(a: { [string]: CFrame }, b: { [string]: CFrame }, t: number, outPose: { [string]: CFrame }?): { [string]: CFrame }
+	local result: { [string]: CFrame } = outPose or {}
 	for _, spec in JOINT_SPECS do
 		local key = spec.Key
 		local cfA = a[key] or CFrame.identity
@@ -649,11 +680,11 @@ local function computeActionOffsets(rig: TrackedRig, now: number): { [string]: C
 		local idlePose = pack.Idle(rig.Joints, animClock)
 		local startPose = rig.ActionStartPose or idlePose
 		if p < 0.22 then
-			return lerpPoseTables(startPose, impactPose, pack.EaseOutCubic(p / 0.22))
+			return lerpPoseTables(startPose, impactPose, pack.EaseOutCubic(p / 0.22), rig.WorkPose)
 		elseif p < 0.72 then
 			return impactPose
 		else
-			return lerpPoseTables(impactPose, idlePose, pack.EaseInOutSine((p - 0.72) / 0.28))
+			return lerpPoseTables(impactPose, idlePose, pack.EaseInOutSine((p - 0.72) / 0.28), rig.WorkPose)
 		end
 	end
 
@@ -678,7 +709,7 @@ local function computeActionOffsets(rig: TrackedRig, now: number): { [string]: C
 			if elapsed < rig.SkillWindup then
 				local idlePose = pack.Idle(rig.Joints, animClock)
 				local startPose = rig.ActionStartPose or idlePose
-				return lerpPoseTables(startPose, dashPose, pack.EaseOutCubic(math.clamp(elapsed / math.max(0.01, rig.SkillWindup), 0, 1)))
+				return lerpPoseTables(startPose, dashPose, pack.EaseOutCubic(math.clamp(elapsed / math.max(0.01, rig.SkillWindup), 0, 1)), rig.WorkPose)
 			end
 			return dashPose
 		end
@@ -690,18 +721,18 @@ local function computeActionOffsets(rig: TrackedRig, now: number): { [string]: C
 		local recoverStart = math.max(windup + 0.14, rig.ActionDuration - 0.22)
 
 		if elapsed < windup then
-			return lerpPoseTables(startPose, prepPose, pack.EaseOutCubic(math.clamp(elapsed / windup, 0, 1)))
+			return lerpPoseTables(startPose, prepPose, pack.EaseOutCubic(math.clamp(elapsed / windup, 0, 1)), rig.WorkPose)
 		elseif elapsed < windup + 0.14 then
-			return lerpPoseTables(prepPose, channelPose, pack.EaseOutCubic(math.clamp((elapsed - windup) / 0.14, 0, 1)))
+			return lerpPoseTables(prepPose, channelPose, pack.EaseOutCubic(math.clamp((elapsed - windup) / 0.14, 0, 1)), rig.WorkPose)
 		elseif elapsed < recoverStart then
 			return channelPose
 		else
 			local rem = math.max(0.01, rig.ActionDuration - recoverStart)
 			local u = math.clamp((elapsed - recoverStart) / rem, 0, 1)
 			if u < 0.55 then
-				return lerpPoseTables(channelPose, recoveryPose, pack.EaseInOutSine(u / 0.55))
+				return lerpPoseTables(channelPose, recoveryPose, pack.EaseInOutSine(u / 0.55), rig.WorkPose)
 			end
-			return lerpPoseTables(recoveryPose, idlePose, pack.EaseInOutSine((u - 0.55) / 0.45))
+			return lerpPoseTables(recoveryPose, idlePose, pack.EaseInOutSine((u - 0.55) / 0.45), rig.WorkPose)
 		end
 	end
 
@@ -715,7 +746,7 @@ local function computeActionOffsets(rig: TrackedRig, now: number): { [string]: C
 
 		local flipPose = pack.DoubleJump(rig.Joints, p, rig.DoubleJumpDirection)
 		if p < 0.15 and rig.ActionStartPose then
-			return lerpPoseTables(rig.ActionStartPose, flipPose, pack.EaseOutCubic(p / 0.15))
+			return lerpPoseTables(rig.ActionStartPose, flipPose, pack.EaseOutCubic(p / 0.15), rig.WorkPose)
 		end
 		return flipPose
 	end
@@ -733,13 +764,13 @@ local function computeActionOffsets(rig: TrackedRig, now: number): { [string]: C
 		local startPose = rig.ActionStartPose or idlePose
 
 		if p < 0.16 then
-			return lerpPoseTables(startPose, takeoffPose, pack.EaseOutCubic(p / 0.16))
+			return lerpPoseTables(startPose, takeoffPose, pack.EaseOutCubic(p / 0.16), rig.WorkPose)
 		elseif p < 0.62 then
-			return lerpPoseTables(takeoffPose, midPose, pack.EaseOutCubic((p - 0.16) / 0.46))
+			return lerpPoseTables(takeoffPose, midPose, pack.EaseOutCubic((p - 0.16) / 0.46), rig.WorkPose)
 		elseif p < 0.84 then
-			return lerpPoseTables(midPose, landingPose, pack.EaseInOutCubic((p - 0.62) / 0.22))
+			return lerpPoseTables(midPose, landingPose, pack.EaseInOutCubic((p - 0.62) / 0.22), rig.WorkPose)
 		else
-			return lerpPoseTables(landingPose, idlePose, pack.EaseInOutSine((p - 0.84) / 0.16))
+			return lerpPoseTables(landingPose, idlePose, pack.EaseInOutSine((p - 0.84) / 0.16), rig.WorkPose)
 		end
 	end
 
@@ -748,24 +779,24 @@ local function computeActionOffsets(rig: TrackedRig, now: number): { [string]: C
 
 	if rig.ComboStep >= Constants.Combat.MaxCombo then
 		if elapsed < 0.16 then
-			return lerpPoseTables(startPose, windupPose, pack.EaseOutCubic(elapsed / 0.16))
+			return lerpPoseTables(startPose, windupPose, pack.EaseOutCubic(elapsed / 0.16), rig.WorkPose)
 		elseif elapsed < 0.34 then
-			return lerpPoseTables(windupPose, peakPose, pack.EaseOutCubic((elapsed - 0.16) / 0.18))
+			return lerpPoseTables(windupPose, peakPose, pack.EaseOutCubic((elapsed - 0.16) / 0.18), rig.WorkPose)
 		elseif elapsed < 0.59 then
-			return lerpPoseTables(peakPose, followPose, pack.EaseInOutSine((elapsed - 0.34) / 0.25))
+			return lerpPoseTables(peakPose, followPose, pack.EaseInOutSine((elapsed - 0.34) / 0.25), rig.WorkPose)
 		else
-			return lerpPoseTables(followPose, guardPose, pack.EaseInOutSine(math.clamp((elapsed - 0.59) / (rig.ActionDuration - 0.59), 0, 1)))
+			return lerpPoseTables(followPose, guardPose, pack.EaseInOutSine(math.clamp((elapsed - 0.59) / (rig.ActionDuration - 0.59), 0, 1)), rig.WorkPose)
 		end
 	end
 
 	if p < 0.24 then
-		return lerpPoseTables(startPose, windupPose, pack.EaseOutCubic(p / 0.24))
+		return lerpPoseTables(startPose, windupPose, pack.EaseOutCubic(p / 0.24), rig.WorkPose)
 	elseif p < 0.46 then
-		return lerpPoseTables(windupPose, peakPose, pack.EaseOutQuint((p - 0.24) / 0.22))
+		return lerpPoseTables(windupPose, peakPose, pack.EaseOutQuint((p - 0.24) / 0.22), rig.WorkPose)
 	elseif p < 0.72 then
-		return lerpPoseTables(peakPose, followPose, pack.EaseInOutCubic((p - 0.46) / 0.26))
+		return lerpPoseTables(peakPose, followPose, pack.EaseInOutCubic((p - 0.46) / 0.26), rig.WorkPose)
 	else
-		return lerpPoseTables(followPose, guardPose, pack.EaseInOutSine((p - 0.72) / 0.28))
+		return lerpPoseTables(followPose, guardPose, pack.EaseInOutSine((p - 0.72) / 0.28), rig.WorkPose)
 	end
 end
 

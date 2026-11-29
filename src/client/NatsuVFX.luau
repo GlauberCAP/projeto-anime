@@ -74,6 +74,8 @@ function NatsuVFX.AttachHandFire(character: Model, limbName: string, duration: n
 	core.Transparency = 0.2
 	core.CanCollide = false
 	core.CanQuery = false
+	core.CanTouch = false
+	core.CastShadow = false
 	core.Massless = true
 	core.CFrame = limb.CFrame
 	core.Parent = character
@@ -96,6 +98,8 @@ function NatsuVFX.AttachHandFire(character: Model, limbName: string, duration: n
 	shell.Transparency = 0.36
 	shell.CanCollide = false
 	shell.CanQuery = false
+	shell.CanTouch = false
+	shell.CastShadow = false
 	shell.Massless = true
 	shell.CFrame = limb.CFrame
 	shell.Parent = character
@@ -201,6 +205,9 @@ function NatsuVFX.SpawnRoarFlamethrower(character: Model, windup: number, durati
 		charge.Color = FIRE_CORE
 		charge.Transparency = 0.2
 		charge.CanCollide = false
+		charge.CanQuery = false
+		charge.CanTouch = false
+		charge.CastShadow = false
 		charge.Massless = true
 		charge.CFrame = anchor.CFrame * CFrame.new(0, -0.1, -0.65)
 		charge.Parent = character
@@ -262,45 +269,21 @@ function NatsuVFX.SpawnRoarFlamethrower(character: Model, windup: number, durati
 			local travelDist = 44 + math.random() * 6
 			local targetPos = origin + aimDir * travelDist + aimCF.RightVector * spreadX + aimCF.UpVector * spreadY
 
-			-- Lâminas de fogo em cunha (Wedge) voando e expandindo em cone
-			local blade = Instance.new("Part")
-			blade.Size = Vector3.new(1.8, 3.0, 2.2)
-			blade.Material = Enum.Material.Neon
-			blade.Color = if stepIdx % 2 == 0 then FIRE_CORE else FIRE_MID
-			blade.Transparency = 0.22
-			blade.Anchored = true
-			blade.CanCollide = false
-			blade.CanQuery = false
-			blade.CFrame = CFrame.lookAt(origin, targetPos) * CFrame.Angles(math.rad(-90), 0, math.random() * 6.28)
-			blade.Parent = Workspace
+			-- Lâminas de fogo em cunha usando Pool (zero Instance.new / Tween por tick)
+			local startCol = if stepIdx % 2 == 0 then FIRE_CORE else FIRE_MID
+			local life = 0.36 + math.random() * 0.08
+			local endScale = 5.4 + math.random() * 2.2
+			AnimeVFX.SpawnFlameWedgeBurst(origin, targetPos, aimDir, startCol, FIRE_OUTER, endScale, life)
 
-			local mesh = Instance.new("SpecialMesh")
-			mesh.MeshType = Enum.MeshType.Wedge
-			mesh.Parent = blade
-
-			local life = 0.38 + math.random() * 0.08
-			local endScale = 5.4 + math.random() * 2.4
-			TweenService:Create(
-				blade,
-				TweenInfo.new(life, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-				{
-					CFrame = CFrame.lookAt(targetPos, targetPos + aimDir) * CFrame.Angles(math.rad(-90), 0, math.random() * 6.28),
-					Size = Vector3.new(endScale, endScale * 1.45, endScale),
-					Color = FIRE_OUTER,
-					Transparency = 1,
-				}
-			):Play()
-			Debris:AddItem(blade, life + 0.03)
-
-			-- Anéis ocos segmentados de vórtice e agulhas de faísca a cada 4 ticks
-			if stepIdx % 4 == 0 then
+			-- Anéis ocos e faíscas periódicos sem sobrecarga
+			if stepIdx % 6 == 0 then
 				local ringStartCF = CFrame.lookAt(origin + aimDir * 3.0, origin + aimDir * 12, safeUp) * CFrame.Angles(math.rad(90), 0, 0)
-				AnimeVFX.SpawnShockwaveRing(ringStartCF, 1.4, 11.5, 0.72, FIRE_MID, 0.36)
-				AnimeVFX.SpawnSparkShards(origin + aimDir * 4.0, 5, FIRE_CORE, FIRE_OUTER, 42, 0.75, 0)
+				AnimeVFX.SpawnShockwaveRing(ringStartCF, 1.4, 11.5, 0.72, FIRE_MID, 0.34)
+				AnimeVFX.SpawnSparkShards(origin + aimDir * 4.0, 4, FIRE_CORE, FIRE_OUTER, 42, 0.72, 0)
 			end
 
 			stepIdx += 1
-			task.wait(0.03)
+			task.wait(0.036)
 		end
 	end)
 end
@@ -325,8 +308,8 @@ function NatsuVFX.SpawnWingAttackWhips(character: Model, duration: number)
 		vfxFolder.Name = "WingAttackColumnsVFX"
 		vfxFolder.Parent = Workspace
 
-		local nodeCount = 18
-		local segLen = 1.78
+		local nodeCount = 14
+		local segLen = 2.25
 		local columns: {
 			{
 				Side: number,
@@ -344,7 +327,7 @@ function NatsuVFX.SpawnWingAttackWhips(character: Model, duration: number)
 			{ Side = -1, Hand = "LeftHand", Fallback = "LeftLowerArm" },
 		}
 
-		for _, spec in handSpecs do
+		for idx, spec in handSpecs do
 			local handPart = (character:FindFirstChild(spec.Hand) or character:FindFirstChild(spec.Fallback)) :: BasePart?
 			local startPos = if handPart then handPart.Position else Vector3.zero
 			local nodes: { Vector3 } = {}
@@ -355,7 +338,7 @@ function NatsuVFX.SpawnWingAttackWhips(character: Model, duration: number)
 				local u = i / nodeCount
 				nodes[i] = startPos + Vector3.new(spec.Side * i * 0.25, 0, i * 0.25)
 
-				-- Penas de chama afiladas com SpecialMesh Wedge/Sphere em vez de esferas redondas
+				-- Penas de chama afiladas com SpecialMesh Wedge sem sombras pesadas
 				local outer = Instance.new("Part")
 				outer.Size = Vector3.new(3.6 - u * 1.4, 2.4 - u * 0.8, segLen * 1.35)
 				outer.Material = Enum.Material.Neon
@@ -364,6 +347,8 @@ function NatsuVFX.SpawnWingAttackWhips(character: Model, duration: number)
 				outer.Anchored = true
 				outer.CanCollide = false
 				outer.CanQuery = false
+				outer.CanTouch = false
+				outer.CastShadow = false
 				outer.Parent = vfxFolder
 				local oMesh = Instance.new("SpecialMesh")
 				oMesh.MeshType = Enum.MeshType.Wedge
@@ -378,6 +363,8 @@ function NatsuVFX.SpawnWingAttackWhips(character: Model, duration: number)
 				core.Anchored = true
 				core.CanCollide = false
 				core.CanQuery = false
+				core.CanTouch = false
+				core.CastShadow = false
 				core.Parent = vfxFolder
 				local cMesh = Instance.new("SpecialMesh")
 				cMesh.MeshType = Enum.MeshType.Wedge
@@ -393,16 +380,20 @@ function NatsuVFX.SpawnWingAttackWhips(character: Model, duration: number)
 			tip.Anchored = true
 			tip.CanCollide = false
 			tip.CanQuery = false
+			tip.CanTouch = false
+			tip.CastShadow = false
 			tip.Parent = vfxFolder
 			local tMesh = Instance.new("SpecialMesh")
 			tMesh.MeshType = Enum.MeshType.Wedge
 			tMesh.Parent = tip
 
-			local tipLight = Instance.new("PointLight")
-			tipLight.Color = FIRE_MID
-			tipLight.Range = 22
-			tipLight.Brightness = 3.2
-			tipLight.Parent = tip
+			if idx == 1 then
+				local tipLight = Instance.new("PointLight")
+				tipLight.Color = FIRE_MID
+				tipLight.Range = 22
+				tipLight.Brightness = 3.0
+				tipLight.Parent = tip
+			end
 
 			table.insert(columns, {
 				Side = spec.Side,
@@ -576,6 +567,8 @@ function NatsuVFX.PlayWingGroundFire(
 			streak.Anchored = true
 			streak.CanCollide = false
 			streak.CanQuery = false
+			streak.CanTouch = false
+			streak.CastShadow = false
 			streak.CFrame = CFrame.lookAt(pos, pos + dir) * CFrame.Angles(0, math.rad((math.random() - 0.5) * 14), 0)
 			streak.Parent = roadFolder
 			table.insert(streakParts, streak)
@@ -654,44 +647,48 @@ function NatsuVFX.SpawnExplodingFlameBlade(
 		vfxFolder.Name = "ExplodingFlameBladeVFX"
 		vfxFolder.Parent = Workspace
 
-		local tierCount = 8
-		local segsPerTier = 10
+		local tierCount = 6
+		local segsPerTier = 8
 		local tornadoSegs: { { Part: Part, Tier: number, Slot: number } } = {}
 		for t = 1, tierCount do
 			for s = 1, segsPerTier do
 				local arc = Instance.new("Part")
-				arc.Size = Vector3.new(0.55, 0.95, 2.2)
+				arc.Size = Vector3.new(0.62, 1.05, 2.4)
 				arc.Material = Enum.Material.Neon
 				arc.Color = if (t + s) % 2 == 0 then FIRE_OUTER else FIRE_CORE
 				arc.Transparency = 0.28
 				arc.Anchored = true
 				arc.CanCollide = false
 				arc.CanQuery = false
+				arc.CanTouch = false
+				arc.CastShadow = false
 				arc.Parent = vfxFolder
 				table.insert(tornadoSegs, { Part = arc, Tier = t, Slot = s })
 			end
 		end
 
-		local spiralRibbonCount = 4
-		local spiralSegCount = 14
+		local spiralRibbonCount = 3
+		local spiralSegCount = 10
 		local spiralRibbons: { { Part } } = {}
 		for rIdx = 1, spiralRibbonCount do
 			spiralRibbons[rIdx] = {}
 			for _ = 1, spiralSegCount do
 				local seg = Instance.new("Part")
-				seg.Size = Vector3.new(0.65, 0.65, 1)
+				seg.Size = Vector3.new(0.72, 0.72, 1)
 				seg.Material = Enum.Material.Neon
 				seg.Color = if rIdx % 2 == 0 then FIRE_OUTER else FIRE_MID
 				seg.Transparency = 0.22
 				seg.Anchored = true
 				seg.CanCollide = false
 				seg.CanQuery = false
+				seg.CanTouch = false
+				seg.CastShadow = false
 				seg.Parent = vfxFolder
 				table.insert(spiralRibbons[rIdx], seg)
 			end
 		end
 
-		local dnaSegCount = 22
+		local dnaSegCount = 14
 		local strandColors = { FIRE_CORE, FIRE_OUTER }
 		local strands: { { Part } } = { {}, {} }
 		local strandTips: { Part } = {}
@@ -699,13 +696,15 @@ function NatsuVFX.SpawnExplodingFlameBlade(
 		for sIdx = 1, 2 do
 			for _ = 1, dnaSegCount do
 				local seg = Instance.new("Part")
-				seg.Size = Vector3.new(0.58, 0.58, 1)
+				seg.Size = Vector3.new(0.65, 0.65, 1)
 				seg.Material = Enum.Material.Neon
 				seg.Color = strandColors[sIdx]
 				seg.Transparency = 1
 				seg.Anchored = true
 				seg.CanCollide = false
 				seg.CanQuery = false
+				seg.CanTouch = false
+				seg.CastShadow = false
 				seg.Parent = vfxFolder
 				table.insert(strands[sIdx], seg)
 			end
@@ -718,16 +717,20 @@ function NatsuVFX.SpawnExplodingFlameBlade(
 			tip.Anchored = true
 			tip.CanCollide = false
 			tip.CanQuery = false
+			tip.CanTouch = false
+			tip.CastShadow = false
 			tip.Parent = vfxFolder
 			local tipMesh = Instance.new("SpecialMesh")
 			tipMesh.MeshType = Enum.MeshType.Wedge
 			tipMesh.Parent = tip
 
-			local tipLight = Instance.new("PointLight")
-			tipLight.Color = strandColors[sIdx]
-			tipLight.Range = 16
-			tipLight.Brightness = 3
-			tipLight.Parent = tip
+			if sIdx == 1 then
+				local tipLight = Instance.new("PointLight")
+				tipLight.Color = FIRE_MID
+				tipLight.Range = 20
+				tipLight.Brightness = 3
+				tipLight.Parent = tip
+			end
 			table.insert(strandTips, tip)
 		end
 
@@ -766,28 +769,39 @@ function NatsuVFX.SpawnExplodingFlameBlade(
 					NatsuVFX.SpawnEnemyFlameTrail(target)
 				end
 
-				for sIdx = 1, 2 do
-					for _, seg in strands[sIdx] do
-						TweenService:Create(seg, TweenInfo.new(0.18), { Size = Vector3.new(0.08, 0.08, seg.Size.Z), Transparency = 1 }):Play()
-					end
-					local tip = strandTips[sIdx]
-					TweenService:Create(tip, TweenInfo.new(0.22), { Size = Vector3.new(4, 4, 4), Transparency = 1 }):Play()
-				end
-
 				local basePos = originCF.Position
-				for _, item in tornadoSegs do
-					local seg = item.Part
-					local outVec = Vector3.new(seg.Position.X - basePos.X, 2, seg.Position.Z - basePos.Z)
-					local outDir = if outVec.Magnitude > 0.05 then outVec.Unit else Vector3.new(0, 1, 0)
-					TweenService:Create(seg, TweenInfo.new(0.38), { Position = seg.Position + outDir * 9, Transparency = 1 }):Play()
-				end
-				for rIdx = 1, spiralRibbonCount do
-					for _, seg in spiralRibbons[rIdx] do
-						TweenService:Create(seg, TweenInfo.new(0.36), { Size = Vector3.new(0.15, 0.15, seg.Size.Z), Transparency = 1 }):Play()
+				task.spawn(function()
+					local fadeStart = os.clock()
+					local fadeDur = 0.28
+					while vfxFolder.Parent do
+						local p = math.clamp((os.clock() - fadeStart) / fadeDur, 0, 1)
+						for _, item in tornadoSegs do
+							local seg = item.Part
+							local outVec = Vector3.new(seg.Position.X - basePos.X, 2, seg.Position.Z - basePos.Z)
+							local outDir = if outVec.Magnitude > 0.05 then outVec.Unit else Vector3.new(0, 1, 0)
+							seg.Position += outDir * 0.45
+							seg.Transparency = 0.26 + 0.74 * p
+						end
+						for rIdx = 1, spiralRibbonCount do
+							for _, seg in spiralRibbons[rIdx] do
+								seg.Transparency = 0.22 + 0.78 * p
+							end
+						end
+						for sIdx = 1, 2 do
+							for _, seg in strands[sIdx] do
+								seg.Transparency = 0.08 + 0.92 * p
+							end
+							strandTips[sIdx].Transparency = 0.05 + 0.95 * p
+						end
+						if p >= 1 then
+							break
+						end
+						RunService.RenderStepped:Wait()
 					end
-				end
-
-				Debris:AddItem(vfxFolder, 0.45)
+					if vfxFolder.Parent then
+						vfxFolder:Destroy()
+					end
+				end)
 				return
 			end
 

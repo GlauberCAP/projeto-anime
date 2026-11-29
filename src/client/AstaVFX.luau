@@ -137,6 +137,7 @@ function AstaVFX.SpawnM1Slash(character: Model, comboStep: number)
 		local slamPos = root.Position + root.CFrame.LookVector * 3.8 + Vector3.new(0, -1.6, 0)
 		AnimeVFX.SpawnShockwaveRing(CFrame.new(slamPos), 1.0, 6.4, 0.85, AM_CRIMSON, 0.28)
 		AnimeVFX.SpawnGroundCrater(slamPos - Vector3.new(0, 1.0, 0), 4.6, 8)
+		AnimeVFX.SpawnGroundCrack(slamPos, root.CFrame.LookVector, 9.0, AM_CRIMSON)
 		AnimeVFX.SpawnSparkShards(slamPos + Vector3.new(0, 1.0, 0), 12, AM_CRIMSON, AM_BLACK, 30, 0.78, 0.15)
 		AnimeVFX.SpawnLightningArcs(slamPos + Vector3.new(0, 1.2, 0), 5, AM_CRIMSON, AM_BLACK, 3.4, 0.14, 0.18)
 	else
@@ -400,6 +401,7 @@ function AstaVFX.SpawnBlackDividerCutscene(attacker: Model, target: Model, origi
 		AnimeVFX.SpawnShockwaveRing(CFrame.new(slamPos), 1.4, 11.5, 1.15, AM_CRIMSON, 0.38)
 		AnimeVFX.SpawnShockwaveRing(originCF * CFrame.new(0, 1.5, -4.4) * CFrame.Angles(0, math.rad(90), math.rad(90)), 1.4, 9.8, 0.95, AM_BLACK, 0.34)
 		AnimeVFX.SpawnGroundCrater(slamPos - Vector3.new(0, 0.8, 0), 6.8, 12)
+		AnimeVFX.SpawnGroundCrack(originCF.Position, originCF.LookVector, 16.0, AM_CRIMSON)
 		AnimeVFX.SpawnLightningArcs(slamPos + Vector3.new(0, 1.8, 0), 8, AM_CRIMSON, AM_BLACK, 5.4, 0.18, 0.24)
 	end)
 end

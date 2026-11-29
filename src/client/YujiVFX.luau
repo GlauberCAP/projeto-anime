@@ -37,6 +37,8 @@ function YujiVFX.AttachLimbEnergy(character: Model, limbName: string, duration: 
 	glow.Transparency = 0.3
 	glow.CanCollide = false
 	glow.CanQuery = false
+	glow.CanTouch = false
+	glow.CastShadow = false
 	glow.Massless = true
 	glow.CFrame = limb.CFrame
 	glow.Parent = character

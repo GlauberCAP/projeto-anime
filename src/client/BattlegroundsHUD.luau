@@ -329,6 +329,128 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 
 	local skillSlots: { [number]: SkillSlotRefs } = {}
 	local skillCooldownEnd: { [number]: number } = { 0, 0, 0, 0 }
+	local hoveredSlot: number? = nil
+
+	local skillTooltip = Instance.new("Frame")
+	skillTooltip.Name = "SkillTooltip"
+	skillTooltip.AnchorPoint = Vector2.new(1, 1)
+	skillTooltip.Position = UDim2.new(1, -212, 1, -16)
+	skillTooltip.Size = UDim2.fromOffset(238, 0)
+	skillTooltip.AutomaticSize = Enum.AutomaticSize.Y
+	skillTooltip.BackgroundColor3 = PALETTE.PanelBg
+	skillTooltip.BackgroundTransparency = 0.08
+	skillTooltip.Visible = false
+	skillTooltip.ZIndex = 20
+	skillTooltip.Parent = screenGui
+	addCorner(skillTooltip, 4)
+	addOutline(skillTooltip, PALETTE.InkBorder, 1.5, 0)
+
+	local tipAccent = Instance.new("Frame")
+	tipAccent.Name = "TipAccent"
+	tipAccent.AnchorPoint = Vector2.new(1, 0)
+	tipAccent.Position = UDim2.fromScale(1, 0)
+	tipAccent.Size = UDim2.new(0, 3, 1, 0)
+	tipAccent.BackgroundColor3 = callbacks.GetConfig().AccentColor
+	tipAccent.BorderSizePixel = 0
+	tipAccent.ZIndex = 22
+	tipAccent.Parent = skillTooltip
+
+	local tipBody = Instance.new("Frame")
+	tipBody.Name = "TipBody"
+	tipBody.Size = UDim2.new(1, -4, 0, 0)
+	tipBody.AutomaticSize = Enum.AutomaticSize.Y
+	tipBody.BackgroundTransparency = 1
+	tipBody.ZIndex = 21
+	tipBody.Parent = skillTooltip
+
+	local tipPad = Instance.new("UIPadding")
+	tipPad.PaddingLeft = UDim.new(0, 10)
+	tipPad.PaddingRight = UDim.new(0, 8)
+	tipPad.PaddingTop = UDim.new(0, 8)
+	tipPad.PaddingBottom = UDim.new(0, 9)
+	tipPad.Parent = tipBody
+
+	local tipLayout = Instance.new("UIListLayout")
+	tipLayout.FillDirection = Enum.FillDirection.Vertical
+	tipLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	tipLayout.Padding = UDim.new(0, 3)
+	tipLayout.Parent = tipBody
+
+	local tipTitle = Instance.new("TextLabel")
+	tipTitle.LayoutOrder = 1
+	tipTitle.Size = UDim2.new(1, 0, 0, 16)
+	tipTitle.BackgroundTransparency = 1
+	tipTitle.Text = ""
+	tipTitle.TextColor3 = PALETTE.TextMain
+	tipTitle.Font = Enum.Font.GothamBlack
+	tipTitle.TextSize = 13
+	tipTitle.TextXAlignment = Enum.TextXAlignment.Left
+	tipTitle.TextTruncate = Enum.TextTruncate.AtEnd
+	tipTitle.ZIndex = 22
+	tipTitle.Parent = tipBody
+
+	local tipStats = Instance.new("TextLabel")
+	tipStats.LayoutOrder = 2
+	tipStats.Size = UDim2.new(1, 0, 0, 14)
+	tipStats.BackgroundTransparency = 1
+	tipStats.Text = ""
+	tipStats.TextColor3 = PALETTE.TextDim
+	tipStats.Font = Enum.Font.GothamBold
+	tipStats.TextSize = 11
+	tipStats.TextXAlignment = Enum.TextXAlignment.Left
+	tipStats.ZIndex = 22
+	tipStats.Parent = tipBody
+
+	local tipDesc = Instance.new("TextLabel")
+	tipDesc.LayoutOrder = 3
+	tipDesc.Size = UDim2.new(1, 0, 0, 0)
+	tipDesc.AutomaticSize = Enum.AutomaticSize.Y
+	tipDesc.BackgroundTransparency = 1
+	tipDesc.Text = ""
+	tipDesc.TextColor3 = PALETTE.TextDim
+	tipDesc.Font = Enum.Font.GothamMedium
+	tipDesc.TextSize = 11
+	tipDesc.TextWrapped = true
+	tipDesc.TextXAlignment = Enum.TextXAlignment.Left
+	tipDesc.TextYAlignment = Enum.TextYAlignment.Top
+	tipDesc.ZIndex = 22
+	tipDesc.Parent = tipBody
+
+	local function updateTooltip(slotIndex: number?)
+		hoveredSlot = slotIndex
+		if not slotIndex then
+			skillTooltip.Visible = false
+			return
+		end
+		local cfg = callbacks.GetConfig()
+		local skill = cfg.BaseSkills[slotIndex]
+		if not skill then
+			skillTooltip.Visible = false
+			return
+		end
+
+		local cdStr = if math.abs(skill.Cooldown - math.round(skill.Cooldown)) < 0.05
+			then string.format("%.0fs", skill.Cooldown)
+			else string.format("%.1fs", skill.Cooldown)
+		local parts = {
+			string.format("Dano %d", skill.Damage),
+			"Recarga " .. cdStr,
+		}
+		if skill.GuardBreak then
+			table.insert(parts, "Quebra Defesa")
+		end
+		if skill.Holdable then
+			table.insert(parts, "Segurar")
+		end
+
+		tipAccent.BackgroundColor3 = cfg.AccentColor
+		tipTitle.Text = string.format("[%d] %s", slotIndex, skill.Name)
+		tipStats.Text = table.concat(parts, "  •  ")
+		tipStats.TextColor3 = cfg.AccentColor
+		tipDesc.Text = skill.Description
+		skillTooltip.Position = UDim2.new(1, -212, 1, -16 - (4 - slotIndex) * 50)
+		skillTooltip.Visible = true
+	end
 
 	for i = 1, 4 do
 		local btn = Instance.new("TextButton")
@@ -432,9 +554,13 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 
 		btn.MouseEnter:Connect(function()
 			tweenProp(btn, 0.1, { BackgroundColor3 = PALETTE.SlotHover })
+			updateTooltip(i)
 		end)
 		btn.MouseLeave:Connect(function()
 			tweenProp(btn, 0.12, { BackgroundColor3 = PALETTE.SlotBg })
+			if hoveredSlot == i then
+				updateTooltip(nil)
+			end
 			local skill = callbacks.GetConfig().BaseSkills[i]
 			if skill and skill.Holdable then
 				callbacks.UseSkill(i, false)
@@ -979,6 +1105,9 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 		end
 
 		syncOptions()
+		if hoveredSlot then
+			updateTooltip(hoveredSlot)
+		end
 		if charMenu.Visible then
 			rebuildCharacterMenu()
 		end

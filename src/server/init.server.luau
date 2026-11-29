@@ -13,6 +13,10 @@ local CombatService = require(script:WaitForChild("CombatService"))
 local SkillService = require(script:WaitForChild("SkillService"))
 local RigBuilder = require(script:WaitForChild("RigBuilder"))
 local HitboxDebugger = require(script:WaitForChild("HitboxDebugger"))
+local ArenaBuilder = require(script:WaitForChild("ArenaBuilder"))
+
+-- Constrói arena de combate estática e otimizada (sem obstáculos no centro)
+ArenaBuilder.Build()
 
 -- Garante que todos os jogadores usem nosso Rig R15 padronizado (pronto para seleção de personagens e skins)
 Players.CharacterAutoLoads = false
@@ -155,4 +159,4 @@ CombatService.SpawnTrainingDummy(Vector3.new(0, 3, -18), "Idle", combatVfxRemote
 CombatService.SpawnTrainingDummy(Vector3.new(18, 3, -18), "Attacking", combatVfxRemote)
 CombatService.SpawnTrainingDummy(Vector3.new(-18, 3, -18), "Blocking", combatVfxRemote)
 
-print("[Projeto Anime] Servidor inicializado (Rig R15 articulado). Personagens disponíveis: Natsu, Yuji")
+print("[Projeto Anime] Servidor inicializado (Rig R15 articulado). Personagens disponíveis: Natsu, Yuji, Asta")

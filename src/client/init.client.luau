@@ -16,6 +16,7 @@ local CharacterRegistry = require(Shared:WaitForChild("Characters"))
 local R15Animator = require(script:WaitForChild("R15Animator"))
 local AnimeVFX = require(script:WaitForChild("AnimeVFX"))
 local YujiVFX = require(script:WaitForChild("YujiVFX"))
+local CombatSFX = require(script:WaitForChild("CombatSFX"))
 local BattlegroundsHUD = require(script:WaitForChild("BattlegroundsHUD"))
 
 local Remotes = ReplicatedStorage:WaitForChild("Remotes")
@@ -272,56 +273,130 @@ local function spawnHitEffect(target: Model, color: Color3, isFinisher: boolean)
 	)
 end
 
-local function spawnDamageNumber(target: Model, damage: number, color: Color3, isHeavy: boolean)
-	if not showDamageNumbers or damage <= 0 then
+local DMG_POOL_SIZE = 16
+local DMG_HIDE_POS = Vector3.new(0, -5000, 0)
+type DamagePopupSlot = {
+	Anchor: Part,
+	Gui: BillboardGui,
+	Label: TextLabel,
+	StartPos: Vector3,
+	StartClock: number,
+	Duration: number,
+	Active: boolean,
+}
+local dmgPool: { DamagePopupSlot } = {}
+local dmgCursor = 1
+
+local function initDamagePopupPool()
+	if #dmgPool > 0 then
+		return
+	end
+	local folder = Workspace:FindFirstChild("DamagePopupPool")
+	if not folder then
+		folder = Instance.new("Folder")
+		folder.Name = "DamagePopupPool"
+		folder.Parent = Workspace
+	end
+	AnimeVFX.RegisterRaycastIgnore(folder)
+
+	for i = 1, DMG_POOL_SIZE do
+		local anchor = Instance.new("Part")
+		anchor.Name = "DmgNode_" .. tostring(i)
+		anchor.Size = Vector3.new(0.2, 0.2, 0.2)
+		anchor.Anchored = true
+		anchor.CanCollide = false
+		anchor.CanQuery = false
+		anchor.CanTouch = false
+		anchor.CastShadow = false
+		anchor.Transparency = 1
+		anchor.Position = DMG_HIDE_POS
+		anchor.Parent = folder
+
+		local gui = Instance.new("BillboardGui")
+		gui.Size = UDim2.fromOffset(140, 44)
+		gui.AlwaysOnTop = true
+		gui.Enabled = false
+		gui.Adornee = anchor
+		gui.Parent = anchor
+
+		local label = Instance.new("TextLabel")
+		label.Size = UDim2.fromScale(1, 1)
+		label.BackgroundTransparency = 1
+		label.Text = ""
+		label.TextStrokeColor3 = Color3.fromRGB(0, 0, 0)
+		label.TextStrokeTransparency = 0.15
+		label.Font = Enum.Font.GothamBlack
+		label.TextSize = 18
+		label.Parent = gui
+
+		dmgPool[i] = {
+			Anchor = anchor,
+			Gui = gui,
+			Label = label,
+			StartPos = DMG_HIDE_POS,
+			StartClock = 0,
+			Duration = 0.65,
+			Active = false,
+		}
+	end
+
+	RunService.RenderStepped:Connect(function()
+		local now = os.clock()
+		for _, slot in dmgPool do
+			if not slot.Active then
+				continue
+			end
+			local p = math.clamp((now - slot.StartClock) / slot.Duration, 0, 1)
+			if p >= 1 then
+				slot.Active = false
+				slot.Gui.Enabled = false
+				slot.Anchor.Position = DMG_HIDE_POS
+			else
+				local rise = (1 - (1 - p) ^ 2) * 2.4
+				slot.Anchor.Position = slot.StartPos + Vector3.new(0, rise, 0)
+				local fade = p * p
+				slot.Label.TextTransparency = fade
+				slot.Label.TextStrokeTransparency = 0.15 + 0.85 * fade
+			end
+		end
+	end)
+end
+
+local function spawnDamageNumber(target: Model, damage: number, color: Color3, isHeavy: boolean, tagText: string?)
+	if not showDamageNumbers or (damage <= 0 and not tagText) then
 		return
 	end
 	local head = (target:FindFirstChild("Head") or target:FindFirstChild("HumanoidRootPart")) :: BasePart?
 	if not head then
 		return
 	end
+	if #dmgPool == 0 then
+		initDamagePopupPool()
+	end
 
-	local anchor = Instance.new("Part")
-	anchor.Size = Vector3.new(0.2, 0.2, 0.2)
-	anchor.Anchored = true
-	anchor.CanCollide = false
-	anchor.Transparency = 1
-	anchor.Position = head.Position + Vector3.new((math.random() - 0.5) * 2.2, 1.4 + math.random() * 0.7, (math.random() - 0.5) * 1.4)
-	anchor.Parent = Workspace
+	local slot = dmgPool[dmgCursor]
+	dmgCursor = (dmgCursor % DMG_POOL_SIZE) + 1
 
-	local gui = Instance.new("BillboardGui")
-	gui.Size = UDim2.fromOffset(100, 40)
-	gui.AlwaysOnTop = true
-	gui.Adornee = anchor
-	gui.Parent = anchor
+	local numText = if damage > 0
+		then (if math.abs(damage - math.round(damage)) < 0.05 then tostring(math.round(damage)) else string.format("%.1f", damage))
+		else ""
+	local displayText = if tagText
+		then (if numText ~= "" then ("%s  %s"):format(tagText, numText) else tagText)
+		else numText
 
-	local text = if math.abs(damage - math.round(damage)) < 0.05
-		then tostring(math.round(damage))
-		else string.format("%.1f", damage)
+	local pos = head.Position + Vector3.new((math.random() - 0.5) * 2.2, 1.4 + math.random() * 0.7, (math.random() - 0.5) * 1.4)
+	slot.StartPos = pos
+	slot.StartClock = os.clock()
+	slot.Duration = if isHeavy then 0.74 else 0.62
+	slot.Active = true
 
-	local label = Instance.new("TextLabel")
-	label.Size = UDim2.fromScale(1, 1)
-	label.BackgroundTransparency = 1
-	label.Text = text
-	label.TextColor3 = color
-	label.TextStrokeColor3 = Color3.fromRGB(0, 0, 0)
-	label.TextStrokeTransparency = 0.15
-	label.Font = Enum.Font.GothamBlack
-	label.TextSize = if isHeavy then 24 else 18
-	label.Parent = gui
-
-	TweenService:Create(
-		anchor,
-		TweenInfo.new(0.65, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-		{ Position = anchor.Position + Vector3.new(0, 2.2, 0) }
-	):Play()
-	TweenService:Create(
-		label,
-		TweenInfo.new(0.65, Enum.EasingStyle.Quad, Enum.EasingDirection.In),
-		{ TextTransparency = 1, TextStrokeTransparency = 1 }
-	):Play()
-
-	Debris:AddItem(anchor, 0.68)
+	slot.Anchor.Position = pos
+	slot.Label.Text = displayText
+	slot.Label.TextColor3 = color
+	slot.Label.TextSize = if isHeavy then 23 else 18
+	slot.Label.TextTransparency = 0
+	slot.Label.TextStrokeTransparency = 0.15
+	slot.Gui.Enabled = true
 end
 
 local function spawnDebugHitbox(data: { [string]: any })
@@ -343,6 +418,7 @@ local function spawnDebugHitbox(data: { [string]: any })
 	box.CanCollide = false
 	box.CanQuery = false
 	box.CanTouch = false
+	box.CastShadow = false
 	box.Material = Enum.Material.ForceField
 	box.Color = color
 	box.Transparency = 0.55
@@ -395,7 +471,13 @@ end
 
 combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [string]: any })
 	if eventType == "M1Swing" and typeof(data.Attacker) == "Instance" and data.Attacker:IsA("Model") then
-		R15Animator.PlayM1(data.Attacker, (data.ComboStep :: number?) or 1)
+		local step = (data.ComboStep :: number?) or 1
+		R15Animator.PlayM1(data.Attacker, step)
+		local attRoot = data.Attacker:FindFirstChild("HumanoidRootPart") :: BasePart?
+		if attRoot then
+			local attCfg = CharacterRegistry.Get(data.Attacker:GetAttribute("CharacterId") :: string?)
+			CombatSFX.PlaySwing(attRoot.Position, attCfg.VFXStyle == "AntiMagic", step >= Constants.Combat.MaxCombo)
+		end
 	elseif eventType == "M1Hit" and typeof(data.Target) == "Instance" and data.Target:IsA("Model") then
 		local isFinisher = data.Finisher == true
 		local hitstop = if isFinisher then 0.085 else 0.045
@@ -413,6 +495,10 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 			then (if isCursed then Color3.fromRGB(45, 200, 255) elseif isAntiMagic then Color3.fromRGB(235, 30, 58) else Color3.fromRGB(255, 85, 25))
 			else (if isCursed then Color3.fromRGB(115, 230, 255) elseif isAntiMagic then Color3.fromRGB(255, 75, 98) else Color3.fromRGB(255, 205, 105))
 		spawnHitEffect(data.Target, color, isFinisher)
+		local tgtRoot = data.Target:FindFirstChild("HumanoidRootPart") :: BasePart?
+		if tgtRoot then
+			CombatSFX.PlayHit(tgtRoot.Position, isFinisher, isAntiMagic)
+		end
 		if isFinisher and (data.Attacker == localPlayer.Character or data.Target == localPlayer.Character) then
 			AnimeVFX.PlayImpactFrame(color, 0.045, false)
 		end
@@ -432,11 +518,20 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 		end
 	elseif eventType == "BlockedHit" and typeof(data.Target) == "Instance" and data.Target:IsA("Model") then
 		spawnHitEffect(data.Target, Color3.fromRGB(110, 190, 255), false)
+		AnimeVFX.SpawnBlockShield(data.Target, false)
+		local tgtRoot = data.Target:FindFirstChild("HumanoidRootPart") :: BasePart?
+		if tgtRoot then
+			CombatSFX.PlayBlock(tgtRoot.Position, false)
+		end
 		if data.Attacker == localPlayer.Character and typeof(data.Damage) == "number" then
 			spawnDamageNumber(data.Target, data.Damage :: number, Color3.fromRGB(135, 205, 255), false)
 		end
 	elseif eventType == "Dash" and typeof(data.Character) == "Instance" and data.Character:IsA("Model") then
 		R15Animator.PlayDash(data.Character, (data.Direction :: string?) or "Forward")
+		local dashRoot = data.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
+		if dashRoot then
+			CombatSFX.PlayDash(dashRoot.Position)
+		end
 		if data.Character == localPlayer.Character then
 			kickFOV(6, 0.26)
 			AnimeVFX.FlashSpeedLines(getActiveConfig().AccentColor, 0.22, 0.45)
@@ -482,6 +577,10 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 	elseif eventType == "SkillDashStart" and typeof(data.Character) == "Instance" and data.Character:IsA("Model") then
 		local skillId = (data.SkillId :: string?) or ""
 		local dur = (data.Duration :: number?) or 0.42
+		local dashRoot = data.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
+		if dashRoot then
+			CombatSFX.PlayDash(dashRoot.Position)
+		end
 		R15Animator.PlaySkillDashStart(data.Character, skillId, dur, data.Critical == true)
 		if data.Character == localPlayer.Character then
 			kickFOV(if skillId == "BlackFlash" then 10 else 8, 0.35)
@@ -515,6 +614,10 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 			elseif isAntiMagic then Color3.fromRGB(255, 75, 100)
 			else Color3.fromRGB(255, 150, 40)
 		spawnHitEffect(data.Target, sparkColor, isHeavy)
+		local tgtRoot = data.Target:FindFirstChild("HumanoidRootPart") :: BasePart?
+		if tgtRoot then
+			CombatSFX.PlayHit(tgtRoot.Position, isHeavy, isAntiMagic)
+		end
 		if data.Attacker == localPlayer.Character then
 			if typeof(data.Damage) == "number" then
 				local dmg = data.Damage :: number
@@ -529,6 +632,10 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 		end
 	elseif eventType == "DivergentEcho" and typeof(data.Target) == "Instance" and data.Target:IsA("Model") then
 		YujiVFX.SpawnDivergentEchoBurst(data.Target)
+		local tgtRoot = data.Target:FindFirstChild("HumanoidRootPart") :: BasePart?
+		if tgtRoot then
+			CombatSFX.PlayExplosion(tgtRoot.Position, false)
+		end
 		if data.Attacker == localPlayer.Character or data.Target == localPlayer.Character then
 			shakeCamera(0.85)
 			kickFOV(5, 0.22)
@@ -555,10 +662,14 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 		end
 	elseif eventType == "BlackFlashHit" and typeof(data.Target) == "Instance" and data.Target:IsA("Model") then
 		local isCrit = data.Critical == true
+		local tgtRoot = data.Target:FindFirstChild("HumanoidRootPart") :: BasePart?
+		if tgtRoot then
+			CombatSFX.PlayBlackFlash(tgtRoot.Position, isCrit)
+		end
 		if data.Attacker == localPlayer.Character and typeof(data.Damage) == "number" then
 			local dmg = data.Damage :: number
 			local bfColor = if isCrit then Color3.fromRGB(255, 35, 70) else Color3.fromRGB(255, 95, 115)
-			spawnDamageNumber(data.Target, dmg, bfColor, true)
+			spawnDamageNumber(data.Target, dmg, bfColor, true, if isCrit then "CRÍTICO!" else nil)
 			if hudController then
 				hudController.RegisterComboHit(dmg, bfColor)
 			end
@@ -572,23 +683,31 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 	then
 		local dist = (data.Distance :: number?) or 46
 		local dur = (data.Duration :: number?) or 0.56
+		CombatSFX.PlaySwing(data.StartPos :: Vector3, true, true)
 		R15Animator.PlayAntiMagicSlashWave(data.StartPos :: Vector3, data.AimDir :: Vector3, dist, dur)
 	elseif eventType == "WingGroundFire"
 		and typeof(data.StartPos) == "Vector3"
 		and typeof(data.AimDir) == "Vector3"
 		and typeof(data.SlamPos) == "Vector3"
 	then
+		local startPos = data.StartPos :: Vector3
+		local slamPos = data.SlamPos :: Vector3
 		local length = (data.Length :: number?) or 22.0
 		local width = (data.Width :: number?) or 10.2
 		local dur = (data.Duration :: number?) or 5.0
+		local isGrounded = data.IsGrounded == true
+		CombatSFX.PlayExplosion(startPos, false)
+		task.delay(if isGrounded then 0.08 else 0.22, function()
+			CombatSFX.PlayExplosion(slamPos, true)
+		end)
 		R15Animator.PlayWingGroundFire(
-			data.StartPos :: Vector3,
+			startPos,
 			data.AimDir :: Vector3,
-			data.SlamPos :: Vector3,
+			slamPos,
 			length,
 			width,
 			dur,
-			data.IsGrounded == true
+			isGrounded
 		)
 		if data.Attacker == localPlayer.Character then
 			shakeCamera(1.15)
@@ -601,17 +720,48 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 		and typeof(data.VictimStartCF) == "CFrame"
 	then
 		local skillId = (data.SkillId :: string?) or "ExplodingFlameBlade"
+		local originCF = data.OriginCF :: CFrame
 		local explosionTime = (data.ExplosionTime :: number?) or 2.65
 		local dur = (data.Duration :: number?) or 3.05
 		R15Animator.PlayGrabCutscene(
 			data.Attacker,
 			data.Target,
 			skillId,
-			data.OriginCF :: CFrame,
+			originCF,
 			data.VictimStartCF :: CFrame,
 			explosionTime,
 			dur
 		)
+		local sfxPos = originCF.Position
+		if skillId == "CursedRush" then
+			CombatSFX.PlayHit(sfxPos, true, false)
+			task.delay(0.45, function()
+				CombatSFX.PlayHit(sfxPos, false, false)
+			end)
+			task.delay(0.78, function()
+				CombatSFX.PlayHit(sfxPos, true, false)
+			end)
+			task.delay(explosionTime, function()
+				CombatSFX.PlayBlackFlash(sfxPos, true)
+				CombatSFX.PlayExplosion(sfxPos, true)
+			end)
+		elseif skillId == "BlackDivider" then
+			CombatSFX.PlaySwing(sfxPos, true, true)
+			task.delay(0.24, function()
+				CombatSFX.PlayHit(sfxPos, true, true)
+			end)
+			task.delay(1.26, function()
+				CombatSFX.PlayExplosion(sfxPos, true)
+			end)
+		else
+			CombatSFX.PlayHit(sfxPos, true, false)
+			task.delay(1.14, function()
+				CombatSFX.PlayExplosion(sfxPos, false)
+			end)
+			task.delay(explosionTime, function()
+				CombatSFX.PlayExplosion(sfxPos, true)
+			end)
+		end
 		if data.Attacker == localPlayer.Character or data.Target == localPlayer.Character then
 			if skillId == "CursedRush" then
 				shakeCamera(0.45)
@@ -656,10 +806,15 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 		local gbDur = (data.Duration :: number?) or 1.5
 		R15Animator.PlayGuardBreak(data.Target, gbDur)
 		spawnHitEffect(data.Target, Color3.fromRGB(255, 65, 50), true)
+		AnimeVFX.SpawnBlockShield(data.Target, true)
+		local tgtRoot = data.Target:FindFirstChild("HumanoidRootPart") :: BasePart?
+		if tgtRoot then
+			CombatSFX.PlayBlock(tgtRoot.Position, true)
+		end
 		if data.Attacker == localPlayer.Character and typeof(data.Damage) == "number" then
 			local dmg = data.Damage :: number
 			local gbColor = Color3.fromRGB(255, 75, 75)
-			spawnDamageNumber(data.Target, dmg, gbColor, true)
+			spawnDamageNumber(data.Target, dmg, gbColor, true, "QUEBRA!")
 			if hudController then
 				hudController.RegisterComboHit(dmg, gbColor)
 			end
@@ -1007,6 +1162,12 @@ local function bindCharacter(character: Model)
 				or newState == Enum.HumanoidStateType.Running
 				or newState == Enum.HumanoidStateType.RunningNoPhysics
 			then
+				if newState == Enum.HumanoidStateType.Landed and hasDoubleJumped then
+					local rootPart = character:FindFirstChild("HumanoidRootPart") :: BasePart?
+					if rootPart then
+						AnimeVFX.SpawnDustBurst(rootPart.Position - Vector3.new(0, 2.3, 0), nil, 5)
+					end
+				end
 				airToken += 1
 				canDoubleJump = false
 				hasDoubleJumped = false
@@ -1044,6 +1205,8 @@ Workspace.ChildAdded:Connect(function(child: Instance)
 end)
 
 AnimeVFX.SetupLighting()
+CombatSFX.Init()
+initDamagePopupPool()
 R15Animator.Start()
 createBasicHUD()
 refreshHUDForCharacter()

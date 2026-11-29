@@ -1,8 +1,7 @@
 --!strict
 
--- Motor de VFX customizado estilo anime/mangá (sem partículas padrão do Roblox).
--- Usa geometria 3D afiada (Wedge, SpecialMesh, arcos segmentados), Trails, Beams,
--- contornos cel-shaded (Highlight), fragmentos de cratera, afterimages e Impact Frames.
+-- Motor de VFX customizado estilo anime/mangá com Pool de Objetos e Scheduler único em RenderStepped.
+-- Zero Instance.new / TweenService / Debris dentro de rajadas de combate e CastShadow = false em todos os VFX.
 
 local Debris = game:GetService("Debris")
 local Lighting = game:GetService("Lighting")
@@ -12,22 +11,95 @@ local Workspace = game:GetService("Workspace")
 
 local AnimeVFX = {}
 
+local POOL_HIDE_CF = CFrame.new(0, -5000, 0)
+local MAX_POOL_PER_KIND = 96
+local MAX_ACTIVE_EFFECTS = 220
+
+local DEFAULT_OUTLINE_COLOR = Color3.fromRGB(14, 12, 20)
+local DEFAULT_OUTLINE_TRANS = 0.35
+
 local colorCorrection: ColorCorrectionEffect? = nil
 local bloomEffect: BloomEffect? = nil
 local speedLinesContainer: Frame? = nil
 local speedLineStrips: { Frame } = {}
 local impactToken = 0
-local speedLinesToken = 0
+local speedLinesEnd = 0
+local speedLinesColor = Color3.new(1, 1, 1)
+local speedLinesAlpha = 0.3
+
+local vfxFolderCache: Folder? = nil
+local poolFolderCache: Folder? = nil
+
+type PoolKind = "Block" | "Wedge" | "Sphere"
+local pools: { [PoolKind]: { Part } } = {
+	Block = {},
+	Wedge = {},
+	Sphere = {},
+}
+
+-- Lista de exclusão para raycasts de cratera mantida sem varrer o Workspace a cada golpe
+local raycastExclude: { Instance } = {}
+local baseExcludeSet: { [Instance]: boolean } = {}
+local cachedRayParams = RaycastParams.new()
+cachedRayParams.FilterType = Enum.RaycastFilterType.Exclude
+
+local function addToRayExclude(inst: Instance?)
+	if not inst or baseExcludeSet[inst] then
+		return
+	end
+	baseExcludeSet[inst] = true
+	table.insert(raycastExclude, inst)
+	cachedRayParams.FilterDescendantsInstances = raycastExclude
+end
 
 local function makeVFXFolder(): Folder
+	if vfxFolderCache and vfxFolderCache.Parent then
+		return vfxFolderCache
+	end
 	local existing = Workspace:FindFirstChild("AnimeVFXFolder")
 	if existing and existing:IsA("Folder") then
+		vfxFolderCache = existing
+		addToRayExclude(existing)
 		return existing
 	end
 	local folder = Instance.new("Folder")
 	folder.Name = "AnimeVFXFolder"
 	folder.Parent = Workspace
+	vfxFolderCache = folder
+	addToRayExclude(folder)
 	return folder
+end
+
+local function getPoolFolder(): Folder
+	if poolFolderCache and poolFolderCache.Parent then
+		return poolFolderCache
+	end
+	local existing = Workspace:FindFirstChild("AnimeVFXPool")
+	if existing and existing:IsA("Folder") then
+		poolFolderCache = existing
+		addToRayExclude(existing)
+		return existing
+	end
+	local folder = Instance.new("Folder")
+	folder.Name = "AnimeVFXPool"
+	folder.Parent = Workspace
+	poolFolderCache = folder
+	addToRayExclude(folder)
+	return folder
+end
+
+function AnimeVFX.RegisterRaycastIgnore(inst: Instance)
+	addToRayExclude(inst)
+	inst.Destroying:Connect(function()
+		if baseExcludeSet[inst] then
+			baseExcludeSet[inst] = nil
+			local idx = table.find(raycastExclude, inst)
+			if idx then
+				table.remove(raycastExclude, idx)
+				cachedRayParams.FilterDescendantsInstances = raycastExclude
+			end
+		end
+	end)
 end
 
 local function safeLookAt(origin: Vector3, target: Vector3): CFrame
@@ -40,23 +112,183 @@ local function safeLookAt(origin: Vector3, target: Vector3): CFrame
 	return CFrame.lookAt(origin, target, up)
 end
 
-local function makeUncollidablePart(name: string, size: Vector3, color: Color3, material: Enum.Material, transparency: number): Part
+local function createPooledPart(kind: PoolKind): Part
 	local p = Instance.new("Part")
-	p.Name = name
-	p.Size = size
-	p.Color = color
-	p.Material = material
-	p.Transparency = transparency
+	p.Name = "VFX_" .. kind
+	p.Size = Vector3.new(0.2, 0.2, 0.2)
+	p.Material = Enum.Material.Neon
+	p.Transparency = 1
+	p.TopSurface = Enum.SurfaceType.Smooth
+	p.BottomSurface = Enum.SurfaceType.Smooth
 	p.Anchored = true
 	p.CanCollide = false
 	p.CanQuery = false
 	p.CanTouch = false
 	p.CastShadow = false
+	p.CFrame = POOL_HIDE_CF
+
+	if kind == "Wedge" then
+		local m = Instance.new("SpecialMesh")
+		m.MeshType = Enum.MeshType.Wedge
+		m.Parent = p
+	elseif kind == "Sphere" then
+		local m = Instance.new("SpecialMesh")
+		m.MeshType = Enum.MeshType.Sphere
+		m.Parent = p
+	end
+
+	p.Parent = getPoolFolder()
 	return p
+end
+
+local function acquirePart(kind: PoolKind, size: Vector3, color: Color3, material: Enum.Material, transparency: number): Part
+	local list = pools[kind]
+	local count = #list
+	local p: Part
+	if count > 0 then
+		p = list[count]
+		list[count] = nil
+	else
+		p = createPooledPart(kind)
+	end
+	p.Size = size
+	p.Color = color
+	p.Material = material
+	p.Transparency = transparency
+	return p
+end
+
+local function releasePart(kind: PoolKind, p: Part)
+	if not p.Parent then
+		return
+	end
+	p.Transparency = 1
+	p.CFrame = POOL_HIDE_CF
+	local list = pools[kind]
+	if #list < MAX_POOL_PER_KIND then
+		table.insert(list, p)
+	else
+		p:Destroy()
+	end
+end
+
+-- ============================================================================
+-- SCHEDULER ÚNICO (RenderStepped) PARA TODOS OS EFEITOS POOLED
+-- ============================================================================
+type ActiveTask = {
+	Start: number,
+	Duration: number,
+	Update: (elapsed: number, p: number) -> boolean?,
+	Cleanup: () -> (),
+}
+
+local activeTasks: { ActiveTask } = {}
+local activeRimFlashes: {
+	[Highlight]: {
+		Start: number,
+		Duration: number,
+		Color: Color3,
+		OrigColor: Color3,
+		OrigTrans: number,
+	}
+} = {}
+local schedulerStarted = false
+
+local function startScheduler()
+	if schedulerStarted then
+		return
+	end
+	schedulerStarted = true
+
+	RunService.RenderStepped:Connect(function()
+		local now = os.clock()
+
+		-- 1) Atualiza tasks de VFX ativas (swap-remove para O(1))
+		local idx = 1
+		while idx <= #activeTasks do
+			local item = activeTasks[idx]
+			local elapsed = now - item.Start
+			local p = math.clamp(elapsed / item.Duration, 0, 1)
+			local keepGoing = (p < 1)
+			if keepGoing then
+				local res = item.Update(elapsed, p)
+				if res == false then
+					keepGoing = false
+				end
+			end
+
+			if not keepGoing then
+				item.Cleanup()
+				local last = #activeTasks
+				activeTasks[idx] = activeTasks[last]
+				activeTasks[last] = nil
+			else
+				idx += 1
+			end
+		end
+
+		-- 2) Atualiza flashes de contorno (reutilizando AnimeCelOutline sem criar novos Highlights)
+		for hl, state in activeRimFlashes do
+			if not hl.Parent then
+				activeRimFlashes[hl] = nil
+				continue
+			end
+			local p = math.clamp((now - state.Start) / state.Duration, 0, 1)
+			if p >= 1 then
+				hl.FillTransparency = 1
+				hl.OutlineColor = state.OrigColor
+				hl.OutlineTransparency = state.OrigTrans
+				activeRimFlashes[hl] = nil
+			else
+				hl.FillTransparency = 0.42 + p * 0.58
+				hl.OutlineColor = state.Color:Lerp(state.OrigColor, p)
+				hl.OutlineTransparency = 0.08 + p * (state.OrigTrans - 0.08)
+			end
+		end
+
+		-- 3) Linhas de velocidade estilo mangá
+		if speedLinesContainer and speedLinesContainer.Visible then
+			if now >= speedLinesEnd then
+				speedLinesContainer.Visible = false
+			else
+				for sIdx, strip in speedLineStrips do
+					local angle = ((sIdx - 1) / #speedLineStrips) * math.pi * 2 + (math.random() - 0.5) * 0.04
+					local dist = 0.48 + math.random() * 0.14
+					strip.Position = UDim2.fromScale(0.5 + math.cos(angle) * dist, 0.5 + math.sin(angle) * dist)
+					strip.BackgroundTransparency = speedLinesAlpha + (sIdx % 3) * 0.08
+				end
+			end
+		end
+	end)
+end
+
+function AnimeVFX.PrewarmPool()
+	startScheduler()
+	getPoolFolder()
+	makeVFXFolder()
+
+	for _ = 1, 36 do
+		if #pools.Block < 36 then
+			table.insert(pools.Block, createPooledPart("Block"))
+		end
+	end
+	for _ = 1, 24 do
+		if #pools.Wedge < 24 then
+			table.insert(pools.Wedge, createPooledPart("Wedge"))
+		end
+	end
+	for _ = 1, 28 do
+		if #pools.Sphere < 28 then
+			table.insert(pools.Sphere, createPooledPart("Sphere"))
+		end
+	end
 end
 
 -- Configura iluminação e pós-processamento próprios para estética de anime vibrante
 function AnimeVFX.SetupLighting()
+	startScheduler()
+	AnimeVFX.PrewarmPool()
+
 	pcall(function()
 		Lighting.Brightness = 2.4
 		Lighting.ClockTime = 15.5
@@ -104,8 +336,8 @@ function AnimeVFX.SetupLighting()
 	colorCorrection = cc
 end
 
--- Registra camada de linhas radiais de velocidade estilo mangá na HUD
 function AnimeVFX.RegisterScreenGui(screenGui: ScreenGui)
+	startScheduler()
 	if speedLinesContainer and speedLinesContainer.Parent then
 		speedLinesContainer:Destroy()
 	end
@@ -120,7 +352,7 @@ function AnimeVFX.RegisterScreenGui(screenGui: ScreenGui)
 	container.Parent = screenGui
 	speedLinesContainer = container
 
-	local lineCount = 28
+	local lineCount = 24
 	for i = 1, lineCount do
 		local angle = ((i - 1) / lineCount) * math.pi * 2
 		local strip = Instance.new("Frame")
@@ -152,34 +384,15 @@ function AnimeVFX.FlashSpeedLines(color: Color3, duration: number, intensity: nu
 	if not speedLinesContainer then
 		return
 	end
-	speedLinesToken += 1
-	local myToken = speedLinesToken
-	local alphaBase = math.clamp(1 - (intensity or 0.7), 0.1, 0.85)
-
+	speedLinesColor = color
+	speedLinesAlpha = math.clamp(1 - (intensity or 0.7), 0.1, 0.85)
+	speedLinesEnd = os.clock() + duration
 	speedLinesContainer.Visible = true
-	for idx, strip in speedLineStrips do
-		strip.BackgroundColor3 = color
-		strip.BackgroundTransparency = alphaBase + ((idx % 3) * 0.08)
+	for _, strip in speedLineStrips do
+		strip.BackgroundColor3 = speedLinesColor
 	end
-
-	task.spawn(function()
-		local start = os.clock()
-		while os.clock() - start < duration and speedLinesToken == myToken and speedLinesContainer do
-			for idx, strip in speedLineStrips do
-				local angle = ((idx - 1) / #speedLineStrips) * math.pi * 2 + (math.random() - 0.5) * 0.04
-				local dist = 0.48 + math.random() * 0.14
-				strip.Position = UDim2.fromScale(0.5 + math.cos(angle) * dist, 0.5 + math.sin(angle) * dist)
-				strip.Rotation = math.deg(angle) + 90
-			end
-			task.wait(0.03)
-		end
-		if speedLinesToken == myToken and speedLinesContainer then
-			speedLinesContainer.Visible = false
-		end
-	end)
 end
 
--- Impact Frame estilo anime/mangá (contraste alto + linhas radiais + tint dramático por milissegundos)
 function AnimeVFX.PlayImpactFrame(tintColor: Color3, duration: number, invertLook: boolean?)
 	local cc = colorCorrection
 	local bloom = bloomEffect
@@ -225,11 +438,13 @@ function AnimeVFX.PlayImpactFrame(tintColor: Color3, duration: number, invertLoo
 end
 
 -- Contorno cel-shaded de tinta escura em todo personagem
-function AnimeVFX.AttachCelOutline(character: Model, outlineColor: Color3?, transparency: number?)
+function AnimeVFX.AttachCelOutline(character: Model, outlineColor: Color3?, transparency: number?): Highlight
+	AnimeVFX.RegisterRaycastIgnore(character)
+
 	local existing = character:FindFirstChild("AnimeCelOutline")
 	if existing and existing:IsA("Highlight") then
-		existing.OutlineColor = outlineColor or Color3.fromRGB(14, 12, 20)
-		existing.OutlineTransparency = transparency or 0.35
+		existing.OutlineColor = outlineColor or DEFAULT_OUTLINE_COLOR
+		existing.OutlineTransparency = transparency or DEFAULT_OUTLINE_TRANS
 		return existing
 	end
 
@@ -237,34 +452,35 @@ function AnimeVFX.AttachCelOutline(character: Model, outlineColor: Color3?, tran
 	hl.Name = "AnimeCelOutline"
 	hl.DepthMode = Enum.HighlightDepthMode.Occluded
 	hl.FillTransparency = 1
-	hl.OutlineColor = outlineColor or Color3.fromRGB(14, 12, 20)
-	hl.OutlineTransparency = transparency or 0.35
+	hl.OutlineColor = outlineColor or DEFAULT_OUTLINE_COLOR
+	hl.OutlineTransparency = transparency or DEFAULT_OUTLINE_TRANS
 	hl.Adornee = character
 	hl.Parent = character
 	return hl
 end
 
--- Flash luminoso no contorno e corpo do alvo ao acertar golpe
+-- Reaproveita o Highlight existente do personagem para flash de impacto (zero alocação de Highlight)
 function AnimeVFX.FlashCharacterRim(character: Model, color: Color3, duration: number)
-	local flash = Instance.new("Highlight")
-	flash.Name = "AnimeHitFlash"
-	flash.DepthMode = Enum.HighlightDepthMode.Occluded
-	flash.FillColor = color
-	flash.FillTransparency = 0.45
-	flash.OutlineColor = Color3.fromRGB(255, 255, 255)
-	flash.OutlineTransparency = 0.1
-	flash.Adornee = character
-	flash.Parent = character
+	startScheduler()
+	local hl = AnimeVFX.AttachCelOutline(character)
+	local existingFlash = activeRimFlashes[hl]
+	local origColor = if existingFlash then existingFlash.OrigColor else hl.OutlineColor
+	local origTrans = if existingFlash then existingFlash.OrigTrans else hl.OutlineTransparency
 
-	TweenService:Create(
-		flash,
-		TweenInfo.new(duration, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-		{ FillTransparency = 1, OutlineTransparency = 1 }
-	):Play()
-	Debris:AddItem(flash, duration + 0.02)
+	hl.FillColor = color
+	hl.FillTransparency = 0.42
+	hl.OutlineColor = color
+	hl.OutlineTransparency = 0.08
+
+	activeRimFlashes[hl] = {
+		Start = os.clock(),
+		Duration = math.max(0.05, duration),
+		Color = color,
+		OrigColor = origColor,
+		OrigTrans = origTrans,
+	}
 end
 
--- Rastro de movimento contínuo (Trail) preso a um membro (punho, pé, joelho)
 function AnimeVFX.AttachLimbTrail(
 	character: Model,
 	limbName: string,
@@ -321,7 +537,7 @@ function AnimeVFX.AttachLimbTrail(
 	end)
 end
 
--- Arco de corte/impacto estilo anime: lâmina curva afiada nas pontas com núcleo branco e borda colorida
+-- Arco de corte/impacto estilo anime usando partes do Pool e o Scheduler único
 function AnimeVFX.SpawnCrescentSlash(
 	centerCF: CFrame,
 	startRadius: number,
@@ -333,8 +549,8 @@ function AnimeVFX.SpawnCrescentSlash(
 	duration: number,
 	spinDegrees: number?
 )
-	local folder = makeVFXFolder()
-	local segCount = 10
+	startScheduler()
+	local segCount = 8
 	local halfArc = math.rad(arcDegrees * 0.5)
 	local spinRad = math.rad(spinDegrees or 26)
 
@@ -342,66 +558,55 @@ function AnimeVFX.SpawnCrescentSlash(
 	local coreSegs: { Part } = {}
 
 	for i = 1, segCount do
-		local outer = makeUncollidablePart("SlashOuter", Vector3.new(0.1, 0.1, 0.1), colorOuter, Enum.Material.Neon, 0.15)
-		outer.Parent = folder
-		table.insert(outerSegs, outer)
-
-		local core = makeUncollidablePart("SlashCore", Vector3.new(0.1, 0.1, 0.1), colorCore, Enum.Material.Neon, 0.05)
-		core.Parent = folder
-		table.insert(coreSegs, core)
+		outerSegs[i] = acquirePart("Block", Vector3.new(0.1, 0.1, 0.1), colorOuter, Enum.Material.Neon, 0.15)
+		coreSegs[i] = acquirePart("Block", Vector3.new(0.1, 0.1, 0.1), colorCore, Enum.Material.Neon, 0.05)
 	end
 
-	local startClock = os.clock()
-	local conn: RBXScriptConnection
-	conn = RunService.RenderStepped:Connect(function()
-		local elapsed = os.clock() - startClock
-		local p = math.clamp(elapsed / duration, 0, 1)
-		if p >= 1 then
-			conn:Disconnect()
-			for _, s in outerSegs do
-				s:Destroy()
+	table.insert(activeTasks, {
+		Start = os.clock(),
+		Duration = math.max(0.04, duration),
+		Update = function(_elapsed: number, p: number)
+			local ease = 1 - ((1 - p) ^ 3)
+			local curRadius = startRadius + (endRadius - startRadius) * ease
+			local curCF = centerCF * CFrame.Angles(0, spinRad * ease, 0)
+			local fade = p * p
+
+			for i = 1, segCount do
+				local u0 = (i - 1) / segCount
+				local u1 = i / segCount
+				local uMid = (u0 + u1) * 0.5
+				local a0 = -halfArc + u0 * (halfArc * 2)
+				local a1 = -halfArc + u1 * (halfArc * 2)
+
+				local taper = math.sin(uMid * math.pi) ^ 0.75
+				local p0 = (curCF * CFrame.new(math.sin(a0) * curRadius, 0, -math.cos(a0) * curRadius)).Position
+				local p1 = (curCF * CFrame.new(math.sin(a1) * curRadius, 0, -math.cos(a1) * curRadius)).Position
+				local chord = (p1 - p0).Magnitude
+				local segCF = safeLookAt((p0 + p1) * 0.5, p1)
+
+				local wOuter = math.max(0.05, thickness * taper * (1 - fade * 0.55))
+				local hOuter = math.max(0.04, thickness * 0.28 * taper)
+				local oSeg = outerSegs[i]
+				oSeg.Size = Vector3.new(wOuter, hOuter, chord + 0.12)
+				oSeg.CFrame = segCF
+				oSeg.Transparency = 0.12 + fade * 0.88
+
+				local cSeg = coreSegs[i]
+				cSeg.Size = Vector3.new(wOuter * 0.45, hOuter * 1.25, chord + 0.08)
+				cSeg.CFrame = segCF
+				cSeg.Transparency = 0.05 + fade * 0.95
 			end
-			for _, s in coreSegs do
-				s:Destroy()
+			return true
+		end,
+		Cleanup = function()
+			for i = 1, segCount do
+				releasePart("Block", outerSegs[i])
+				releasePart("Block", coreSegs[i])
 			end
-			return
-		end
-
-		local ease = 1 - ((1 - p) ^ 3)
-		local curRadius = startRadius + (endRadius - startRadius) * ease
-		local curCF = centerCF * CFrame.Angles(0, spinRad * ease, 0)
-		local fade = p * p
-
-		for i = 1, segCount do
-			local u0 = (i - 1) / segCount
-			local u1 = i / segCount
-			local uMid = (u0 + u1) * 0.5
-			local a0 = -halfArc + u0 * (halfArc * 2)
-			local a1 = -halfArc + u1 * (halfArc * 2)
-
-			-- Ponta fina (0 nas extremidades) e larga no centro como lâmina desenhada à mão
-			local taper = math.sin(uMid * math.pi) ^ 0.75
-			local p0 = (curCF * CFrame.new(math.sin(a0) * curRadius, 0, -math.cos(a0) * curRadius)).Position
-			local p1 = (curCF * CFrame.new(math.sin(a1) * curRadius, 0, -math.cos(a1) * curRadius)).Position
-			local chord = (p1 - p0).Magnitude
-			local segCF = safeLookAt((p0 + p1) * 0.5, p1)
-
-			local wOuter = math.max(0.05, thickness * taper * (1 - fade * 0.55))
-			local hOuter = math.max(0.04, thickness * 0.28 * taper)
-			local oSeg = outerSegs[i]
-			oSeg.Size = Vector3.new(wOuter, hOuter, chord + 0.12)
-			oSeg.CFrame = segCF
-			oSeg.Transparency = 0.12 + fade * 0.88
-
-			local cSeg = coreSegs[i]
-			cSeg.Size = Vector3.new(wOuter * 0.45, hOuter * 1.25, chord + 0.08)
-			cSeg.CFrame = segCF
-			cSeg.Transparency = 0.05 + fade * 0.95
-		end
-	end)
+		end,
+	})
 end
 
--- Anel oco afiado segmentado (substitui cilindros planos por anéis nítidos de choque)
 function AnimeVFX.SpawnShockwaveRing(
 	centerCF: CFrame,
 	startRadius: number,
@@ -413,7 +618,7 @@ function AnimeVFX.SpawnShockwaveRing(
 	AnimeVFX.SpawnCrescentSlash(centerCF, startRadius, endRadius, 355, thickness, Color3.fromRGB(255, 255, 255), color, duration, 18)
 end
 
--- Explosão cel-shaded em 2 camadas + agulhas/estilhaços radiais (sem esfera simples solta)
+-- Explosão cel-shaded em 2 camadas + estilhaços radiais (pooled, sem Tweens)
 function AnimeVFX.SpawnCelBurst(
 	position: Vector3,
 	startSize: number,
@@ -423,42 +628,41 @@ function AnimeVFX.SpawnCelBurst(
 	duration: number,
 	shardCount: number?
 )
-	local folder = makeVFXFolder()
-
-	local outer = makeUncollidablePart("CelBurstOuter", Vector3.new(startSize, startSize, startSize), colorOuter, Enum.Material.Neon, 0.18)
-	local outerMesh = Instance.new("SpecialMesh")
-	outerMesh.MeshType = Enum.MeshType.Sphere
-	outerMesh.Parent = outer
+	startScheduler()
+	local outer = acquirePart("Sphere", Vector3.new(startSize, startSize, startSize), colorOuter, Enum.Material.Neon, 0.18)
+	local inner = acquirePart("Sphere", Vector3.new(startSize * 0.62, startSize * 0.62, startSize * 0.62), colorCore, Enum.Material.Neon, 0.05)
 	outer.CFrame = CFrame.new(position)
-	outer.Parent = folder
-
-	local inner = makeUncollidablePart("CelBurstCore", Vector3.new(startSize * 0.62, startSize * 0.62, startSize * 0.62), colorCore, Enum.Material.Neon, 0.05)
-	local innerMesh = Instance.new("SpecialMesh")
-	innerMesh.MeshType = Enum.MeshType.Sphere
-	innerMesh.Parent = inner
 	inner.CFrame = CFrame.new(position)
-	inner.Parent = folder
 
-	TweenService:Create(
-		outer,
-		TweenInfo.new(duration, Enum.EasingStyle.Quint, Enum.EasingDirection.Out),
-		{ Size = Vector3.new(endSize, endSize, endSize), Transparency = 1 }
-	):Play()
-	TweenService:Create(
-		inner,
-		TweenInfo.new(duration * 0.78, Enum.EasingStyle.Quint, Enum.EasingDirection.Out),
-		{ Size = Vector3.new(endSize * 0.72, endSize * 0.72, endSize * 0.72), Transparency = 1 }
-	):Play()
+	table.insert(activeTasks, {
+		Start = os.clock(),
+		Duration = math.max(0.04, duration),
+		Update = function(_elapsed: number, p: number)
+			local ease = 1 - ((1 - p) ^ 4)
+			local curOut = startSize + (endSize - startSize) * ease
+			outer.Size = Vector3.new(curOut, curOut, curOut)
+			outer.Transparency = 0.18 + p * 0.82
 
-	Debris:AddItem(outer, duration + 0.04)
-	Debris:AddItem(inner, duration + 0.04)
+			local pIn = math.clamp(p / 0.78, 0, 1)
+			local easeIn = 1 - ((1 - pIn) ^ 4)
+			local startIn = startSize * 0.62
+			local curIn = startIn + (endSize * 0.72 - startIn) * easeIn
+			inner.Size = Vector3.new(curIn, curIn, curIn)
+			inner.Transparency = 0.05 + pIn * 0.95
+			return true
+		end,
+		Cleanup = function()
+			releasePart("Sphere", outer)
+			releasePart("Sphere", inner)
+		end,
+	})
 
 	if (shardCount or 0) > 0 then
 		AnimeVFX.SpawnSparkShards(position, shardCount :: number, colorCore, colorOuter, endSize * 2.2, endSize * 0.25, 0.15)
 	end
 end
 
--- Agulhas afiadas de faísca / energia voando em alta velocidade (substitui partículas padrão)
+-- Agulhas afiadas de faísca usando Pool e Scheduler único
 function AnimeVFX.SpawnSparkShards(
 	origin: Vector3,
 	count: number,
@@ -468,9 +672,12 @@ function AnimeVFX.SpawnSparkShards(
 	scale: number,
 	upwardBias: number?
 )
-	local folder = makeVFXFolder()
-	local up = upwardBias or 0
+	startScheduler()
+	if #activeTasks >= MAX_ACTIVE_EFFECTS then
+		return
+	end
 
+	local up = upwardBias or 0
 	for i = 1, count do
 		local dir = Vector3.new(math.random() - 0.5, (math.random() - 0.35) + up, math.random() - 0.5)
 		if dir.Magnitude < 0.05 then
@@ -478,41 +685,42 @@ function AnimeVFX.SpawnSparkShards(
 		end
 		dir = dir.Unit
 
-		local life = 0.18 + math.random() * 0.16
+		local life = 0.18 + math.random() * 0.15
 		local travel = speed * life * (0.7 + math.random() * 0.6)
-		local len = (1.6 + math.random() * 2.2) * scale
+		local len = (1.6 + math.random() * 2.0) * scale
 		local thick = (0.14 + math.random() * 0.1) * scale
+		local startPos = origin + dir * (0.4 * scale)
+		local delta = dir * travel
 
-		local shard = makeUncollidablePart(
-			"SparkShard",
+		local shard = acquirePart(
+			"Sphere",
 			Vector3.new(thick, thick, len),
 			if i % 2 == 0 then colorCore else colorEdge,
 			Enum.Material.Neon,
 			0.08
 		)
-		local mesh = Instance.new("SpecialMesh")
-		mesh.MeshType = Enum.MeshType.Sphere
-		mesh.Parent = shard
+		local rotCF = safeLookAt(startPos, startPos + dir).Rotation
+		shard.CFrame = CFrame.new(startPos) * rotCF
 
-		local startPos = origin + dir * (0.4 * scale)
-		local endPos = origin + dir * travel
-		shard.CFrame = safeLookAt(startPos, endPos)
-		shard.Parent = folder
-
-		TweenService:Create(
-			shard,
-			TweenInfo.new(life, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-			{
-				CFrame = safeLookAt(endPos, endPos + dir),
-				Size = Vector3.new(0.03, 0.03, len * 0.35),
-				Transparency = 1,
-			}
-		):Play()
-		Debris:AddItem(shard, life + 0.03)
+		table.insert(activeTasks, {
+			Start = os.clock(),
+			Duration = life,
+			Update = function(_elapsed: number, p: number)
+				local ease = 1 - ((1 - p) ^ 2)
+				local pos = startPos + delta * ease
+				shard.CFrame = CFrame.new(pos) * rotCF
+				shard.Size = Vector3.new(thick * (1 - 0.75 * ease), thick * (1 - 0.75 * ease), len * (1 - 0.6 * ease))
+				shard.Transparency = 0.08 + p * 0.92
+				return true
+			end,
+			Cleanup = function()
+				releasePart("Sphere", shard)
+			end,
+		})
 	end
 end
 
--- Línguas de fogo esculpidas com WedgePart (silhueta pontuda de chama de anime)
+-- Línguas de fogo esculpidas com Wedge (pooled)
 function AnimeVFX.SpawnFlameTongues(
 	origin: Vector3,
 	count: number,
@@ -522,44 +730,93 @@ function AnimeVFX.SpawnFlameTongues(
 	riseSpeed: number,
 	spread: number
 )
-	local folder = makeVFXFolder()
+	startScheduler()
+	if #activeTasks >= MAX_ACTIVE_EFFECTS then
+		return
+	end
+
 	for i = 1, count do
-		local offset = Vector3.new((math.random() - 0.5) * spread, math.random() * 0.4, (math.random() - 0.5) * spread)
-		local p = origin + offset
-		local life = 0.24 + math.random() * 0.16
+		local p0 = origin + Vector3.new((math.random() - 0.5) * spread, math.random() * 0.4, (math.random() - 0.5) * spread)
+		local life = 0.22 + math.random() * 0.14
 		local isCore = (i % 3 == 0)
-
-		local blade = makeUncollidablePart(
-			"AnimeFlameTongue",
-			Vector3.new(0.65 * scale, 1.85 * scale, 0.65 * scale),
-			if isCore then colorCore else colorOuter,
-			Enum.Material.Neon,
-			if isCore then 0.1 else 0.22
-		)
-		local wedge = Instance.new("SpecialMesh")
-		wedge.MeshType = Enum.MeshType.Wedge
-		wedge.Parent = blade
-
+		local baseW = 0.65 * scale
+		local baseH = 1.85 * scale
+		local startTrans = if isCore then 0.1 else 0.22
+		local drift = Vector3.new((math.random() - 0.5) * spread * 0.8, riseSpeed * life, (math.random() - 0.5) * spread * 0.8)
 		local yaw = math.random() * math.pi * 2
 		local tilt = (math.random() - 0.5) * 0.45
-		blade.CFrame = CFrame.new(p) * CFrame.Angles(tilt, yaw, tilt * 0.6)
-		blade.Parent = folder
+		local rotCF = CFrame.Angles(tilt, yaw, tilt * 0.6)
 
-		local drift = Vector3.new((math.random() - 0.5) * spread * 0.8, riseSpeed * life, (math.random() - 0.5) * spread * 0.8)
-		TweenService:Create(
-			blade,
-			TweenInfo.new(life, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-			{
-				CFrame = blade.CFrame + drift,
-				Size = Vector3.new(0.12 * scale, 2.7 * scale, 0.12 * scale),
-				Transparency = 1,
-			}
-		):Play()
-		Debris:AddItem(blade, life + 0.03)
+		local blade = acquirePart(
+			"Wedge",
+			Vector3.new(baseW, baseH, baseW),
+			if isCore then colorCore else colorOuter,
+			Enum.Material.Neon,
+			startTrans
+		)
+		blade.CFrame = CFrame.new(p0) * rotCF
+
+		table.insert(activeTasks, {
+			Start = os.clock(),
+			Duration = life,
+			Update = function(_elapsed: number, p: number)
+				local ease = 1 - ((1 - p) ^ 2)
+				local w = baseW * (1 - 0.8 * ease)
+				local h = baseH * (1 + 0.45 * ease)
+				blade.CFrame = CFrame.new(p0 + drift * ease) * rotCF
+				blade.Size = Vector3.new(w, h, w)
+				blade.Transparency = startTrans + (1 - startTrans) * p
+				return true
+			end,
+			Cleanup = function()
+				releasePart("Wedge", blade)
+			end,
+		})
 	end
 end
 
--- Raios angulares em zigue-zague (para Energia Amaldiçoada e Fulgor Negro)
+-- Cunhas de cone de fogo para habilidades contínuas (Roar) usando o pool sem alocação por frame
+function AnimeVFX.SpawnFlameWedgeBurst(
+	origin: Vector3,
+	targetPos: Vector3,
+	aimDir: Vector3,
+	startColor: Color3,
+	endColor: Color3,
+	endScale: number,
+	duration: number
+)
+	startScheduler()
+	if #activeTasks >= MAX_ACTIVE_EFFECTS then
+		return
+	end
+
+	local startRot = CFrame.lookAt(origin, targetPos).Rotation * CFrame.Angles(math.rad(-90), 0, math.random() * 6.28)
+	local endRot = CFrame.lookAt(targetPos, targetPos + aimDir).Rotation * CFrame.Angles(math.rad(-90), 0, math.random() * 6.28)
+	local startSize = Vector3.new(1.8, 3.0, 2.2)
+	local endSize = Vector3.new(endScale, endScale * 1.45, endScale)
+
+	local blade = acquirePart("Wedge", startSize, startColor, Enum.Material.Neon, 0.22)
+	blade.CFrame = CFrame.new(origin) * startRot
+
+	table.insert(activeTasks, {
+		Start = os.clock(),
+		Duration = duration,
+		Update = function(_elapsed: number, p: number)
+			local ease = 1 - ((1 - p) ^ 2)
+			local pos = origin:Lerp(targetPos, ease)
+			blade.CFrame = CFrame.new(pos) * startRot:Lerp(endRot, ease)
+			blade.Size = startSize:Lerp(endSize, ease)
+			blade.Color = startColor:Lerp(endColor, ease)
+			blade.Transparency = 0.22 + 0.78 * p
+			return true
+		end,
+		Cleanup = function()
+			releasePart("Wedge", blade)
+		end,
+	})
+end
+
+-- Raios angulares em zigue-zague (pooled)
 function AnimeVFX.SpawnLightningArcs(
 	origin: Vector3,
 	boltCount: number,
@@ -569,7 +826,11 @@ function AnimeVFX.SpawnLightningArcs(
 	thickness: number,
 	duration: number
 )
-	local folder = makeVFXFolder()
+	startScheduler()
+	if #activeTasks >= MAX_ACTIVE_EFFECTS then
+		return
+	end
+
 	for _ = 1, boltCount do
 		local dir = Vector3.new(math.random() - 0.5, (math.random() - 0.3) * 0.9, math.random() - 0.5)
 		if dir.Magnitude < 0.05 then
@@ -584,44 +845,39 @@ function AnimeVFX.SpawnLightningArcs(
 			local p1 = p0 + dir * (reach / segs) + jitter
 			local dist = (p1 - p0).Magnitude
 			local isAlt = (s % 2 == 0)
-			local bolt = makeUncollidablePart(
-				"AnimeLightningBolt",
+			local usePlastic = (colorB == Color3.fromRGB(10, 4, 8) or colorB == Color3.fromRGB(10, 6, 12)) and isAlt
+			local bolt = acquirePart(
+				"Block",
 				Vector3.new(thickness, thickness, dist + 0.08),
 				if isAlt then colorB else colorA,
-				if colorB == Color3.fromRGB(10, 4, 8) and isAlt then Enum.Material.SmoothPlastic else Enum.Material.Neon,
+				if usePlastic then Enum.Material.SmoothPlastic else Enum.Material.Neon,
 				0.05
 			)
 			bolt.CFrame = safeLookAt((p0 + p1) * 0.5, p1)
-			bolt.Parent = folder
-			TweenService:Create(
-				bolt,
-				TweenInfo.new(duration, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-				{ Size = Vector3.new(thickness * 0.15, thickness * 0.15, dist * 1.15), Transparency = 1 }
-			):Play()
-			Debris:AddItem(bolt, duration + 0.04)
+
+			table.insert(activeTasks, {
+				Start = os.clock(),
+				Duration = math.max(0.05, duration),
+				Update = function(_elapsed: number, p: number)
+					local ease = 1 - ((1 - p) ^ 2)
+					local t = thickness * (1 - 0.85 * ease)
+					bolt.Size = Vector3.new(t, t, dist * (1 + 0.15 * ease))
+					bolt.Transparency = 0.05 + 0.95 * p
+					return true
+				end,
+				Cleanup = function()
+					releasePart("Block", bolt)
+				end,
+			})
 			p0 = p1
 		end
 	end
 end
 
--- Cratera / estilhaços do chão respeitando a cor e o material do piso abaixo
+-- Cratera / estilhaços do chão usando Raycast cacheado e Pool
 function AnimeVFX.SpawnGroundCrater(position: Vector3, radius: number, rockCount: number)
-	local excluded: { Instance } = {}
-	for _, child in Workspace:GetChildren() do
-		if child:IsA("Model") and child:FindFirstChildOfClass("Humanoid") then
-			table.insert(excluded, child)
-		end
-	end
-	local vfxFolder = Workspace:FindFirstChild("AnimeVFXFolder")
-	if vfxFolder then
-		table.insert(excluded, vfxFolder)
-	end
-
-	local rayParams = RaycastParams.new()
-	rayParams.FilterType = Enum.RaycastFilterType.Exclude
-	rayParams.FilterDescendantsInstances = excluded
-
-	local result = Workspace:Raycast(position + Vector3.new(0, 4, 0), Vector3.new(0, -18, 0), rayParams)
+	startScheduler()
+	local result = Workspace:Raycast(position + Vector3.new(0, 4, 0), Vector3.new(0, -18, 0), cachedRayParams)
 	if not result then
 		return
 	end
@@ -629,44 +885,131 @@ function AnimeVFX.SpawnGroundCrater(position: Vector3, radius: number, rockCount
 	local floorPos = result.Position
 	local floorColor = result.Instance.Color
 	local floorMat = result.Instance.Material
-	local folder = makeVFXFolder()
 
 	for i = 1, rockCount do
 		local angle = ((i - 1) / rockCount) * math.pi * 2 + (math.random() - 0.5) * 0.35
 		local rad = radius * (0.65 + math.random() * 0.45)
 		local rockPos = floorPos + Vector3.new(math.cos(angle) * rad, -0.35, math.sin(angle) * rad)
+		local sz = Vector3.new(1.1 + math.random() * 1.1, 0.8 + math.random() * 0.85, 1.4 + math.random() * 1.1)
+		local baseRot = safeLookAt(rockPos, floorPos).Rotation * CFrame.Angles(math.rad(-36 - math.random() * 24), 0, math.rad((math.random() - 0.5) * 20))
 
-		local rock = makeUncollidablePart(
-			"CraterRock",
-			Vector3.new(1.1 + math.random() * 1.2, 0.8 + math.random() * 0.9, 1.4 + math.random() * 1.2),
-			floorColor,
-			floorMat,
-			0
-		)
-		local wedge = Instance.new("SpecialMesh")
-		wedge.MeshType = Enum.MeshType.Wedge
-		wedge.Parent = rock
+		local rock = acquirePart("Wedge", sz, floorColor, floorMat, 0)
+		rock.CFrame = CFrame.new(rockPos) * baseRot
 
-		local outCF = safeLookAt(rockPos, floorPos) * CFrame.Angles(math.rad(-36 - math.random() * 24), 0, math.rad((math.random() - 0.5) * 20))
-		rock.CFrame = outCF
-		rock.Parent = folder
+		local totalLife = 1.55
+		table.insert(activeTasks, {
+			Start = os.clock(),
+			Duration = totalLife,
+			Update = function(elapsed: number, _p: number)
+				if elapsed < 0.14 then
+					local u = elapsed / 0.14
+					local rise = math.sin(u * math.pi * 0.65) * 0.62
+					rock.CFrame = CFrame.new(rockPos + Vector3.new(0, rise, 0)) * baseRot
+				elseif elapsed > 1.12 then
+					local u = math.clamp((elapsed - 1.12) / (totalLife - 1.12), 0, 1)
+					local sink = u * u * 1.4
+					rock.CFrame = CFrame.new(rockPos + Vector3.new(0, 0.55 - sink, 0)) * baseRot
+					rock.Transparency = u
+				end
+				return true
+			end,
+			Cleanup = function()
+				releasePart("Wedge", rock)
+			end,
+		})
+	end
+end
 
-		TweenService:Create(
-			rock,
-			TweenInfo.new(0.14, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
-			{ CFrame = outCF + Vector3.new(0, 0.55, 0) }
-		):Play()
+-- Rachadura / fissura no chão (para golpes pesados como M1-5 / Divisor Negro)
+function AnimeVFX.SpawnGroundCrack(origin: Vector3, dir: Vector3, length: number, glowColor: Color3)
+	startScheduler()
+	local flat = Vector3.new(dir.X, 0, dir.Z)
+	local fwd = if flat.Magnitude > 0.05 then flat.Unit else Vector3.new(0, 0, -1)
+	local res = Workspace:Raycast(origin + Vector3.new(0, 4, 0), Vector3.new(0, -16, 0), cachedRayParams)
+	local yPos = if res then res.Position.Y + 0.04 else origin.Y
 
-		task.delay(1.15, function()
-			if rock.Parent then
-				TweenService:Create(
-					rock,
-					TweenInfo.new(0.45, Enum.EasingStyle.Quad, Enum.EasingDirection.In),
-					{ CFrame = rock.CFrame - Vector3.new(0, 1.4, 0), Transparency = 1 }
-				):Play()
-			end
-		end)
-		Debris:AddItem(rock, 1.65)
+	local segCount = 4
+	local segLen = length / segCount
+	local curPos = Vector3.new(origin.X, yPos, origin.Z)
+	local rightVec = fwd:Cross(Vector3.new(0, 1, 0)).Unit
+
+	for s = 1, segCount do
+		local nextPos = curPos + fwd * segLen + rightVec * ((math.random() - 0.5) * 1.6)
+		local mid = (curPos + nextPos) * 0.5
+		local dist = (nextPos - curPos).Magnitude
+		local width = math.max(0.18, 0.52 * (1 - (s - 1) / (segCount + 1)))
+
+		local scar = acquirePart("Block", Vector3.new(width, 0.08, dist + 0.15), Color3.fromRGB(12, 10, 14), Enum.Material.SmoothPlastic, 0.1)
+		local glow = acquirePart("Block", Vector3.new(width * 0.45, 0.10, dist), glowColor, Enum.Material.Neon, 0.15)
+		local cf = safeLookAt(mid, nextPos)
+		scar.CFrame = cf
+		glow.CFrame = cf
+
+		table.insert(activeTasks, {
+			Start = os.clock(),
+			Duration = 1.15,
+			Update = function(elapsed: number, _p: number)
+				if elapsed > 0.65 then
+					local u = (elapsed - 0.65) / 0.50
+					scar.Transparency = 0.1 + 0.9 * u
+					glow.Transparency = 0.15 + 0.85 * u
+				end
+				return true
+			end,
+			Cleanup = function()
+				releasePart("Block", scar)
+				releasePart("Block", glow)
+			end,
+		})
+		curPos = nextPos
+	end
+end
+
+-- Poeira leve de pouso/dash/impacto (pooled)
+function AnimeVFX.SpawnDustBurst(origin: Vector3, color: Color3?, count: number?)
+	startScheduler()
+	if #activeTasks >= MAX_ACTIVE_EFFECTS then
+		return
+	end
+	local col = color or Color3.fromRGB(205, 208, 218)
+	local n = count or 6
+	for i = 1, n do
+		local angle = ((i - 1) / n) * math.pi * 2 + (math.random() - 0.5) * 0.4
+		local dir = Vector3.new(math.cos(angle), 0.15 + math.random() * 0.25, math.sin(angle)).Unit
+		local puff = acquirePart("Sphere", Vector3.new(0.85, 0.6, 0.85), col, Enum.Material.SmoothPlastic, 0.35)
+		local p0 = origin + Vector3.new(math.cos(angle) * 0.9, 0.2, math.sin(angle) * 0.9)
+		puff.CFrame = CFrame.new(p0)
+
+		table.insert(activeTasks, {
+			Start = os.clock(),
+			Duration = 0.32,
+			Update = function(_elapsed: number, p: number)
+				local ease = 1 - ((1 - p) ^ 2)
+				local sz = 0.85 + 1.15 * ease
+				puff.CFrame = CFrame.new(p0 + dir * (2.6 * ease))
+				puff.Size = Vector3.new(sz, sz * 0.68, sz)
+				puff.Transparency = 0.35 + 0.65 * p
+				return true
+			end,
+			Cleanup = function()
+				releasePart("Sphere", puff)
+			end,
+		})
+	end
+end
+
+-- Escudo visual ao bloquear golpe ou quebrar defesa
+function AnimeVFX.SpawnBlockShield(target: Model, isGuardBreak: boolean)
+	local root = target:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if not root then
+		return
+	end
+	local cf = root.CFrame * CFrame.new(0, 0.35, -1.7) * CFrame.Angles(math.rad(90), 0, 0)
+	if isGuardBreak then
+		AnimeVFX.SpawnShockwaveRing(cf, 0.9, 5.8, 0.8, Color3.fromRGB(255, 65, 50), 0.30)
+		AnimeVFX.SpawnSparkShards(cf.Position, 10, Color3.fromRGB(255, 210, 120), Color3.fromRGB(255, 60, 45), 26, 0.65, 0.15)
+	else
+		AnimeVFX.SpawnCrescentSlash(root.CFrame * CFrame.new(0, 0.4, -1.35) * CFrame.Angles(math.rad(88), 0, 0), 0.8, 3.0, 200, 0.45, Color3.fromRGB(220, 245, 255), Color3.fromRGB(95, 185, 255), 0.20, 0)
 	end
 end
 
@@ -676,40 +1019,50 @@ local AFTERIMAGE_LIMBS = {
 	LowerTorso = true,
 	RightUpperArm = true,
 	RightLowerArm = true,
-	RightHand = true,
 	LeftUpperArm = true,
 	LeftLowerArm = true,
-	LeftHand = true,
 	RightUpperLeg = true,
 	RightLowerLeg = true,
-	RightFoot = true,
 	LeftUpperLeg = true,
 	LeftLowerLeg = true,
-	LeftFoot = true,
 }
 
--- Silhueta fantasma (Afterimage) para dashes e investidas em alta velocidade
+-- Silhueta fantasma leve usando Pool (nunca clona acessórios nem cria Highlights)
 function AnimeVFX.SpawnAfterimage(character: Model, tintColor: Color3, duration: number)
-	local folder = makeVFXFolder()
-	local ghost = Instance.new("Model")
-	ghost.Name = "AnimeAfterimage"
+	startScheduler()
+	if #activeTasks >= MAX_ACTIVE_EFFECTS then
+		return
+	end
 
+	local clonedParts: { Part } = {}
 	for _, child in character:GetChildren() do
 		if child:IsA("BasePart") and AFTERIMAGE_LIMBS[child.Name] and child.Transparency < 1 then
-			local clone = makeUncollidablePart(child.Name, child.Size, tintColor, Enum.Material.Neon, 0.52)
+			local clone = acquirePart("Block", child.Size * 0.95, tintColor, Enum.Material.Neon, 0.56)
 			clone.CFrame = child.CFrame
-			clone.Parent = ghost
-
-			TweenService:Create(
-				clone,
-				TweenInfo.new(duration, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-				{ Transparency = 1 }
-			):Play()
+			table.insert(clonedParts, clone)
 		end
 	end
 
-	ghost.Parent = folder
-	Debris:AddItem(ghost, duration + 0.04)
+	if #clonedParts == 0 then
+		return
+	end
+
+	table.insert(activeTasks, {
+		Start = os.clock(),
+		Duration = math.max(0.05, duration),
+		Update = function(_elapsed: number, p: number)
+			local t = 0.56 + 0.44 * p
+			for _, part in clonedParts do
+				part.Transparency = t
+			end
+			return true
+		end,
+		Cleanup = function()
+			for _, part in clonedParts do
+				releasePart("Block", part)
+			end
+		end,
+	})
 end
 
 return AnimeVFX
