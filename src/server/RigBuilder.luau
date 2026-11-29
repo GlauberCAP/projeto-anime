@@ -10,6 +10,13 @@ local AnimeAppearance = require(script.Parent:WaitForChild("AnimeAppearance"))
 
 local RigBuilder = {}
 
+type LayeredAccessorySpec = {
+	Id: number,
+	Type: string,
+	Order: number?,
+	Puffiness: number?,
+}
+
 type SkinPreset = {
 	Id: string,
 	DisplayName: string,
@@ -21,6 +28,8 @@ type SkinPreset = {
 	},
 	ShirtId: number?,
 	PantsId: number?,
+	HairOffset: Vector3?,
+	Layered: { LayeredAccessorySpec }?,
 	Accessories: {
 		Hat: string?,
 		Hair: string?,
@@ -31,6 +40,16 @@ type SkinPreset = {
 		Back: string?,
 		Waist: string?,
 	}?,
+}
+
+local LAYERED_TYPE_MAP: { [string]: Enum.AccessoryType } = {
+	Jacket = Enum.AccessoryType.Jacket,
+	Shirt = Enum.AccessoryType.Shirt,
+	TShirt = Enum.AccessoryType.TShirt,
+	Pants = Enum.AccessoryType.Pants,
+	Shorts = Enum.AccessoryType.Shorts,
+	Sweater = Enum.AccessoryType.Sweater,
+	DressSkirt = Enum.AccessoryType.DressSkirt,
 }
 
 local function getCharacterSkin(characterId: string, skinId: string?): SkinPreset?
@@ -100,6 +119,28 @@ local function buildR15Description(_player: Player?, characterId: string, skinId
 				desc.WaistAccessory = acc.Waist
 			end
 		end
+
+		-- Layered Clothing (Jacket, Pants, etc.) deforma nativamente com todas as articulações R15 sem atravessar o torso
+		if skin.Layered and #skin.Layered > 0 then
+			local layeredList = {}
+			for index, item in skin.Layered do
+				local accType = LAYERED_TYPE_MAP[item.Type]
+				if accType and item.Id > 0 then
+					table.insert(layeredList, {
+						AssetId = item.Id,
+						AccessoryType = accType,
+						IsLayered = true,
+						Order = item.Order or index,
+						Puffiness = item.Puffiness or 0.4,
+					})
+				end
+			end
+			if #layeredList > 0 then
+				pcall(function()
+					desc:SetAccessories(layeredList, false)
+				end)
+			end
+		end
 	end
 
 	return desc
@@ -167,12 +208,32 @@ function RigBuilder.ApplySkinColors(character: Model, characterId: string, skinI
 	end
 
 	-- Garante que nenhum acessório interfira em colisões, raycasts ou física
+	-- e aplica ajuste fino vertical de cabelo (ex.: franja do Ichigo alinhada à sobrancelha)
+	local hairOffset = if skin then skin.HairOffset else nil
+	local headPart = character:FindFirstChild("Head")
 	for _, desc in character:GetDescendants() do
 		if desc:IsA("BasePart") and desc.Parent and desc.Parent:IsA("Accessory") then
 			desc.CanCollide = false
 			desc.CanQuery = false
 			desc.CanTouch = false
 			desc.Massless = true
+
+			local accessory = desc.Parent :: Accessory
+			if hairOffset and headPart and headPart:IsA("BasePart") then
+				local isHair = accessory.AccessoryType == Enum.AccessoryType.Hair
+					or desc:FindFirstChild("HairAttachment") ~= nil
+				if isHair then
+					for _, child in desc:GetChildren() do
+						if child:IsA("Weld") or child:IsA("Motor6D") then
+							if child.Part1 == headPart then
+								child.C1 = CFrame.new(hairOffset) * child.C1
+							elseif child.Part0 == headPart then
+								child.C0 = CFrame.new(hairOffset) * child.C0
+							end
+						end
+					end
+				end
+			end
 		end
 	end
 
@@ -283,6 +344,14 @@ function RigBuilder.CreateCharacterRig(player: Player?, characterId: string, ski
 		coreDesc.HatAccessory = desc.HatAccessory
 		coreDesc.HairAccessory = desc.HairAccessory
 		coreDesc.FaceAccessory = desc.FaceAccessory
+		local okLayered, layeredEntries = pcall(function()
+			return desc:GetAccessories(false)
+		end)
+		if okLayered and typeof(layeredEntries) == "table" and #layeredEntries > 0 then
+			pcall(function()
+				coreDesc:SetAccessories(layeredEntries, false)
+			end)
+		end
 
 		ok, modelOrErr = pcall(function()
 			return Players:CreateHumanoidModelFromDescription(coreDesc, Enum.HumanoidRigType.R15)

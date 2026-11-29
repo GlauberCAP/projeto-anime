@@ -22,6 +22,13 @@ export type SkinAccessories = {
 	Waist: string?,
 }
 
+export type LayeredAccessoryConfig = {
+	Id: number,
+	Type: string,
+	Order: number?,
+	Puffiness: number?,
+}
+
 export type SkinConfig = {
 	Id: string,
 	DisplayName: string,
@@ -33,6 +40,8 @@ export type SkinConfig = {
 	},
 	ShirtId: number?,
 	PantsId: number?,
+	HairOffset: Vector3?,
+	Layered: { LayeredAccessoryConfig }?,
 	Accessories: SkinAccessories?,
 }
 

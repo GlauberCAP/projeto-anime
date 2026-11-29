@@ -606,7 +606,22 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 			local isDummy = attCharId == "Dummy"
 			local attCfg = CharacterRegistry.Get(attCharId)
 			local isSword = (not isDummy) and (attCfg.AttackSoundStyle == "Slash")
-			CombatSFX.PlaySwing(attRoot.Position, isSword, step >= Constants.Combat.MaxCombo, "None")
+			local isFinisher = step >= Constants.Combat.MaxCombo
+			if isFinisher then
+				-- O finalizador tem 0.28s de preparação antes do golpe; evita silêncio no início do movimento
+				if isSword then
+					CombatSFX.PlaySwordDraw(attRoot.Position, "None")
+				else
+					CombatSFX.PlayGuardRaise(attRoot.Position)
+				end
+				task.delay(0.14, function()
+					if attRoot.Parent then
+						CombatSFX.PlaySwing(attRoot.Position, isSword, true, "None")
+					end
+				end)
+			else
+				CombatSFX.PlaySwing(attRoot.Position, isSword, false, "None")
+			end
 		end
 	elseif eventType == "M1Hit" and typeof(data.Target) == "Instance" and data.Target:IsA("Model") then
 		local isFinisher = data.Finisher == true
@@ -681,6 +696,10 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 	elseif eventType == "DoubleJump" and typeof(data.Character) == "Instance" and data.Character:IsA("Model") then
 		if data.Character ~= localPlayer.Character then
 			R15Animator.PlayDoubleJump(data.Character, (data.Direction :: string?) or "Forward")
+			local djRoot = data.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
+			if djRoot then
+				CombatSFX.PlayJump(djRoot.Position, true)
+			end
 		end
 	elseif eventType == "SkillCooldown" and typeof(data.Slot) == "number" and typeof(data.Cooldown) == "number" then
 		if hudController then
@@ -697,42 +716,120 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 				local st = data.Character:GetAttribute("State")
 				return st == Constants.States.Stunned or st == Constants.States.Ragdolled
 			end
+			local function playAt(delaySec: number, fn: (Vector3) -> ())
+				task.delay(delaySec, function()
+					if castRoot.Parent and not isCharInterrupted() then
+						fn(castRoot.Position)
+					end
+				end)
+			end
+
+			-- Natsu: fogo constante e encorpado desde o t = 0 até o fim das chamas (sem silêncios nem explosão falsa)
 			if skillId == "Roar" then
 				CombatSFX.PlayCharge(castRoot.Position, "Fire")
+				CombatSFX.StartNatsuFire(data.Character, "RoarPre", castRoot, windup + 0.14, 0.72, isCharInterrupted)
 				task.delay(windup * 0.85, function()
 					if castRoot.Parent and not isCharInterrupted() then
-						-- Som contínuo do sopro/chama do dragão durante todo o Rugido (acertos somam camadas em SkillHit)
-						CombatSFX.StartLoop("RoarFire", data.Character, "FireStreamLoop", castRoot, math.max(0.4, dur - windup), 0.70, 1.02, isCharInterrupted)
-						CombatSFX.StartLoop("RoarCrack", data.Character, "FireBurnLoop", castRoot, math.max(0.4, dur - windup), 0.56, 1.14, isCharInterrupted)
+						CombatSFX.StartNatsuFire(data.Character, "Roar", castRoot, math.max(0.45, dur - windup + 0.15), 1.15, isCharInterrupted)
+						CombatSFX.StartLoop("RoarStream", data.Character, "FireStreamLoop", castRoot, math.max(0.45, dur - windup + 0.15), 0.72, 1.02, isCharInterrupted)
 					end
 				end)
 			elseif skillId == "WingAttack" then
-				-- Skill 4 do Natsu: asas em chamas rugindo continuamente desde a preparação até o impacto das chamas
 				CombatSFX.PlayCharge(castRoot.Position, "Fire")
-				CombatSFX.StartLoop("WingFire", data.Character, "FireStreamLoop", castRoot, dur, 0.68, 1.05, isCharInterrupted)
-				CombatSFX.StartLoop("WingCrackle", data.Character, "FireBurnLoop", castRoot, dur, 0.54, 1.18, isCharInterrupted)
+				CombatSFX.StartNatsuFire(data.Character, "WingFire", castRoot, dur + 0.20, 1.12, isCharInterrupted)
+				playAt(1.48, function(p)
+					CombatSFX.PlayDash(p, "Fire")
+					CombatSFX.PlayCharge(p, "Fire")
+				end)
 			elseif skillId == "IronFist" then
 				CombatSFX.PlayCharge(castRoot.Position, "Fire")
-				CombatSFX.StartLoop("IronFire", data.Character, "FireBurnLoop", castRoot, dur, 0.48, 1.20, isCharInterrupted)
-			elseif skillId == "BlackHurricane" then
-				CombatSFX.StartLoop("HurricaneSpin", data.Character, "WindGustLoop", castRoot, dur, 0.62, 1.12, isCharInterrupted)
-			elseif skillId == "Rasengan" then
-				CombatSFX.PlayCharge(castRoot.Position, "Wind")
-				CombatSFX.StartLoop("RasenganSpin", data.Character, "EnergyBeamLoop", castRoot, dur, 0.50, 1.24, isCharInterrupted)
-			elseif skillId == "GetsugaTensho" or skillId == "BlackSlash" then
-				task.delay(windup * 0.8, function()
-					if castRoot.Parent then
-						CombatSFX.PlaySwing(castRoot.Position, true, true, nil)
-					end
+				CombatSFX.StartNatsuFire(data.Character, "IronFire", castRoot, dur, 0.90, isCharInterrupted)
+			elseif skillId == "ExplodingFlameBlade" then
+				CombatSFX.PlayCharge(castRoot.Position, "Fire")
+				CombatSFX.StartNatsuFire(data.Character, "EFBCast", castRoot, dur, 0.92, isCharInterrupted)
+
+			-- Yuji: tensão corporal, acrobacia do Manji Kick e estática crescente do Black Flash
+			elseif skillId == "DivergentFist" then
+				CombatSFX.PlayGuardRaise(castRoot.Position)
+				CombatSFX.PlayCharge(castRoot.Position, "Energy")
+			elseif skillId == "ManjiKick" then
+				CombatSFX.PlayJump(castRoot.Position, true)
+				playAt(math.max(0.10, windup * 0.65), function(p)
+					CombatSFX.PlaySwing(p, false, true, "Wind")
 				end)
-			elseif skillId == "CrescentFlurry" then
-				for idx, delayT in { 0.08, 0.28, 0.50 } do
-					task.delay(delayT, function()
-						if castRoot.Parent then
-							CombatSFX.PlaySwing(castRoot.Position, true, idx == 3, nil)
-						end
+			elseif skillId == "CursedRush" then
+				CombatSFX.PlayGuardRaise(castRoot.Position)
+				CombatSFX.PlayDash(castRoot.Position, "Energy")
+			elseif skillId == "BlackFlash" then
+				CombatSFX.PlayCharge(castRoot.Position, "Lightning")
+				CombatSFX.StartLoop("BFCharge", data.Character, "WindGustLoop", castRoot, windup, 0.42, 1.36, isCharInterrupted)
+
+			-- Asta: saque pesado da lâmina + pressão Anti-Magia desde t = 0 e cortes contínuos no furacão
+			elseif skillId == "BlackHurricane" then
+				CombatSFX.PlaySwordDraw(castRoot.Position, "AntiMagic")
+				CombatSFX.StartLoop("HurricaneSpin", data.Character, "WindGustLoop", castRoot, dur, 0.66, 1.12, isCharInterrupted)
+				for idx, delayT in { 0.16, 0.42, 0.68, 0.94 } do
+					playAt(delayT, function(p)
+						CombatSFX.PlaySwing(p, true, idx == 4, "AntiMagic")
 					end)
 				end
+			elseif skillId == "BlackSlash" then
+				CombatSFX.PlaySwordDraw(castRoot.Position, "AntiMagic")
+				playAt(windup * 0.78, function(p)
+					CombatSFX.PlaySwing(p, true, true, "AntiMagic")
+				end)
+			elseif skillId == "BlackMeteorite" then
+				CombatSFX.PlayCharge(castRoot.Position, "AntiMagic")
+				CombatSFX.PlaySwordDraw(castRoot.Position, "AntiMagic")
+			elseif skillId == "BlackDivider" then
+				CombatSFX.PlayCharge(castRoot.Position, "AntiMagic")
+				CombatSFX.PlaySwordDraw(castRoot.Position, "AntiMagic")
+
+			-- Goku: pressão pura de Ki (zero eletricidade)
+			elseif skillId == "KiBarrage" or skillId == "KaiokenAssault" then
+				CombatSFX.PlayCharge(castRoot.Position, "Energy")
+				if skillId == "KaiokenAssault" then
+					CombatSFX.StartLoop("KaiokenAura", data.Character, "WindGustLoop", castRoot, dur, 0.46, 1.28, isCharInterrupted)
+				end
+			elseif skillId == "SpiritBomb" then
+				CombatSFX.PlayJump(castRoot.Position, true)
+
+			-- Naruto: poof imediato de clones + vórtice contínuo real no Rasengan
+			elseif skillId == "UzumakiBarrage" then
+				CombatSFX.PlaySmokePoof(castRoot.Position)
+				CombatSFX.PlayDash(castRoot.Position, "Wind")
+			elseif skillId == "CloneRush" then
+				CombatSFX.PlaySmokePoof(castRoot.Position)
+				CombatSFX.PlayCharge(castRoot.Position, "Wind")
+			elseif skillId == "Rasengan" then
+				CombatSFX.PlayCharge(castRoot.Position, "Wind")
+				CombatSFX.StartLoop("RasenganSpin", data.Character, "AirWhooshLoop", castRoot, dur, 0.62, 1.18, isCharInterrupted)
+			elseif skillId == "KyuubiFury" then
+				CombatSFX.PlayCharge(castRoot.Position, "Fire")
+				CombatSFX.StartLoop("KyuubiAura", data.Character, "FireWaveLoop", castRoot, dur, 0.50, 1.16, isCharInterrupted)
+
+			-- Ichigo: pressão de Reiatsu / saque da Zangetsu desde t = 0 + corte de chegada no Shunpo
+			elseif skillId == "ShunpoStrike" then
+				CombatSFX.PlaySwordDraw(castRoot.Position, "Energy")
+				playAt(0.22, function(p)
+					CombatSFX.PlaySwing(p, true, true, "Energy")
+				end)
+			elseif skillId == "GetsugaTensho" then
+				CombatSFX.PlaySwordDraw(castRoot.Position, "Energy")
+				CombatSFX.PlayCharge(castRoot.Position, "Energy")
+				playAt(windup * 0.78, function(p)
+					CombatSFX.PlaySwing(p, true, true, "Energy")
+				end)
+			elseif skillId == "CrescentFlurry" then
+				CombatSFX.PlaySwordDraw(castRoot.Position, "Energy")
+				for idx, delayT in { 0.10, 0.28, 0.50 } do
+					playAt(delayT, function(p)
+						CombatSFX.PlaySwing(p, true, idx == 3, "Energy")
+					end)
+				end
+			elseif skillId == "TensaGetsuga" then
+				CombatSFX.PlaySwordDraw(castRoot.Position, "Energy")
+				CombatSFX.PlayCharge(castRoot.Position, "Energy")
 			end
 		end
 		if data.Character == localPlayer.Character then
@@ -752,14 +849,8 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 		local skillId = (data.SkillId :: string?) or ""
 		local recovery = (data.Recovery :: number?) or 0.22
 		R15Animator.StopSkill(data.Character, skillId, recovery)
-		if skillId == "Roar" then
-			CombatSFX.StopLoop(data.Character, "RoarFire", 0.14)
-			CombatSFX.StopLoop(data.Character, "RoarCrack", 0.14)
-		elseif skillId == "BlackHurricane" then
-			CombatSFX.StopLoop(data.Character, "HurricaneSpin", 0.12)
-		elseif skillId == "Rasengan" then
-			CombatSFX.StopLoop(data.Character, "RasenganSpin", 0.12)
-		end
+		-- Encerra qualquer loop contínuo do personagem se a skill terminar ou for interrompida
+		CombatSFX.StopLoop(data.Character, nil, 0.14)
 	elseif eventType == "SkillDashStart" and typeof(data.Character) == "Instance" and data.Character:IsA("Model") then
 		local skillId = (data.SkillId :: string?) or ""
 		local dur = (data.Duration :: number?) or 0.42
@@ -991,8 +1082,8 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 		CombatSFX.PlayCharge(startPos, "Fire")
 		task.delay(if isGrounded then 0.08 else 0.22, function()
 			CombatSFX.PlayExplosion(slamPos, true, "Fire")
-			-- Fogo ardendo continuamente sobre a trilha no chão durante toda a duração das chamas
-			CombatSFX.StartLoop("WingGroundBlaze", Workspace, "FireBurnLoop", (startPos + slamPos) * 0.5, math.max(1.0, dur), 0.62, 1.0)
+			-- Fogo ardendo intensamente e continuamente sobre a trilha no chão por toda a duração das chamas
+			CombatSFX.StartNatsuFire(Workspace, "WingGroundBlaze", (startPos + slamPos) * 0.5, math.max(1.0, dur), 0.92)
 		end)
 		R15Animator.PlayWingGroundFire(
 			startPos,
@@ -1028,15 +1119,36 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 		)
 		local sfxPos = originCF.Position
 		if skillId == "BlackDivider" or skillId == "TensaGetsuga" then
-			CombatSFX.PlaySwing(sfxPos, true, true, if skillId == "BlackDivider" then "AntiMagic" else "Energy")
-		elseif skillId == "ExplodingFlameBlade" then
-			CombatSFX.PlayImpact(sfxPos, { Style = "Punch", Heavy = true, Element = "Fire" })
-			CombatSFX.StartLoop("EFBFire", data.Attacker, "FireBurnLoop", sfxPos, explosionTime, 0.58, 1.08)
-			task.delay(1.14, function()
-				CombatSFX.PlayCharge(sfxPos, "Fire")
+			local elem: CombatSFX.ElementType = if skillId == "BlackDivider" then "AntiMagic" else "Energy"
+			CombatSFX.PlaySwing(sfxPos, true, true, elem)
+			task.delay(0.24, function()
+				CombatSFX.PlaySwing(sfxPos, true, true, elem)
 			end)
+		elseif skillId == "ExplodingFlameBlade" then
+			CombatSFX.StopLoop(data.Attacker, nil, 0.06)
+			CombatSFX.PlayImpact(sfxPos, { Style = "Punch", Heavy = true, Element = "Fire" })
+			CombatSFX.StartNatsuFire(data.Attacker, "EFBGrab", sfxPos, explosionTime, 1.05)
+			for _, beatTime in { 0.45, 0.85, 1.14, 1.50 } do
+				task.delay(beatTime, function()
+					if beatTime >= 1.10 then
+						CombatSFX.PlayCharge(sfxPos, "Fire")
+					else
+						CombatSFX.PlaySwing(sfxPos, false, true, "Fire")
+					end
+				end)
+			end
 		else
-			CombatSFX.PlayImpact(sfxPos, { Style = "Punch", Heavy = false, Element = "None" })
+			local beatElement: CombatSFX.ElementType = if skillId == "KyuubiFury"
+				then "Fire"
+				elseif skillId == "UzumakiBarrage" then "Wind"
+				else "None"
+			local isSlashGrab = (skillId == "KyuubiFury")
+			CombatSFX.PlayImpact(sfxPos, { Style = if isSlashGrab then "Slash" else "Punch", Heavy = false, Element = beatElement })
+			for _, beatTime in { 0.22, 0.45, 0.72 } do
+				task.delay(beatTime, function()
+					CombatSFX.PlaySwing(sfxPos, isSlashGrab, beatTime > 0.6, beatElement)
+				end)
+			end
 		end
 		if data.Attacker == localPlayer.Character or data.Target == localPlayer.Character then
 			if skillId == "CursedRush" or skillId == "UzumakiBarrage" or skillId == "KyuubiFury" then
@@ -1120,6 +1232,10 @@ local function syncBlockingState(forceSend: boolean?)
 	if wantsBlock then
 		if state == Constants.States.Idle and (forceSend or now - lastBlockSyncAt >= 0.12) then
 			lastBlockSyncAt = now
+			local root = character:FindFirstChild("HumanoidRootPart") :: BasePart?
+			if root then
+				CombatSFX.PlayGuardRaise(root.Position)
+			end
 			combatActionRemote:FireServer("Block", true)
 		end
 	else
@@ -1398,6 +1514,7 @@ function tryDoubleJump()
 	end
 
 	root.AssemblyLinearVelocity = Vector3.new(vel.X, 58, vel.Z)
+	CombatSFX.PlayJump(root.Position, true)
 	R15Animator.PlayDoubleJump(character, flipDir)
 	combatActionRemote:FireServer("DoubleJump", flipDir)
 end
@@ -1420,7 +1537,25 @@ local function bindCharacter(character: Model)
 		R15Animator.BindCharacter(character)
 		updateSprintSpeed()
 
+		local lastAirPeakY = 0
+		local isAirborne = false
 		humanoid.StateChanged:Connect(function(_oldState, newState)
+			local rootPart = character:FindFirstChild("HumanoidRootPart") :: BasePart?
+			if newState == Enum.HumanoidStateType.Jumping then
+				if rootPart then
+					lastAirPeakY = math.max(lastAirPeakY, rootPart.Position.Y)
+					if not isAirborne then
+						CombatSFX.PlayJump(rootPart.Position, false)
+					end
+				end
+				isAirborne = true
+			elseif newState == Enum.HumanoidStateType.Freefall then
+				if rootPart then
+					lastAirPeakY = math.max(lastAirPeakY, rootPart.Position.Y)
+				end
+				isAirborne = true
+			end
+
 			if newState == Enum.HumanoidStateType.Jumping or newState == Enum.HumanoidStateType.Freefall then
 				if not canDoubleJump and not hasDoubleJumped then
 					airToken += 1
@@ -1438,12 +1573,17 @@ local function bindCharacter(character: Model)
 				or newState == Enum.HumanoidStateType.Running
 				or newState == Enum.HumanoidStateType.RunningNoPhysics
 			then
-				if newState == Enum.HumanoidStateType.Landed and hasDoubleJumped then
-					local rootPart = character:FindFirstChild("HumanoidRootPart") :: BasePart?
-					if rootPart then
+				if newState == Enum.HumanoidStateType.Landed then
+					if rootPart and isAirborne then
+						local dropHeight = lastAirPeakY - rootPart.Position.Y
+						CombatSFX.PlayLand(rootPart.Position, dropHeight >= 16 or hasDoubleJumped)
+					end
+					if hasDoubleJumped and rootPart then
 						AnimeVFX.SpawnDustBurst(rootPart.Position - Vector3.new(0, 2.3, 0), nil, 5)
 					end
 				end
+				isAirborne = false
+				lastAirPeakY = 0
 				airToken += 1
 				canDoubleJump = false
 				hasDoubleJumped = false

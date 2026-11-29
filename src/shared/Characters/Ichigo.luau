@@ -29,13 +29,15 @@ local Ichigo: CharacterConfig = {
 			},
 			ShirtId = 4783721611,
 			PantsId = 4783732008,
+			HairOffset = Vector3.new(0, -0.18, -0.02),
+			Layered = {
+				{ Id = 136649152321240, Type = "Pants", Order = 1, Puffiness = 0.35 },
+				{ Id = 11642622831, Type = "Jacket", Order = 2, Puffiness = 0.42 },
+			},
 			Accessories = {
-				Hair = "14197312170",
+				Hair = "126394990935189",
 				Face = "18641219275",
-				Shoulders = "86726930317150",
-				Front = "77243664815329",
 				Back = "101199925732103",
-				Waist = "95617381661800",
 			},
 		},
 		SoulSociety = {
@@ -49,11 +51,14 @@ local Ichigo: CharacterConfig = {
 			},
 			ShirtId = 10762429214,
 			PantsId = 4783732008,
+			HairOffset = Vector3.new(0, -0.18, -0.02),
+			Layered = {
+				{ Id = 136649152321240, Type = "Pants", Order = 1, Puffiness = 0.35 },
+			},
 			Accessories = {
-				Hair = "14197312170",
+				Hair = "126394990935189",
 				Face = "18641219275",
 				Back = "101199925732103",
-				Waist = "95617381661800",
 			},
 		},
 		Bankai = {
@@ -67,12 +72,14 @@ local Ichigo: CharacterConfig = {
 			},
 			ShirtId = 15798340808,
 			PantsId = 121353820196064,
+			HairOffset = Vector3.new(0, -0.18, -0.02),
+			Layered = {
+				{ Id = 136649152321240, Type = "Pants", Order = 1, Puffiness = 0.35 },
+			},
 			Accessories = {
-				Hair = "14197312170",
+				Hair = "126394990935189",
 				Face = "18641219275",
-				Shoulders = "86726930317150",
 				Back = "95508587919689",
-				Waist = "95617381661800",
 			},
 		},
 		HollowMask = {
@@ -86,12 +93,14 @@ local Ichigo: CharacterConfig = {
 			},
 			ShirtId = 4783721611,
 			PantsId = 4783732008,
+			Layered = {
+				{ Id = 136649152321240, Type = "Pants", Order = 1, Puffiness = 0.35 },
+				{ Id = 11642622831, Type = "Jacket", Order = 2, Puffiness = 0.42 },
+			},
 			Accessories = {
 				-- 139669946803055 já integra a máscara Hollow com o cabelo laranja do Ichigo
 				Face = "139669946803055",
-				Shoulders = "86726930317150",
-				Front = "77243664815329",
-				Waist = "95617381661800",
+				Back = "101199925732103",
 			},
 		},
 	},

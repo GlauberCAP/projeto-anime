@@ -61,14 +61,21 @@ local SOUND_DEFS: { [string]: SoundDef } = {
 	ElectricBurst = { Id = "rbxassetid://9114246999", Polyphony = 3, StartAt = 0.0, MaxDuration = 0.55 },
 	ElectricArc = { Id = "rbxassetid://9114251361", Polyphony = 2, StartAt = 0.0, MaxDuration = 0.75 },
 
-	-- Fogo (Natsu / Kyuubi): ataques curtos + streams contínuos reais de fogo/chamas
-	FireWhoosh = { Id = "rbxassetid://9114446852", Polyphony = 3, StartAt = 0.03, MaxDuration = 0.90 },
-	FireBurst = { Id = "rbxassetid://9117987278", Polyphony = 3, StartAt = 0.03, MaxDuration = 1.10 },
+	-- Fogo (Natsu / Kyuubi): ataques curtos + ignição + loops contínuos intensos e sem cortes
+	FireWhoosh = { Id = "rbxassetid://9114446852", Polyphony = 4, StartAt = 0.02, MaxDuration = 0.90 },
+	FireTorch = { Id = "rbxassetid://9117984897", Polyphony = 3, StartAt = 0.02, MaxDuration = 1.45 },
+	FireBurst = { Id = "rbxassetid://9117987278", Polyphony = 4, StartAt = 0.02, MaxDuration = 1.15 },
+	FireIntenseLoop = { Id = "rbxassetid://9114554766", Polyphony = 4, StartAt = 0.08, Looped = true },
+	FireWaveLoop = { Id = "rbxassetid://9114429860", Polyphony = 4, StartAt = 0.08, Looped = true },
 	FireStreamLoop = { Id = "rbxassetid://9125934760", Polyphony = 4, StartAt = 0.05, Looped = true },
 	FireBurnLoop = { Id = "rbxassetid://9112780462", Polyphony = 5, StartAt = 0.10, Looped = true },
 
-	-- Vento / Dash / Energia Ki & Reiatsu (totalmente SEM eletricidade nem explosão falsa)
-	DashWind = { Id = "rbxassetid://9120704978", Polyphony = 4, StartAt = 0.01, MaxDuration = 0.50 },
+	-- Movimento, Pulo, Defesa, Clones, Vento & Energia Ki/Reiatsu (zero momentos de silêncio)
+	GuardRaise = { Id = "rbxassetid://9113818686", Polyphony = 3, StartAt = 0.01, MaxDuration = 0.36 },
+	ClonePoof = { Id = "rbxassetid://9113044667", Polyphony = 3, StartAt = 0.01, MaxDuration = 0.48 },
+	DashWind = { Id = "rbxassetid://9120704978", Polyphony = 5, StartAt = 0.01, MaxDuration = 0.50 },
+	AirWhoosh = { Id = "rbxassetid://9116415925", Polyphony = 4, StartAt = 0.05, MaxDuration = 0.72 },
+	AirWhooshLoop = { Id = "rbxassetid://9116415925", Polyphony = 3, StartAt = 0.08, Looped = true },
 	WindGustLoop = { Id = "rbxassetid://9113840530", Polyphony = 3, StartAt = 0.05, Looped = true },
 	EnergyWhoosh = { Id = "rbxassetid://9125648149", Polyphony = 3, StartAt = 0.02, MaxDuration = 0.70 },
 	EnergyPressure = { Id = "rbxassetid://9125577419", Polyphony = 3, StartAt = 0.03, MaxDuration = 0.95 },
@@ -156,11 +163,11 @@ function CombatSFX.Init()
 
 		local comp = Instance.new("CompressorSoundEffect")
 		comp.Name = "CombatLimiter"
-		comp.Threshold = -8
-		comp.Ratio = 4.2
-		comp.Attack = 0.004
+		comp.Threshold = -9
+		comp.Ratio = 5.0
+		comp.Attack = 0.003
 		comp.Release = 0.14
-		comp.GainMakeup = 4.2
+		comp.GainMakeup = 4.6
 		comp.Parent = grp
 
 		sfxGroup = grp
@@ -315,9 +322,9 @@ function CombatSFX.StartLoop(
 	s.Looped = true
 	s.PlaybackSpeed = pitch or 1.0
 	s.TimePosition = chosen.StartAt
-	s.Volume = 0.02
+	s.Volume = 0.04
 	s:Play()
-	TweenService:Create(s, TweenInfo.new(0.10, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Volume = volume }):Play()
+	TweenService:Create(s, TweenInfo.new(0.06, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Volume = volume }):Play()
 
 	activeLoops[idKey] = {
 		Key = idKey,
@@ -507,16 +514,67 @@ end
 -- Carregamento / Ativação elemental
 function CombatSFX.PlayCharge(pos: Vector3, element: ElementType)
 	if element == "Energy" then
-		playKey("EnergyCharge", pos, 0.66, 1.02)
+		playKey("EnergyCharge", pos, 0.68, 1.02)
 	elseif element == "Fire" then
-		playKey("FireWhoosh", pos, 0.68, 0.96)
+		playKey("FireTorch", pos, 0.74, 1.0)
+		playKey("FireWhoosh", pos, 0.62, 0.96)
 	elseif element == "Lightning" then
 		playKey("ElectricArc", pos, 0.68, 1.12)
 	elseif element == "Wind" then
-		playKey("EnergyCharge", pos, 0.62, 1.18)
+		playKey("AirWhoosh", pos, 0.64, 1.06)
 	elseif element == "AntiMagic" then
 		playKey("SwordMetalHit", pos, 0.52, 0.92)
+		playKey("DashWind", pos, 0.42, 0.88)
 	end
+end
+
+-- Início de guarda (F) com estalo de tecido/postura imediato
+function CombatSFX.PlayGuardRaise(pos: Vector3)
+	playKey("GuardRaise", pos, 0.44, 1.12)
+	playKey("DashWind", pos, 0.24, 1.38)
+end
+
+-- Pulo / Duplo pulo com deslocamento de ar e tecido sem vazio
+function CombatSFX.PlayJump(pos: Vector3, isDouble: boolean?)
+	playKey("DashWind", pos, if isDouble then 0.48 else 0.30, if isDouble then 1.34 else 1.18)
+	if isDouble then
+		playKey("GuardRaise", pos, 0.34, 1.24)
+	end
+end
+
+-- Aterrissagem no chão (leve ou pesada, sem soar como explosão)
+function CombatSFX.PlayLand(pos: Vector3, heavy: boolean?)
+	playKey("PunchBag4", pos, if heavy then 0.46 else 0.28, if heavy then 0.70 else 0.88, true)
+	playKey("GuardRaise", pos, if heavy then 0.30 else 0.20, 0.96)
+end
+
+-- Poof de fumaça dos Clones das Sombras do Naruto
+function CombatSFX.PlaySmokePoof(pos: Vector3)
+	playKey("ClonePoof", pos, 0.68, 1.04)
+	playKey("DashWind", pos, 0.36, 1.25)
+end
+
+-- Desembainhar / pressão inicial de lâmina (t = 0 antes do corte)
+function CombatSFX.PlaySwordDraw(pos: Vector3, element: ElementType?)
+	playKey("SwordSwoosh", pos, 0.46, 1.18)
+	playKey("SwordMetalHit", pos, 0.32, 1.34)
+	if element and element ~= "None" and element ~= "AntiMagic" then
+		playElementLayer(pos, element, false)
+	end
+end
+
+-- Camada contínua e encorpada de fogo do Natsu (rugido + chama constante protegidos pelo Compressor)
+function CombatSFX.StartNatsuFire(
+	owner: Instance,
+	tag: string,
+	anchorOrPos: BasePart | Vector3,
+	duration: number,
+	intensity: number?,
+	isStopped: (() -> boolean)?
+)
+	local scale = math.clamp(intensity or 1.0, 0.4, 1.35)
+	CombatSFX.StartLoop(tag .. "_Intense", owner, "FireIntenseLoop", anchorOrPos, duration, 0.64 * scale, 1.02, isStopped)
+	CombatSFX.StartLoop(tag .. "_Wave", owner, "FireWaveLoop", anchorOrPos, duration, 0.56 * scale, 0.98, isStopped)
 end
 
 -- Explosão real (reservada apenas para skills de impacto explosivo / crateras)
