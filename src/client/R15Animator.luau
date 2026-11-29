@@ -612,6 +612,13 @@ local function computeActionOffsets(rig: TrackedRig, now: number): { [string]: C
 		end
 	end
 
+	local currentState = (rig.Character:GetAttribute("State") :: string?) or Constants.States.Idle
+	if currentState == Constants.States.Blocking then
+		rig.ActionName = nil
+		rig.ActionStartPose = nil
+		return nil
+	end
+
 	if rig.ActionName == "SkillImpact" then
 		local impactPose = pack.GetSkillImpactPose(rig.Joints, rig.SkillId)
 		local idlePose = pack.Idle(rig.Joints, animClock)

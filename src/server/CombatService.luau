@@ -207,7 +207,7 @@ function CombatService.SetBlocking(player: Player, isBlocking: boolean)
 
 	local currentState = StateManager.GetState(character)
 	if isBlocking then
-		if StateManager.CanAct(character) then
+		if not character:GetAttribute("GrabLocked") and StateManager.CanAct(character) then
 			StateManager.SetState(character, Constants.States.Blocking)
 		end
 	else

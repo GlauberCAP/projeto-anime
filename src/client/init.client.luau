@@ -1,5 +1,6 @@
 --!strict
 
+local ContextActionService = game:GetService("ContextActionService")
 local Debris = game:GetService("Debris")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -32,6 +33,9 @@ local noCooldowns = false
 local showDamageNumbers = true
 local showHitboxes = false
 local m1BufferUntil = 0
+local isBlockHeld = false
+local isWindowFocused = true
+local lastBlockSyncAt = 0
 local blackFlashWindowUntil = 0
 local canDoubleJump = false
 local hasDoubleJumped = false
@@ -640,12 +644,71 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 	end
 end)
 
+local function syncBlockingState(forceSend: boolean?)
+	local character, humanoid = getCharacterAndHumanoid()
+	if not character or not humanoid or humanoid.Health <= 0 then
+		return
+	end
+
+	local typing = UserInputService:GetFocusedTextBox() ~= nil
+	local wantsBlock = isWindowFocused and not typing and (isBlockHeld or UserInputService:IsKeyDown(Enum.KeyCode.F))
+	local state = (character:GetAttribute("State") :: string?) or Constants.States.Idle
+	local now = os.clock()
+
+	if wantsBlock then
+		if state == Constants.States.Idle and (forceSend or now - lastBlockSyncAt >= 0.12) then
+			lastBlockSyncAt = now
+			combatActionRemote:FireServer("Block", true)
+		end
+	else
+		if (state == Constants.States.Blocking or forceSend) and (forceSend or now - lastBlockSyncAt >= 0.12) then
+			lastBlockSyncAt = now
+			combatActionRemote:FireServer("Block", false)
+		end
+	end
+end
+
+ContextActionService:BindActionAtPriority("AnimeBlockHold", function(_actionName: string, actionState: Enum.UserInputState, _inputObj: InputObject)
+	if actionState == Enum.UserInputState.Begin then
+		if UserInputService:GetFocusedTextBox() then
+			return Enum.ContextActionResult.Pass
+		end
+		if not isBlockHeld then
+			isBlockHeld = true
+			syncBlockingState(true)
+		end
+		return Enum.ContextActionResult.Sink
+	elseif actionState == Enum.UserInputState.End or actionState == Enum.UserInputState.Cancel then
+		if isBlockHeld then
+			isBlockHeld = false
+			syncBlockingState(true)
+		end
+		return Enum.ContextActionResult.Pass
+	end
+	return Enum.ContextActionResult.Pass
+end, false, Enum.ContextActionPriority.High.Value + 500, Enum.KeyCode.F)
+
+UserInputService.WindowFocusReleased:Connect(function()
+	isWindowFocused = false
+	if isBlockHeld then
+		isBlockHeld = false
+		syncBlockingState(true)
+	end
+end)
+
+UserInputService.WindowFocused:Connect(function()
+	isWindowFocused = true
+end)
+
 UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessed: boolean)
-	if gameProcessed then
+	if UserInputService:GetFocusedTextBox() then
 		return
 	end
 
 	if input.UserInputType == Enum.UserInputType.MouseButton1 then
+		if gameProcessed then
+			return
+		end
 		if os.clock() <= blackFlashWindowUntil then
 			blackFlashWindowUntil = 0
 			combatActionRemote:FireServer("BlackFlashTrigger")
@@ -660,9 +723,14 @@ UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessed: 
 			m1BufferUntil = os.clock() + 0.22
 		end
 	elseif input.KeyCode == Enum.KeyCode.Space then
-		tryDoubleJump()
+		if not gameProcessed then
+			tryDoubleJump()
+		end
 	elseif input.KeyCode == Enum.KeyCode.F then
-		combatActionRemote:FireServer("Block", true)
+		if not isBlockHeld then
+			isBlockHeld = true
+			syncBlockingState(true)
+		end
 	elseif input.KeyCode == Enum.KeyCode.Q then
 		local _, humanoid = getCharacterAndHumanoid()
 		local moveDir = if humanoid then humanoid.MoveDirection else Vector3.zero
@@ -715,7 +783,10 @@ end)
 
 UserInputService.InputEnded:Connect(function(input: InputObject)
 	if input.KeyCode == Enum.KeyCode.F then
-		combatActionRemote:FireServer("Block", false)
+		if isBlockHeld then
+			isBlockHeld = false
+			syncBlockingState(true)
+		end
 	elseif input.KeyCode == Enum.KeyCode.LeftShift then
 		if not sprintToggleMode then
 			isSprinting = false
@@ -731,6 +802,8 @@ end)
 
 -- Atualiza rotação do personagem: mira 3D livre ao usar habilidade no ar, e ShiftLock (C) no plano horizontal
 RunService.RenderStepped:Connect(function()
+	syncBlockingState(false)
+
 	if isShiftLock and UserInputService.MouseBehavior ~= Enum.MouseBehavior.LockCenter then
 		UserInputService.MouseBehavior = Enum.MouseBehavior.LockCenter
 	end
@@ -812,9 +885,15 @@ local function onStateChanged()
 		return
 	end
 	local state = (character:GetAttribute("State") :: string?) or Constants.States.Idle
-	if state == Constants.States.Idle and os.clock() <= m1BufferUntil then
-		m1BufferUntil = 0
-		combatActionRemote:FireServer("M1")
+	if state == Constants.States.Idle then
+		if isBlockHeld or (isWindowFocused and not UserInputService:GetFocusedTextBox() and UserInputService:IsKeyDown(Enum.KeyCode.F)) then
+			syncBlockingState(true)
+			return
+		end
+		if os.clock() <= m1BufferUntil then
+			m1BufferUntil = 0
+			combatActionRemote:FireServer("M1")
+		end
 	end
 end
 
@@ -865,6 +944,7 @@ local function bindCharacter(character: Model)
 	canDoubleJump = false
 	hasDoubleJumped = false
 	blackFlashWindowUntil = 0
+	isBlockHeld = isWindowFocused and not UserInputService:GetFocusedTextBox() and UserInputService:IsKeyDown(Enum.KeyCode.F)
 	airToken += 1
 	character:GetAttributeChangedSignal("State"):Connect(onStateChanged)
 	character:GetAttributeChangedSignal("CharacterId"):Connect(refreshHUDForCharacter)
