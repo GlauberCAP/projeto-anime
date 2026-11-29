@@ -18,6 +18,9 @@ local AstaVFX = require(script.Parent:WaitForChild("AstaVFX"))
 local GokuVFX = require(script.Parent:WaitForChild("GokuVFX"))
 local NarutoVFX = require(script.Parent:WaitForChild("NarutoVFX"))
 local IchigoVFX = require(script.Parent:WaitForChild("IchigoVFX"))
+local LuffyVFX = require(script.Parent:WaitForChild("LuffyVFX"))
+local JotaroVFX = require(script.Parent:WaitForChild("JotaroVFX"))
+local GonVFX = require(script.Parent:WaitForChild("GonVFX"))
 
 local R15Animator = {}
 
@@ -373,6 +376,12 @@ function R15Animator.PlayM1(character: Model, comboStep: number)
 	elseif config.VFXStyle == "Reiatsu" then
 		IchigoVFX.AttachSwordTrail(character, if isFinisher then 0.56 else 0.34, isFinisher)
 		IchigoVFX.SpawnM1Reiatsu(character, comboStep)
+	elseif config.VFXStyle == "Rubber" then
+		LuffyVFX.SpawnM1Rubber(character, comboStep)
+	elseif config.VFXStyle == "StandViolet" then
+		JotaroVFX.SpawnM1Stand(character, comboStep)
+	elseif config.VFXStyle == "NenAmber" then
+		GonVFX.SpawnM1Nen(character, comboStep)
 	else
 		NatsuVFX.SpawnM1Fire(character, comboStep)
 	end
@@ -393,7 +402,7 @@ function R15Animator.PlayM1(character: Model, comboStep: number)
 				GokuVFX.SpawnM1Burst(character, comboStep)
 			elseif config.VFXStyle == "Reiatsu" then
 				IchigoVFX.SpawnM1Slash(character, comboStep)
-			elseif config.VFXStyle ~= "ShinobiChakra" then
+			elseif config.VFXStyle == "Fire" or config.VFXStyle == nil then
 				NatsuVFX.SpawnM1Slash(character, comboStep)
 			end
 		end
@@ -532,6 +541,20 @@ function R15Animator.PlaySkill(character: Model, skillId: string, duration: numb
 		IchigoVFX.SpawnGetsugaGround(character, 0.28, windup, duration)
 	elseif skillId == "ShunpoOrbit" then
 		IchigoVFX.AttachSwordTrail(character, duration, false)
+	elseif skillId == "GomuBazooka" then
+		LuffyVFX.SpawnGomuBazookaCharge(character, windup, function()
+			return rig.ActionName ~= "Skill" or rig.SkillStopped
+		end)
+	elseif skillId == "GomuWhip" then
+		LuffyVFX.SpawnGomuWhip(character, windup, duration, 18.5)
+	elseif skillId == "JajankenRock" or skillId == "JajankenPaper" then
+		local variant = if skillId == "JajankenRock" then "Rock" else "Paper"
+		GonVFX.SpawnJajankenCharge(character, windup, variant, function()
+			return rig.ActionName ~= "Skill" or rig.SkillStopped
+		end)
+	elseif skillId == "JajankenScissors" then
+		local fwd = if rig.RootPart then rig.RootPart.CFrame.LookVector else Vector3.new(0, 0, -1)
+		GonVFX.SpawnJajankenScissors(character, fwd, windup, duration)
 	end
 end
 
@@ -740,6 +763,50 @@ end
 
 function R15Animator.EndShunpoOrbit(character: Model)
 	IchigoVFX.StopContinuousOrbitInvis(character)
+end
+
+function R15Animator.PlayGomuPistol(character: Model, aimDir: Vector3, range: number, duration: number)
+	LuffyVFX.SpawnGomuPistol(character, aimDir, range, duration)
+end
+
+function R15Animator.PlayGomuBazookaSlam(character: Model, aimDir: Vector3, duration: number)
+	LuffyVFX.SpawnGomuBazookaSlam(character, aimDir, duration)
+end
+
+function R15Animator.PlayGomuGatling(character: Model, aimDir: Vector3, duration: number)
+	LuffyVFX.SpawnGomuGatling(character, aimDir, duration)
+end
+
+function R15Animator.PlayStarFinger(character: Model, aimDir: Vector3, range: number, duration: number)
+	JotaroVFX.SpawnStarFinger(character, aimDir, range, duration)
+end
+
+function R15Animator.PlayStarBreaker(character: Model, aimDir: Vector3, windup: number, totalDuration: number)
+	JotaroVFX.SpawnStarBreaker(character, aimDir, windup, totalDuration)
+end
+
+function R15Animator.PlayOraBarrage(character: Model, aimDir: Vector3, duration: number)
+	JotaroVFX.SpawnOraBarrage(character, aimDir, duration)
+end
+
+function R15Animator.PlayStarInhale(character: Model, aimDir: Vector3, range: number, duration: number)
+	JotaroVFX.SpawnStarInhale(character, aimDir, range, duration)
+end
+
+function R15Animator.PlayJajankenRockImpact(pos: Vector3, aimDir: Vector3)
+	GonVFX.SpawnJajankenRockImpact(pos, aimDir)
+end
+
+function R15Animator.PlayJajankenPaper(projId: string, startPos: Vector3, aimDir: Vector3, distance: number, duration: number)
+	GonVFX.SpawnJajankenPaper(projId, startPos, aimDir, distance, duration)
+end
+
+function R15Animator.StopJajankenPaper(projId: string, hitPos: Vector3?)
+	GonVFX.StopJajankenPaper(projId, hitPos)
+end
+
+function R15Animator.PlayFloorFlip(originCF: CFrame, slabColor: Color3, slabMaterial: Enum.Material, distance: number, duration: number)
+	GonVFX.SpawnFloorFlip(originCF, slabColor, slabMaterial, distance, duration)
 end
 
 function R15Animator.PlayWingGroundFire(
@@ -976,6 +1043,10 @@ local function computeActionOffsets(rig: TrackedRig, now: number): { [string]: C
 			return (pack.GetFuumaKunaiThrowPose or AnimationPacks.NarutoStyle.GetFuumaKunaiThrowPose)(rig.Joints, elapsed, rig.SkillWindup, rig.ActionDuration)
 		elseif rig.SkillId == "ShunpoOrbit" then
 			return pack.GetShunpoOrbitPose(rig.Joints, animClock)
+		elseif rig.SkillId == "GomuGatling" then
+			return (pack.GetGomuGatlingPose or AnimationPacks.LuffyStyle.GetGomuGatlingPose)(rig.Joints, elapsed)
+		elseif rig.SkillId == "GomuWhip" then
+			return (pack.GetGomuWhipPose or AnimationPacks.LuffyStyle.GetGomuWhipPose)(rig.Joints, elapsed, rig.SkillWindup, rig.ActionDuration)
 		elseif rig.SkillId == "UzumakiBarrage" then
 			if rig.SkillStopped then
 				local idlePose = pack.Idle(rig.Joints, animClock)

@@ -1,0 +1,83 @@
+--!strict
+
+local Natsu = require(script.Parent:WaitForChild("Natsu"))
+
+export type SkillInfo = Natsu.SkillInfo
+export type SkinConfig = Natsu.SkinConfig
+export type CharacterConfig = Natsu.CharacterConfig
+
+local Luffy: CharacterConfig = {
+	Id = "Luffy",
+	DisplayName = "Monkey D. Luffy",
+	Anime = "One Piece (Pré-Timeskip)",
+	MaxHealth = 100,
+	AccentColor = Color3.fromRGB(235, 58, 52),
+	VFXStyle = "Rubber",
+	AttackSoundStyle = "Punch",
+	DefaultElement = "Wind",
+	AwakeningName = "Gear Second",
+	AnimationPack = "LuffyStyle",
+	Skins = {
+		Default = {
+			Id = "Default",
+			DisplayName = "Pré-Timeskip (Chapéu de Palha)",
+			Colors = {
+				Head = Color3.fromRGB(246, 200, 164),
+				Torso = Color3.fromRGB(246, 200, 164),
+				Arms = Color3.fromRGB(246, 200, 164),
+				Legs = Color3.fromRGB(36, 86, 164),
+			},
+		},
+		GearSecond = {
+			Id = "GearSecond",
+			DisplayName = "Gear Second (Vapor Rosado)",
+			Colors = {
+				Head = Color3.fromRGB(255, 174, 170),
+				Torso = Color3.fromRGB(255, 174, 170),
+				Arms = Color3.fromRGB(255, 174, 170),
+				Legs = Color3.fromRGB(36, 86, 164),
+			},
+		},
+	},
+	Animations = {
+		M1 = { "", "", "", "", "" },
+		Block = "",
+		Dash = "",
+	},
+	BaseSkills = {
+		{
+			Id = "GomuPistol",
+			Name = "Gomu Gomu no Pistol",
+			Cooldown = 7,
+			Damage = 22,
+			GuardBreak = false,
+			Description = "Estica o punho direito como borracha em alta velocidade para atingir o inimigo à longa distância.",
+		},
+		{
+			Id = "GomuBazooka",
+			Name = "Gomu Gomu no Bazooka",
+			Cooldown = 10,
+			Damage = 28,
+			GuardBreak = true,
+			Description = "Estica os dois braços para trás acumulando tensão elástica e dispara impacto duplo com as palmas que quebra defesas.",
+		},
+		{
+			Id = "GomuGatling",
+			Name = "Gomu Gomu no Gatling Gun",
+			Cooldown = 11,
+			Damage = 26,
+			GuardBreak = false,
+			Description = "Desfere uma rajada frenética de dezenas de socos elásticos esticados à frente em alta pressão de vento.",
+		},
+		{
+			Id = "GomuWhip",
+			Name = "Gomu Gomu no Whip",
+			Cooldown = 13,
+			Damage = 30,
+			GuardBreak = true,
+			Description = "Estica a perna em um arco gigante de 270 graus que varre e arremessa todos os inimigos ao redor.",
+		},
+	},
+}
+
+return Luffy

@@ -205,4 +205,80 @@ function CombatUtils.FindPriorityEnemyFromParts(
 	return best or candidates[1]
 end
 
+export type SkillStrikeOpts = {
+	SkillId: string,
+	Damage: number,
+	GuardBreak: boolean?,
+	StunDuration: number?,
+	PushDir: Vector3,
+	PushHoriz: number?,
+	PushUp: number?,
+	PushDur: number?,
+	BlockPushHoriz: number?,
+	Heavy: boolean?,
+	ComboHoldSec: number?,
+}
+
+-- Aplica dano/stun/guard-break/VFX compartilhado para hits de habilidades (bloqueáveis ou quebra-guarda)
+function CombatUtils.ApplySkillStrike(
+	applyPushFn: (BasePart, Vector3, number, number, number) -> (),
+	attacker: Model,
+	target: Model,
+	originRef: BasePart | CFrame,
+	vfxRemote: RemoteEvent,
+	opts: SkillStrikeOpts
+): boolean
+	local hum = target:FindFirstChildOfClass("Humanoid")
+	local tRoot = target:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if not hum or hum.Health <= 0 or not tRoot or target:GetAttribute("GrabLocked") then
+		return false
+	end
+
+	if opts.ComboHoldSec then
+		CombatUtils.NotifyDefenseCloneHit(target, opts.ComboHoldSec)
+	end
+
+	local blocked = CombatUtils.IsBlockingAttack(originRef, target, tRoot)
+	if blocked then
+		if opts.GuardBreak then
+			tRoot.AssemblyLinearVelocity = Vector3.zero
+			local blockedDmg = CombatUtils.ApplyBlockedDamage(hum, opts.Damage, true)
+			StateManager.SetState(target, Constants.States.Stunned, 1.5)
+			vfxRemote:FireAllClients("GuardBreak", {
+				Attacker = attacker,
+				Target = target,
+				Damage = blockedDmg,
+				Duration = 1.5,
+			})
+		else
+			local blockedDmg = CombatUtils.ApplyBlockedDamage(hum, opts.Damage, false)
+			if opts.BlockPushHoriz and opts.BlockPushHoriz > 0 then
+				applyPushFn(tRoot, opts.PushDir, opts.BlockPushHoriz, 0, 0.12)
+			end
+			vfxRemote:FireAllClients("BlockedHit", {
+				Attacker = attacker,
+				Target = target,
+				Damage = blockedDmg,
+			})
+		end
+		return true
+	end
+
+	hum:TakeDamage(opts.Damage)
+	StateManager.SetState(target, Constants.States.Stunned, opts.StunDuration or 0.7)
+	local horiz = opts.PushHoriz or 0
+	local up = opts.PushUp or 0
+	if horiz > 0 or up ~= 0 then
+		applyPushFn(tRoot, opts.PushDir, horiz, up, opts.PushDur or 0.18)
+	end
+	vfxRemote:FireAllClients("SkillHit", {
+		Attacker = attacker,
+		Target = target,
+		SkillId = opts.SkillId,
+		Damage = opts.Damage,
+		Heavy = opts.Heavy == true,
+	})
+	return true
+end
+
 return CombatUtils

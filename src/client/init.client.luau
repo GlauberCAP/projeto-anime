@@ -634,6 +634,21 @@ local SKILL_VISUALS: { [string]: SkillVisualSpec } = {
 	GetsugaTensho = { Spark = Color3.fromRGB(65, 195, 255), Damage = Color3.fromRGB(125, 225, 255), HeavyImpactFrame = true, HeavyDust = true },
 	GetsugaGround = { Spark = Color3.fromRGB(65, 195, 255), Damage = Color3.fromRGB(125, 225, 255), HeavyImpactFrame = true, HeavyDust = true },
 	ShunpoOrbit = { Spark = Color3.fromRGB(65, 195, 255), Damage = Color3.fromRGB(125, 225, 255) },
+	-- Luffy
+	GomuPistol = { Spark = Color3.fromRGB(255, 110, 85), Damage = Color3.fromRGB(255, 170, 120) },
+	GomuBazooka = { Spark = Color3.fromRGB(255, 85, 70), Damage = Color3.fromRGB(255, 145, 95), HeavyImpactFrame = true, HeavyDust = true },
+	GomuGatling = { Spark = Color3.fromRGB(255, 120, 85), Damage = Color3.fromRGB(255, 180, 110) },
+	GomuWhip = { Spark = Color3.fromRGB(255, 185, 65), Damage = Color3.fromRGB(255, 220, 95), HeavyImpactFrame = true, HeavyDust = true },
+	-- Jotaro
+	StarFinger = { Spark = Color3.fromRGB(165, 95, 255), Damage = Color3.fromRGB(205, 150, 255), HeavyImpactFrame = true },
+	StarBreaker = { Spark = Color3.fromRGB(145, 75, 255), Damage = Color3.fromRGB(190, 130, 255), HeavyImpactFrame = true, HeavyDust = true },
+	OraBarrage = { Spark = Color3.fromRGB(160, 85, 255), Damage = Color3.fromRGB(200, 140, 255) },
+	StarInhale = { Spark = Color3.fromRGB(165, 215, 255), Damage = Color3.fromRGB(205, 235, 255) },
+	-- Gon
+	JajankenRock = { Spark = Color3.fromRGB(255, 185, 35), Damage = Color3.fromRGB(255, 215, 85), HeavyImpactFrame = true, HeavyDust = true },
+	JajankenPaper = { Spark = Color3.fromRGB(255, 165, 45), Damage = Color3.fromRGB(255, 205, 105), HeavyImpactFrame = true },
+	JajankenScissors = { Spark = Color3.fromRGB(255, 220, 70), Damage = Color3.fromRGB(255, 240, 125), HeavyImpactFrame = true },
+	FloorFlip = { Spark = Color3.fromRGB(255, 190, 50), Damage = Color3.fromRGB(255, 225, 95), HeavyImpactFrame = true, HeavyDust = true },
 }
 
 local SKILL_AUDIO: { [string]: SkillAudioRule } = {
@@ -669,6 +684,21 @@ local SKILL_AUDIO: { [string]: SkillAudioRule } = {
 	GetsugaTensho = { Style = "Slash", Element = "Energy" },
 	GetsugaGround = { Style = "Slash", Element = "Energy" },
 	ShunpoOrbit = { Style = "Slash", Element = "Energy" },
+	-- Luffy: pressão de vento/borracha nos golpes elásticos
+	GomuPistol = { Style = "Punch", Element = "Wind" },
+	GomuBazooka = { Style = "Punch", Element = "Wind" },
+	GomuGatling = { Style = "Punch", Element = "Wind" },
+	GomuWhip = { Style = "Punch", Element = "Wind" },
+	-- Jotaro: impactos densos de Stand com pressão de energia
+	StarFinger = { Style = "Punch", Element = "Energy" },
+	StarBreaker = { Style = "Punch", Element = "Energy", ExplosionOnHeavy = true },
+	OraBarrage = { Style = "Punch", Element = "Energy" },
+	StarInhale = { Style = "Punch", Element = "Wind" },
+	-- Gon: aura Nen dourada; explosão pesada em Pedra e Erguer o Piso
+	JajankenRock = { Style = "Punch", Element = "Energy", ExplosionOnHeavy = true },
+	JajankenPaper = { Style = "Punch", Element = "Energy", ExplosionOnHeavy = true },
+	JajankenScissors = { Style = "Slash", Element = "Energy" },
+	FloorFlip = { Style = "Punch", Element = "None", ExplosionOnHeavy = true },
 }
 
 local function getM1Palette(attCfg: CharacterRegistry.CharacterConfig, attacker: Model?, isFinisher: boolean): (Color3, Color3)
@@ -701,6 +731,27 @@ local function getM1Palette(attCfg: CharacterRegistry.CharacterConfig, attacker:
 		end
 		return if isFinisher then Color3.fromRGB(55, 190, 255) else Color3.fromRGB(125, 220, 255),
 			if isFinisher then Color3.fromRGB(95, 215, 255) else Color3.fromRGB(165, 235, 255)
+	elseif style == "Rubber" then
+		if skin == "GearSecond" then
+			return if isFinisher then Color3.fromRGB(255, 75, 95) else Color3.fromRGB(255, 125, 140),
+				if isFinisher then Color3.fromRGB(255, 120, 135) else Color3.fromRGB(255, 185, 195)
+		end
+		return if isFinisher then Color3.fromRGB(255, 155, 65) else Color3.fromRGB(255, 205, 125),
+			if isFinisher then Color3.fromRGB(255, 195, 95) else Color3.fromRGB(255, 235, 175)
+	elseif style == "StandViolet" then
+		if skin == "MangaBlue" then
+			return if isFinisher then Color3.fromRGB(75, 155, 255) else Color3.fromRGB(130, 195, 255),
+				if isFinisher then Color3.fromRGB(115, 185, 255) else Color3.fromRGB(180, 225, 255)
+		end
+		return if isFinisher then Color3.fromRGB(165, 85, 255) else Color3.fromRGB(195, 135, 255),
+			if isFinisher then Color3.fromRGB(205, 145, 255) else Color3.fromRGB(225, 185, 255)
+	elseif style == "NenAmber" then
+		if skin == "NenSurge" then
+			return if isFinisher then Color3.fromRGB(95, 255, 125) else Color3.fromRGB(165, 255, 175),
+				if isFinisher then Color3.fromRGB(155, 255, 165) else Color3.fromRGB(215, 255, 205)
+		end
+		return if isFinisher then Color3.fromRGB(255, 185, 45) else Color3.fromRGB(255, 215, 95),
+			if isFinisher then Color3.fromRGB(255, 220, 95) else Color3.fromRGB(255, 240, 155)
 	end
 	return if isFinisher then Color3.fromRGB(255, 85, 25) else Color3.fromRGB(255, 205, 105),
 		if isFinisher then Color3.fromRGB(255, 95, 45) else Color3.fromRGB(255, 235, 130)
@@ -977,18 +1028,64 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 				end)
 			elseif skillId == "ShunpoOrbit" then
 				CombatSFX.PlaySwordDraw(castRoot.Position, "Energy")
+
+			-- Luffy: estalo de borracha, rajada de vento e impacto elástico
+			elseif skillId == "GomuPistol" then
+				CombatSFX.PlayGuardRaise(castRoot.Position)
+				playAt(windup, function(p)
+					CombatSFX.PlaySwing(p, false, true, "Wind")
+				end)
+			elseif skillId == "GomuBazooka" then
+				CombatSFX.PlayCharge(castRoot.Position, "Wind")
+				playAt(windup, function(p)
+					CombatSFX.PlaySwing(p, false, true, "Wind")
+				end)
+			elseif skillId == "GomuGatling" then
+				CombatSFX.StartLoop("GomuGatling", data.Character, "AirWhooshLoop", castRoot, dur, 0.52, 1.35, isCharInterrupted)
+			elseif skillId == "GomuWhip" then
+				CombatSFX.PlayCharge(castRoot.Position, "Wind")
+				playAt(windup, function(p)
+					CombatSFX.PlaySwing(p, false, true, "Wind")
+				end)
+
+			-- Jotaro: manifestação do Star Platinum, rajada Ora e sucção de vento
+			elseif skillId == "StarFinger" or skillId == "StarBreaker" then
+				CombatSFX.PlayCharge(castRoot.Position, "Energy")
+				playAt(windup, function(p)
+					CombatSFX.PlaySwing(p, false, true, "Energy")
+				end)
+			elseif skillId == "OraBarrage" then
+				CombatSFX.StartLoop("OraBarrage", data.Character, "WindGustLoop", castRoot, dur, 0.54, 1.32, isCharInterrupted)
+			elseif skillId == "StarInhale" then
+				CombatSFX.StartLoop("StarInhale", data.Character, "WindGustLoop", castRoot, dur, 0.62, 0.72, isCharInterrupted)
+
+			-- Gon: carga densa de Nen no Jajanken e arranque do chão
+			elseif skillId == "JajankenRock" or skillId == "JajankenPaper" or skillId == "JajankenScissors" then
+				CombatSFX.PlayCharge(castRoot.Position, "Energy")
+				CombatSFX.StartLoop("JajankenCharge", data.Character, "WindGustLoop", castRoot, windup, 0.44, 1.25, isCharInterrupted)
+				playAt(windup, function(p)
+					CombatSFX.PlaySwing(p, skillId == "JajankenScissors", skillId ~= "JajankenPaper", "Energy")
+				end)
+			elseif skillId == "FloorFlip" then
+				CombatSFX.PlayGuardRaise(castRoot.Position)
+				CombatSFX.PlayCharge(castRoot.Position, "Energy")
 			end
 		end
 		if data.Character == localPlayer.Character then
-			if skillId == "Roar" or skillId == "BlackHurricane" then
+			if skillId == "Roar" or skillId == "BlackHurricane" or skillId == "GomuGatling" or skillId == "OraBarrage" then
 				task.delay(windup, function()
 					shakeCamera(0.45)
 					kickFOV(5, 0.42)
 				end)
-			elseif skillId == "ManjiKick" or skillId == "BlackSlash" or skillId == "GetsugaTensho" then
+			elseif skillId == "ManjiKick" or skillId == "BlackSlash" or skillId == "GetsugaTensho" or skillId == "JajankenScissors" then
 				task.delay(windup, function()
 					shakeCamera(0.6)
 					kickFOV(6, 0.25)
+				end)
+			elseif skillId == "StarBreaker" or skillId == "GomuWhip" then
+				task.delay(windup, function()
+					shakeCamera(0.95)
+					kickFOV(8, 0.26)
 				end)
 			elseif skillId == "GetsugaGround" then
 				task.delay(0.28, function()
@@ -1612,6 +1709,104 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 			end
 		end
 		shakeCamera(0.7)
+	elseif eventType == "GomuPistol"
+		and typeof(data.Character) == "Instance" and data.Character:IsA("Model")
+		and typeof(data.AimDir) == "Vector3"
+	then
+		local range = (data.Range :: number?) or 36
+		local dur = (data.Duration :: number?) or 0.28
+		R15Animator.PlayGomuPistol(data.Character, data.AimDir :: Vector3, range, dur)
+		if data.Character == localPlayer.Character then
+			kickFOV(6, 0.22)
+		end
+	elseif eventType == "GomuBazookaSlam"
+		and typeof(data.Character) == "Instance" and data.Character:IsA("Model")
+		and typeof(data.AimDir) == "Vector3"
+	then
+		local dur = (data.Duration :: number?) or 0.36
+		R15Animator.PlayGomuBazookaSlam(data.Character, data.AimDir :: Vector3, dur)
+		local rootP = (data.Character :: Model):FindFirstChild("HumanoidRootPart") :: BasePart?
+		if rootP then
+			CombatSFX.PlayImpact(rootP.Position, { Style = "Punch", Heavy = true, Element = "Wind" })
+		end
+		if data.Character == localPlayer.Character then
+			shakeCamera(0.95)
+			kickFOV(9, 0.24)
+		end
+	elseif eventType == "GomuGatling"
+		and typeof(data.Character) == "Instance" and data.Character:IsA("Model")
+		and typeof(data.AimDir) == "Vector3"
+	then
+		R15Animator.PlayGomuGatling(data.Character, data.AimDir :: Vector3, (data.Duration :: number?) or 1.08)
+	elseif eventType == "StarFinger"
+		and typeof(data.Character) == "Instance" and data.Character:IsA("Model")
+		and typeof(data.AimDir) == "Vector3"
+	then
+		local range = (data.Range :: number?) or 30
+		local dur = (data.Duration :: number?) or 0.30
+		R15Animator.PlayStarFinger(data.Character, data.AimDir :: Vector3, range, dur)
+		if data.Character == localPlayer.Character then
+			kickFOV(6, 0.22)
+		end
+	elseif eventType == "StarBreaker"
+		and typeof(data.Character) == "Instance" and data.Character:IsA("Model")
+		and typeof(data.AimDir) == "Vector3"
+	then
+		local windup = (data.Windup :: number?) or 0.30
+		local dur = (data.Duration :: number?) or 0.78
+		R15Animator.PlayStarBreaker(data.Character, data.AimDir :: Vector3, windup, dur)
+	elseif eventType == "OraBarrage"
+		and typeof(data.Character) == "Instance" and data.Character:IsA("Model")
+		and typeof(data.AimDir) == "Vector3"
+	then
+		R15Animator.PlayOraBarrage(data.Character, data.AimDir :: Vector3, (data.Duration :: number?) or 1.10)
+	elseif eventType == "StarInhale"
+		and typeof(data.Character) == "Instance" and data.Character:IsA("Model")
+		and typeof(data.AimDir) == "Vector3"
+	then
+		local range = (data.Range :: number?) or 36
+		local dur = (data.Duration :: number?) or 1.00
+		R15Animator.PlayStarInhale(data.Character, data.AimDir :: Vector3, range, dur)
+		if data.Character == localPlayer.Character then
+			kickFOV(-6, dur * 0.8)
+		end
+	elseif eventType == "JajankenRockImpact"
+		and typeof(data.Position) == "Vector3"
+		and typeof(data.AimDir) == "Vector3"
+	then
+		local pos = data.Position :: Vector3
+		CombatSFX.PlayExplosion(pos, true, "Energy", 0.78)
+		R15Animator.PlayJajankenRockImpact(pos, data.AimDir :: Vector3)
+		shakeCamera(1.15)
+		kickFOV(9, 0.26)
+	elseif eventType == "JajankenPaperStart"
+		and typeof(data.ProjId) == "string"
+		and typeof(data.StartPos) == "Vector3"
+		and typeof(data.AimDir) == "Vector3"
+	then
+		local startPos = data.StartPos :: Vector3
+		CombatSFX.PlayDash(startPos, "Energy")
+		R15Animator.PlayJajankenPaper(
+			data.ProjId :: string,
+			startPos,
+			data.AimDir :: Vector3,
+			(data.Distance :: number?) or 64,
+			(data.Duration :: number?) or 0.72
+		)
+	elseif eventType == "JajankenPaperEnd" and typeof(data.ProjId) == "string" then
+		local hitPos = if typeof(data.HitPos) == "Vector3" then data.HitPos else nil
+		R15Animator.StopJajankenPaper(data.ProjId :: string, hitPos)
+		if hitPos then
+			CombatSFX.PlayExplosion(hitPos, false, "Energy", 0.62)
+		end
+	elseif eventType == "FloorFlip" and typeof(data.OriginCF) == "CFrame" then
+		local originCF = data.OriginCF :: CFrame
+		local slabColor = if typeof(data.SlabColor) == "Color3" then data.SlabColor else Color3.fromRGB(132, 136, 144)
+		local slabMat = if typeof(data.SlabMaterial) == "EnumItem" then data.SlabMaterial :: Enum.Material else Enum.Material.Slate
+		CombatSFX.PlayExplosion(originCF.Position, true, "None", 0.75)
+		R15Animator.PlayFloorFlip(originCF, slabColor, slabMat, (data.Distance :: number?) or 34, (data.Duration :: number?) or 0.85)
+		shakeCamera(1.2)
+		kickFOV(9, 0.28)
 	elseif eventType == "DebugHitbox" then
 		spawnDebugHitbox(data)
 	elseif eventType == "ClearDebugHitbox" and typeof(data.AttachTo) == "Instance" and typeof(data.Tag) == "string" then

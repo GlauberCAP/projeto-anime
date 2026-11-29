@@ -387,6 +387,292 @@ local function applyIchigoWeapon(character: Model, skinId: string?)
 	tipAtt.Parent = bladeMain
 end
 
+local function addAnimeFace(
+	head: BasePart,
+	irisColor: Color3,
+	hasLeftEyeScar: boolean,
+	seriousBrow: boolean,
+	smileWidth: number?
+)
+	for _, child in head:GetChildren() do
+		if child:IsA("Decal") or child.Name == "AnimeFace" then
+			child:Destroy()
+		end
+	end
+
+	local gui = Instance.new("SurfaceGui")
+	gui.Name = "AnimeFace"
+	gui.Face = Enum.NormalId.Front
+	gui.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+	gui.PixelsPerStud = 120
+	gui.LightInfluence = 0.65
+	gui.Parent = head
+
+	for idx, xPos in { 0.32, 0.68 } do
+		local side = if idx == 1 then -1 else 1
+		local eyeWhite = Instance.new("Frame")
+		eyeWhite.AnchorPoint = Vector2.new(0.5, 0.5)
+		eyeWhite.Position = UDim2.fromScale(xPos, 0.48)
+		eyeWhite.Size = UDim2.fromScale(0.18, 0.16)
+		eyeWhite.BackgroundColor3 = Color3.fromRGB(248, 250, 255)
+		eyeWhite.BorderSizePixel = 0
+		eyeWhite.Parent = gui
+		local ec = Instance.new("UICorner")
+		ec.CornerRadius = UDim.new(0.28, 0)
+		ec.Parent = eyeWhite
+
+		local iris = Instance.new("Frame")
+		iris.AnchorPoint = Vector2.new(0.5, 0.5)
+		iris.Position = UDim2.fromScale(0.5, 0.54)
+		iris.Size = UDim2.fromScale(0.62, 0.72)
+		iris.BackgroundColor3 = irisColor
+		iris.BorderSizePixel = 0
+		iris.Parent = eyeWhite
+		local ic = Instance.new("UICorner")
+		ic.CornerRadius = UDim.new(1, 0)
+		ic.Parent = iris
+
+		local pupil = Instance.new("Frame")
+		pupil.AnchorPoint = Vector2.new(0.5, 0.5)
+		pupil.Position = UDim2.fromScale(0.5, 0.52)
+		pupil.Size = UDim2.fromScale(0.52, 0.52)
+		pupil.BackgroundColor3 = Color3.fromRGB(16, 16, 22)
+		pupil.BorderSizePixel = 0
+		pupil.Parent = iris
+		local pc = Instance.new("UICorner")
+		pc.CornerRadius = UDim.new(1, 0)
+		pc.Parent = pupil
+
+		local brow = Instance.new("Frame")
+		brow.AnchorPoint = Vector2.new(0.5, 0.5)
+		brow.Position = UDim2.fromScale(xPos, if seriousBrow then 0.36 else 0.35)
+		brow.Size = UDim2.fromScale(0.22, 0.045)
+		brow.Rotation = if seriousBrow then (side * -14) else (side * -6)
+		brow.BackgroundColor3 = Color3.fromRGB(20, 20, 26)
+		brow.BorderSizePixel = 0
+		brow.Parent = gui
+	end
+
+	if hasLeftEyeScar then
+		local scar = Instance.new("Frame")
+		scar.AnchorPoint = Vector2.new(0.5, 0.5)
+		scar.Position = UDim2.fromScale(0.32, 0.63)
+		scar.Size = UDim2.fromScale(0.16, 0.032)
+		scar.Rotation = -8
+		scar.BackgroundColor3 = Color3.fromRGB(92, 42, 42)
+		scar.BorderSizePixel = 0
+		scar.Parent = gui
+		for _, sx in { 0.32, 0.68 } do
+			local st = Instance.new("Frame")
+			st.AnchorPoint = Vector2.new(0.5, 0.5)
+			st.Position = UDim2.fromScale(sx, 0.5)
+			st.Size = UDim2.fromScale(0.14, 2.2)
+			st.BackgroundColor3 = Color3.fromRGB(92, 42, 42)
+			st.BorderSizePixel = 0
+			st.Parent = scar
+		end
+	end
+
+	local mouth = Instance.new("Frame")
+	mouth.AnchorPoint = Vector2.new(0.5, 0.5)
+	mouth.Position = UDim2.fromScale(0.5, 0.72)
+	mouth.Size = UDim2.fromScale(smileWidth or 0.24, 0.042)
+	mouth.BackgroundColor3 = Color3.fromRGB(48, 28, 28)
+	mouth.BorderSizePixel = 0
+	mouth.Parent = gui
+end
+
+local function applyLuffyAppearance(character: Model, skinId: string?)
+	local skinTone = if skinId == "GearSecond" then Color3.fromRGB(255, 174, 170) else Color3.fromRGB(246, 200, 164)
+	local vestRed = Color3.fromRGB(206, 36, 42)
+	local strawCol = Color3.fromRGB(238, 204, 114)
+	local shortsBlue = Color3.fromRGB(36, 86, 164)
+	local goldBtn = Color3.fromRGB(240, 198, 72)
+
+	local head = character:FindFirstChild("Head") :: BasePart?
+	local upperTorso = character:FindFirstChild("UpperTorso") :: BasePart?
+	local lowerTorso = character:FindFirstChild("LowerTorso") :: BasePart?
+
+	if head then
+		addAnimeFace(head, Color3.fromRGB(28, 24, 22), true, false, 0.30)
+		local hatModel = Instance.new("Model")
+		hatModel.Name = "LuffyCostumeHead"
+		hatModel.Parent = character
+
+		-- Tufos de cabelo preto nas têmporas e nuca sob o chapéu de palha
+		addPart(head, character, "HairBack", Vector3.new(1.18, 0.56, 0.55), CFrame.new(0, 0.14, 0.36), Color3.fromRGB(20, 20, 24), Enum.Material.SmoothPlastic, nil, hatModel)
+		addPart(head, character, "HairBangL", Vector3.new(0.32, 0.38, 0.28), CFrame.new(-0.46, 0.22, -0.36) * CFrame.Angles(0, 0, math.rad(16)), Color3.fromRGB(20, 20, 24), Enum.Material.SmoothPlastic, nil, hatModel)
+		addPart(head, character, "HairBangR", Vector3.new(0.32, 0.38, 0.28), CFrame.new(0.46, 0.22, -0.36) * CFrame.Angles(0, 0, math.rad(-16)), Color3.fromRGB(20, 20, 24), Enum.Material.SmoothPlastic, nil, hatModel)
+
+		-- Chapéu de Palha com aba larga, faixa vermelha e copa
+		local hatBaseCF = CFrame.new(0, 0.52, 0.04) * CFrame.Angles(math.rad(-8), 0, 0)
+		addPart(head, character, "StrawBrim", Vector3.new(0.12, 2.38, 2.38), hatBaseCF * CFrame.Angles(0, 0, math.rad(90)), strawCol, Enum.Material.Fabric, Enum.PartType.Cylinder, hatModel)
+		addPart(head, character, "StrawBand", Vector3.new(0.24, 1.38, 1.38), hatBaseCF * CFrame.new(0, 0.14, 0) * CFrame.Angles(0, 0, math.rad(90)), vestRed, Enum.Material.Fabric, Enum.PartType.Cylinder, hatModel)
+		addPart(head, character, "StrawCrown", Vector3.new(0.54, 1.28, 1.28), hatBaseCF * CFrame.new(0, 0.38, 0) * CFrame.Angles(0, 0, math.rad(90)), strawCol, Enum.Material.Fabric, Enum.PartType.Cylinder, hatModel)
+	end
+
+	if upperTorso then
+		local torsoModel = Instance.new("Model")
+		torsoModel.Name = "LuffyCostumeTorso"
+		torsoModel.Parent = character
+		-- Colete vermelho aberto na frente mostrando o peito + botões dourados
+		addPart(upperTorso, character, "VestBack", Vector3.new(2.06, 1.44, 0.36), CFrame.new(0, 0, 0.36), vestRed, Enum.Material.Fabric, nil, torsoModel)
+		addPart(upperTorso, character, "VestSideL", Vector3.new(0.68, 1.44, 1.06), CFrame.new(-0.70, 0, 0), vestRed, Enum.Material.Fabric, nil, torsoModel)
+		addPart(upperTorso, character, "VestSideR", Vector3.new(0.68, 1.44, 1.06), CFrame.new(0.70, 0, 0), vestRed, Enum.Material.Fabric, nil, torsoModel)
+		addPart(upperTorso, character, "VestTrimL", Vector3.new(0.14, 1.46, 0.14), CFrame.new(-0.34, 0, -0.49), goldBtn, Enum.Material.Metal, nil, torsoModel)
+		addPart(upperTorso, character, "VestTrimR", Vector3.new(0.14, 1.46, 0.14), CFrame.new(0.34, 0, -0.49), goldBtn, Enum.Material.Metal, nil, torsoModel)
+	end
+
+	if lowerTorso then
+		lowerTorso.Color = shortsBlue
+		addPart(lowerTorso, character, "YellowSash", Vector3.new(2.08, 0.34, 1.08), CFrame.new(0, 0.16, 0), Color3.fromRGB(246, 206, 56), Enum.Material.Fabric)
+	end
+
+	for _, legName in { "RightLowerLeg", "LeftLowerLeg", "RightFoot", "LeftFoot" } do
+		local part = character:FindFirstChild(legName)
+		if part and part:IsA("BasePart") then
+			part.Color = skinTone
+		end
+	end
+	for _, upperName in { "RightUpperLeg", "LeftUpperLeg" } do
+		local uLeg = character:FindFirstChild(upperName)
+		if uLeg and uLeg:IsA("BasePart") then
+			uLeg.Color = shortsBlue
+			addPart(uLeg, character, "ShortsCuff_" .. upperName, Vector3.new(1.06, 0.24, 1.06), CFrame.new(0, -0.42, 0), Color3.fromRGB(244, 246, 252), Enum.Material.Fabric)
+		end
+	end
+	for _, footName in { "RightFoot", "LeftFoot" } do
+		local foot = character:FindFirstChild(footName)
+		if foot and foot:IsA("BasePart") then
+			addPart(foot, character, "SandalSole_" .. footName, Vector3.new(1.04, 0.16, 1.08), CFrame.new(0, -0.18, 0), Color3.fromRGB(168, 120, 66), Enum.Material.Wood)
+		end
+	end
+end
+
+local function applyJotaroAppearance(character: Model, skinId: string?)
+	local coatCol = if skinId == "MangaBlue" then Color3.fromRGB(28, 52, 98) else Color3.fromRGB(24, 26, 34)
+	local innerGreen = Color3.fromRGB(32, 134, 88)
+	local goldCol = Color3.fromRGB(242, 198, 66)
+
+	local head = character:FindFirstChild("Head") :: BasePart?
+	local upperTorso = character:FindFirstChild("UpperTorso") :: BasePart?
+	local lowerTorso = character:FindFirstChild("LowerTorso") :: BasePart?
+
+	if head then
+		addAnimeFace(head, Color3.fromRGB(52, 168, 145), false, true, 0.18)
+		local hatModel = Instance.new("Model")
+		hatModel.Name = "JotaroHatAndHair"
+		hatModel.Parent = character
+
+		addPart(head, character, "JotaroCapCrown", Vector3.new(1.26, 0.56, 1.24), CFrame.new(0, 0.48, 0.04), coatCol, Enum.Material.Fabric, nil, hatModel)
+		addPart(head, character, "JotaroCapVisor", Vector3.new(1.24, 0.12, 0.72), CFrame.new(0, 0.26, -0.66) * CFrame.Angles(math.rad(-14), 0, 0), coatCol, Enum.Material.Fabric, nil, hatModel)
+		addPart(head, character, "JotaroCapStarBadge", Vector3.new(0.28, 0.28, 0.08), CFrame.new(-0.24, 0.48, -0.60), goldCol, Enum.Material.Metal, nil, hatModel)
+		addPart(head, character, "JotaroCapPalmBadge", Vector3.new(0.22, 0.30, 0.08), CFrame.new(0.24, 0.48, -0.60), goldCol, Enum.Material.Metal, nil, hatModel)
+		-- Cabelo preto fundido na parte traseira rasgada do boné
+		addWedge(head, hatModel, "HairMerge1", Vector3.new(0.50, 0.62, 0.56), CFrame.new(-0.34, 0.26, 0.56) * CFrame.Angles(math.rad(-25), 0, math.rad(-10)), Color3.fromRGB(20, 20, 26), Enum.Material.SmoothPlastic)
+		addWedge(head, hatModel, "HairMerge2", Vector3.new(0.50, 0.62, 0.56), CFrame.new(0.34, 0.26, 0.56) * CFrame.Angles(math.rad(-25), 0, math.rad(10)), Color3.fromRGB(20, 20, 26), Enum.Material.SmoothPlastic)
+		addWedge(head, hatModel, "HairMergeC", Vector3.new(0.54, 0.68, 0.62), CFrame.new(0, 0.28, 0.62) * CFrame.Angles(math.rad(-22), 0, 0), Color3.fromRGB(20, 20, 26), Enum.Material.SmoothPlastic)
+	end
+
+	if upperTorso then
+		local torsoModel = Instance.new("Model")
+		torsoModel.Name = "JotaroGakuranCoat"
+		torsoModel.Parent = character
+		-- Gola alta + camisa verde por dentro + corrente dourada icônica
+		addPart(upperTorso, character, "GreenInnerShirt", Vector3.new(0.86, 1.42, 1.04), CFrame.identity, innerGreen, Enum.Material.Fabric, nil, torsoModel)
+		addPart(upperTorso, character, "CoatLeft", Vector3.new(0.62, 1.46, 1.08), CFrame.new(-0.72, 0, 0), coatCol, Enum.Material.Fabric, nil, torsoModel)
+		addPart(upperTorso, character, "CoatRight", Vector3.new(0.62, 1.46, 1.08), CFrame.new(0.72, 0, 0), coatCol, Enum.Material.Fabric, nil, torsoModel)
+		addPart(upperTorso, character, "CoatBack", Vector3.new(2.06, 1.46, 0.34), CFrame.new(0, 0, 0.38), coatCol, Enum.Material.Fabric, nil, torsoModel)
+		addPart(upperTorso, character, "CoatCollarL", Vector3.new(0.24, 0.56, 0.88), CFrame.new(-0.56, 0.72, 0.06), coatCol, Enum.Material.Fabric, nil, torsoModel)
+		addPart(upperTorso, character, "CoatCollarR", Vector3.new(0.24, 0.56, 0.88), CFrame.new(0.56, 0.72, 0.06), coatCol, Enum.Material.Fabric, nil, torsoModel)
+		addPart(upperTorso, character, "CoatCollarB", Vector3.new(1.32, 0.56, 0.22), CFrame.new(0, 0.72, 0.42), coatCol, Enum.Material.Fabric, nil, torsoModel)
+		addPart(upperTorso, character, "GoldChain", Vector3.new(0.62, 0.14, 0.14), CFrame.new(-0.22, 0.34, -0.56) * CFrame.Angles(0, 0, math.rad(-26)), goldCol, Enum.Material.Metal, nil, torsoModel)
+	end
+
+	if lowerTorso then
+		addPart(lowerTorso, character, "CoatTailBack", Vector3.new(2.06, 1.24, 0.26), CFrame.new(0, -0.44, 0.44), coatCol, Enum.Material.Fabric)
+		addPart(lowerTorso, character, "CoatTailL", Vector3.new(0.46, 1.24, 1.06), CFrame.new(-0.84, -0.44, 0.04), coatCol, Enum.Material.Fabric)
+		addPart(lowerTorso, character, "CoatTailR", Vector3.new(0.46, 1.24, 1.06), CFrame.new(0.84, -0.44, 0.04), coatCol, Enum.Material.Fabric)
+		addPart(lowerTorso, character, "TwinBelt", Vector3.new(2.08, 0.26, 1.08), CFrame.new(0, 0.14, 0), goldCol, Enum.Material.Metal)
+	end
+end
+
+local function applyGonAppearance(character: Model, skinId: string?)
+	local greenCoat = if skinId == "NenSurge" then Color3.fromRGB(22, 102, 54) else Color3.fromRGB(28, 128, 66)
+	local skinTone = if skinId == "NenSurge" then Color3.fromRGB(252, 212, 180) else Color3.fromRGB(246, 206, 178)
+	local trimOrange = Color3.fromRGB(238, 108, 36)
+	local hairBlack = Color3.fromRGB(18, 22, 20)
+	local hairGreenTip = Color3.fromRGB(22, 92, 50)
+
+	local head = character:FindFirstChild("Head") :: BasePart?
+	local upperTorso = character:FindFirstChild("UpperTorso") :: BasePart?
+	local lowerTorso = character:FindFirstChild("LowerTorso") :: BasePart?
+
+	if head then
+		addAnimeFace(head, Color3.fromRGB(168, 98, 42), false, false, 0.24)
+		local hairModel = Instance.new("Model")
+		hairModel.Name = "GonSpikyHair"
+		hairModel.Parent = character
+
+		addPart(head, character, "HairBase", Vector3.new(1.20, 0.56, 1.18), CFrame.new(0, 0.46, 0.04), hairBlack, Enum.Material.SmoothPlastic, nil, hairModel)
+		local spikes = {
+			{ X = 0, Z = -0.18, Rx = -12, Rz = 0, H = 1.28 },
+			{ X = -0.34, Z = -0.10, Rx = -14, Rz = 16, H = 1.18 },
+			{ X = 0.34, Z = -0.10, Rx = -14, Rz = -16, H = 1.18 },
+			{ X = -0.22, Z = 0.24, Rx = -24, Rz = 12, H = 1.24 },
+			{ X = 0.22, Z = 0.24, Rx = -24, Rz = -12, H = 1.24 },
+			{ X = 0, Z = 0.34, Rx = -28, Rz = 0, H = 1.32 },
+		}
+		for idx, sp in spikes do
+			local cf = CFrame.new(sp.X, 0.96, sp.Z) * CFrame.Angles(math.rad(sp.Rx), 0, math.rad(sp.Rz))
+			addWedge(head, hairModel, "GonSpikeB_" .. idx, Vector3.new(0.42, sp.H * 0.65, 0.44), cf, hairBlack, Enum.Material.SmoothPlastic)
+			addWedge(head, hairModel, "GonSpikeG_" .. idx, Vector3.new(0.38, sp.H * 0.45, 0.40), cf * CFrame.new(0, sp.H * 0.42, 0), hairGreenTip, Enum.Material.SmoothPlastic)
+		end
+	end
+
+	if upperTorso then
+		local tModel = Instance.new("Model")
+		tModel.Name = "GonJacketTorso"
+		tModel.Parent = character
+		addPart(upperTorso, character, "WhiteInnerTee", Vector3.new(0.72, 1.38, 1.04), CFrame.identity, Color3.fromRGB(244, 246, 250), Enum.Material.Fabric, nil, tModel)
+		addPart(upperTorso, character, "JacketL", Vector3.new(0.68, 1.44, 1.08), CFrame.new(-0.68, 0, 0), greenCoat, Enum.Material.Fabric, nil, tModel)
+		addPart(upperTorso, character, "JacketR", Vector3.new(0.68, 1.44, 1.08), CFrame.new(0.68, 0, 0), greenCoat, Enum.Material.Fabric, nil, tModel)
+		addPart(upperTorso, character, "JacketTrimL", Vector3.new(0.14, 1.46, 0.14), CFrame.new(-0.34, 0, -0.50), trimOrange, Enum.Material.Fabric, nil, tModel)
+		addPart(upperTorso, character, "JacketTrimR", Vector3.new(0.14, 1.46, 0.14), CFrame.new(0.34, 0, -0.50), trimOrange, Enum.Material.Fabric, nil, tModel)
+		addPart(upperTorso, character, "JacketTrimHem", Vector3.new(2.08, 0.16, 1.10), CFrame.new(0, -0.66, 0), trimOrange, Enum.Material.Fabric, nil, tModel)
+	end
+
+	if lowerTorso then
+		lowerTorso.Color = greenCoat
+	end
+	for _, armName in { "RightUpperArm", "LeftUpperArm" } do
+		local arm = character:FindFirstChild(armName)
+		if arm and arm:IsA("BasePart") then
+			arm.Color = greenCoat
+			addPart(arm, character, "SleeveTrim_" .. armName, Vector3.new(1.04, 0.14, 1.04), CFrame.new(0, -0.34, 0), Color3.fromRGB(244, 246, 250), Enum.Material.Fabric)
+		end
+	end
+	for _, legName in { "RightUpperLeg", "LeftUpperLeg" } do
+		local leg = character:FindFirstChild(legName)
+		if leg and leg:IsA("BasePart") then
+			leg.Color = greenCoat
+		end
+	end
+	for _, legName in { "RightLowerLeg", "LeftLowerLeg" } do
+		local leg = character:FindFirstChild(legName)
+		if leg and leg:IsA("BasePart") then
+			leg.Color = skinTone
+		end
+	end
+	for _, footName in { "RightFoot", "LeftFoot" } do
+		local foot = character:FindFirstChild(footName)
+		if foot and foot:IsA("BasePart") then
+			foot.Color = greenCoat
+			addPart(foot, character, "BootTop_" .. footName, Vector3.new(1.04, 0.22, 1.04), CFrame.new(0, 0.18, 0), Color3.fromRGB(244, 246, 250), Enum.Material.Fabric)
+		end
+	end
+end
+
 function AnimeAppearance.Apply(character: Model, characterId: string, skinId: string?)
 	if characterId == "Dummy" then
 		applyDummyAppearance(character)
@@ -396,6 +682,12 @@ function AnimeAppearance.Apply(character: Model, characterId: string, skinId: st
 		applyAstaWeapon(character, skinId)
 	elseif characterId == "Ichigo" then
 		applyIchigoWeapon(character, skinId)
+	elseif characterId == "Luffy" then
+		applyLuffyAppearance(character, skinId)
+	elseif characterId == "Jotaro" then
+		applyJotaroAppearance(character, skinId)
+	elseif characterId == "Gon" then
+		applyGonAppearance(character, skinId)
 	end
 end
 

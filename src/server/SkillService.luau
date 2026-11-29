@@ -19,6 +19,9 @@ local AstaSkills = require(script.Parent:WaitForChild("Skills"):WaitForChild("As
 local GokuSkills = require(script.Parent:WaitForChild("Skills"):WaitForChild("GokuSkills"))
 local NarutoSkills = require(script.Parent:WaitForChild("Skills"):WaitForChild("NarutoSkills"))
 local IchigoSkills = require(script.Parent:WaitForChild("Skills"):WaitForChild("IchigoSkills"))
+local LuffySkills = require(script.Parent:WaitForChild("Skills"):WaitForChild("LuffySkills"))
+local JotaroSkills = require(script.Parent:WaitForChild("Skills"):WaitForChild("JotaroSkills"))
+local GonSkills = require(script.Parent:WaitForChild("Skills"):WaitForChild("GonSkills"))
 
 local SkillService = {}
 
@@ -1685,6 +1688,30 @@ function SkillService.HandleUseSkill(
 		IchigoSkills.ExecuteGetsugaGround(skillCtx, player, character, skill, slotIndex, resolvedAimDir, vfxRemote)
 	elseif skill.Id == "ShunpoOrbit" then
 		IchigoSkills.ExecuteShunpoOrbit(skillCtx, player, character, skill, slotIndex, resolvedAimDir, targetHint, vfxRemote)
+	elseif skill.Id == "GomuPistol" then
+		LuffySkills.ExecuteGomuPistol(skillCtx, player, character, skill, slotIndex, resolvedAimDir, vfxRemote)
+	elseif skill.Id == "GomuBazooka" then
+		LuffySkills.ExecuteGomuBazooka(skillCtx, player, character, skill, slotIndex, resolvedAimDir, vfxRemote)
+	elseif skill.Id == "GomuGatling" then
+		LuffySkills.ExecuteGomuGatling(skillCtx, player, character, skill, slotIndex, resolvedAimDir, vfxRemote)
+	elseif skill.Id == "GomuWhip" then
+		LuffySkills.ExecuteGomuWhip(skillCtx, player, character, skill, slotIndex, resolvedAimDir, vfxRemote)
+	elseif skill.Id == "StarFinger" then
+		JotaroSkills.ExecuteStarFinger(skillCtx, player, character, skill, slotIndex, resolvedAimDir, vfxRemote)
+	elseif skill.Id == "StarBreaker" then
+		JotaroSkills.ExecuteStarBreaker(skillCtx, player, character, skill, slotIndex, resolvedAimDir, vfxRemote)
+	elseif skill.Id == "OraBarrage" then
+		JotaroSkills.ExecuteOraBarrage(skillCtx, player, character, skill, slotIndex, resolvedAimDir, vfxRemote)
+	elseif skill.Id == "StarInhale" then
+		JotaroSkills.ExecuteStarInhale(skillCtx, player, character, skill, slotIndex, resolvedAimDir, vfxRemote)
+	elseif skill.Id == "JajankenRock" then
+		GonSkills.ExecuteJajankenRock(skillCtx, player, character, skill, slotIndex, resolvedAimDir, vfxRemote)
+	elseif skill.Id == "JajankenPaper" then
+		GonSkills.ExecuteJajankenPaper(skillCtx, player, character, skill, slotIndex, resolvedAimDir, vfxRemote)
+	elseif skill.Id == "JajankenScissors" then
+		GonSkills.ExecuteJajankenScissors(skillCtx, player, character, skill, slotIndex, resolvedAimDir, vfxRemote)
+	elseif skill.Id == "FloorFlip" then
+		GonSkills.ExecuteFloorFlip(skillCtx, player, character, skill, slotIndex, resolvedAimDir, vfxRemote)
 	else
 		print(("[%s] Skill %d (%s) ainda será implementada."):format(config.DisplayName, slotIndex, skill.Name))
 	end
