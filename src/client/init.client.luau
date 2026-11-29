@@ -46,6 +46,7 @@ local blackFlashWindowUntil = 0
 local isOrbitingLocal = false
 local orbitFollowTarget: Model? = nil
 local orbitFollowUntil = 0
+local lastNonZeroMoveDir = Vector3.new(0, 0, -1)
 local lastShunpoCutAt: { [Model]: number } = {}
 local localOrbit: {
 	Target: Model,
@@ -158,7 +159,13 @@ local function triggerSkillSlot(slotIndex: number, isPressed: boolean)
 		end
 	end
 
-	useSkillRemote:FireServer(slotIndex, isPressed, aimVec, targetHint)
+	local moveVec: Vector3? = nil
+	if isPressed then
+		local _, hum = getCharacterAndHumanoid()
+		moveVec = if hum and hum.MoveDirection.Magnitude > 0.1 then hum.MoveDirection else lastNonZeroMoveDir
+	end
+
+	useSkillRemote:FireServer(slotIndex, isPressed, aimVec, targetHint, moveVec)
 end
 
 local hudController: BattlegroundsHUD.HUDController? = nil
@@ -619,6 +626,9 @@ local SKILL_VISUALS: { [string]: SkillVisualSpec } = {
 	CloneRush = { Spark = Color3.fromRGB(255, 155, 40), Damage = Color3.fromRGB(255, 185, 75) },
 	Rasengan = { Spark = Color3.fromRGB(95, 205, 255), Damage = Color3.fromRGB(130, 225, 255), HeavyImpactFrame = true, HeavyDust = true },
 	KyuubiFury = { Spark = Color3.fromRGB(255, 45, 30), Damage = Color3.fromRGB(255, 90, 55), HeavyImpactFrame = true, HeavyDust = true },
+	FuumaShuriken = { Spark = Color3.fromRGB(205, 228, 255), Damage = Color3.fromRGB(235, 245, 255), HeavyImpactFrame = true },
+	FuumaKick = { Spark = Color3.fromRGB(255, 180, 65), Damage = Color3.fromRGB(255, 210, 95), HeavyImpactFrame = true, HeavyDust = true },
+	FuumaKunai = { Spark = Color3.fromRGB(220, 232, 250), Damage = Color3.fromRGB(240, 248, 255) },
 	-- Ichigo
 	ShunpoStrike = { Spark = Color3.fromRGB(65, 195, 255), Damage = Color3.fromRGB(125, 225, 255), HeavyImpactFrame = true },
 	GetsugaTensho = { Spark = Color3.fromRGB(65, 195, 255), Damage = Color3.fromRGB(125, 225, 255), HeavyImpactFrame = true, HeavyDust = true },
@@ -651,6 +661,9 @@ local SKILL_AUDIO: { [string]: SkillAudioRule } = {
 	CloneRush = { Style = "Punch", Element = "None" },
 	Rasengan = { Style = "Punch", Element = "Wind", ExplosionOnHeavy = true },
 	KyuubiFury = { Style = "Slash", Element = "Fire", ExplosionOnHeavy = true },
+	FuumaShuriken = { Style = "Slash", Element = "Wind" },
+	FuumaKick = { Style = "Punch", Element = "None" },
+	FuumaKunai = { Style = "Slash", Element = "Wind" },
 	-- Ichigo: cortes de espada de anime + Reiatsu; explosão única disparada no clímax do GetsugaGround (3)
 	ShunpoStrike = { Style = "Slash", Element = "Energy" },
 	GetsugaTensho = { Style = "Slash", Element = "Energy" },
@@ -923,6 +936,21 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 			elseif skillId == "KyuubiFury" then
 				CombatSFX.PlayCharge(castRoot.Position, "Fire")
 				CombatSFX.StartLoop("KyuubiAura", data.Character, "FireStreamLoop", castRoot, dur, 0.44, 1.12, isCharInterrupted)
+			elseif skillId == "FuumaShuriken" then
+				CombatSFX.PlayGuardRaise(castRoot.Position)
+				CombatSFX.PlayCharge(castRoot.Position, "Wind")
+			elseif skillId == "FuumaThrow" then
+				playAt(windup, function(p)
+					CombatSFX.PlaySwing(p, true, true, "Wind")
+				end)
+			elseif skillId == "FuumaKick" then
+				playAt(windup, function(p)
+					CombatSFX.PlaySwing(p, false, true, "None")
+				end)
+			elseif skillId == "FuumaKunai" then
+				playAt(windup, function(p)
+					CombatSFX.PlaySwing(p, true, false, "Wind")
+				end)
 
 			-- Ichigo: pressão de Reiatsu / saque da Zangetsu desde t = 0 + corte de chegada no Shunpo (se não houver hit antes)
 			elseif skillId == "ShunpoStrike" then
@@ -1228,6 +1256,59 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 			shakeCamera(1.55)
 			kickFOV(10, 0.34)
 		end
+	elseif eventType == "FuumaDenseSmoke" and typeof(data.Character) == "Instance" and data.Character:IsA("Model") then
+		R15Animator.PlayFuumaDenseSmoke(data.Character, (data.Duration :: number?) or 0.85)
+	elseif eventType == "FuumaHandHold" and typeof(data.Character) == "Instance" and data.Character:IsA("Model") then
+		R15Animator.PlayFuumaHandHold(data.Character, (data.Duration :: number?) or 0.20, data.IsRed == true)
+	elseif eventType == "FuumaProjStart"
+		and typeof(data.ProjId) == "string"
+		and typeof(data.StartPos) == "Vector3"
+		and typeof(data.AimDir) == "Vector3"
+	then
+		local startPos = data.StartPos :: Vector3
+		CombatSFX.PlayDash(startPos, "Wind")
+		R15Animator.PlayFuumaProjectile(
+			data.ProjId :: string,
+			startPos,
+			data.AimDir :: Vector3,
+			(data.Distance :: number?) or 76,
+			(data.Duration :: number?) or 0.90,
+			data.IsRed == true
+		)
+	elseif eventType == "FuumaProjEnd" and typeof(data.ProjId) == "string" then
+		R15Animator.StopFuumaProjectile(data.ProjId :: string, if typeof(data.HitPos) == "Vector3" then data.HitPos else nil)
+	elseif eventType == "FuumaTransformStart" and typeof(data.Character) == "Instance" and data.Character:IsA("Model") then
+		local rRoot = data.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
+		if rRoot then
+			CombatSFX.PlaySmokePoof(rRoot.Position)
+			CombatSFX.StartLoop("FuumaSpin", data.Character, "AirWhooshLoop", rRoot, 1.2, 0.60, 1.24, function()
+				return not data.Character.Parent
+			end)
+		end
+		R15Animator.PlayFuumaTransform(data.Character, true, data.IsRed == true, false)
+		if data.Character == localPlayer.Character then
+			kickFOV(8, 0.25)
+		end
+	elseif eventType == "FuumaTransformEnd" and typeof(data.Character) == "Instance" and data.Character:IsA("Model") then
+		CombatSFX.StopLoop(data.Character, "FuumaSpin", 0.12)
+		R15Animator.PlayFuumaTransform(data.Character, false, data.IsRed == true, data.Smoke ~= false)
+	elseif eventType == "FuumaKunaiStart"
+		and typeof(data.ProjId) == "string"
+		and typeof(data.StartPos) == "Vector3"
+		and typeof(data.AimDir) == "Vector3"
+	then
+		local startPos = data.StartPos :: Vector3
+		CombatSFX.PlayDash(startPos, "Wind")
+		R15Animator.PlayKunaiProjectile(
+			data.ProjId :: string,
+			startPos,
+			data.AimDir :: Vector3,
+			(data.Distance :: number?) or 36,
+			(data.Duration :: number?) or 0.30,
+			data.IsRed == true
+		)
+	elseif eventType == "FuumaKunaiEnd" and typeof(data.ProjId) == "string" then
+		R15Animator.StopKunaiProjectile(data.ProjId :: string, if typeof(data.HitPos) == "Vector3" then data.HitPos else nil)
 	elseif eventType == "CloneRush"
 		and typeof(data.Attacker) == "Instance" and data.Attacker:IsA("Model")
 		and typeof(data.StartPos) == "Vector3"
@@ -1675,6 +1756,11 @@ UserInputService.InputEnded:Connect(function(input: InputObject)
 		if skill and skill.Holdable then
 			useSkillRemote:FireServer(2, false)
 		end
+	elseif input.KeyCode == Enum.KeyCode.Four then
+		local skill = getActiveConfig().BaseSkills[4]
+		if skill and skill.Holdable then
+			useSkillRemote:FireServer(4, false)
+		end
 	end
 end)
 
@@ -1695,6 +1781,15 @@ RunService.RenderStepped:Connect(function()
 
 	local root = character:FindFirstChild("HumanoidRootPart") :: BasePart?
 	if not root then
+		return
+	end
+
+	if humanoid.MoveDirection.Magnitude > 0.1 then
+		lastNonZeroMoveDir = Vector3.new(humanoid.MoveDirection.X, 0, humanoid.MoveDirection.Z).Unit
+	end
+
+	if character:GetAttribute("FuumaTransformed") == true then
+		humanoid.AutoRotate = false
 		return
 	end
 

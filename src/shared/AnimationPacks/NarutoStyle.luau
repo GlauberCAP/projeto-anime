@@ -576,4 +576,158 @@ function NarutoStyle.GetKyuubiFuryVictimPose(j: any, elapsed: number): PoseMap
 	return YujiStyle.GetCursedRushVictimPose(j, elapsed)
 end
 
+-- 4: Shuriken Vento Demoníaco (Selo com fumaça densa -> arremesso -> chute surpresa ou arremesso de kunai)
+function NarutoStyle.GetFuumaSealPose(j: any, elapsed: number, duration: number): PoseMap
+	local idle = NarutoStyle.Idle(j, os.clock())
+	local seal: PoseMap = {
+		Root = CFrame.new(0, -0.16, 0) * NarutoStyle.AnglesDeg(-8, 0, 0),
+		Waist = NarutoStyle.AnglesDeg(-8, 0, 0),
+		Neck = NarutoStyle.AnglesDeg(12, 0, 0),
+		RightShoulder = NarutoStyle.AnglesDeg(68, 36, -24),
+		RightElbow = NarutoStyle.ElbowBend(98),
+		LeftShoulder = NarutoStyle.AnglesDeg(68, -36, 24),
+		LeftElbow = NarutoStyle.ElbowBend(98),
+		RightHip = NarutoStyle.AnglesDeg(-12, 0, 6),
+		RightKnee = NarutoStyle.KneeBend(28),
+		LeftHip = NarutoStyle.AnglesDeg(16, 0, -6),
+		LeftKnee = NarutoStyle.KneeBend(26),
+	}
+	local readyHold: PoseMap = {
+		Root = CFrame.new(0, -0.14, 0) * NarutoStyle.AnglesDeg(-6, -24, 0),
+		Waist = NarutoStyle.AnglesDeg(-8, -22, 0),
+		Neck = NarutoStyle.AnglesDeg(8, 38, 0),
+		RightShoulder = NarutoStyle.AnglesDeg(96, -16, 32),
+		RightElbow = NarutoStyle.ElbowBend(28),
+		LeftShoulder = NarutoStyle.AnglesDeg(46, 20, -24),
+		LeftElbow = NarutoStyle.ElbowBend(74),
+		RightHip = NarutoStyle.AnglesDeg(-14, 0, 8),
+		RightKnee = NarutoStyle.KneeBend(26),
+		LeftHip = NarutoStyle.AnglesDeg(18, 0, -8),
+		LeftKnee = NarutoStyle.KneeBend(22),
+	}
+	local d = math.max(0.4, duration)
+	if elapsed < 0.14 then
+		return lerpPose(idle, seal, NarutoStyle.EaseOutCubic(elapsed / 0.14))
+	elseif elapsed < d * 0.72 then
+		return seal
+	else
+		return lerpPose(seal, readyHold, NarutoStyle.EaseOutCubic(math.clamp((elapsed - d * 0.72) / math.max(0.08, d * 0.28), 0, 1)))
+	end
+end
+
+function NarutoStyle.GetFuumaThrowPose(j: any, elapsed: number, windup: number, totalDur: number): PoseMap
+	local idle = NarutoStyle.Idle(j, os.clock())
+	local w = math.max(0.08, windup)
+	local d = math.max(w + 0.12, totalDur)
+	local windPose: PoseMap = {
+		Root = CFrame.new(0, -0.16, 0) * NarutoStyle.AnglesDeg(-6, -34, 0),
+		Waist = NarutoStyle.AnglesDeg(-10, -28, 0),
+		Neck = NarutoStyle.AnglesDeg(10, 48, 0),
+		RightShoulder = NarutoStyle.AnglesDeg(114, -22, 42),
+		RightElbow = NarutoStyle.ElbowBend(22),
+		LeftShoulder = NarutoStyle.AnglesDeg(56, 18, -26),
+		LeftElbow = NarutoStyle.ElbowBend(68),
+		RightHip = NarutoStyle.AnglesDeg(-16, 0, 8),
+		RightKnee = NarutoStyle.KneeBend(28),
+		LeftHip = NarutoStyle.AnglesDeg(22, 0, -8),
+		LeftKnee = NarutoStyle.KneeBend(22),
+	}
+	local followPose: PoseMap = {
+		Root = CFrame.new(0, -0.20, -0.18) * NarutoStyle.AnglesDeg(-14, 34, 0),
+		Waist = NarutoStyle.AnglesDeg(-14, 32, 0),
+		Neck = NarutoStyle.AnglesDeg(14, -52, 0),
+		RightShoulder = NarutoStyle.AnglesDeg(86, 36, -24),
+		RightElbow = NarutoStyle.ElbowBend(8),
+		LeftShoulder = NarutoStyle.AnglesDeg(-32, 16, -24),
+		LeftElbow = NarutoStyle.ElbowBend(34),
+		RightHip = NarutoStyle.AnglesDeg(30, 0, 6),
+		RightKnee = NarutoStyle.KneeBend(38),
+		LeftHip = NarutoStyle.AnglesDeg(-28, 0, -6),
+		LeftKnee = NarutoStyle.KneeBend(20),
+	}
+	if elapsed < w then
+		return lerpPose(idle, windPose, NarutoStyle.EaseOutCubic(elapsed / w))
+	elseif elapsed < w + 0.13 then
+		return lerpPose(windPose, followPose, NarutoStyle.EaseOutQuint((elapsed - w) / 0.13))
+	elseif elapsed < d - 0.12 then
+		return followPose
+	else
+		return lerpPose(followPose, idle, NarutoStyle.EaseInOutSine(math.clamp((elapsed - (d - 0.12)) / 0.12, 0, 1)))
+	end
+end
+
+function NarutoStyle.GetFuumaKickPose(j: any, elapsed: number, windup: number, totalDur: number): PoseMap
+	local idle = NarutoStyle.Idle(j, os.clock())
+	local w = math.max(0.08, windup)
+	local d = math.max(w + 0.14, totalDur)
+	local chamber: PoseMap = {
+		Root = CFrame.new(0, 0.12, 0.06) * NarutoStyle.AnglesDeg(10, -18, 0),
+		Waist = NarutoStyle.AnglesDeg(10, -14, 0),
+		Neck = NarutoStyle.AnglesDeg(8, 22, 0),
+		RightShoulder = NarutoStyle.AnglesDeg(-22, 0, 28),
+		RightElbow = NarutoStyle.ElbowBend(56),
+		LeftShoulder = NarutoStyle.AnglesDeg(54, 0, -24),
+		LeftElbow = NarutoStyle.ElbowBend(74),
+		RightHip = NarutoStyle.AnglesDeg(78, 0, 10),
+		RightKnee = NarutoStyle.KneeBend(92),
+		LeftHip = NarutoStyle.AnglesDeg(-12, 0, -6),
+		LeftKnee = NarutoStyle.KneeBend(28),
+	}
+	local kickImpact: PoseMap = {
+		Root = CFrame.new(0, 0.22, -0.22) * NarutoStyle.AnglesDeg(24, -22, 0),
+		Waist = NarutoStyle.AnglesDeg(18, -14, 0),
+		Neck = NarutoStyle.AnglesDeg(10, 26, 0),
+		RightShoulder = NarutoStyle.AnglesDeg(-34, 0, 36),
+		RightElbow = NarutoStyle.ElbowBend(28),
+		LeftShoulder = NarutoStyle.AnglesDeg(48, 0, -28),
+		LeftElbow = NarutoStyle.ElbowBend(54),
+		RightHip = NarutoStyle.AnglesDeg(98, 0, 8),
+		RightKnee = NarutoStyle.KneeBend(6),
+		LeftHip = NarutoStyle.AnglesDeg(-28, 0, -8),
+		LeftKnee = NarutoStyle.KneeBend(34),
+	}
+	if elapsed < w then
+		return lerpPose(idle, chamber, NarutoStyle.EaseOutCubic(elapsed / w))
+	elseif elapsed < w + 0.09 then
+		return lerpPose(chamber, kickImpact, NarutoStyle.EaseOutQuint((elapsed - w) / 0.09))
+	elseif elapsed < d - 0.10 then
+		return kickImpact
+	else
+		return lerpPose(kickImpact, idle, NarutoStyle.EaseInOutSine(math.clamp((elapsed - (d - 0.10)) / 0.10, 0, 1)))
+	end
+end
+
+function NarutoStyle.GetFuumaKunaiThrowPose(j: any, elapsed: number, windup: number, totalDur: number): PoseMap
+	local idle = NarutoStyle.Idle(j, os.clock())
+	local w = math.max(0.08, windup)
+	local d = math.max(w + 0.12, totalDur)
+	local cockPose: PoseMap = {
+		Root = CFrame.new(0, -0.06, 0) * NarutoStyle.AnglesDeg(-6, -24, 0),
+		Waist = NarutoStyle.AnglesDeg(-6, -20, 0),
+		Neck = NarutoStyle.AnglesDeg(8, 34, 0),
+		RightShoulder = NarutoStyle.AnglesDeg(132, -16, 26),
+		RightElbow = NarutoStyle.ElbowBend(82),
+		LeftShoulder = NarutoStyle.AnglesDeg(54, 16, -22),
+		LeftElbow = NarutoStyle.ElbowBend(42),
+	}
+	local snapPose: PoseMap = {
+		Root = CFrame.new(0, -0.10, -0.14) * NarutoStyle.AnglesDeg(-12, 22, 0),
+		Waist = NarutoStyle.AnglesDeg(-12, 24, 0),
+		Neck = NarutoStyle.AnglesDeg(14, -36, 0),
+		RightShoulder = NarutoStyle.AnglesDeg(88, 12, -12),
+		RightElbow = NarutoStyle.ElbowBend(8),
+		LeftShoulder = NarutoStyle.AnglesDeg(-34, 14, -18),
+		LeftElbow = NarutoStyle.ElbowBend(24),
+	}
+	if elapsed < w then
+		return lerpPose(idle, cockPose, NarutoStyle.EaseOutCubic(elapsed / w))
+	elseif elapsed < w + 0.10 then
+		return lerpPose(cockPose, snapPose, NarutoStyle.EaseOutQuint((elapsed - w) / 0.10))
+	elseif elapsed < d - 0.10 then
+		return snapPose
+	else
+		return lerpPose(snapPose, idle, NarutoStyle.EaseInOutSine(math.clamp((elapsed - (d - 0.10)) / 0.10, 0, 1)))
+	end
+end
+
 return NarutoStyle

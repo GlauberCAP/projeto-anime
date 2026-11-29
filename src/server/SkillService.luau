@@ -1559,7 +1559,8 @@ function SkillService.HandleUseSkill(
 	isPressed: boolean,
 	aimDir: Vector3?,
 	vfxRemote: RemoteEvent,
-	targetHint: Model?
+	targetHint: Model?,
+	moveDir: Vector3?
 )
 	if not isPressed then
 		local active = activeCasts[player]
@@ -1670,6 +1671,8 @@ function SkillService.HandleUseSkill(
 		NarutoSkills.ExecuteRasengan(skillCtx, player, character, skill, slotIndex, aimDir, vfxRemote)
 	elseif skill.Id == "KyuubiFury" then
 		NarutoSkills.ExecuteKyuubiFury(skillCtx, player, character, skill, slotIndex, aimDir, vfxRemote)
+	elseif skill.Id == "FuumaShuriken" then
+		NarutoSkills.ExecuteFuumaShuriken(skillCtx, player, character, skill, slotIndex, aimDir, vfxRemote, moveDir)
 	elseif skill.Id == "ShunpoStrike" then
 		IchigoSkills.ExecuteShunpoStrike(skillCtx, player, character, skill, slotIndex, resolvedAimDir, vfxRemote)
 	elseif skill.Id == "GetsugaTensho" then

@@ -484,7 +484,13 @@ function R15Animator.PlaySkill(character: Model, skillId: string, duration: numb
 	rig.ActionEnd = os.clock() + duration
 
 	local cfg = getCharacterConfig(character)
-	if skillId ~= "Roar" then
+	if
+		skillId ~= "Roar"
+		and skillId ~= "FuumaShuriken"
+		and skillId ~= "FuumaThrow"
+		and skillId ~= "FuumaKick"
+		and skillId ~= "FuumaKunai"
+	then
 		local footPos = rig.RootPart.Position - Vector3.new(0, 2.2, 0)
 		local accent = if cfg and cfg.AccentColor then cfg.AccentColor else Color3.fromRGB(255, 160, 70)
 		AnimeVFX.SpawnDustBurst(footPos, nil, 5)
@@ -654,6 +660,48 @@ function R15Animator.PlayRasenganWallImpact(
 	isRedKyuubi: boolean?
 )
 	NarutoVFX.SpawnRasenganWallImpact(hitPos, wallNormal, wallColor, wallMaterial, isRedKyuubi)
+end
+
+function R15Animator.PlayFuumaDenseSmoke(character: Model, duration: number)
+	NarutoVFX.SpawnDenseSmokeScreen(character, duration)
+end
+
+function R15Animator.PlayFuumaHandHold(character: Model, duration: number, isRedKyuubi: boolean?)
+	NarutoVFX.AttachFuumaHand(character, duration, isRedKyuubi)
+end
+
+function R15Animator.PlayFuumaProjectile(
+	projId: string,
+	startPos: Vector3,
+	aimDir: Vector3,
+	distance: number,
+	duration: number,
+	isRedKyuubi: boolean?
+)
+	NarutoVFX.SpawnFuumaProjectile(projId, startPos, aimDir, distance, duration, isRedKyuubi)
+end
+
+function R15Animator.StopFuumaProjectile(projId: string, hitPos: Vector3?)
+	NarutoVFX.StopFuumaProjectile(projId, hitPos)
+end
+
+function R15Animator.PlayFuumaTransform(character: Model, active: boolean, isRedKyuubi: boolean?, playSmoke: boolean?)
+	NarutoVFX.SetFuumaTransformed(character, active, isRedKyuubi, playSmoke)
+end
+
+function R15Animator.PlayKunaiProjectile(
+	projId: string,
+	startPos: Vector3,
+	aimDir: Vector3,
+	distance: number,
+	duration: number,
+	isRedKyuubi: boolean?
+)
+	NarutoVFX.SpawnKunaiProjectile(projId, startPos, aimDir, distance, duration, isRedKyuubi)
+end
+
+function R15Animator.StopKunaiProjectile(projId: string, hitPos: Vector3?)
+	NarutoVFX.StopKunaiProjectile(projId, hitPos)
 end
 
 function R15Animator.PlayGetsugaWave(startPos: Vector3, aimDir: Vector3, travelDistance: number, duration: number, bankaiColors: boolean)
@@ -904,6 +952,14 @@ local function computeActionOffsets(rig: TrackedRig, now: number): { [string]: C
 			return pack.GetGetsugaGroundPose(rig.Joints, elapsed, rig.SkillWindup)
 		elseif rig.SkillId == "Rasengan" then
 			return (pack.GetRasenganFormPose or AnimationPacks.NarutoStyle.GetRasenganFormPose)(rig.Joints, elapsed, rig.SkillWindup)
+		elseif rig.SkillId == "FuumaShuriken" then
+			return (pack.GetFuumaSealPose or AnimationPacks.NarutoStyle.GetFuumaSealPose)(rig.Joints, elapsed, rig.ActionDuration)
+		elseif rig.SkillId == "FuumaThrow" then
+			return (pack.GetFuumaThrowPose or AnimationPacks.NarutoStyle.GetFuumaThrowPose)(rig.Joints, elapsed, rig.SkillWindup, rig.ActionDuration)
+		elseif rig.SkillId == "FuumaKick" then
+			return (pack.GetFuumaKickPose or AnimationPacks.NarutoStyle.GetFuumaKickPose)(rig.Joints, elapsed, rig.SkillWindup, rig.ActionDuration)
+		elseif rig.SkillId == "FuumaKunai" then
+			return (pack.GetFuumaKunaiThrowPose or AnimationPacks.NarutoStyle.GetFuumaKunaiThrowPose)(rig.Joints, elapsed, rig.SkillWindup, rig.ActionDuration)
 		elseif rig.SkillId == "ShunpoOrbit" then
 			return pack.GetShunpoOrbitPose(rig.Joints, animClock)
 		elseif rig.SkillId == "UzumakiBarrage" then

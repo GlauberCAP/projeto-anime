@@ -129,13 +129,14 @@ combatActionRemote.OnServerEvent:Connect(function(player: Player, action: string
 	end
 end)
 
-useSkillRemote.OnServerEvent:Connect(function(player: Player, slotIndex: number, isPressed: boolean?, aimDir: Vector3?, targetHint: Model?)
+useSkillRemote.OnServerEvent:Connect(function(player: Player, slotIndex: number, isPressed: boolean?, aimDir: Vector3?, targetHint: Model?, moveDir: Vector3?)
 	if typeof(slotIndex) ~= "number" then
 		return
 	end
 	local safeAim = if typeof(aimDir) == "Vector3" then aimDir else nil
 	local safeTarget = if typeof(targetHint) == "Instance" and targetHint:IsA("Model") then targetHint else nil
-	SkillService.HandleUseSkill(player, slotIndex, isPressed ~= false, safeAim, combatVfxRemote, safeTarget)
+	local safeMove = if typeof(moveDir) == "Vector3" then moveDir else nil
+	SkillService.HandleUseSkill(player, slotIndex, isPressed ~= false, safeAim, combatVfxRemote, safeTarget, safeMove)
 end)
 
 local function onPlayerAdded(player: Player)

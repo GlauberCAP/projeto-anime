@@ -1116,4 +1116,463 @@ function NarutoVFX.SpawnKyuubiFuryCutscene(attacker: Model, target: Model, origi
 	end)
 end
 
+-- 4: Fūma Shuriken (Vento Demoníaco), Fumaça Densa, Disfarce de Shuriken e Kunai
+local function createFuumaShurikenRig(parent: Instance, scale: number, isRedKyuubi: boolean?): (Model, Part)
+	local s = scale or 1
+	local model = Instance.new("Model")
+	model.Name = "FuumaShurikenModel"
+
+	local steelCol = Color3.fromRGB(218, 226, 240)
+	local darkIron = Color3.fromRGB(36, 40, 52)
+	local rivetCol = Color3.fromRGB(215, 178, 86)
+	local trimCol = if isRedKyuubi then KYUUBI_RED else Color3.fromRGB(165, 225, 255)
+
+	local hub = Instance.new("Part")
+	hub.Name = "FuumaHub"
+	hub.Shape = Enum.PartType.Cylinder
+	hub.Size = Vector3.new(0.22 * s, 0.96 * s, 0.96 * s)
+	hub.Color = darkIron
+	hub.Material = Enum.Material.Metal
+	hub.Transparency = 0
+	hub.CanCollide = false
+	hub.CanQuery = false
+	hub.CanTouch = false
+	hub.Massless = true
+	hub.CastShadow = false
+	hub.CFrame = CFrame.new(0, 0, 0) * CFrame.Angles(0, 0, math.rad(90))
+	hub.Parent = model
+
+	local function attachPart(name: string, size: Vector3, localCF: CFrame, col: Color3, mat: Enum.Material, shape: Enum.PartType?)
+		local p = Instance.new("Part")
+		p.Name = name
+		p.Shape = shape or Enum.PartType.Block
+		p.Size = size
+		p.Color = col
+		p.Material = mat
+		p.CanCollide = false
+		p.CanQuery = false
+		p.CanTouch = false
+		p.Massless = true
+		p.CastShadow = false
+		p.CFrame = hub.CFrame * localCF
+		p.Parent = model
+		local w = Instance.new("WeldConstraint")
+		w.Part0 = hub
+		w.Part1 = p
+		w.Parent = p
+		return p
+	end
+
+	-- Núcleo interno em anel + rebite central
+	attachPart("CenterRivet", Vector3.new(0.28 * s, 0.42 * s, 0.42 * s), CFrame.identity, rivetCol, Enum.Material.Metal, Enum.PartType.Cylinder)
+
+	-- 4 lâminas curvas em formato de moinho Fūma (rotacionadas de 90° em 90° no plano do disco)
+	for i = 0, 3 do
+		local ang = math.rad(i * 90)
+		local dirCF = CFrame.Angles(ang, 0, 0) -- no hub rotacionado (0,0,90), X local aponta no eixo do cilindro (vertical Y)
+		local spineCF = dirCF * CFrame.new(0, 1.38 * s, 0.24 * s) * CFrame.Angles(math.rad(-22), 0, 0)
+		local edgeCF = dirCF * CFrame.new(0, 1.56 * s, 0.36 * s) * CFrame.Angles(math.rad(-26), 0, 0)
+		local tipCF = dirCF * CFrame.new(0, 2.24 * s, 0.68 * s) * CFrame.Angles(math.rad(-42), 0, 0)
+		attachPart("BladeSpine" .. i, Vector3.new(0.14 * s, 1.65 * s, 0.36 * s), spineCF, darkIron, Enum.Material.Metal)
+		attachPart("BladeEdge" .. i, Vector3.new(0.08 * s, 1.85 * s, 0.16 * s), edgeCF, steelCol, Enum.Material.Metal)
+		attachPart("BladeTip" .. i, Vector3.new(0.07 * s, 0.72 * s, 0.20 * s), tipCF, trimCol, Enum.Material.Neon)
+	end
+
+	model.PrimaryPart = hub
+	model.Parent = parent
+	return model, hub
+end
+
+local function createKunaiRig(parent: Instance, isRedKyuubi: boolean?): (Model, Part)
+	local model = Instance.new("Model")
+	model.Name = "NarutoKunaiModel"
+	local edgeCol = if isRedKyuubi then KYUUBI_CORE else Color3.fromRGB(228, 236, 248)
+
+	local core = Instance.new("Part")
+	core.Name = "KunaiCore"
+	core.Size = Vector3.new(0.16, 0.16, 0.85)
+	core.Color = Color3.fromRGB(38, 38, 46)
+	core.Material = Enum.Material.Fabric
+	core.CanCollide = false
+	core.CanQuery = false
+	core.CanTouch = false
+	core.Massless = true
+	core.CastShadow = false
+	core.Parent = model
+
+	local function addPart(name: string, size: Vector3, localCF: CFrame, col: Color3, mat: Enum.Material)
+		local p = Instance.new("Part")
+		p.Name = name
+		p.Size = size
+		p.Color = col
+		p.Material = mat
+		p.CanCollide = false
+		p.CanQuery = false
+		p.CanTouch = false
+		p.Massless = true
+		p.CastShadow = false
+		p.CFrame = core.CFrame * localCF
+		p.Parent = model
+		local w = Instance.new("WeldConstraint")
+		w.Part0 = core
+		w.Part1 = p
+		w.Parent = p
+		return p
+	end
+
+	addPart("KunaiRing", Vector3.new(0.24, 0.24, 0.14), CFrame.new(0, 0, 0.50), Color3.fromRGB(185, 192, 206), Enum.Material.Metal)
+	addPart("KunaiBlade", Vector3.new(0.32, 0.08, 0.95), CFrame.new(0, 0, -0.78), Color3.fromRGB(165, 174, 192), Enum.Material.Metal)
+	addPart("KunaiTip", Vector3.new(0.20, 0.07, 0.52), CFrame.new(0, 0, -1.25), edgeCol, Enum.Material.Neon)
+
+	model.PrimaryPart = core
+	model.Parent = parent
+	return model, core
+end
+
+-- Cortina de fumaça densa ao redor do corpo todo por ~0.85s impossibilitando enxergar a troca/invocação
+function NarutoVFX.SpawnDenseSmokeScreen(character: Model, totalDuration: number)
+	local root = character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if not root then
+		return
+	end
+	local dur = math.max(0.45, totalDuration)
+	local folder = makeVFXFolder()
+	local origin = root.Position
+
+	type PuffNode = {
+		Part: Part,
+		Offset: Vector3,
+		StartSize: number,
+		FullSize: number,
+		DriftDir: Vector3,
+	}
+	local puffs: { PuffNode } = {}
+	local puffCount = 20
+	for i = 1, puffCount do
+		local theta = (i / puffCount) * math.pi * 2 + (i % 3) * 0.4
+		local tierY = if i <= 7 then -1.4 elseif i <= 15 then 0.6 else 2.2
+		local rad = if i % 4 == 0 then 0.6 else (1.4 + (i % 3) * 0.85)
+		local offset = Vector3.new(math.cos(theta) * rad, tierY, math.sin(theta) * rad)
+		local fullSz = 3.2 + (i % 4) * 0.75
+
+		local puff = Instance.new("Part")
+		puff.Name = "FuumaSmokePuff"
+		puff.Shape = Enum.PartType.Ball
+		puff.Size = Vector3.new(1.0, 1.0, 1.0)
+		puff.Color = if i % 3 == 0 then Color3.fromRGB(214, 218, 228) elseif i % 2 == 0 then SMOKE_WHITE else Color3.fromRGB(228, 232, 240)
+		puff.Material = Enum.Material.SmoothPlastic
+		puff.Transparency = 0.04
+		puff.Anchored = true
+		puff.CanCollide = false
+		puff.CanQuery = false
+		puff.CanTouch = false
+		puff.CastShadow = false
+		puff.CFrame = CFrame.new(origin + offset * 0.3)
+		puff.Parent = folder
+
+		table.insert(puffs, {
+			Part = puff,
+			Offset = offset,
+			StartSize = fullSz * 0.38,
+			FullSize = fullSz,
+			DriftDir = (offset + Vector3.new(0, 0.35, 0)).Unit,
+		})
+	end
+
+	AnimeVFX.SpawnShockwaveRing(CFrame.new(origin - Vector3.new(0, 2.0, 0)), 1.0, 8.8, 0.8, SMOKE_WHITE, 0.28)
+	CombatSFX.PlaySmokePoof(origin)
+
+	local startClock = os.clock()
+	local conn: RBXScriptConnection
+	conn = RunService.RenderStepped:Connect(function()
+		local elapsed = os.clock() - startClock
+		local p = math.clamp(elapsed / dur, 0, 1)
+		local anchorPos = if root.Parent then root.Position else origin
+
+		for _, n in puffs do
+			if not n.Part.Parent then
+				continue
+			end
+			if p < 0.14 then
+				local u = easeOutCubic(p / 0.14)
+				local sz = n.StartSize + (n.FullSize - n.StartSize) * u
+				n.Part.Size = Vector3.new(sz, sz, sz)
+				n.Part.CFrame = CFrame.new(anchorPos + n.Offset * (0.35 + 0.65 * u))
+				n.Part.Transparency = 0.02
+			elseif p < 0.74 then
+				local breathe = math.sin(elapsed * 7 + n.Offset.X) * 0.18
+				local sz = n.FullSize + breathe
+				n.Part.Size = Vector3.new(sz, sz, sz)
+				n.Part.CFrame = CFrame.new(anchorPos + n.Offset + n.DriftDir * ((p - 0.14) * 0.65))
+				n.Part.Transparency = 0.02
+			else
+				local u = math.clamp((p - 0.74) / 0.26, 0, 1)
+				local sz = n.FullSize * (1 + u * 0.55)
+				n.Part.Size = Vector3.new(sz, sz, sz)
+				n.Part.CFrame = CFrame.new(anchorPos + n.Offset + n.DriftDir * (0.39 + u * 4.2))
+				n.Part.Transparency = 0.02 + u * 0.98
+			end
+		end
+
+		if p >= 1 then
+			conn:Disconnect()
+			for _, n in puffs do
+				if n.Part.Parent then
+					n.Part:Destroy()
+				end
+			end
+		end
+	end)
+end
+
+-- Anexa a Fūma Shuriken na mão direita antes do arremesso
+function NarutoVFX.AttachFuumaHand(character: Model, holdDuration: number, isRedKyuubi: boolean?)
+	local hand = (character:FindFirstChild("RightHand") or character:FindFirstChild("RightLowerArm")) :: BasePart?
+	if not hand then
+		return
+	end
+	local model, hub = createFuumaShurikenRig(makeVFXFolder(), 0.88, isRedKyuubi)
+	hub.Anchored = false
+	hub.CFrame = hand.CFrame * CFrame.new(0, -0.5, 0) * CFrame.Angles(0, math.rad(90), math.rad(90))
+	local weld = Instance.new("WeldConstraint")
+	weld.Part0 = hand
+	weld.Part1 = hub
+	weld.Parent = hub
+
+	Debris:AddItem(model, math.max(0.05, holdDuration))
+end
+
+local activeFuumaProjs: { [string]: { Model: Model, Hub: Part, Conn: RBXScriptConnection?, Done: boolean, IsRed: boolean } } = {}
+local activeFuumaTransforms: { [Model]: { Model: Model, Hub: Part, Conn: RBXScriptConnection?, SavedParts: { { Part: BasePart, Trans: number } }, SavedDecals: { { Decal: Decal, Trans: number } }, Outline: Highlight?, OutlineWasEnabled: boolean } } = {}
+local activeKunaiProjs: { [string]: { Model: Model, Core: Part, Conn: RBXScriptConnection?, Done: boolean, IsRed: boolean } } = {}
+
+function NarutoVFX.StopFuumaProjectile(projId: string, hitPos: Vector3?)
+	local st = activeFuumaProjs[projId]
+	if not st or st.Done then
+		return
+	end
+	st.Done = true
+	activeFuumaProjs[projId] = nil
+	if st.Conn then
+		st.Conn:Disconnect()
+		st.Conn = nil
+	end
+	local pPos = hitPos or (if st.Hub.Parent then st.Hub.Position else nil)
+	if st.Model.Parent then
+		st.Model:Destroy()
+	end
+	if pPos then
+		local mainCol = if st.IsRed then KYUUBI_RED else CHAKRA_BLUE
+		local coreCol = if st.IsRed then KYUUBI_CORE else SMOKE_WHITE
+		AnimeVFX.SpawnCrescentSlash(CFrame.new(pPos) * CFrame.Angles(math.rad(18), math.random() * 6.28, math.rad(28)), 1.4, 5.2, 180, 0.65, coreCol, mainCol, 0.20, 42)
+		AnimeVFX.SpawnSparkShards(pPos, 9, coreCol, Color3.fromRGB(220, 230, 245), 24, 0.42, 0)
+	end
+end
+
+function NarutoVFX.SpawnFuumaProjectile(projId: string, startPos: Vector3, aimDir: Vector3, distance: number, duration: number, isRedKyuubi: boolean?)
+	NarutoVFX.StopFuumaProjectile(projId, nil)
+	local dir = if aimDir.Magnitude > 0.05 then aimDir.Unit else Vector3.new(0, 0, -1)
+	local model, hub = createFuumaShurikenRig(makeVFXFolder(), 1.0, isRedKyuubi)
+	hub.Anchored = true
+
+	local state = {
+		Model = model,
+		Hub = hub,
+		Conn = nil :: RBXScriptConnection?,
+		Done = false,
+		IsRed = isRedKyuubi == true,
+	}
+	activeFuumaProjs[projId] = state
+
+	local startClock = os.clock()
+	local lastTrail = 0
+	local baseRot = CFrame.lookAt(startPos, startPos + dir).Rotation
+	state.Conn = RunService.RenderStepped:Connect(function()
+		if state.Done then
+			return
+		end
+		local elapsed = os.clock() - startClock
+		local p = math.clamp(elapsed / math.max(0.05, duration), 0, 1)
+		local pos = startPos + dir * (distance * p)
+		local spinAngle = elapsed * math.rad(1550)
+		-- Disco girando em plano horizontal inclinado voando no ar
+		hub.CFrame = CFrame.new(pos) * baseRot * CFrame.Angles(0, 0, math.rad(14)) * CFrame.Angles(0, spinAngle, math.rad(90))
+
+		if (os.clock() - lastTrail) >= 0.055 then
+			lastTrail = os.clock()
+			AnimeVFX.SpawnCrescentSlash(
+				CFrame.new(pos) * baseRot * CFrame.Angles(0, spinAngle * 0.5, math.rad(14)),
+				2.0,
+				3.4,
+				200,
+				0.34,
+				SMOKE_WHITE,
+				if state.IsRed then KYUUBI_RED else CHAKRA_CORE,
+				0.12,
+				34
+			)
+		end
+
+		if p >= 1 then
+			NarutoVFX.StopFuumaProjectile(projId, nil)
+		end
+	end)
+end
+
+-- Esconde o corpo do Naruto enquanto transformado em Fūma Shuriken gigante giratória e revela com fumaça ao voltar
+function NarutoVFX.SetFuumaTransformed(character: Model, active: boolean, isRedKyuubi: boolean?, playSmoke: boolean?)
+	local existing = activeFuumaTransforms[character]
+	if not active then
+		if existing then
+			activeFuumaTransforms[character] = nil
+			if existing.Conn then
+				existing.Conn:Disconnect()
+				existing.Conn = nil
+			end
+			if existing.Model.Parent then
+				existing.Model:Destroy()
+			end
+			for _, rec in existing.SavedParts do
+				if rec.Part.Parent then
+					rec.Part.Transparency = rec.Trans
+				end
+			end
+			for _, rec in existing.SavedDecals do
+				if rec.Decal.Parent then
+					rec.Decal.Transparency = rec.Trans
+				end
+			end
+			if existing.Outline and existing.Outline.Parent then
+				existing.Outline.Enabled = existing.OutlineWasEnabled
+			end
+		end
+		local root = character:FindFirstChild("HumanoidRootPart") :: BasePart?
+		if playSmoke ~= false and root then
+			NarutoVFX.SpawnSmokePoof(root.Position, 1.35)
+			CombatSFX.PlaySmokePoof(root.Position)
+		end
+		return
+	end
+
+	if existing then
+		NarutoVFX.SetFuumaTransformed(character, false, isRedKyuubi, false)
+	end
+
+	local root = character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if not root then
+		return
+	end
+
+	local savedParts = {}
+	local savedDecals = {}
+	local outline: Highlight? = nil
+	local outlineWasEnabled = true
+	for _, d in character:GetDescendants() do
+		if d:IsA("BasePart") then
+			table.insert(savedParts, { Part = d, Trans = d.Transparency })
+			d.Transparency = 1
+		elseif d:IsA("Decal") then
+			table.insert(savedDecals, { Decal = d, Trans = d.Transparency })
+			d.Transparency = 1
+		elseif d:IsA("Highlight") and (d.Name == "AnimeCelOutline" or d.Name == "CelOutline") then
+			outline = d
+			outlineWasEnabled = d.Enabled
+			d.Enabled = false
+		end
+	end
+
+	local red = isRedKyuubi == true
+	local model, hub = createFuumaShurikenRig(makeVFXFolder(), 1.08, red)
+	hub.Anchored = true
+
+	local state = {
+		Model = model,
+		Hub = hub,
+		Conn = nil :: RBXScriptConnection?,
+		SavedParts = savedParts,
+		SavedDecals = savedDecals,
+		Outline = outline,
+		OutlineWasEnabled = outlineWasEnabled,
+	}
+	activeFuumaTransforms[character] = state
+
+	local startClock = os.clock()
+	local lastTrail = 0
+	state.Conn = RunService.RenderStepped:Connect(function()
+		if not character.Parent or not root.Parent then
+			NarutoVFX.SetFuumaTransformed(character, false, red, false)
+			return
+		end
+		local elapsed = os.clock() - startClock
+		local spinAngle = elapsed * math.rad(1650)
+		hub.CFrame = root.CFrame * CFrame.Angles(0, 0, math.rad(14)) * CFrame.Angles(0, spinAngle, math.rad(90))
+		if (os.clock() - lastTrail) >= 0.05 then
+			lastTrail = os.clock()
+			AnimeVFX.SpawnCrescentSlash(
+				CFrame.new(root.Position) * root.CFrame.Rotation * CFrame.Angles(0, spinAngle * 0.5, math.rad(14)),
+				2.1,
+				3.6,
+				200,
+				0.36,
+				SMOKE_WHITE,
+				if red then KYUUBI_RED else CHAKRA_CORE,
+				0.13,
+				36
+			)
+		end
+	end)
+end
+
+function NarutoVFX.StopKunaiProjectile(projId: string, hitPos: Vector3?)
+	local st = activeKunaiProjs[projId]
+	if not st or st.Done then
+		return
+	end
+	st.Done = true
+	activeKunaiProjs[projId] = nil
+	if st.Conn then
+		st.Conn:Disconnect()
+		st.Conn = nil
+	end
+	local pPos = hitPos or (if st.Core.Parent then st.Core.Position else nil)
+	if st.Model.Parent then
+		st.Model:Destroy()
+	end
+	if pPos then
+		local mainCol = if st.IsRed then KYUUBI_RED else CHAKRA_BLUE
+		AnimeVFX.SpawnSparkShards(pPos, 7, SMOKE_WHITE, mainCol, 22, 0.34, 0)
+	end
+end
+
+function NarutoVFX.SpawnKunaiProjectile(projId: string, startPos: Vector3, aimDir: Vector3, distance: number, duration: number, isRedKyuubi: boolean?)
+	NarutoVFX.StopKunaiProjectile(projId, nil)
+	local dir = if aimDir.Magnitude > 0.05 then aimDir.Unit else Vector3.new(0, 0, -1)
+	local model, core = createKunaiRig(makeVFXFolder(), isRedKyuubi)
+	core.Anchored = true
+
+	local state = {
+		Model = model,
+		Core = core,
+		Conn = nil :: RBXScriptConnection?,
+		Done = false,
+		IsRed = isRedKyuubi == true,
+	}
+	activeKunaiProjs[projId] = state
+
+	local startClock = os.clock()
+	local baseRot = CFrame.lookAt(startPos, startPos + dir).Rotation
+	state.Conn = RunService.RenderStepped:Connect(function()
+		if state.Done then
+			return
+		end
+		local elapsed = os.clock() - startClock
+		local p = math.clamp(elapsed / math.max(0.04, duration), 0, 1)
+		local pos = startPos + dir * (distance * p)
+		core.CFrame = CFrame.new(pos) * baseRot * CFrame.Angles(0, 0, elapsed * math.rad(960))
+		if p >= 1 then
+			NarutoVFX.StopKunaiProjectile(projId, nil)
+		end
+	end)
+end
+
 return NarutoVFX
