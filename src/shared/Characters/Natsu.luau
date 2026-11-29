@@ -11,6 +11,16 @@ export type SkillInfo = {
 	Description: string,
 }
 
+export type SkinAccessories = {
+	Hair: string?,
+	Face: string?,
+	Neck: string?,
+	Shoulders: string?,
+	Front: string?,
+	Back: string?,
+	Waist: string?,
+}
+
 export type SkinConfig = {
 	Id: string,
 	DisplayName: string,
@@ -22,6 +32,7 @@ export type SkinConfig = {
 	},
 	ShirtId: number?,
 	PantsId: number?,
+	Accessories: SkinAccessories?,
 }
 
 export type CharacterAnimations = {
@@ -59,36 +70,59 @@ local Natsu: CharacterConfig = {
 			DisplayName = "Clássico (Cachecol)",
 			Colors = {
 				Head = Color3.fromRGB(245, 205, 175),
-				Torso = Color3.fromRGB(30, 30, 38),
+				Torso = Color3.fromRGB(245, 205, 175),
 				Arms = Color3.fromRGB(245, 205, 175),
-				Legs = Color3.fromRGB(235, 235, 240),
+				Legs = Color3.fromRGB(245, 205, 175),
 			},
-			ShirtId = 0,
-			PantsId = 0,
+			ShirtId = 238423173,
+			PantsId = 238423248,
+			Accessories = {
+				Hair = "17228987145",
+				Face = "18645670356",
+				Neck = "18645766399",
+				Front = "18645752637",
+				Back = "18645714991",
+				Shoulders = "18645745016",
+				Waist = "18645758885",
+			},
 		},
 		Tartaros = {
 			Id = "Tartaros",
 			DisplayName = "Arco Tartaros",
 			Colors = {
 				Head = Color3.fromRGB(245, 205, 175),
-				Torso = Color3.fromRGB(165, 35, 35),
+				Torso = Color3.fromRGB(245, 205, 175),
 				Arms = Color3.fromRGB(245, 205, 175),
-				Legs = Color3.fromRGB(28, 28, 34),
+				Legs = Color3.fromRGB(245, 205, 175),
 			},
-			ShirtId = 0,
-			PantsId = 0,
+			ShirtId = 1344042689,
+			PantsId = 238423248,
+			Accessories = {
+				Hair = "17228987145",
+				Face = "18645683248",
+				Neck = "18645766399",
+				Waist = "18645758885",
+			},
 		},
 		DragonForce = {
 			Id = "DragonForce",
 			DisplayName = "Dragon Force",
 			Colors = {
-				Head = Color3.fromRGB(255, 195, 155),
-				Torso = Color3.fromRGB(215, 75, 25),
-				Arms = Color3.fromRGB(255, 145, 70),
-				Legs = Color3.fromRGB(45, 25, 25),
+				Head = Color3.fromRGB(255, 198, 165),
+				Torso = Color3.fromRGB(255, 198, 165),
+				Arms = Color3.fromRGB(255, 175, 130),
+				Legs = Color3.fromRGB(245, 198, 165),
 			},
-			ShirtId = 0,
-			PantsId = 0,
+			ShirtId = 238423173,
+			PantsId = 238423248,
+			Accessories = {
+				Hair = "17228987145",
+				Face = "18645683248",
+				Neck = "18645766399",
+				Front = "18645752637",
+				Back = "18645714991",
+				Waist = "18645758885",
+			},
 		},
 	},
 	-- Cole IDs R15 do Animation Editor / Moon Animator aqui (ex: "rbxassetid://123456") para substituir as animações procedurais

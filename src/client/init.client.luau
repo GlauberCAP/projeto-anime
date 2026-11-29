@@ -91,6 +91,51 @@ local function getActiveConfig(): any
 	return CharacterRegistry.Get(getActiveCharacterId())
 end
 
+updateHealthBar = function(humanoid: Humanoid)
+	local maxH = math.max(1, humanoid.MaxHealth)
+	local ratio = math.clamp(humanoid.Health / maxH, 0, 1)
+	if hpFillBar then
+		hpFillBar.Size = UDim2.fromScale(ratio, 1)
+		hpFillBar.BackgroundColor3 = if ratio > 0.5
+			then Color3.fromRGB(55, 210, 115)
+			elseif ratio > 0.25 then Color3.fromRGB(240, 180, 45)
+			else Color3.fromRGB(225, 50, 65)
+	end
+	if hpTrailBar then
+		TweenService:Create(
+			hpTrailBar,
+			TweenInfo.new(0.45, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+			{ Size = UDim2.fromScale(ratio, 1) }
+		):Play()
+	end
+	if hpValueLabel then
+		hpValueLabel.Text = ("%d / %d"):format(math.ceil(math.max(0, humanoid.Health)), math.round(maxH))
+	end
+end
+
+refreshHUDForCharacter = function()
+	local cfg = getActiveConfig()
+	if hudHeaderLabel then
+		hudHeaderLabel.Text = ("%s | M1: Golpe | F: Block | Q: Dash | Shift: Correr | C: Câmera | M: Personagens"):format(cfg.DisplayName)
+		hudHeaderLabel.TextColor3 = cfg.AccentColor
+	end
+	if hpHeaderAccent then
+		hpHeaderAccent.Color = cfg.AccentColor
+	end
+	for i = 1, 4 do
+		skillCooldownEnd[i] = 0
+		local slot = skillSlots[i]
+		local skill = cfg.BaseSkills[i]
+		if slot then
+			slot.BackgroundColor3 = Color3.fromRGB(24, 24, 30)
+			slot.Text = if skill then ("[%d]\n%s"):format(i, skill.Name) else ("[%d]\n-"):format(i)
+		end
+	end
+	if rebuildCharacterMenu then
+		rebuildCharacterMenu()
+	end
+end
+
 local function getCharacterAndHumanoid(): (Model?, Humanoid?)
 	local character = localPlayer.Character
 	if not character then
@@ -394,7 +439,7 @@ local function createBasicHUD()
 	menuStroke.Thickness = 1.5
 	menuStroke.Parent = charMenu
 
-	function rebuildCharacterMenu()
+	rebuildCharacterMenu = function()
 		for _, child in charMenu:GetChildren() do
 			if not child:IsA("UICorner") and not child:IsA("UIStroke") then
 				child:Destroy()
@@ -489,49 +534,6 @@ local function createBasicHUD()
 				charMenu.Visible = false
 			end)
 		end
-	end
-
-	function updateHealthBar(humanoid: Humanoid)
-		local maxH = math.max(1, humanoid.MaxHealth)
-		local ratio = math.clamp(humanoid.Health / maxH, 0, 1)
-		if hpFillBar then
-			hpFillBar.Size = UDim2.fromScale(ratio, 1)
-			hpFillBar.BackgroundColor3 = if ratio > 0.5
-				then Color3.fromRGB(55, 210, 115)
-				elseif ratio > 0.25 then Color3.fromRGB(240, 180, 45)
-				else Color3.fromRGB(225, 50, 65)
-		end
-		if hpTrailBar then
-			TweenService:Create(
-				hpTrailBar,
-				TweenInfo.new(0.45, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-				{ Size = UDim2.fromScale(ratio, 1) }
-			):Play()
-		end
-		if hpValueLabel then
-			hpValueLabel.Text = ("%d / %d"):format(math.ceil(math.max(0, humanoid.Health)), math.round(maxH))
-		end
-	end
-
-	function refreshHUDForCharacter()
-		local cfg = getActiveConfig()
-		if hudHeaderLabel then
-			hudHeaderLabel.Text = ("%s | M1: Golpe | F: Block | Q: Dash | Shift: Correr | C: Câmera | M: Personagens"):format(cfg.DisplayName)
-			hudHeaderLabel.TextColor3 = cfg.AccentColor
-		end
-		if hpHeaderAccent then
-			hpHeaderAccent.Color = cfg.AccentColor
-		end
-		for i = 1, 4 do
-			skillCooldownEnd[i] = 0
-			local slot = skillSlots[i]
-			local skill = cfg.BaseSkills[i]
-			if slot then
-				slot.BackgroundColor3 = Color3.fromRGB(24, 24, 30)
-				slot.Text = if skill then ("[%d]\n%s"):format(i, skill.Name) else ("[%d]\n-"):format(i)
-			end
-		end
-		rebuildCharacterMenu()
 	end
 
 	-- Painel lateral direito de opções rápidas
@@ -1391,18 +1393,12 @@ Workspace.ChildAdded:Connect(function(child: Instance)
 	end
 end)
 
-if localPlayer.Character then
-	bindCharacter(localPlayer.Character)
-end
-localPlayer.CharacterAdded:Connect(bindCharacter)
-
 AnimeVFX.SetupLighting()
 R15Animator.Start()
 createBasicHUD()
 refreshHUDForCharacter()
+
 if localPlayer.Character then
-	local hum = localPlayer.Character:FindFirstChildOfClass("Humanoid")
-	if hum then
-		updateHealthBar(hum)
-	end
+	bindCharacter(localPlayer.Character)
 end
+localPlayer.CharacterAdded:Connect(bindCharacter)

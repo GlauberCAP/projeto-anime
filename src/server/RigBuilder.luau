@@ -21,6 +21,15 @@ type SkinPreset = {
 	},
 	ShirtId: number?,
 	PantsId: number?,
+	Accessories: {
+		Hair: string?,
+		Face: string?,
+		Neck: string?,
+		Shoulders: string?,
+		Front: string?,
+		Back: string?,
+		Waist: string?,
+	}?,
 }
 
 local function getCharacterSkin(characterId: string, skinId: string?): SkinPreset?
@@ -39,7 +48,7 @@ end
 local function buildR15Description(_player: Player?, characterId: string, skinId: string?): HumanoidDescription
 	local desc = Instance.new("HumanoidDescription")
 
-	-- Proporções consistentes estilo Battlegrounds R15 (permite hitboxes e animações uniformes em todas as skins)
+	-- Proporções consistentes estilo Battlegrounds R15 (hitboxes e animações uniformes em todas as skins)
 	desc.BodyTypeScale = 0
 	desc.ProportionScale = 0
 	desc.HeightScale = 1
@@ -55,11 +64,37 @@ local function buildR15Description(_player: Player?, characterId: string, skinId
 		desc.LeftArmColor = skin.Colors.Arms
 		desc.RightLegColor = skin.Colors.Legs
 		desc.LeftLegColor = skin.Colors.Legs
+
 		if skin.ShirtId and skin.ShirtId > 0 then
 			desc.Shirt = skin.ShirtId
 		end
 		if skin.PantsId and skin.PantsId > 0 then
 			desc.Pants = skin.PantsId
+		end
+
+		local acc = skin.Accessories
+		if acc then
+			if acc.Hair and acc.Hair ~= "" then
+				desc.HairAccessory = acc.Hair
+			end
+			if acc.Face and acc.Face ~= "" then
+				desc.FaceAccessory = acc.Face
+			end
+			if acc.Neck and acc.Neck ~= "" then
+				desc.NeckAccessory = acc.Neck
+			end
+			if acc.Shoulders and acc.Shoulders ~= "" then
+				desc.ShouldersAccessory = acc.Shoulders
+			end
+			if acc.Front and acc.Front ~= "" then
+				desc.FrontAccessory = acc.Front
+			end
+			if acc.Back and acc.Back ~= "" then
+				desc.BackAccessory = acc.Back
+			end
+			if acc.Waist and acc.Waist ~= "" then
+				desc.WaistAccessory = acc.Waist
+			end
 		end
 	end
 
@@ -93,16 +128,16 @@ function RigBuilder.ApplySkinColors(character: Model, characterId: string, skinI
 		UpperTorso = colors.Torso,
 		RightUpperArm = colors.Arms,
 		RightLowerArm = colors.Arms,
-		RightHand = colors.Head,
+		RightHand = colors.Arms,
 		LeftUpperArm = colors.Arms,
 		LeftLowerArm = colors.Arms,
-		LeftHand = colors.Head,
+		LeftHand = colors.Arms,
 		RightUpperLeg = colors.Legs,
 		RightLowerLeg = colors.Legs,
-		RightFoot = colors.Head,
+		RightFoot = colors.Legs,
 		LeftUpperLeg = colors.Legs,
 		LeftLowerLeg = colors.Legs,
-		LeftFoot = colors.Head,
+		LeftFoot = colors.Legs,
 	}
 
 	for partName, color in partColors do
@@ -110,6 +145,27 @@ function RigBuilder.ApplySkinColors(character: Model, characterId: string, skinI
 		if part and part:IsA("BasePart") then
 			part.Color = color
 			part.Material = Enum.Material.SmoothPlastic
+		end
+	end
+
+	-- Se a skin usa rosto 3D do catálogo (FaceAccessory), remove o decal ':)' padrão para não vazar por trás
+	if skin and skin.Accessories and skin.Accessories.Face and skin.Accessories.Face ~= "" then
+		local head = character:FindFirstChild("Head")
+		if head then
+			local faceDecal = head:FindFirstChild("face")
+			if faceDecal and faceDecal:IsA("Decal") then
+				faceDecal:Destroy()
+			end
+		end
+	end
+
+	-- Garante que nenhum acessório interfira em colisões, raycasts ou física
+	for _, desc in character:GetDescendants() do
+		if desc:IsA("BasePart") and desc.Parent and desc.Parent:IsA("Accessory") then
+			desc.CanCollide = false
+			desc.CanQuery = false
+			desc.CanTouch = false
+			desc.Massless = true
 		end
 	end
 

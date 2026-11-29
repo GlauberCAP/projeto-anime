@@ -57,15 +57,16 @@ end
 
 -- Configura iluminação e pós-processamento próprios para estética de anime vibrante
 function AnimeVFX.SetupLighting()
-	Lighting.Technology = Enum.Technology.Future
-	Lighting.Brightness = 2.4
-	Lighting.ClockTime = 15.5
-	Lighting.Ambient = Color3.fromRGB(62, 66, 86)
-	Lighting.OutdoorAmbient = Color3.fromRGB(92, 96, 122)
-	Lighting.ColorShift_Top = Color3.fromRGB(255, 244, 228)
-	Lighting.ColorShift_Bottom = Color3.fromRGB(58, 66, 94)
-	Lighting.EnvironmentDiffuseScale = 0.65
-	Lighting.EnvironmentSpecularScale = 0.45
+	pcall(function()
+		Lighting.Brightness = 2.4
+		Lighting.ClockTime = 15.5
+		Lighting.Ambient = Color3.fromRGB(62, 66, 86)
+		Lighting.OutdoorAmbient = Color3.fromRGB(92, 96, 122)
+		Lighting.ColorShift_Top = Color3.fromRGB(255, 244, 228)
+		Lighting.ColorShift_Bottom = Color3.fromRGB(58, 66, 94)
+		Lighting.EnvironmentDiffuseScale = 0.65
+		Lighting.EnvironmentSpecularScale = 0.45
+	end)
 
 	local atmo = Lighting:FindFirstChildOfClass("Atmosphere")
 	if not atmo then
