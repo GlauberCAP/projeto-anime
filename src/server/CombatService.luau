@@ -273,6 +273,7 @@ function CombatService.SpawnTrainingDummy(position: Vector3, mode: string?, vfxR
 	dummy.Name = if dummyMode == "Attacking"
 		then "AttackingDummy"
 		elseif dummyMode == "Blocking" then "BlockingDummy"
+		elseif dummyMode == "Walking" then "WalkingDummy"
 		else "TrainingDummy"
 
 	local lookTarget = Vector3.new(position.X, position.Y, position.Z + 10)
@@ -284,6 +285,7 @@ function CombatService.SpawnTrainingDummy(position: Vector3, mode: string?, vfxR
 		humanoid.DisplayName = if dummyMode == "Attacking"
 			then "Dummy Atacante (M1)"
 			elseif dummyMode == "Blocking" then "Dummy Defendendo"
+			elseif dummyMode == "Walking" then "Dummy Andando"
 			else "Dummy de Treino"
 		humanoid.MaxHealth = Constants.DefaultMaxHealth
 		humanoid.Health = Constants.DefaultMaxHealth
@@ -335,6 +337,45 @@ function CombatService.SpawnTrainingDummy(position: Vector3, mode: string?, vfxR
 					CombatService.ExecuteM1(dummy, vfxRemote, true)
 				end
 				task.wait(0.15)
+			end
+		end)
+	elseif dummyMode == "Walking" then
+		-- Patrulha contínua de ida e volta bem antes das bordas da arena/void (raio máximo seguro = 48 studs)
+		task.spawn(function()
+			local pointA = Vector3.new(-28, 3, 18)
+			local pointB = Vector3.new(28, 3, 18)
+			local headingToB = true
+			while dummy.Parent do
+				local hum = dummy:FindFirstChildOfClass("Humanoid")
+				local dRoot = getRoot(dummy)
+				if not hum or hum.Health <= 0 or not dRoot then
+					break
+				end
+
+				-- Segurança: se cair abaixo do piso por algum motivo, retorna ao spawn seguro
+				if dRoot.Position.Y < -6 then
+					dummy:PivotTo(CFrame.new(position))
+					dRoot.AssemblyLinearVelocity = Vector3.zero
+				end
+
+				if StateManager.GetState(dummy) == Constants.States.Idle then
+					hum.WalkSpeed = 16
+					local flatDistFromCenter = Vector3.new(dRoot.Position.X, 0, dRoot.Position.Z).Magnitude
+					local dest: Vector3
+					if flatDistFromCenter >= 48 then
+						-- Foi empurrado perto do limite do mapa: retorna imediatamente ao centro da trilha antes de chegar na borda
+						dest = Vector3.new(0, 3, 18)
+					else
+						dest = if headingToB then pointB else pointA
+						local toDest = Vector3.new(dest.X - dRoot.Position.X, 0, dest.Z - dRoot.Position.Z)
+						if toDest.Magnitude <= 3.5 then
+							headingToB = not headingToB
+							dest = if headingToB then pointB else pointA
+						end
+					end
+					hum:MoveTo(dest)
+				end
+				task.wait(0.22)
 			end
 		end)
 	end

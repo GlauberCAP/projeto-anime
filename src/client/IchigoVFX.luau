@@ -12,6 +12,7 @@ local AnimeVFX = require(script.Parent:WaitForChild("AnimeVFX"))
 local IchigoVFX = {}
 
 local activeVisibilityRestores: { [Model]: () -> () } = {}
+local orbitTokens: { [Model]: number } = {}
 
 local REIATSU_CORE = Color3.fromRGB(235, 250, 255)
 local REIATSU_BLUE = Color3.fromRGB(65, 195, 255)
@@ -126,13 +127,9 @@ function IchigoVFX.RestoreVisibility(character: Model)
 	end
 end
 
-function IchigoVFX.SpawnShunpoBlink(character: Model, vanishPos: Vector3, aimDir: Vector3, vanishDuration: number, noSlash: boolean?)
+local function hideCharacterTemporarily(character: Model): () -> ()
 	IchigoVFX.RestoreVisibility(character)
 
-	local dir = if aimDir.Magnitude > 0.01 then aimDir.Unit else Vector3.new(0, 0, -1)
-	local folder = makeVFXFolder()
-
-	-- 1. Oculta o personagem temporariamente durante o flash-step sem alterar permanentemente transparências originais
 	local savedPartT: { [BasePart]: number } = {}
 	local savedDecalT: { [Decal]: number } = {}
 	for _, desc in character:GetDescendants() do
@@ -179,22 +176,12 @@ function IchigoVFX.SpawnShunpoBlink(character: Model, vanishPos: Vector3, aimDir
 		end
 	end
 	activeVisibilityRestores[character] = restoreNow
+	return restoreNow
+end
 
-	task.delay(vanishDuration, function()
-		if restored then
-			return
-		end
-		restoreNow()
-		local reappearRoot = character:FindFirstChild("HumanoidRootPart") :: BasePart?
-		if reappearRoot and not noSlash then
-			local bankai = isBankaiSkin(character)
-			local edgeCol = if bankai then BANKAI_RED else REIATSU_BLUE
-			local coreCol = if bankai then BANKAI_BLACK else REIATSU_CORE
-			AnimeVFX.SpawnCrescentSlash(reappearRoot.CFrame * CFrame.new(0, 0.2, -2.5) * CFrame.Angles(0, 0, math.rad(28)), 1.5, 5.2, 175, 0.65, coreCol, edgeCol, 0.20, 32)
-		end
-	end)
-
-	-- 2. Riscos pretos de Shunpo deixados exatamente no ponto onde o Ichigo estava anteriormente
+local function spawnShunpoStreaks(vanishPos: Vector3, aimDir: Vector3)
+	local dir = if aimDir.Magnitude > 0.01 then aimDir.Unit else Vector3.new(0, 0, -1)
+	local folder = makeVFXFolder()
 	local originCF = CFrame.lookAt(vanishPos, vanishPos + dir)
 	local streakModel = Instance.new("Model")
 	streakModel.Name = "ShunpoBlackStreaks"
@@ -223,7 +210,6 @@ function IchigoVFX.SpawnShunpoBlink(character: Model, vanishPos: Vector3, aimDir
 		st.CanTouch = false
 		st.CastShadow = false
 
-		-- Mistura riscos verticais de silhueta e riscos diagonais apontando no sentido do passo
 		local ox = (math.random() - 0.5) * 3.0
 		local oy = (math.random() - 0.5) * 3.8
 		local oz = (math.random() - 0.5) * 1.4
@@ -251,7 +237,6 @@ function IchigoVFX.SpawnShunpoBlink(character: Model, vanishPos: Vector3, aimDir
 		})
 	end
 
-	-- Disco sutil de sombra escura no chão onde estava parado
 	local ring = Instance.new("Part")
 	ring.Shape = Enum.PartType.Cylinder
 	ring.Size = Vector3.new(0.08, 3.8, 3.8)
@@ -291,6 +276,59 @@ function IchigoVFX.SpawnShunpoBlink(character: Model, vanishPos: Vector3, aimDir
 	end)
 end
 
+function IchigoVFX.SpawnShunpoBlink(character: Model, vanishPos: Vector3, aimDir: Vector3, vanishDuration: number, noSlash: boolean?)
+	local restoreNow = hideCharacterTemporarily(character)
+	spawnShunpoStreaks(vanishPos, aimDir)
+
+	task.delay(vanishDuration, function()
+		if activeVisibilityRestores[character] ~= restoreNow then
+			return
+		end
+		restoreNow()
+		local reappearRoot = character:FindFirstChild("HumanoidRootPart") :: BasePart?
+		if reappearRoot and not noSlash then
+			local bankai = isBankaiSkin(character)
+			local edgeCol = if bankai then BANKAI_RED else REIATSU_BLUE
+			local coreCol = if bankai then BANKAI_BLACK else REIATSU_CORE
+			AnimeVFX.SpawnCrescentSlash(reappearRoot.CFrame * CFrame.new(0, 0.2, -2.5) * CFrame.Angles(0, 0, math.rad(28)), 1.5, 5.2, 175, 0.65, coreCol, edgeCol, 0.20, 32)
+		end
+	end)
+end
+
+-- Órbita contínua da Skill 4: fica invisível em velocidade e pisca visível brevemente; ao sumir de volta deixa pós-imagem e riscos pretos
+function IchigoVFX.StartContinuousOrbitInvis(character: Model, vanishPos: Vector3, aimDir: Vector3)
+	orbitTokens[character] = (orbitTokens[character] or 0) + 1
+	spawnShunpoStreaks(vanishPos, aimDir)
+	hideCharacterTemporarily(character)
+end
+
+function IchigoVFX.StopContinuousOrbitInvis(character: Model)
+	orbitTokens[character] = nil
+	IchigoVFX.RestoreVisibility(character)
+end
+
+function IchigoVFX.FlashOrbitVisibleAndClone(character: Model, targetPos: Vector3, visibleDuration: number, afterimageDuration: number)
+	local tok = orbitTokens[character]
+	if not tok then
+		return
+	end
+	IchigoVFX.RestoreVisibility(character)
+
+	task.delay(visibleDuration, function()
+		if orbitTokens[character] ~= tok or not character.Parent then
+			return
+		end
+		local curRoot = character:FindFirstChild("HumanoidRootPart") :: BasePart?
+		if not curRoot then
+			return
+		end
+		-- No momento em que pisca de volta para invisível, grava sua silhueta na direção da órbita (cabeça olhando o inimigo) + riscos do Shunpo
+		IchigoVFX.SpawnOrbitAfterimage(character, curRoot.CFrame, targetPos, afterimageDuration)
+		spawnShunpoStreaks(curRoot.Position, curRoot.CFrame.LookVector)
+		hideCharacterTemporarily(character)
+	end)
+end
+
 -- Pós-imagem rápida do cerco Shunpo (estilo luta Ichigo vs Byakuya: silhueta atrasada + Zangetsu apontada para o alvo)
 local ORBIT_LIMBS: { [string]: boolean } = {
 	UpperTorso = true,
@@ -322,9 +360,9 @@ function IchigoVFX.SpawnOrbitAfterimage(character: Model, ghostCF: CFrame, targe
 	local ghostRimCol = if bankai then BANKAI_RED else REIATSU_BLUE
 	local ghostHairCol = Color3.fromRGB(215, 112, 38)
 
-	local flatLook = Vector3.new(targetPos.X - ghostCF.Position.X, 0, targetPos.Z - ghostCF.Position.Z)
-	local aimDir = if flatLook.Magnitude > 0.05 then flatLook.Unit else ghostCF.LookVector
-	local posedCF = CFrame.lookAt(ghostCF.Position, ghostCF.Position + aimDir) * CFrame.new(0, -0.22, 0) * CFrame.Angles(math.rad(-14), math.rad(-12), 0)
+	-- Corpo da pós-imagem mantém EXATAMENTE a direção que o Ichigo estava indo (`ghostCF`);
+	-- apenas a cabeça vira lateralmente olhando para o inimigo
+	local posedCF = ghostCF
 	local rootInv = curRoot.CFrame:Inverse()
 
 	local ghostParts: { { Part: BasePart, BaseT: number } } = {}
@@ -352,13 +390,23 @@ function IchigoVFX.SpawnOrbitAfterimage(character: Model, ghostCF: CFrame, targe
 		end
 	end
 
-	addGhostBox("GhostHead", Vector3.new(1.06, 1.08, 1.06), posedCF * CFrame.new(0, 1.52, -0.05), ghostBodyCol, Enum.Material.SmoothPlastic, 0.38)
-	addGhostBox("GhostHair", Vector3.new(1.28, 0.72, 1.30), posedCF * CFrame.new(0, 1.92, -0.02), ghostHairCol, Enum.Material.SmoothPlastic, 0.44)
+	local headWorldPos = (posedCF * CFrame.new(0, 1.52, -0.05)).Position
+	local flatHeadLook = Vector3.new(targetPos.X, headWorldPos.Y, targetPos.Z)
+	local headCF = if (flatHeadLook - headWorldPos).Magnitude > 0.05
+		then CFrame.lookAt(headWorldPos, flatHeadLook)
+		else (posedCF * CFrame.new(0, 1.52, -0.05))
+	addGhostBox("GhostHead", Vector3.new(1.06, 1.08, 1.06), headCF, ghostBodyCol, Enum.Material.SmoothPlastic, 0.36)
+	addGhostBox("GhostHair", Vector3.new(1.28, 0.72, 1.30), headCF * CFrame.new(0, 0.40, 0.03), ghostHairCol, Enum.Material.SmoothPlastic, 0.42)
+
+	local rightHand = character:FindFirstChild("RightHand") :: BasePart?
+	local swordCF = if rightHand
+		then (posedCF * (rootInv * rightHand.CFrame) * CFrame.new(0, -0.22, -2.55) * CFrame.Angles(0, 0, math.pi))
+		else (posedCF * CFrame.new(1.25, -0.15, 2.35) * CFrame.Angles(math.rad(16), 0, math.pi))
 
 	local swordWedge = Instance.new("WedgePart")
 	swordWedge.Name = "GhostZangetsu"
 	swordWedge.Size = Vector3.new(0.10, 0.84, 5.10)
-	swordWedge.CFrame = posedCF * CFrame.new(1.18, 0.25, -2.55) * CFrame.Angles(math.rad(-10), math.rad(14), math.pi)
+	swordWedge.CFrame = swordCF
 	swordWedge.Color = ghostRimCol
 	swordWedge.Material = Enum.Material.Neon
 	swordWedge.Transparency = 0.42
@@ -504,7 +552,7 @@ function IchigoVFX.SpawnGetsugaGround(character: Model, slamTime: number, blastT
 
 		local curRoot = character:FindFirstChild("HumanoidRootPart") :: BasePart?
 		if curRoot then
-			local strikePos = (curRoot.CFrame * CFrame.new(0.4, -2.3, -2.6)).Position
+			local strikePos = (curRoot.CFrame * CFrame.new(0.45, -2.55, -1.75)).Position
 			AnimeVFX.SpawnShockwaveRing(CFrame.new(strikePos), 0.6, 8.5, 0.65, REIATSU_BLUE, 0.22)
 			AnimeVFX.SpawnGroundCrack(strikePos, curRoot.CFrame.LookVector, 9.0, REIATSU_BLUE)
 			AnimeVFX.SpawnSparkShards(strikePos + Vector3.new(0, 0.5, 0), 10, REIATSU_CORE, REIATSU_BLUE, 26, 0.45, 0.16)

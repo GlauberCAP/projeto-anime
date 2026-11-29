@@ -52,32 +52,33 @@ end
 
 function IchigoStyle.GetGetsugaGroundPose(j: any, elapsed: number, windup: number): PoseMap
 	local overhead: PoseMap = {
-		Root = CFrame.new(0, -0.10, 0.08) * IchigoStyle.AnglesDeg(12, -14, 0),
-		Waist = IchigoStyle.AnglesDeg(14, -10, 0),
+		Root = CFrame.new(0, 0.08, 0.08) * IchigoStyle.AnglesDeg(14, -12, 0),
+		Waist = IchigoStyle.AnglesDeg(16, -10, 0),
 		Neck = IchigoStyle.AnglesDeg(-12, 12, 0),
-		RightShoulder = IchigoStyle.AnglesDeg(148, -14, 18),
-		RightElbow = IchigoStyle.ElbowBend(28),
-		RightWrist = IchigoStyle.AnglesDeg(-20, 0, -10),
-		LeftShoulder = IchigoStyle.AnglesDeg(132, 18, -16),
-		LeftElbow = IchigoStyle.ElbowBend(34),
+		RightShoulder = IchigoStyle.AnglesDeg(158, -10, 16),
+		RightElbow = IchigoStyle.ElbowBend(24),
+		RightWrist = IchigoStyle.AnglesDeg(-48, 0, -6),
+		LeftShoulder = IchigoStyle.AnglesDeg(142, 16, -14),
+		LeftElbow = IchigoStyle.ElbowBend(32),
 		RightHip = IchigoStyle.AnglesDeg(-18, 0, 6),
 		RightKnee = IchigoStyle.KneeBend(22),
 		LeftHip = IchigoStyle.AnglesDeg(22, 0, -6),
 		LeftKnee = IchigoStyle.KneeBend(24),
 	}
+	-- Crava a PONTA da Zangetsu quase verticalmente (-88° total X) no chão à frente, com a lâmina erguida fora do piso
 	local planted: PoseMap = {
-		Root = CFrame.new(0, -0.44, -0.22) * IchigoStyle.AnglesDeg(-16, 12, 0),
-		Waist = IchigoStyle.AnglesDeg(-28, 14, 0),
-		Neck = IchigoStyle.AnglesDeg(26, -12, 0),
-		RightShoulder = IchigoStyle.AnglesDeg(52, 8, 12),
-		RightElbow = IchigoStyle.ElbowBend(12),
-		RightWrist = IchigoStyle.AnglesDeg(-78, 0, -6),
-		LeftShoulder = IchigoStyle.AnglesDeg(46, 28, -20),
-		LeftElbow = IchigoStyle.ElbowBend(42),
-		RightHip = IchigoStyle.AnglesDeg(54, 0, 8),
-		RightKnee = IchigoStyle.KneeBend(58),
-		LeftHip = IchigoStyle.AnglesDeg(-48, 0, -8),
-		LeftKnee = IchigoStyle.KneeBend(46),
+		Root = CFrame.new(0, 0.14, -0.14) * IchigoStyle.AnglesDeg(-6, 8, 0),
+		Waist = IchigoStyle.AnglesDeg(-12, 10, 0),
+		Neck = IchigoStyle.AnglesDeg(20, -10, 0),
+		RightShoulder = IchigoStyle.AnglesDeg(52, 10, -6),
+		RightElbow = IchigoStyle.ElbowBend(18),
+		RightWrist = IchigoStyle.AnglesDeg(-140, 0, -4),
+		LeftShoulder = IchigoStyle.AnglesDeg(66, -24, 18),
+		LeftElbow = IchigoStyle.ElbowBend(28),
+		RightHip = IchigoStyle.AnglesDeg(34, 0, 8),
+		RightKnee = IchigoStyle.KneeBend(36),
+		LeftHip = IchigoStyle.AnglesDeg(-30, 0, -8),
+		LeftKnee = IchigoStyle.KneeBend(24),
 	}
 	local raiseT = 0.14
 	local slamEnd = 0.28
@@ -110,6 +111,25 @@ function IchigoStyle.GetGetsugaGroundPose(j: any, elapsed: number, windup: numbe
 		blendMap(planted, idle, IchigoStyle.EaseInOutSine(recAlpha))
 		return out
 	end
+end
+
+-- Pose da Órbita Shunpo: corpo inteiro inclinado na direção que está correndo pela órbita, apenas a cabeça vira olhando para o inimigo
+function IchigoStyle.GetShunpoOrbitPose(_j: any, now: number): PoseMap
+	local stride = math.sin(now * 28)
+	return {
+		Root = CFrame.new(0, -0.22 + math.abs(stride) * 0.06, 0) * IchigoStyle.AnglesDeg(-22, 0, -14),
+		Waist = IchigoStyle.AnglesDeg(-18, -4, 0),
+		Neck = IchigoStyle.AnglesDeg(30, -82, 8),
+		RightShoulder = IchigoStyle.AnglesDeg(-38 - stride * 8, -14, 18),
+		RightElbow = IchigoStyle.ElbowBend(20),
+		RightWrist = IchigoStyle.AnglesDeg(-18, 0, -10),
+		LeftShoulder = IchigoStyle.AnglesDeg(32 + stride * 18, 8, -14),
+		LeftElbow = IchigoStyle.ElbowBend(56),
+		RightHip = IchigoStyle.AnglesDeg(stride * 38, 0, 6),
+		RightKnee = IchigoStyle.KneeBend(math.max(10, -stride * 42 + 24)),
+		LeftHip = IchigoStyle.AnglesDeg(-stride * 38, 0, -6),
+		LeftKnee = IchigoStyle.KneeBend(math.max(10, stride * 42 + 24)),
+	}
 end
 
 function IchigoStyle.GetSkillKeyframes(_j: any, skillId: string, _now: number): (PoseMap, PoseMap, PoseMap)

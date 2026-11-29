@@ -445,9 +445,9 @@ function IchigoSkills.ExecuteShunpoOrbit(
 
 	local orbitDuration = 1.50
 	local recoveryTime = 0.14
-	local hopCount = 10
-	local hopDuration = orbitDuration / hopCount -- 0.15s por Shunpo
-	local blinkDuration = 0.065
+	local angularSpeed = math.rad(460) -- movimento contínuo circular (~7.6 rad/s, quase 2 voltas completas em 1,5s sem teleporte)
+	local flashTimes = { 0.16, 0.35, 0.54, 0.73, 0.92, 1.11, 1.30 }
+	local flashVisibleDuration = 0.065
 	local orbitRadius = 11.0
 
 	local cast = ctx.BeginCast(player, character, "ShunpoOrbit", slotIndex, skill.Cooldown, orbitDuration + recoveryTime, initialAimDir)
@@ -465,8 +465,15 @@ function IchigoSkills.ExecuteShunpoOrbit(
 	orbitBV.Velocity = Vector3.zero
 	orbitBV.Parent = root
 
+	local noCollide = Instance.new("NoCollisionConstraint")
+	noCollide.Name = "ShunpoOrbitNoCollide"
+	noCollide.Part0 = root
+	noCollide.Part1 = targetRoot
+	noCollide.Parent = root
+
 	local hpConn: RBXScriptConnection? = nil
 	local stateConn: RBXScriptConnection? = nil
+	local hbConn: RBXScriptConnection? = nil
 	local orbitEnded = false
 
 	local function endOrbit(wasInterrupted: boolean, restoreToIdle: boolean)
@@ -474,6 +481,10 @@ function IchigoSkills.ExecuteShunpoOrbit(
 			return
 		end
 		orbitEnded = true
+		if hbConn then
+			hbConn:Disconnect()
+			hbConn = nil
+		end
 		if hpConn then
 			hpConn:Disconnect()
 			hpConn = nil
@@ -484,6 +495,9 @@ function IchigoSkills.ExecuteShunpoOrbit(
 		end
 		if orbitBV.Parent then
 			orbitBV:Destroy()
+		end
+		if noCollide.Parent then
+			noCollide:Destroy()
 		end
 		if root.Parent then
 			root.AssemblyLinearVelocity = Vector3.zero
@@ -527,110 +541,71 @@ function IchigoSkills.ExecuteShunpoOrbit(
 		end
 	end)
 
+	local wallParams = buildArenaOnlyRayParams()
+	local fromTargetStart = Vector3.new(root.Position.X - targetRoot.Position.X, 0, root.Position.Z - targetRoot.Position.Z)
+	local theta = if fromTargetStart.Magnitude > 0.1 then math.atan2(fromTargetStart.Z, fromTargetStart.X) else 0
+	local initialTangent = Vector3.new(-math.sin(theta), 0, math.cos(theta)).Unit
+
 	vfxRemote:FireAllClients("SkillCast", {
 		Character = character,
 		SkillId = "ShunpoOrbit",
 		Duration = orbitDuration + recoveryTime,
 		Windup = 0.06,
 	})
+	vfxRemote:FireAllClients("ShunpoOrbitStart", {
+		Character = character,
+		VanishPos = root.Position,
+		AimDir = initialTangent,
+	})
 
-	local wallParams = buildArenaOnlyRayParams()
-	local fromTargetStart = Vector3.new(root.Position.X - targetRoot.Position.X, 0, root.Position.Z - targetRoot.Position.Z)
-	local startAngle = if fromTargetStart.Magnitude > 0.1 then math.atan2(fromTargetStart.Z, fromTargetStart.X) else 0
-	local angleStep = math.rad(70)
-
-	task.spawn(function()
-		for hop = 1, hopCount do
-			if orbitEnded or not ctx.IsCastAlive(player, character, cast) then
-				break
-			end
-			if not orbitTarget.Parent or targetHum.Health <= 0 or not targetRoot.Parent then
-				break
-			end
-			local curRoot = getRoot(character)
-			if not curRoot then
-				break
-			end
-
-			local theta = startAngle + hop * angleStep
-			local vanishPos = curRoot.Position
-			local liveTPos = targetRoot.Position
-
-			local function computeOrbitPoint(centerPos: Vector3): Vector3
-				local radialDir = Vector3.new(math.cos(theta), 0, math.sin(theta))
-				local distR = orbitRadius
-				local wallHit = Workspace:Raycast(centerPos, radialDir * orbitRadius, wallParams)
-				if wallHit then
-					distR = math.max(4.5, wallHit.Distance - 2.2)
-				end
-				local nodePos = centerPos + radialDir * distR
-				local floorRay = Workspace:Raycast(nodePos + Vector3.new(0, 6, 0), Vector3.new(0, -16, 0), wallParams)
-				if floorRay then
-					-- Mantém nos pés quando ambos perto do chão, ou acompanha elevação aérea do alvo
-					if math.abs(centerPos.Y - (floorRay.Position.Y + 3.0)) <= 4.5 then
-						nodePos = Vector3.new(nodePos.X, floorRay.Position.Y + 3.0, nodePos.Z)
-					else
-						nodePos = Vector3.new(nodePos.X, centerPos.Y, nodePos.Z)
-					end
-				end
-				return nodePos
-			end
-
-			local initialNextPos = computeOrbitPoint(liveTPos)
-			vfxRemote:FireAllClients("ShunpoOrbitStep", {
-				Character = character,
-				VanishPos = vanishPos,
-				VanishCF = curRoot.CFrame,
-				TargetPos = liveTPos,
-				BlinkDuration = blinkDuration,
-				AfterimageDuration = 0.68,
-				AimDir = if (initialNextPos - vanishPos).Magnitude > 0.05 then (initialNextPos - vanishPos).Unit else curRoot.CFrame.LookVector,
-			})
-
-			local hopStart = os.clock()
-			local blinkPhase = true
-			while (os.clock() - hopStart) < hopDuration do
-				if orbitEnded or not ctx.IsCastAlive(player, character, cast) then
-					break
-				end
-				if not orbitTarget.Parent or targetHum.Health <= 0 or not targetRoot.Parent then
-					break
-				end
-				local stepRoot = getRoot(character)
-				if not stepRoot then
-					break
-				end
-
-				local elapsedHop = os.clock() - hopStart
-				local tNow = targetRoot.Position
-				local destPos = computeOrbitPoint(tNow)
-				local delta = destPos - stepRoot.Position
-
-				if elapsedHop < blinkDuration then
-					orbitBV.Velocity = delta / math.max(0.02, blinkDuration - elapsedHop)
-				else
-					if blinkPhase then
-						blinkPhase = false
-						-- Posiciona exatamente no ponto da órbita ao reaparecer para manter fluidez idêntica ao Shunpo 1
-						local faceLook = Vector3.new(tNow.X, destPos.Y, tNow.Z)
-						stepRoot.CFrame = CFrame.lookAt(destPos, if (faceLook - destPos).Magnitude > 0.05 then faceLook else (destPos + stepRoot.CFrame.LookVector))
-					end
-					-- Segue o deslocamento ao vivo do inimigo durante a breve pose
-					orbitBV.Velocity = delta * 14
-					local curP = stepRoot.Position
-					local flatFocus = Vector3.new(tNow.X, curP.Y, tNow.Z)
-					if (flatFocus - curP).Magnitude > 0.05 then
-						stepRoot.CFrame = CFrame.lookAt(curP, flatFocus)
-					end
-				end
-				task.wait(0.015)
+	local function computeOrbitPoint(centerPos: Vector3, angleRad: number): Vector3
+		local radialDir = Vector3.new(math.cos(angleRad), 0, math.sin(angleRad))
+		local distR = orbitRadius
+		local wallHit = Workspace:Raycast(centerPos, radialDir * orbitRadius, wallParams)
+		if wallHit then
+			distR = math.max(4.5, wallHit.Distance - 2.2)
+		end
+		local nodePos = centerPos + radialDir * distR
+		local floorRay = Workspace:Raycast(nodePos + Vector3.new(0, 6, 0), Vector3.new(0, -16, 0), wallParams)
+		if floorRay then
+			if math.abs(centerPos.Y - (floorRay.Position.Y + 3.0)) <= 4.5 then
+				nodePos = Vector3.new(nodePos.X, floorRay.Position.Y + 3.0, nodePos.Z)
+			else
+				nodePos = Vector3.new(nodePos.X, centerPos.Y, nodePos.Z)
 			end
 		end
+		return nodePos
+	end
 
-		if not orbitEnded then
-			local finishedCleanly = ctx.IsCastAlive(player, character, cast)
-			endOrbit(not finishedCleanly, false)
-			if finishedCleanly and character.Parent then
+	local orbitStart = os.clock()
+	local nextFlashIdx = 1
+	local lastClock = orbitStart
+
+	hbConn = RunService.Heartbeat:Connect(function()
+		local now = os.clock()
+		local dt = math.clamp(now - lastClock, 0, 0.05)
+		lastClock = now
+		local elapsed = now - orbitStart
+
+		if orbitEnded or not ctx.IsCastAlive(player, character, cast) then
+			endOrbit(true, false)
+			ctx.CleanupCast(player, character, cast)
+			return
+		end
+		if not orbitTarget.Parent or targetHum.Health <= 0 or not targetRoot.Parent then
+			endOrbit(false, true)
+			return
+		end
+		local curRoot = getRoot(character)
+		if not curRoot then
+			endOrbit(true, false)
+			ctx.CleanupCast(player, character, cast)
+			return
+		end
+
+		if elapsed >= orbitDuration then
+			endOrbit(false, false)
+			if character.Parent then
 				vfxRemote:FireAllClients("SkillStop", {
 					Character = character,
 					SkillId = "ShunpoOrbit",
@@ -643,6 +618,37 @@ function IchigoSkills.ExecuteShunpoOrbit(
 			else
 				ctx.CleanupCast(player, character, cast)
 			end
+			return
+		end
+
+		theta += angularSpeed * dt
+		local tNow = targetRoot.Position
+		local destPos = computeOrbitPoint(tNow, theta)
+		local tangentDir = Vector3.new(-math.sin(theta), 0, math.cos(theta)).Unit
+		local toDest = destPos - curRoot.Position
+
+		-- Movimento contínuo real por velocidade (sem teleporte): segue a órbita e o deslocamento vivo do inimigo
+		local tangentSpeed = angularSpeed * orbitRadius
+		local radialSpring = if toDest.Magnitude > 0.01 then toDest.Unit * math.min(toDest.Magnitude * 18, 165) else Vector3.zero
+		local desiredVel = tangentDir * tangentSpeed + radialSpring
+		if desiredVel.Magnitude > 185 then
+			desiredVel = desiredVel.Unit * 185
+		end
+		orbitBV.Velocity = desiredVel
+
+		-- Corpo vira SEMPRE para a direção que está indo (tangente da órbita); só a cabeça olha o inimigo via Neck no cliente
+		local curP = curRoot.Position
+		curRoot.CFrame = CFrame.lookAt(curP, curP + tangentDir)
+
+		-- Nos instantes de piscada, volta brevemente visível e ao sumir novamente deixa a pós-imagem para trás
+		if nextFlashIdx <= #flashTimes and elapsed >= flashTimes[nextFlashIdx] then
+			nextFlashIdx += 1
+			vfxRemote:FireAllClients("ShunpoOrbitFlash", {
+				Character = character,
+				TargetPos = tNow,
+				VisibleDuration = flashVisibleDuration,
+				AfterimageDuration = 0.72,
+			})
 		end
 	end)
 

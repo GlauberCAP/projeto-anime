@@ -110,11 +110,12 @@ function ArenaBuilder.Build()
 		makeStaticPart(arena, "PerimeterCurb_" .. tostring(i), Vector3.new(1.6, 2.2, chord + 0.35), CFrame.lookAt(mid, p1), Color3.fromRGB(32, 35, 44), Enum.Material.Slate, true, false)
 	end
 
-	-- Marcações discretas nas estações dos 3 Dummies de treino
+	-- Marcações discretas nas estações dos 4 Dummies de treino
 	local dummyPads = {
 		{ Pos = Vector3.new(0, 0.11, -18), Color = Color3.fromRGB(235, 195, 80) },
 		{ Pos = Vector3.new(18, 0.11, -18), Color = Color3.fromRGB(225, 65, 75) },
 		{ Pos = Vector3.new(-18, 0.11, -18), Color = Color3.fromRGB(75, 170, 245) },
+		{ Pos = Vector3.new(0, 0.11, 18), Color = Color3.fromRGB(95, 235, 165) },
 	}
 	for idx, pad in dummyPads do
 		local plate = makeStaticPart(

@@ -612,8 +612,16 @@ function R15Animator.PlayOrbitAfterimage(character: Model, ghostCF: CFrame, targ
 	IchigoVFX.SpawnOrbitAfterimage(character, ghostCF, targetPos, duration)
 end
 
+function R15Animator.PlayOrbitStart(character: Model, vanishPos: Vector3, aimDir: Vector3)
+	IchigoVFX.StartContinuousOrbitInvis(character, vanishPos, aimDir)
+end
+
+function R15Animator.PlayOrbitFlash(character: Model, targetPos: Vector3, visibleDuration: number, afterimageDuration: number)
+	IchigoVFX.FlashOrbitVisibleAndClone(character, targetPos, visibleDuration, afterimageDuration)
+end
+
 function R15Animator.EndShunpoOrbit(character: Model)
-	IchigoVFX.RestoreVisibility(character)
+	IchigoVFX.StopContinuousOrbitInvis(character)
 end
 
 function R15Animator.PlayWingGroundFire(
@@ -642,7 +650,7 @@ end
 
 function R15Animator.StopSkill(character: Model, skillId: string, recovery: number)
 	if skillId == "ShunpoOrbit" then
-		IchigoVFX.RestoreVisibility(character)
+		IchigoVFX.StopContinuousOrbitInvis(character)
 	end
 	local rig = rigs[character]
 	if not rig or rig.ActionName ~= "Skill" or rig.SkillId ~= skillId then
@@ -819,6 +827,8 @@ local function computeActionOffsets(rig: TrackedRig, now: number): { [string]: C
 			return pack.GetBlackHurricanePose(rig.Joints, elapsed, rig.ActionDuration)
 		elseif rig.SkillId == "GetsugaGround" then
 			return pack.GetGetsugaGroundPose(rig.Joints, elapsed, rig.SkillWindup)
+		elseif rig.SkillId == "ShunpoOrbit" then
+			return pack.GetShunpoOrbitPose(rig.Joints, animClock)
 		elseif rig.SkillId == "BlackMeteorite" then
 			local dashPose = pack.GetBlackMeteoriteDashPose(rig.Joints, math.max(0, elapsed - rig.SkillWindup))
 			if elapsed < rig.SkillWindup then

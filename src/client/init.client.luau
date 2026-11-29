@@ -1144,22 +1144,30 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 		if data.Character == localPlayer.Character then
 			kickFOV(9, 0.20)
 		end
-	elseif eventType == "ShunpoOrbitStep"
+	elseif eventType == "ShunpoOrbitStart"
 		and typeof(data.Character) == "Instance" and data.Character:IsA("Model")
 		and typeof(data.VanishPos) == "Vector3"
-		and typeof(data.TargetPos) == "Vector3"
 		and typeof(data.AimDir) == "Vector3"
 	then
 		local vanishPos = data.VanishPos :: Vector3
-		local blinkDur = (data.BlinkDuration :: number?) or 0.065
-		local ghostDur = (data.AfterimageDuration :: number?) or 0.68
-		local ghostCF = if typeof(data.VanishCF) == "CFrame" then (data.VanishCF :: CFrame) else CFrame.new(vanishPos)
 		if data.Character == localPlayer.Character then
 			isOrbitingLocal = true
 		end
 		CombatSFX.PlayDash(vanishPos, nil)
-		R15Animator.PlayOrbitAfterimage(data.Character, ghostCF, data.TargetPos :: Vector3, ghostDur)
-		R15Animator.PlayShunpoBlink(data.Character, vanishPos, data.AimDir :: Vector3, blinkDur, true)
+		R15Animator.PlayOrbitStart(data.Character, vanishPos, data.AimDir :: Vector3)
+	elseif eventType == "ShunpoOrbitFlash"
+		and typeof(data.Character) == "Instance" and data.Character:IsA("Model")
+		and typeof(data.TargetPos) == "Vector3"
+	then
+		local visDur = (data.VisibleDuration :: number?) or 0.065
+		local ghostDur = (data.AfterimageDuration :: number?) or 0.72
+		R15Animator.PlayOrbitFlash(data.Character, data.TargetPos :: Vector3, visDur, ghostDur)
+		task.delay(visDur, function()
+			local rootP = (data.Character :: Model):FindFirstChild("HumanoidRootPart") :: BasePart?
+			if rootP and ((data.Character :: Model):GetAttribute("State") == Constants.States.Attacking) then
+				CombatSFX.PlayDash(rootP.Position, nil)
+			end
+		end)
 	elseif eventType == "ShunpoOrbitEnd" and typeof(data.Character) == "Instance" and data.Character:IsA("Model") then
 		R15Animator.EndShunpoOrbit(data.Character)
 		if data.Character == localPlayer.Character then
