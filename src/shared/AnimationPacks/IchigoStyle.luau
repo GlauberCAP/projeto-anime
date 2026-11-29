@@ -52,33 +52,33 @@ end
 
 function IchigoStyle.GetGetsugaGroundPose(j: any, elapsed: number, windup: number): PoseMap
 	local overhead: PoseMap = {
-		Root = CFrame.new(0, 0.08, 0.08) * IchigoStyle.AnglesDeg(14, -12, 0),
-		Waist = IchigoStyle.AnglesDeg(16, -10, 0),
-		Neck = IchigoStyle.AnglesDeg(-12, 12, 0),
-		RightShoulder = IchigoStyle.AnglesDeg(158, -10, 16),
-		RightElbow = IchigoStyle.ElbowBend(24),
-		RightWrist = IchigoStyle.AnglesDeg(-48, 0, -6),
-		LeftShoulder = IchigoStyle.AnglesDeg(142, 16, -14),
-		LeftElbow = IchigoStyle.ElbowBend(32),
-		RightHip = IchigoStyle.AnglesDeg(-18, 0, 6),
-		RightKnee = IchigoStyle.KneeBend(22),
-		LeftHip = IchigoStyle.AnglesDeg(22, 0, -6),
-		LeftKnee = IchigoStyle.KneeBend(24),
+		Root = CFrame.new(0, 0.14, -0.06) * IchigoStyle.AnglesDeg(-4, 0, 0),
+		Waist = IchigoStyle.AnglesDeg(8, 0, 0),
+		Neck = IchigoStyle.AnglesDeg(-8, 0, 0),
+		RightShoulder = IchigoStyle.AnglesDeg(144, 0, 0),
+		RightElbow = IchigoStyle.ElbowBend(16),
+		RightWrist = IchigoStyle.AnglesDeg(-106, 0, 0),
+		LeftShoulder = IchigoStyle.AnglesDeg(-18, 12, -16),
+		LeftElbow = IchigoStyle.ElbowBend(34),
+		RightHip = IchigoStyle.AnglesDeg(-14, 0, 6),
+		RightKnee = IchigoStyle.KneeBend(18),
+		LeftHip = IchigoStyle.AnglesDeg(18, 0, -6),
+		LeftKnee = IchigoStyle.KneeBend(20),
 	}
-	-- Crava a PONTA da Zangetsu quase verticalmente (-88° total X) no chão à frente, com a lâmina erguida fora do piso
+	-- Crava a ponta da Zangetsu 100% verticalmente (-90° exatos em X, zero torção lateral) no chão à frente
 	local planted: PoseMap = {
-		Root = CFrame.new(0, 0.14, -0.14) * IchigoStyle.AnglesDeg(-6, 8, 0),
-		Waist = IchigoStyle.AnglesDeg(-12, 10, 0),
-		Neck = IchigoStyle.AnglesDeg(20, -10, 0),
-		RightShoulder = IchigoStyle.AnglesDeg(52, 10, -6),
-		RightElbow = IchigoStyle.ElbowBend(18),
-		RightWrist = IchigoStyle.AnglesDeg(-140, 0, -4),
-		LeftShoulder = IchigoStyle.AnglesDeg(66, -24, 18),
-		LeftElbow = IchigoStyle.ElbowBend(28),
-		RightHip = IchigoStyle.AnglesDeg(34, 0, 8),
-		RightKnee = IchigoStyle.KneeBend(36),
-		LeftHip = IchigoStyle.AnglesDeg(-30, 0, -8),
-		LeftKnee = IchigoStyle.KneeBend(24),
+		Root = CFrame.new(0, -0.06, -0.14) * IchigoStyle.AnglesDeg(-4, 0, 0),
+		Waist = IchigoStyle.AnglesDeg(-4, 0, 0),
+		Neck = IchigoStyle.AnglesDeg(14, 0, 0),
+		RightShoulder = IchigoStyle.AnglesDeg(128, 0, 0),
+		RightElbow = IchigoStyle.ElbowBend(16),
+		RightWrist = IchigoStyle.AnglesDeg(-226, 0, 0),
+		LeftShoulder = IchigoStyle.AnglesDeg(-22, 10, -18),
+		LeftElbow = IchigoStyle.ElbowBend(38),
+		RightHip = IchigoStyle.AnglesDeg(26, 0, 6),
+		RightKnee = IchigoStyle.KneeBend(28),
+		LeftHip = IchigoStyle.AnglesDeg(-24, 0, -6),
+		LeftKnee = IchigoStyle.KneeBend(22),
 	}
 	local raiseT = 0.14
 	local slamEnd = 0.28

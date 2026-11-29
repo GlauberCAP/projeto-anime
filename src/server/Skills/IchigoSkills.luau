@@ -1,6 +1,7 @@
 --!strict
 
 local Debris = game:GetService("Debris")
+local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
 
@@ -458,12 +459,19 @@ function IchigoSkills.ExecuteShunpoOrbit(
 	local prevAutoRotate = hum.AutoRotate
 	hum.AutoRotate = false
 	local startHp = hum.Health
+	local isPlayerCaster = Players:GetPlayerFromCharacter(character) ~= nil
 
-	local orbitBV = Instance.new("BodyVelocity")
-	orbitBV.Name = "ShunpoOrbitBV"
-	orbitBV.MaxForce = Vector3.new(1e5, 1e5, 1e5)
-	orbitBV.Velocity = Vector3.zero
-	orbitBV.Parent = root
+	-- Para jogadores, o próprio cliente dono da física executa a órbita contínua em RenderStepped
+	-- (evita conflito de NetworkOwnership onde o servidor prendia o Root em `curP` fazendo girar no próprio eixo).
+	local orbitBV: BodyVelocity? = nil
+	if not isPlayerCaster then
+		local bv = Instance.new("BodyVelocity")
+		bv.Name = "ShunpoOrbitBV"
+		bv.MaxForce = Vector3.new(1e5, 1e5, 1e5)
+		bv.Velocity = Vector3.zero
+		bv.Parent = root
+		orbitBV = bv
+	end
 
 	local noCollide = Instance.new("NoCollisionConstraint")
 	noCollide.Name = "ShunpoOrbitNoCollide"
@@ -493,7 +501,7 @@ function IchigoSkills.ExecuteShunpoOrbit(
 			stateConn:Disconnect()
 			stateConn = nil
 		end
-		if orbitBV.Parent then
+		if orbitBV and orbitBV.Parent then
 			orbitBV:Destroy()
 		end
 		if noCollide.Parent then
@@ -556,6 +564,10 @@ function IchigoSkills.ExecuteShunpoOrbit(
 		Character = character,
 		VanishPos = root.Position,
 		AimDir = initialTangent,
+		OrbitTarget = orbitTarget,
+		OrbitRadius = orbitRadius,
+		AngularSpeed = angularSpeed,
+		StartTheta = theta,
 	})
 
 	local function computeOrbitPoint(centerPos: Vector3, angleRad: number): Vector3
@@ -623,22 +635,23 @@ function IchigoSkills.ExecuteShunpoOrbit(
 
 		theta += angularSpeed * dt
 		local tNow = targetRoot.Position
-		local destPos = computeOrbitPoint(tNow, theta)
-		local tangentDir = Vector3.new(-math.sin(theta), 0, math.cos(theta)).Unit
-		local toDest = destPos - curRoot.Position
+		if not isPlayerCaster and orbitBV then
+			local destPos = computeOrbitPoint(tNow, theta)
+			local tangentDir = Vector3.new(-math.sin(theta), 0, math.cos(theta)).Unit
+			local toDest = destPos - curRoot.Position
 
-		-- Movimento contínuo real por velocidade (sem teleporte): segue a órbita e o deslocamento vivo do inimigo
-		local tangentSpeed = angularSpeed * orbitRadius
-		local radialSpring = if toDest.Magnitude > 0.01 then toDest.Unit * math.min(toDest.Magnitude * 18, 165) else Vector3.zero
-		local desiredVel = tangentDir * tangentSpeed + radialSpring
-		if desiredVel.Magnitude > 185 then
-			desiredVel = desiredVel.Unit * 185
+			-- Fallback para NPCs cuja física pertence ao servidor
+			local tangentSpeed = angularSpeed * orbitRadius
+			local radialSpring = if toDest.Magnitude > 0.01 then toDest.Unit * math.min(toDest.Magnitude * 18, 165) else Vector3.zero
+			local desiredVel = tangentDir * tangentSpeed + radialSpring
+			if desiredVel.Magnitude > 185 then
+				desiredVel = desiredVel.Unit * 185
+			end
+			orbitBV.Velocity = desiredVel
+
+			local curP = curRoot.Position
+			curRoot.CFrame = CFrame.lookAt(curP, curP + tangentDir)
 		end
-		orbitBV.Velocity = desiredVel
-
-		-- Corpo vira SEMPRE para a direção que está indo (tangente da órbita); só a cabeça olha o inimigo via Neck no cliente
-		local curP = curRoot.Position
-		curRoot.CFrame = CFrame.lookAt(curP, curP + tangentDir)
 
 		-- Nos instantes de piscada, volta brevemente visível e ao sumir novamente deixa a pós-imagem para trás
 		if nextFlashIdx <= #flashTimes and elapsed >= flashTimes[nextFlashIdx] then

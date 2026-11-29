@@ -45,7 +45,32 @@ local blackFlashWindowUntil = 0
 local isOrbitingLocal = false
 local orbitFollowTarget: Model? = nil
 local orbitFollowUntil = 0
+local localOrbit: {
+	Target: Model,
+	Radius: number,
+	Theta: number,
+	AngularSpeed: number,
+	LastClock: number,
+	WallParams: RaycastParams,
+}? = nil
 local canDoubleJump = false
+
+local function buildOrbitWallParams(caster: Model, target: Model): RaycastParams
+	local op = RaycastParams.new()
+	op.FilterType = Enum.RaycastFilterType.Exclude
+	local excluded: { Instance } = { caster, target }
+	for _, child in Workspace:GetChildren() do
+		if child:IsA("Model") and child:FindFirstChildOfClass("Humanoid") then
+			table.insert(excluded, child)
+		end
+	end
+	local vfxFolder = Workspace:FindFirstChild("AnimeVFX") or Workspace:FindFirstChild("VFX")
+	if vfxFolder then
+		table.insert(excluded, vfxFolder)
+	end
+	op.FilterDescendantsInstances = excluded
+	return op
+end
 local hasDoubleJumped = false
 local airToken = 0
 local tryDoubleJump: () -> ()
@@ -933,6 +958,11 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 		R15Animator.StopSkill(data.Character, skillId, recovery)
 		if data.Character == localPlayer.Character and skillId == "ShunpoOrbit" then
 			isOrbitingLocal = false
+			localOrbit = nil
+			local _, hum = getCharacterAndHumanoid()
+			if hum then
+				hum.AutoRotate = not isShiftLock
+			end
 		end
 		-- Encerra qualquer loop contínuo do personagem se a skill terminar ou for interrompida
 		CombatSFX.StopLoop(data.Character, nil, 0.14)
@@ -1152,6 +1182,20 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 		local vanishPos = data.VanishPos :: Vector3
 		if data.Character == localPlayer.Character then
 			isOrbitingLocal = true
+			if typeof(data.OrbitTarget) == "Instance" and data.OrbitTarget:IsA("Model") then
+				local targetModel = data.OrbitTarget :: Model
+				local localCaster = data.Character :: Model
+				localOrbit = {
+					Target = targetModel,
+					Radius = (data.OrbitRadius :: number?) or 11.0,
+					Theta = (data.StartTheta :: number?) or 0,
+					AngularSpeed = (data.AngularSpeed :: number?) or math.rad(460),
+					LastClock = os.clock(),
+					WallParams = buildOrbitWallParams(localCaster, targetModel),
+				}
+			else
+				localOrbit = nil
+			end
 		end
 		CombatSFX.PlayDash(vanishPos, nil)
 		R15Animator.PlayOrbitStart(data.Character, vanishPos, data.AimDir :: Vector3)
@@ -1172,8 +1216,21 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 		R15Animator.EndShunpoOrbit(data.Character)
 		if data.Character == localPlayer.Character then
 			isOrbitingLocal = false
+			localOrbit = nil
+			local curChar, hum = getCharacterAndHumanoid()
+			if hum then
+				hum.AutoRotate = not isShiftLock
+			end
+			if data.Interrupted ~= true and curChar then
+				local curRoot = curChar:FindFirstChild("HumanoidRootPart") :: BasePart?
+				if curRoot then
+					curRoot.AssemblyLinearVelocity = Vector3.new(0, curRoot.AssemblyLinearVelocity.Y, 0)
+				end
+			end
 		end
 	elseif eventType == "OrbitFollowUpAim" and typeof(data.Target) == "Instance" and data.Target:IsA("Model") then
+		isOrbitingLocal = false
+		localOrbit = nil
 		orbitFollowTarget = data.Target
 		orbitFollowUntil = os.clock() + ((data.Duration :: number?) or 0.36)
 	elseif eventType == "GetsugaWave"
@@ -1512,6 +1569,7 @@ RunService.RenderStepped:Connect(function()
 	local state = (character:GetAttribute("State") :: string?) or Constants.States.Idle
 	if state == Constants.States.Stunned or state == Constants.States.Ragdolled then
 		isOrbitingLocal = false
+		localOrbit = nil
 	end
 
 	-- Mira automática no alvo cercado ao encadear skill 1/2 da Órbita Shunpo (sobrepõe câmera/ShiftLock brevemente)
@@ -1528,6 +1586,56 @@ RunService.RenderStepped:Connect(function()
 	end
 
 	if isOrbitingLocal and state == Constants.States.Attacking then
+		if localOrbit and localOrbit.Target.Parent then
+			local tRoot = localOrbit.Target:FindFirstChild("HumanoidRootPart") :: BasePart?
+			local tHum = localOrbit.Target:FindFirstChildOfClass("Humanoid")
+			if tRoot and tHum and tHum.Health > 0 then
+				local now = os.clock()
+				local dt = math.clamp(now - localOrbit.LastClock, 0, 0.05)
+				localOrbit.LastClock = now
+				if dt > 0 then
+					localOrbit.Theta += localOrbit.AngularSpeed * dt
+				end
+
+				local theta = localOrbit.Theta
+				local tNow = tRoot.Position
+				local radialDir = Vector3.new(math.cos(theta), 0, math.sin(theta))
+				local distR = localOrbit.Radius
+				local wallHit = Workspace:Raycast(tNow, radialDir * distR, localOrbit.WallParams)
+				if wallHit then
+					distR = math.max(4.5, wallHit.Distance - 2.2)
+				end
+
+				local destPos = tNow + radialDir * distR
+				local floorRay = Workspace:Raycast(destPos + Vector3.new(0, 6, 0), Vector3.new(0, -16, 0), localOrbit.WallParams)
+				if floorRay then
+					if math.abs(tNow.Y - (floorRay.Position.Y + 3.0)) <= 4.5 then
+						destPos = Vector3.new(destPos.X, floorRay.Position.Y + 3.0, destPos.Z)
+					else
+						destPos = Vector3.new(destPos.X, tNow.Y, destPos.Z)
+					end
+				end
+
+				local curPos = root.Position
+				local toDest = destPos - curPos
+				local maxStep = 195 * math.max(dt, 1 / 240)
+				local nextPos = if toDest.Magnitude <= maxStep then destPos else (curPos + toDest.Unit * maxStep)
+				local tangentDir = Vector3.new(-math.sin(theta), 0, math.cos(theta)).Unit
+
+				humanoid.AutoRotate = false
+				root.CFrame = CFrame.lookAt(nextPos, nextPos + tangentDir)
+				if dt > 0.001 then
+					local stepVel = (nextPos - curPos) / dt
+					root.AssemblyLinearVelocity = Vector3.new(stepVel.X, 0, stepVel.Z)
+				else
+					root.AssemblyLinearVelocity = tangentDir * (localOrbit.AngularSpeed * distR)
+				end
+			else
+				localOrbit = nil
+				isOrbitingLocal = false
+				humanoid.AutoRotate = not isShiftLock
+			end
+		end
 		return
 	end
 
@@ -1658,6 +1766,7 @@ local function bindCharacter(character: Model)
 	isOrbitingLocal = false
 	orbitFollowTarget = nil
 	orbitFollowUntil = 0
+	localOrbit = nil
 	isBlockHeld = isWindowFocused and not UserInputService:GetFocusedTextBox() and UserInputService:IsKeyDown(Enum.KeyCode.F)
 	airToken += 1
 	character:GetAttributeChangedSignal("State"):Connect(onStateChanged)

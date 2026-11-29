@@ -552,7 +552,7 @@ function IchigoVFX.SpawnGetsugaGround(character: Model, slamTime: number, blastT
 
 		local curRoot = character:FindFirstChild("HumanoidRootPart") :: BasePart?
 		if curRoot then
-			local strikePos = (curRoot.CFrame * CFrame.new(0.45, -2.55, -1.75)).Position
+			local strikePos = (curRoot.CFrame * CFrame.new(1.35, -2.90, -1.55)).Position
 			AnimeVFX.SpawnShockwaveRing(CFrame.new(strikePos), 0.6, 8.5, 0.65, REIATSU_BLUE, 0.22)
 			AnimeVFX.SpawnGroundCrack(strikePos, curRoot.CFrame.LookVector, 9.0, REIATSU_BLUE)
 			AnimeVFX.SpawnSparkShards(strikePos + Vector3.new(0, 0.5, 0), 10, REIATSU_CORE, REIATSU_BLUE, 26, 0.45, 0.16)
