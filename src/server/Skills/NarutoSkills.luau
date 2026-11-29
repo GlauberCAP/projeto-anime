@@ -1056,7 +1056,16 @@ function NarutoSkills.ExecuteRasengan(
 			if wallHit and wallHit.Instance and wallHit.Instance.CanCollide and math.abs(wallHit.Normal.Y) < 0.65 then
 				hitWall = true
 				local n = wallHit.Normal
-				local pinnedPos = Vector3.new(wallHit.Position.X + n.X * 2.1, curPos.Y, wallHit.Position.Z + n.Z * 2.1)
+				local pinY = curPos.Y
+				local wallFloor = Workspace:Raycast(
+					Vector3.new(wallHit.Position.X + n.X * 2.1, curPos.Y + 3, wallHit.Position.Z + n.Z * 2.1),
+					Vector3.new(0, -14, 0),
+					worldOp
+				)
+				if wallFloor and pinY < (wallFloor.Position.Y + 3.4) then
+					pinY = wallFloor.Position.Y + 3.4
+				end
+				local pinnedPos = Vector3.new(wallHit.Position.X + n.X * 2.1, pinY, wallHit.Position.Z + n.Z * 2.1)
 				tRoot.CFrame = CFrame.lookAt(pinnedPos, pinnedPos - launchDir)
 
 				tHum:TakeDamage(wallBonusDmg)
@@ -1103,8 +1112,8 @@ function NarutoSkills.ExecuteRasengan(
 
 			local nextPos = curPos + launchDir * stepDist
 			local floorHit = Workspace:Raycast(nextPos + Vector3.new(0, 3, 0), Vector3.new(0, -14, 0), worldOp)
-			if floorHit and nextPos.Y < (floorHit.Position.Y + 3.0) then
-				nextPos = Vector3.new(nextPos.X, floorHit.Position.Y + 3.0, nextPos.Z)
+			if floorHit and nextPos.Y < (floorHit.Position.Y + 3.4) then
+				nextPos = Vector3.new(nextPos.X, floorHit.Position.Y + 3.4, nextPos.Z)
 			end
 			tRoot.CFrame = CFrame.lookAt(nextPos, nextPos - launchDir)
 		end

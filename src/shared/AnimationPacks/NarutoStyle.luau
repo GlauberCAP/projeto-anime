@@ -176,19 +176,19 @@ function NarutoStyle.GetRasenganRunPose(j: any, now: number, speed: number): Pos
 end
 
 function NarutoStyle.GetRasenganVictimSpinPose(elapsed: number): PoseMap
-	-- Giro exclusivamente no eixo vertical (sem tombos aleatórios em X/Z)
+	-- Giro em roll no eixo Z, semelhante a um volante de carro / ponteiro de relógio de frente para o impacto
 	return {
-		Root = CFrame.Angles(0, math.rad(elapsed * 1150), 0),
-		Waist = NarutoStyle.AnglesDeg(-12, 0, 0),
-		Neck = NarutoStyle.AnglesDeg(-10, 0, 0),
-		RightShoulder = NarutoStyle.AnglesDeg(28, 0, 48),
-		RightElbow = NarutoStyle.ElbowBend(64),
-		LeftShoulder = NarutoStyle.AnglesDeg(28, 0, -48),
-		LeftElbow = NarutoStyle.ElbowBend(64),
-		RightHip = NarutoStyle.AnglesDeg(22, 0, 12),
-		RightKnee = NarutoStyle.KneeBend(54),
-		LeftHip = NarutoStyle.AnglesDeg(-16, 0, -12),
-		LeftKnee = NarutoStyle.KneeBend(58),
+		Root = CFrame.Angles(0, 0, math.rad(elapsed * 1150)),
+		Waist = NarutoStyle.AnglesDeg(-8, 0, 0),
+		Neck = NarutoStyle.AnglesDeg(-8, 0, 0),
+		RightShoulder = NarutoStyle.AnglesDeg(18, 0, 56),
+		RightElbow = NarutoStyle.ElbowBend(38),
+		LeftShoulder = NarutoStyle.AnglesDeg(18, 0, -56),
+		LeftElbow = NarutoStyle.ElbowBend(38),
+		RightHip = NarutoStyle.AnglesDeg(-10, 0, 16),
+		RightKnee = NarutoStyle.KneeBend(26),
+		LeftHip = NarutoStyle.AnglesDeg(-10, 0, -16),
+		LeftKnee = NarutoStyle.KneeBend(26),
 	}
 end
 

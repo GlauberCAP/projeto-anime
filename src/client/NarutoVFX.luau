@@ -627,13 +627,15 @@ function NarutoVFX.SpawnRasenganSpinTarget(target: Model, totalDuration: number,
 			if not torso then
 				break
 			end
+			local tRoot = target:FindFirstChild("HumanoidRootPart") :: BasePart?
+			local centerPart = tRoot or torso
 			tickIdx += 1
-			local pos = torso.Position
-			local spinYaw = (os.clock() * 18) % (math.pi * 2)
-			local bandY = ((tickIdx % 3) - 1) * 0.75
-			local tilt = if tickIdx % 2 == 0 then math.rad(10) else math.rad(-10)
-			local rot = CFrame.Angles(tilt, spinYaw, 0)
-			AnimeVFX.SpawnCrescentSlash(CFrame.new(pos + Vector3.new(0, bandY, 0)) * rot, 1.5, 4.2, 240, 0.52, coreCol, mainCol, 0.16, 42)
+			local pos = centerPart.Position
+			local rootRot = if tRoot then tRoot.CFrame.Rotation else torso.CFrame.Rotation
+			local spinClock = (os.clock() * 19) % (math.pi * 2)
+			local depthOffset = centerPart.CFrame.LookVector * (((tickIdx % 2) * 2 - 1) * 0.45)
+			local planeCF = CFrame.new(pos + depthOffset) * rootRot * CFrame.Angles(math.rad(90), spinClock, 0)
+			AnimeVFX.SpawnCrescentSlash(planeCF, 1.5, 4.3, 240, 0.54, coreCol, mainCol, 0.16, 48)
 			if tickIdx % 2 == 0 then
 				AnimeVFX.SpawnSparkShards(pos, 4, coreCol, mainCol, 20, 0.38, 0)
 			end
