@@ -3,10 +3,12 @@
 local Debris = game:GetService("Debris")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Constants = require(Shared:WaitForChild("Constants"))
+local GrabPaths = require(Shared:WaitForChild("GrabPaths"))
 local StateManager = require(script.Parent:WaitForChild("StateManager"))
 local CombatUtils = require(script.Parent:WaitForChild("CombatUtils"))
 local RigBuilder = require(script.Parent:WaitForChild("RigBuilder"))
@@ -19,6 +21,10 @@ local lastDashClock: { [Model]: number } = {}
 
 local function getRoot(character: Model): BasePart?
 	return character:FindFirstChild("HumanoidRootPart") :: BasePart?
+end
+
+local function isPlayerOrClone(model: Model): boolean
+	return Players:GetPlayerFromCharacter(model) ~= nil or model:GetAttribute("IsShadowClone") == true
 end
 
 local function applyKnockback(targetRoot: BasePart, direction: Vector3, power: number, upward: number)
@@ -138,8 +144,12 @@ function CombatService.ExecuteM1(character: Model, vfxRemote: RemoteEvent, isNpc
 			return
 		end
 
-		local hits = queryHitbox(character, Constants.Combat.M1HitboxSize, Constants.Combat.M1HitboxOffset, vfxRemote, isFinisher)
+		local hits = CombatUtils.SortAndFilterDefenseBarriers(
+			currentRoot.Position,
+			queryHitbox(character, Constants.Combat.M1HitboxSize, Constants.Combat.M1HitboxOffset, vfxRemote, isFinisher)
+		)
 		for _, target in hits do
+			CombatUtils.NotifyDefenseCloneHit(target, if isFinisher then 0.25 else nil)
 			local targetHumanoid = target:FindFirstChildOfClass("Humanoid")
 			local targetRoot = getRoot(target)
 			if not targetHumanoid or not targetRoot then
@@ -274,10 +284,16 @@ function CombatService.SpawnTrainingDummy(position: Vector3, mode: string?, vfxR
 		then "AttackingDummy"
 		elseif dummyMode == "Blocking" then "BlockingDummy"
 		elseif dummyMode == "Walking" then "WalkingDummy"
+		elseif dummyMode == "Projectile" then "ProjectileDummy"
+		elseif dummyMode == "Combo" then "ComboDummy"
 		else "TrainingDummy"
 
-	local lookTarget = Vector3.new(position.X, position.Y, position.Z + 10)
-	dummy:PivotTo(CFrame.lookAt(position, lookTarget))
+	local lookTarget = if dummyMode == "Projectile"
+		then Vector3.new(position.X + 10, position.Y, position.Z)
+		elseif dummyMode == "Combo" then Vector3.new(position.X - 10, position.Y, position.Z)
+		else Vector3.new(position.X, position.Y, position.Z + 10)
+	local spawnCF = CFrame.lookAt(position, lookTarget)
+	dummy:PivotTo(spawnCF)
 	dummy.Parent = Workspace
 
 	local humanoid = dummy:FindFirstChildOfClass("Humanoid")
@@ -286,6 +302,8 @@ function CombatService.SpawnTrainingDummy(position: Vector3, mode: string?, vfxR
 			then "Dummy Atacante (M1)"
 			elseif dummyMode == "Blocking" then "Dummy Defendendo"
 			elseif dummyMode == "Walking" then "Dummy Andando"
+			elseif dummyMode == "Projectile" then "Dummy Projétil"
+			elseif dummyMode == "Combo" then "Dummy Combo (Grab)"
 			else "Dummy de Treino"
 		humanoid.MaxHealth = Constants.DefaultMaxHealth
 		humanoid.Health = Constants.DefaultMaxHealth
@@ -376,6 +394,358 @@ function CombatService.SpawnTrainingDummy(position: Vector3, mode: string?, vfxR
 					hum:MoveTo(dest)
 				end
 				task.wait(0.22)
+			end
+		end)
+	elseif dummyMode == "Projectile" and vfxRemote then
+		local aimDir = (lookTarget - position).Unit
+		task.spawn(function()
+			task.wait(1.2)
+			while dummy.Parent do
+				local hum = dummy:FindFirstChildOfClass("Humanoid")
+				local dRoot = getRoot(dummy)
+				if not hum or hum.Health <= 0 or not dRoot then
+					break
+				end
+
+				if dRoot.Position.Y < -6 or (StateManager.CanAct(dummy) and (dRoot.Position - position).Magnitude > 3.5) then
+					dummy:PivotTo(spawnCF)
+					dRoot.AssemblyLinearVelocity = Vector3.zero
+				end
+
+				if StateManager.CanAct(dummy) and not dummy:GetAttribute("GrabLocked") then
+					dRoot.CFrame = CFrame.lookAt(dRoot.Position, dRoot.Position + aimDir)
+					local castDur = 0.56
+					local windupTime = 0.20
+					StateManager.SetState(dummy, Constants.States.Attacking, castDur)
+					vfxRemote:FireAllClients("SkillCast", {
+						Character = dummy,
+						SkillId = "KiBarrage",
+						Duration = castDur,
+						Windup = windupTime,
+					})
+
+					task.wait(windupTime)
+					if dummy.Parent and hum.Health > 0 and StateManager.GetState(dummy) == Constants.States.Attacking then
+						local curRoot = getRoot(dummy)
+						if curRoot then
+							local startPos = curRoot.Position + aimDir * 2.2 + Vector3.new(0, 0.35, 0)
+							local dist = 36
+							local flyDur = 0.44
+							local dmg = 6
+							vfxRemote:FireAllClients("KiShot", {
+								Attacker = dummy,
+								StartPos = startPos,
+								AimDir = aimDir,
+								Distance = dist,
+								Duration = flyDur,
+								Kaioken = false,
+							})
+
+							task.spawn(function()
+								local hitAlready: { [Model]: boolean } = {}
+								local startClock = os.clock()
+								local boxSize = Vector3.new(4.4, 4.4, 5.2)
+								while (os.clock() - startClock) < flyDur do
+									local p = math.clamp((os.clock() - startClock) / flyDur, 0, 1)
+									local curPos = startPos + aimDir * (dist * p)
+									local boxCF = CFrame.lookAt(curPos, curPos + aimDir)
+									local blockOrigin = CFrame.new(curPos - aimDir * 5.0)
+									HitboxDebugger.EmitBox(vfxRemote, boxCF, boxSize, Color3.fromRGB(255, 200, 60), 0.04)
+
+									local op = OverlapParams.new()
+									op.FilterType = Enum.RaycastFilterType.Exclude
+									op.FilterDescendantsInstances = { dummy }
+									local rawTargets: { Model } = {}
+									local seen: { [Model]: boolean } = {}
+									for _, part in Workspace:GetPartBoundsInBox(boxCF, boxSize, op) do
+										local model = part:FindFirstAncestorOfClass("Model")
+										if model and not seen[model] and isPlayerOrClone(model) then
+											seen[model] = true
+											local tHum = model:FindFirstChildOfClass("Humanoid")
+											local tRoot = getRoot(model)
+											if tHum and tHum.Health > 0 and tRoot and not model:GetAttribute("GrabLocked") then
+												table.insert(rawTargets, model)
+											end
+										end
+									end
+
+									local targets = CombatUtils.SortAndFilterDefenseBarriers(startPos, rawTargets, hitAlready)
+									for _, target in targets do
+										if hitAlready[target] then
+											continue
+										end
+										hitAlready[target] = true
+										CombatUtils.NotifyDefenseCloneHit(target, 0.22)
+
+										local tHum = target:FindFirstChildOfClass("Humanoid")
+										local tRoot = getRoot(target)
+										if tHum and tHum.Health > 0 and tRoot then
+											if CombatUtils.IsBlockingAttack(blockOrigin, target, tRoot) then
+												local bDmg = CombatUtils.ApplyBlockedDamage(tHum, dmg, false)
+												vfxRemote:FireAllClients("BlockedHit", {
+													Attacker = dummy,
+													Target = target,
+													Damage = bDmg,
+													Style = "Punch",
+												})
+											else
+												tHum:TakeDamage(dmg)
+												StateManager.SetState(target, Constants.States.Stunned, 0.35)
+												applyKnockback(tRoot, aimDir, 14, 0)
+												vfxRemote:FireAllClients("SkillHit", {
+													Attacker = dummy,
+													Target = target,
+													SkillId = "KiBarrage",
+													Damage = dmg,
+													Heavy = false,
+												})
+											end
+										end
+									end
+
+									if next(hitAlready) ~= nil then
+										break
+									end
+									task.wait(0.025)
+								end
+							end)
+						end
+					end
+					task.wait(1.35)
+				else
+					task.wait(0.15)
+				end
+			end
+		end)
+	elseif dummyMode == "Combo" and vfxRemote then
+		local aimDir = (lookTarget - position).Unit
+		task.spawn(function()
+			task.wait(1.5)
+			while dummy.Parent do
+				local hum = dummy:FindFirstChildOfClass("Humanoid")
+				local dRoot = getRoot(dummy)
+				if not hum or hum.Health <= 0 or not dRoot then
+					break
+				end
+
+				if dRoot.Position.Y < -6 or (StateManager.CanAct(dummy) and (dRoot.Position - position).Magnitude > 3.5) then
+					dummy:PivotTo(spawnCF)
+					dRoot.AssemblyLinearVelocity = Vector3.zero
+				end
+
+				if StateManager.CanAct(dummy) and not dummy:GetAttribute("GrabLocked") then
+					dRoot.CFrame = CFrame.lookAt(dRoot.Position, dRoot.Position + aimDir)
+					local windupTime = 0.24
+					local recoveryTime = 0.24
+					StateManager.SetState(dummy, Constants.States.Attacking, windupTime + recoveryTime + 0.1)
+
+					vfxRemote:FireAllClients("SkillCast", {
+						Character = dummy,
+						SkillId = "CursedRush",
+						Duration = windupTime + recoveryTime,
+						Windup = windupTime,
+					})
+
+					local bv = Instance.new("BodyVelocity")
+					bv.Name = "ComboDummyLungeBV"
+					bv.MaxForce = Vector3.new(1e5, 0, 1e5)
+					bv.Velocity = aimDir * 24
+					bv.Parent = dRoot
+
+					local hbOffset = CFrame.new(0, 0, -3.5)
+					local hbSize = Vector3.new(6.8, 6.8, 7.6)
+					local hbPart = Instance.new("Part")
+					hbPart.Size = hbSize
+					hbPart.Transparency = 1
+					hbPart.CanCollide = false
+					hbPart.CanQuery = false
+					hbPart.CanTouch = false
+					hbPart.Massless = true
+					hbPart.CFrame = dRoot.CFrame * hbOffset
+					hbPart.Parent = dummy
+
+					local weld = Instance.new("WeldConstraint")
+					weld.Part0 = dRoot
+					weld.Part1 = hbPart
+					weld.Parent = hbPart
+
+					HitboxDebugger.EmitAttached(vfxRemote, dRoot, hbOffset, hbSize, "Block", Color3.fromRGB(55, 200, 255), windupTime, "ComboDummy")
+
+					local hitTarget: Model? = nil
+					local op = OverlapParams.new()
+					op.FilterType = Enum.RaycastFilterType.Exclude
+					op.FilterDescendantsInstances = { dummy }
+
+					local t0 = os.clock()
+					while (os.clock() - t0) < windupTime do
+						if not dummy.Parent or hum.Health <= 0 or StateManager.GetState(dummy) ~= Constants.States.Attacking then
+							break
+						end
+						local parts = Workspace:GetPartsInPart(hbPart, op)
+						local found = CombatUtils.FindPriorityEnemyFromParts(parts, dummy, dRoot.Position, isPlayerOrClone)
+						if found then
+							hitTarget = found
+							break
+						end
+						task.wait(0.02)
+					end
+
+					hbPart:Destroy()
+					HitboxDebugger.ClearAttached(vfxRemote, dRoot, "ComboDummy")
+					if bv.Parent then
+						bv:Destroy()
+					end
+
+					if dummy.Parent and hum.Health > 0 and StateManager.GetState(dummy) == Constants.States.Attacking and hitTarget then
+						local tHum = hitTarget:FindFirstChildOfClass("Humanoid")
+						local tRoot = getRoot(hitTarget)
+						if tHum and tHum.Health > 0 and tRoot then
+							if CombatUtils.IsBlockingAttack(dRoot, hitTarget, tRoot) then
+								vfxRemote:FireAllClients("GuardBreak", {
+									Attacker = dummy,
+									Target = hitTarget,
+									Damage = 0,
+									Duration = 1.5,
+								})
+							end
+
+							dummy:SetAttribute("GrabLocked", true)
+							hitTarget:SetAttribute("GrabLocked", true)
+
+							local originCF = CFrame.lookAt(dRoot.Position, dRoot.Position + aimDir)
+							local victimStartCF = tRoot.CFrame
+							local finisherTime = GrabPaths.CursedRushFinisherTime
+							local totalDur = GrabPaths.CursedRushTotalDuration
+
+							local prevDummyAR = hum.AutoRotate
+							local prevTgtAR = tHum.AutoRotate
+							hum.AutoRotate = false
+							tHum.AutoRotate = false
+
+							dRoot.AssemblyLinearVelocity = Vector3.zero
+							tRoot.AssemblyLinearVelocity = Vector3.zero
+							dRoot.Anchored = true
+							tRoot.Anchored = true
+							dRoot.CFrame = originCF
+
+							StateManager.SetState(dummy, Constants.States.Attacking, totalDur + 0.15)
+							StateManager.SetState(hitTarget, Constants.States.Stunned, finisherTime + 1.1)
+
+							vfxRemote:FireAllClients("GrabCutscene", {
+								Attacker = dummy,
+								Target = hitTarget,
+								SkillId = "CursedRush",
+								OriginCF = originCF,
+								VictimStartCF = victimStartCF,
+								ExplosionTime = finisherTime,
+								Duration = totalDur,
+							})
+
+							local grabStart = os.clock()
+							local hitMask = { false, false, false }
+							local comboDone = false
+							while not comboDone do
+								local elapsed = os.clock() - grabStart
+								if not dummy.Parent or not hitTarget.Parent or hum.Health <= 0 then
+									comboDone = true
+									break
+								end
+								if dRoot.Parent then
+									dRoot.CFrame = originCF
+									dRoot.AssemblyLinearVelocity = Vector3.zero
+								end
+
+								local schedule = {
+									{ T = 0.45, Dmg = 2, Heavy = false },
+									{ T = 0.78, Dmg = 2, Heavy = false },
+									{ T = finisherTime, Dmg = 4, Heavy = true },
+								}
+								for i, beat in schedule do
+									if not hitMask[i] and elapsed >= beat.T then
+										hitMask[i] = true
+										if tHum.Parent and tHum.Health > 0 then
+											if not beat.Heavy and tHum.Health > 1 then
+												tHum:TakeDamage(math.min(beat.Dmg, tHum.Health - 1))
+											elseif beat.Heavy then
+												tHum:TakeDamage(beat.Dmg)
+											end
+										end
+										vfxRemote:FireAllClients("SkillHit", {
+											Attacker = dummy,
+											Target = hitTarget,
+											SkillId = "CursedRush",
+											Damage = beat.Dmg,
+											Heavy = beat.Heavy,
+										})
+									end
+								end
+
+								if elapsed < finisherTime then
+									if tRoot.Parent then
+										tRoot.CFrame = GrabPaths.GetCursedRushVictimCFrame(originCF, elapsed, victimStartCF)
+										tRoot.AssemblyLinearVelocity = Vector3.zero
+									end
+								else
+									if hitTarget:GetAttribute("GrabLocked") then
+										hitTarget:SetAttribute("GrabLocked", nil)
+										if tHum.Parent then
+											tHum.AutoRotate = prevTgtAR
+										end
+										if tRoot.Parent then
+											tRoot.Anchored = false
+											applyKnockback(tRoot, aimDir, 44, 16)
+										end
+										if tHum.Parent and tHum.Health > 0 then
+											StateManager.SetState(hitTarget, Constants.States.Stunned, 0.95)
+										end
+									end
+									if elapsed >= totalDur then
+										comboDone = true
+									end
+								end
+								RunService.Heartbeat:Wait()
+							end
+
+							if hitTarget.Parent and hitTarget:GetAttribute("GrabLocked") then
+								hitTarget:SetAttribute("GrabLocked", nil)
+								if tHum.Parent then
+									tHum.AutoRotate = prevTgtAR
+								end
+								if tRoot.Parent then
+									tRoot.Anchored = false
+								end
+							end
+							if dummy.Parent then
+								dummy:SetAttribute("GrabLocked", nil)
+								if hum.Parent then
+									hum.AutoRotate = prevDummyAR
+								end
+								if dRoot.Parent then
+									dRoot.Anchored = false
+									dRoot.AssemblyLinearVelocity = Vector3.zero
+									dummy:PivotTo(spawnCF)
+								end
+								StateManager.SetState(dummy, Constants.States.Idle)
+							end
+						end
+					elseif dummy.Parent and hum.Health > 0 then
+						vfxRemote:FireAllClients("SkillStop", {
+							Character = dummy,
+							SkillId = "CursedRush",
+							Recovery = recoveryTime,
+						})
+						task.wait(recoveryTime)
+						if dummy.Parent then
+							dummy:PivotTo(spawnCF)
+							dRoot.AssemblyLinearVelocity = Vector3.zero
+							StateManager.SetState(dummy, Constants.States.Idle)
+						end
+					end
+
+					task.wait(2.1)
+				else
+					task.wait(0.15)
+				end
 			end
 		end)
 	end

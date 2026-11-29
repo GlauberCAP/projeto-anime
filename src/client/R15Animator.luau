@@ -781,11 +781,11 @@ local function computeActionOffsets(rig: TrackedRig, now: number): { [string]: C
 
 	if rig.ActionName == "GrabAttacker" then
 		if rig.SkillId == "ExplodingFlameBlade" then
-			return pack.GetExplodingFlameBladeAttackerPose(rig.Joints, elapsed)
+			return (pack.GetExplodingFlameBladeAttackerPose or AnimationPacks.BrawlerBase.GetExplodingFlameBladeAttackerPose)(rig.Joints, elapsed)
 		elseif rig.SkillId == "CursedRush" then
-			return pack.GetCursedRushAttackerPose(rig.Joints, elapsed)
+			return (pack.GetCursedRushAttackerPose or AnimationPacks.YujiStyle.GetCursedRushAttackerPose)(rig.Joints, elapsed)
 		elseif rig.SkillId == "BlackDivider" then
-			return pack.GetBlackDividerAttackerPose(rig.Joints, elapsed)
+			return (pack.GetBlackDividerAttackerPose or AnimationPacks.AstaStyle.GetBlackDividerAttackerPose)(rig.Joints, elapsed)
 		elseif rig.SkillId == "UzumakiBarrage" then
 			local fn = pack.GetUzumakiBarrageAttackerPose or AnimationPacks.NarutoStyle.GetUzumakiBarrageAttackerPose
 			local targetPose = fn(rig.Joints, elapsed, rig.GrabTotalDuration)

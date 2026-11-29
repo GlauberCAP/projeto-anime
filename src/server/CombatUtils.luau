@@ -71,4 +71,138 @@ function CombatUtils.ApplyBlockedDamage(targetHumanoid: Humanoid, baseDamage: nu
 	return finalDamage
 end
 
+-- Retorna o invocador caso o modelo seja um Clone de Defesa ativo
+function CombatUtils.GetDefenseCloneOwner(model: Model): Model?
+	if not model:GetAttribute("IsDefenseClone") then
+		return nil
+	end
+	local ownerVal = model:FindFirstChild("CloneOwner")
+	if ownerVal and ownerVal:IsA("ObjectValue") and ownerVal.Value and ownerVal.Value:IsA("Model") then
+		return ownerVal.Value :: Model
+	end
+	return nil
+end
+
+-- Marca que um Clone de Defesa tankou um ataque e, se for skill multi-hit/combo, o mantém vivo até acabar
+function CombatUtils.NotifyDefenseCloneHit(target: Model, comboHoldSec: number?)
+	if not target:GetAttribute("IsDefenseClone") then
+		return
+	end
+	target:SetAttribute("DefenseTanked", true)
+	if comboHoldSec and comboHoldSec > 0 then
+		local untilClock = os.clock() + comboHoldSec
+		local prev = (target:GetAttribute("ComboHoldUntil") :: number?) or 0
+		if untilClock > prev then
+			target:SetAttribute("ComboHoldUntil", untilClock)
+		end
+	end
+end
+
+-- Ordena alvos da caixa pela proximidade de originPos e garante que Clones de Defesa absorvam golpes antes do Naruto protegido
+function CombatUtils.SortAndFilterDefenseBarriers(
+	originPos: Vector3,
+	targets: { Model },
+	protectedOwners: { [Model]: boolean }?
+): { Model }
+	if #targets <= 1 and protectedOwners == nil then
+		return targets
+	end
+
+	local sorted = table.clone(targets)
+	table.sort(sorted, function(a: Model, b: Model)
+		local rA = a:FindFirstChild("HumanoidRootPart") :: BasePart?
+		local rB = b:FindFirstChild("HumanoidRootPart") :: BasePart?
+		local dA = if rA then (rA.Position - originPos).Magnitude else math.huge
+		local dB = if rB then (rB.Position - originPos).Magnitude else math.huge
+		-- Empate próximo prioriza clones na frente do dono
+		if math.abs(dA - dB) < 0.75 then
+			local aDef = a:GetAttribute("IsDefenseClone") == true
+			local bDef = b:GetAttribute("IsDefenseClone") == true
+			if aDef ~= bDef then
+				return aDef
+			end
+		end
+		return dA < dB
+	end)
+
+	local blockedMap = protectedOwners or {}
+	local out: { Model } = {}
+	for _, target in sorted do
+		if blockedMap[target] then
+			continue
+		end
+		local owner = CombatUtils.GetDefenseCloneOwner(target)
+		if owner then
+			blockedMap[owner] = true
+		end
+		table.insert(out, target)
+	end
+	return out
+end
+
+-- Escolhe o inimigo mais próximo de originPos numa detecção de partes, priorizando clones de barreira antes do invocador
+function CombatUtils.FindPriorityEnemyFromParts(
+	parts: { BasePart },
+	attacker: Model?,
+	originPos: Vector3?,
+	extraFilter: ((Model) -> boolean)?
+): Model?
+	local seen: { [Model]: boolean } = {}
+	local candidates: { Model } = {}
+	for _, part in parts do
+		local model = part:FindFirstAncestorOfClass("Model")
+		if model and not seen[model] and (attacker == nil or CombatUtils.IsHostileTarget(attacker, model)) then
+			seen[model] = true
+			local humanoid = model:FindFirstChildOfClass("Humanoid")
+			local targetRoot = model:FindFirstChild("HumanoidRootPart") :: BasePart?
+			if humanoid and humanoid.Health > 0 and targetRoot and not model:GetAttribute("GrabLocked") then
+				if not extraFilter or extraFilter(model) then
+					table.insert(candidates, model)
+				end
+			end
+		end
+	end
+
+	if #candidates == 0 then
+		return nil
+	end
+	if #candidates == 1 then
+		return candidates[1]
+	end
+
+	local refPos: Vector3? = originPos
+	if not refPos and attacker then
+		local attRoot = attacker:FindFirstChild("HumanoidRootPart") :: BasePart?
+		if attRoot then
+			refPos = attRoot.Position
+		end
+	end
+
+	local protectedOwners: { [Model]: boolean } = {}
+	for _, c in candidates do
+		local owner = CombatUtils.GetDefenseCloneOwner(c)
+		if owner then
+			protectedOwners[owner] = true
+		end
+	end
+
+	local best: Model? = nil
+	local bestScore = math.huge
+	for _, c in candidates do
+		if protectedOwners[c] then
+			continue
+		end
+		local tRoot = c:FindFirstChild("HumanoidRootPart") :: BasePart
+		local dist = if refPos then (tRoot.Position - refPos).Magnitude else 10
+		if c:GetAttribute("IsDefenseClone") then
+			dist -= 2.5
+		end
+		if dist < bestScore then
+			bestScore = dist
+			best = c
+		end
+	end
+	return best or candidates[1]
+end
+
 return CombatUtils

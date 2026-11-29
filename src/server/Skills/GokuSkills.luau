@@ -90,7 +90,7 @@ function GokuSkills.ExecuteKiBarrage(
 					local blockOrigin = CFrame.new(curPos - aimDir * 5.0)
 					ctx.HitboxDebugger.EmitBox(vfxRemote, boxCF, boxSize, Color3.fromRGB(255, 200, 60), 0.04)
 
-					local targets = ctx.CollectModelsInOrientedBox(character, boxCF, boxSize)
+					local targets = ctx.CombatUtils.SortAndFilterDefenseBarriers(startPos, ctx.CollectModelsInOrientedBox(character, boxCF, boxSize), hitAlready)
 					for _, target in targets do
 						if hitAlready[target] then
 							continue
@@ -99,6 +99,7 @@ function GokuSkills.ExecuteKiBarrage(
 						local tRoot = getRoot(target)
 						if hum and hum.Health > 0 and tRoot and not target:GetAttribute("GrabLocked") then
 							hitAlready[target] = true
+							ctx.CombatUtils.NotifyDefenseCloneHit(target, 0.22)
 							if ctx.CombatUtils.IsBlockingAttack(blockOrigin, target, tRoot) then
 								local bDmg = ctx.CombatUtils.ApplyBlockedDamage(hum, perShotDmg, false)
 								vfxRemote:FireAllClients("BlockedHit", {
@@ -314,12 +315,13 @@ function GokuSkills.ExecuteKamehameha(
 		local blockOrigin = CFrame.new(beamStart - aimDir * 4.0)
 
 		local hitAlready: { [Model]: boolean } = {}
-		for _ = 1, 3 do
+		for tickIdx = 1, 3 do
 			if not ctx.IsCastAlive(player, character, cast) then
 				break
 			end
 			ctx.HitboxDebugger.EmitBox(vfxRemote, beamCF, boxSize, Color3.fromRGB(55, 195, 255), 0.14)
-			local hits = ctx.CollectModelsInOrientedBox(character, beamCF, boxSize)
+			local hits = ctx.CombatUtils.SortAndFilterDefenseBarriers(beamStart, ctx.CollectModelsInOrientedBox(character, beamCF, boxSize), hitAlready)
+			local remainingHold = (3 - tickIdx) * 0.14 + 0.18
 			for _, target in hits do
 				if hitAlready[target] then
 					continue
@@ -329,6 +331,7 @@ function GokuSkills.ExecuteKamehameha(
 				local hum = target:FindFirstChildOfClass("Humanoid")
 				local tRoot = getRoot(target)
 				if hum and hum.Health > 0 and tRoot and not target:GetAttribute("GrabLocked") then
+					ctx.CombatUtils.NotifyDefenseCloneHit(target, remainingHold)
 					if ctx.CombatUtils.IsBlockingAttack(blockOrigin, target, tRoot) then
 						local bDmg = ctx.CombatUtils.ApplyBlockedDamage(hum, skill.Damage, true)
 						tRoot.AssemblyLinearVelocity = Vector3.zero
@@ -420,7 +423,7 @@ function GokuSkills.ExecuteSpiritBomb(
 		local blastBox = Vector3.new(28, 22, 28)
 		ctx.HitboxDebugger.EmitBox(vfxRemote, blastCF, blastBox, Color3.fromRGB(70, 210, 255), 0.32)
 
-		local hits = ctx.CollectModelsInOrientedBox(character, blastCF, blastBox)
+		local hits = ctx.CombatUtils.SortAndFilterDefenseBarriers(impactPos, ctx.CollectModelsInOrientedBox(character, blastCF, blastBox))
 		for _, target in hits do
 			local hum = target:FindFirstChildOfClass("Humanoid")
 			local tRoot = getRoot(target)

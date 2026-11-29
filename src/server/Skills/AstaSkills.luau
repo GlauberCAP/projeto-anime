@@ -81,54 +81,52 @@ function AstaSkills.ExecuteBlackHurricane(
 			local latestRoot = getRoot(character)
 			if latestRoot then
 				local boxCF = CFrame.new(latestRoot.Position + Vector3.new(0, 0.2, 0))
-				local parts = Workspace:GetPartBoundsInBox(boxCF, hitboxSize, exclude)
-				local seen: { [Model]: boolean } = {}
-				for _, part in parts do
-					local model = part:FindFirstAncestorOfClass("Model")
-					if model and not seen[model] then
-						local hum = model:FindFirstChildOfClass("Humanoid")
-						local tRoot = getRoot(model)
-						if hum and hum.Health > 0 and tRoot and not model:GetAttribute("GrabLocked") then
-							local delta = tRoot.Position - latestRoot.Position
-							local away = Vector3.new(delta.X, 0, delta.Z)
-							-- Filtro cilíndrico para acompanhar exatamente o giro da espada na horizontal
-							if away.Magnitude > (cycloneRadius + 1.5) or math.abs(delta.Y) > 5.4 then
-								continue
+				local rawHits = ctx.CollectModelsInOrientedBox(character, boxCF, boxSize)
+				local hits = ctx.CombatUtils.SortAndFilterDefenseBarriers(latestRoot.Position, rawHits)
+				local pulseHold = (pulseCount - pulse) * pulseInterval + 0.18
+				for _, model in hits do
+					local hum = model:FindFirstChildOfClass("Humanoid")
+					local tRoot = getRoot(model)
+					if hum and hum.Health > 0 and tRoot and not model:GetAttribute("GrabLocked") then
+						local delta = tRoot.Position - latestRoot.Position
+						local away = Vector3.new(delta.X, 0, delta.Z)
+						-- Filtro cilíndrico para acompanhar exatamente o giro da espada na horizontal
+						if away.Magnitude > (cycloneRadius + 1.5) or math.abs(delta.Y) > 5.4 then
+							continue
+						end
+						ctx.CombatUtils.NotifyDefenseCloneHit(model, pulseHold)
+						local isFinalPulse = (pulse == pulseCount)
+						local blocked = ctx.CombatUtils.IsBlockingAttack(latestRoot, model, tRoot)
+
+						local pushDir = if away.Magnitude > 0.05 then away.Unit else latestRoot.CFrame.LookVector
+
+						if blocked then
+							local blockedDmg = ctx.CombatUtils.ApplyBlockedDamage(hum, perPulseDmg, false)
+							if isFinalPulse then
+								ctx.ApplyPush(tRoot, pushDir, 18, 0, 0.12)
 							end
-							seen[model] = true
-							local isFinalPulse = (pulse == pulseCount)
-							local blocked = ctx.CombatUtils.IsBlockingAttack(latestRoot, model, tRoot)
-
-							local pushDir = if away.Magnitude > 0.05 then away.Unit else latestRoot.CFrame.LookVector
-
-							if blocked then
-								local blockedDmg = ctx.CombatUtils.ApplyBlockedDamage(hum, perPulseDmg, false)
-								if isFinalPulse then
-									ctx.ApplyPush(tRoot, pushDir, 18, 0, 0.12)
-								end
-								vfxRemote:FireAllClients("BlockedHit", {
-									Attacker = character,
-									Target = model,
-									Damage = blockedDmg,
-								})
+							vfxRemote:FireAllClients("BlockedHit", {
+								Attacker = character,
+								Target = model,
+								Damage = blockedDmg,
+							})
+						else
+							hum:TakeDamage(perPulseDmg)
+							ctx.StateManager.SetState(model, ctx.Constants.States.Stunned, if isFinalPulse then 0.85 else 0.45)
+							if isFinalPulse then
+								ctx.ApplyPush(tRoot, pushDir, 46, 16, 0.18)
 							else
-								hum:TakeDamage(perPulseDmg)
-								ctx.StateManager.SetState(model, ctx.Constants.States.Stunned, if isFinalPulse then 0.85 else 0.45)
-								if isFinalPulse then
-									ctx.ApplyPush(tRoot, pushDir, 46, 16, 0.18)
-								else
-									-- Puxa levemente para dentro do ciclone nos 3 primeiros cortes
-									local pullDir = -pushDir
-									ctx.ApplyPush(tRoot, pullDir, 14, 0, 0.10)
-								end
-								vfxRemote:FireAllClients("SkillHit", {
-									Attacker = character,
-									Target = model,
-									SkillId = "BlackHurricane",
-									Damage = perPulseDmg,
-									Heavy = isFinalPulse,
-								})
+								-- Puxa levemente para dentro do ciclone nos 3 primeiros cortes
+								local pullDir = -pushDir
+								ctx.ApplyPush(tRoot, pullDir, 14, 0, 0.10)
 							end
+							vfxRemote:FireAllClients("SkillHit", {
+								Attacker = character,
+								Target = model,
+								SkillId = "BlackHurricane",
+								Damage = perPulseDmg,
+								Heavy = isFinalPulse,
+							})
 						end
 					end
 				end
@@ -231,7 +229,8 @@ function AstaSkills.ExecuteBlackSlash(
 
 				ctx.HitboxDebugger.EmitBox(vfxRemote, boxCF, boxSize, Color3.fromRGB(220, 38, 62), 0.05)
 
-				local targets = ctx.CollectModelsInOrientedBox(character, boxCF, boxSize)
+				local targets = ctx.CombatUtils.SortAndFilterDefenseBarriers(startPos, ctx.CollectModelsInOrientedBox(character, boxCF, boxSize), hitAlready)
+				local hitDefenseBarrier = false
 				for _, target in targets do
 					if hitAlready[target] then
 						continue
@@ -241,6 +240,10 @@ function AstaSkills.ExecuteBlackSlash(
 					local hum = target:FindFirstChildOfClass("Humanoid")
 					local tRoot = getRoot(target)
 					if hum and hum.Health > 0 and tRoot and not target:GetAttribute("GrabLocked") then
+						if ctx.CombatUtils.GetDefenseCloneOwner(target) then
+							hitDefenseBarrier = true
+							ctx.CombatUtils.NotifyDefenseCloneHit(target, 0.18)
+						end
 						local blocked = ctx.CombatUtils.IsBlockingAttack(blockOrigin, target, tRoot)
 						local pushDir = Vector3.new(aimDir.X, 0, aimDir.Z)
 						if pushDir.Magnitude < 0.05 then
@@ -272,6 +275,10 @@ function AstaSkills.ExecuteBlackSlash(
 							})
 						end
 					end
+				end
+
+				if hitDefenseBarrier then
+					break
 				end
 
 				task.wait(0.02)

@@ -55,6 +55,7 @@ function IchigoSkills.ExecuteShunpoStrike(
 		end
 
 		local wasBlockedHit = false
+		local shunpoProtectedOwners: { [Model]: boolean } = {}
 		ctx.RunPathDashSkill({
 			Player = player,
 			Character = character,
@@ -79,6 +80,14 @@ function IchigoSkills.ExecuteShunpoStrike(
 				})
 			end,
 			OnHit = function(target: Model, approachOrigin: CFrame, aimDir: Vector3)
+				if shunpoProtectedOwners[target] then
+					return
+				end
+				local defOwner = ctx.CombatUtils.GetDefenseCloneOwner(target)
+				if defOwner then
+					shunpoProtectedOwners[defOwner] = true
+					ctx.CombatUtils.NotifyDefenseCloneHit(target, 0.18)
+				end
 				local hum = target:FindFirstChildOfClass("Humanoid")
 				local tRoot = getRoot(target)
 				if not hum or hum.Health <= 0 or not tRoot or target:GetAttribute("GrabLocked") then
@@ -192,7 +201,8 @@ function IchigoSkills.ExecuteGetsugaTensho(
 				local blockOrigin = CFrame.new(curPos - aimDir * 6.0)
 				ctx.HitboxDebugger.EmitBox(vfxRemote, boxCF, boxSize, Color3.fromRGB(65, 195, 255), 0.05)
 
-				local targets = ctx.CollectModelsInOrientedBox(character, boxCF, boxSize)
+				local targets = ctx.CombatUtils.SortAndFilterDefenseBarriers(startPos, ctx.CollectModelsInOrientedBox(character, boxCF, boxSize), hitAlready)
+				local hitDefenseBarrier = false
 				for _, target in targets do
 					if hitAlready[target] then
 						continue
@@ -202,6 +212,10 @@ function IchigoSkills.ExecuteGetsugaTensho(
 					local hum = target:FindFirstChildOfClass("Humanoid")
 					local tRoot = getRoot(target)
 					if hum and hum.Health > 0 and tRoot and not target:GetAttribute("GrabLocked") then
+						if ctx.CombatUtils.GetDefenseCloneOwner(target) then
+							hitDefenseBarrier = true
+							ctx.CombatUtils.NotifyDefenseCloneHit(target, 0.18)
+						end
 						if ctx.CombatUtils.IsBlockingAttack(blockOrigin, target, tRoot) then
 							local bDmg = ctx.CombatUtils.ApplyBlockedDamage(hum, skill.Damage, true)
 							tRoot.AssemblyLinearVelocity = Vector3.zero
@@ -225,6 +239,9 @@ function IchigoSkills.ExecuteGetsugaTensho(
 							})
 						end
 					end
+				end
+				if hitDefenseBarrier then
+					break
 				end
 				task.wait(0.02)
 			end
@@ -282,7 +299,7 @@ function IchigoSkills.ExecuteGetsugaGround(
 		local boxCF = CFrame.new(center)
 		ctx.HitboxDebugger.EmitBox(vfxRemote, boxCF, boxSize, Color3.fromRGB(65, 195, 255), 0.28)
 
-		local candidates = ctx.CollectModelsInOrientedBox(character, boxCF, boxSize)
+		local candidates = ctx.CombatUtils.SortAndFilterDefenseBarriers(center, ctx.CollectModelsInOrientedBox(character, boxCF, boxSize))
 		for _, target in candidates do
 			local hum = target:FindFirstChildOfClass("Humanoid")
 			local tRoot = getRoot(target)

@@ -388,10 +388,22 @@ local function executeRoar(
 				pushDir = pushDir.Unit
 			end
 
+			table.sort(hits, function(a, b)
+				return a.Distance < b.Distance
+			end)
+			local roarProtected: { [Model]: boolean } = {}
 			local bodyHalfDepth = 0.6
 
 			for _, hit in hits do
 				local target = hit.Model
+				if roarProtected[target] then
+					continue
+				end
+				local defOwner = CombatUtils.GetDefenseCloneOwner(target)
+				if defOwner then
+					roarProtected[defOwner] = true
+					CombatUtils.NotifyDefenseCloneHit(target, 0.30)
+				end
 				local targetHumanoid = target:FindFirstChildOfClass("Humanoid")
 				local targetRoot = target:FindFirstChild("HumanoidRootPart") :: BasePart?
 				if not targetHumanoid or not targetRoot then
@@ -471,17 +483,7 @@ local function executeRoar(
 end
 
 local function findValidEnemyFromParts(parts: { BasePart }, attacker: Model?): Model?
-	for _, part in parts do
-		local model = part:FindFirstAncestorOfClass("Model")
-		if model and (attacker == nil or CombatUtils.IsHostileTarget(attacker, model)) then
-			local humanoid = model:FindFirstChildOfClass("Humanoid")
-			local targetRoot = model:FindFirstChild("HumanoidRootPart") :: BasePart?
-			if humanoid and humanoid.Health > 0 and targetRoot and not model:GetAttribute("GrabLocked") then
-				return model
-			end
-		end
-	end
-	return nil
+	return CombatUtils.FindPriorityEnemyFromParts(parts, attacker, nil)
 end
 
 local function executeIronFist(
@@ -1071,8 +1073,9 @@ local function executeWingAttack(
 		)
 
 		-- Impacto inicial em área (formato de duas colunas à frente) causando 30 de dano
-		local hits = collectModelsInOrientedBox(character, slamBoxCF, slamBoxSize)
+		local hits = CombatUtils.SortAndFilterDefenseBarriers(currentRoot.Position, collectModelsInOrientedBox(character, slamBoxCF, slamBoxSize))
 		for _, target in hits do
+			CombatUtils.NotifyDefenseCloneHit(target, 0.25)
 			local targetHumanoid = target:FindFirstChildOfClass("Humanoid")
 			local targetRoot = target:FindFirstChild("HumanoidRootPart") :: BasePart?
 			if not targetHumanoid or not targetRoot then
@@ -1153,8 +1156,9 @@ local function executeWingAttack(
 					tickInterval
 				)
 
-				local fireHits = collectModelsInOrientedBox(character, fireRoadCF, fireBoxSize)
+				local fireHits = CombatUtils.SortAndFilterDefenseBarriers(fireStart, collectModelsInOrientedBox(character, fireRoadCF, fireBoxSize))
 				for _, model in fireHits do
+					CombatUtils.NotifyDefenseCloneHit(model, tickInterval + 0.14)
 					local targetHumanoid = model:FindFirstChildOfClass("Humanoid")
 					local targetRoot = model:FindFirstChild("HumanoidRootPart") :: BasePart?
 					if not targetHumanoid or not targetRoot then
@@ -1564,20 +1568,22 @@ function SkillService.HandleUseSkill(
 		return
 	end
 
+	local config = getCharacterConfig(character)
+	local skill = config.BaseSkills[slotIndex]
+	if not skill then
+		return
+	end
+
 	local active = activeCasts[player]
 	local isOrbitFollowUp = (active ~= nil)
 		and active.SkillId == "ShunpoOrbit"
 		and not active.OrbitConsumed
 		and slotIndex >= 1
 		and slotIndex <= 3
+	local isDefenseCloneCast = (skill.Id == "CloneRush")
+		and (StateManager.GetState(character) == Constants.States.Blocking)
 
-	if not isOrbitFollowUp and not StateManager.CanAct(character) then
-		return
-	end
-
-	local config = getCharacterConfig(character)
-	local skill = config.BaseSkills[slotIndex]
-	if not skill then
+	if not isOrbitFollowUp and not isDefenseCloneCast and not StateManager.CanAct(character) then
 		return
 	end
 
@@ -1653,7 +1659,7 @@ function SkillService.HandleUseSkill(
 	elseif skill.Id == "UzumakiBarrage" then
 		NarutoSkills.ExecuteUzumakiBarrage(skillCtx, player, character, skill, slotIndex, aimDir, vfxRemote)
 	elseif skill.Id == "CloneRush" then
-		NarutoSkills.ExecuteCloneRush(skillCtx, player, character, skill, slotIndex, aimDir, targetHint, vfxRemote)
+		NarutoSkills.ExecuteCloneRush(skillCtx, player, character, skill, slotIndex, aimDir, targetHint, vfxRemote, isDefenseCloneCast)
 	elseif skill.Id == "Rasengan" then
 		NarutoSkills.ExecuteRasengan(skillCtx, player, character, skill, slotIndex, aimDir, vfxRemote)
 	elseif skill.Id == "KyuubiFury" then

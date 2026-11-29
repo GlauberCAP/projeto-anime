@@ -390,7 +390,9 @@ local function groundCloneSpawnPos(desiredPos: Vector3, excludeModels: { Instanc
 	return desiredPos
 end
 
--- 2: Multi Clones das Sombras (invoca 3 NPCs reais idênticos à skin atual, 1 HP, somem em 5s ou qualquer dano com fumaça)
+-- 2: Multi Clones das Sombras
+-- Fora da defesa: requer alvo mirado com o mouse; invoca 3 clones com 1 HP que perseguem e atacam o alvo por 5s.
+-- Segurando F (Blocking): invoca 3 clones parados à frente segurando F em barreira, tankando ataques e sobrevivendo até o fim de combos.
 function NarutoSkills.ExecuteCloneRush(
 	ctx: any,
 	player: Player,
@@ -399,16 +401,278 @@ function NarutoSkills.ExecuteCloneRush(
 	slotIndex: number,
 	initialAimDir: Vector3?,
 	targetHint: Model?,
-	vfxRemote: RemoteEvent
-)
+	vfxRemote: RemoteEvent,
+	isDefenseMode: boolean?
+): boolean
 	local root = getRoot(character)
 	if not root then
-		return
+		return false
+	end
+
+	local defenseBarrier = isDefenseMode == true
+	local explicitTarget: Model? = nil
+	if not defenseBarrier then
+		if targetHint
+			and not targetHint:GetAttribute("IsDefenseClone")
+			and ctx.CombatUtils.IsHostileTarget(character, targetHint)
+			and isValidCloneAttackTarget(character, targetHint, 140, root.Position)
+		then
+			explicitTarget = targetHint
+		end
+		if not explicitTarget then
+			return false
+		end
 	end
 
 	local windupTime = 0.22
 	local cloneLifetime = 5.0
 	local recoveryTime = 0.18
+	local skinId = (character:GetAttribute("SkinId") :: string?) or "Default"
+	local template = getOrBuildCloneTemplate(ctx.CreateCharacterRig, skinId)
+
+	local function spawnSingleCloneModel(spawnPos: Vector3, lookDir: Vector3, nameSuffix: string, rayExclude: { Instance }, spawnedClones: { Model }): (Model?, BasePart?, Humanoid?)
+		local clone = template:Clone()
+		clone.Name = character.Name .. nameSuffix
+		clone:SetAttribute("IsShadowClone", true)
+		clone:SetAttribute("IsDefenseClone", defenseBarrier)
+
+		local ownerVal = Instance.new("ObjectValue")
+		ownerVal.Name = "CloneOwner"
+		ownerVal.Value = character
+		ownerVal.Parent = clone
+
+		ctx.StateManager.InitCharacter(clone, "Naruto")
+		clone:SetAttribute("SkinId", skinId)
+
+		local cRoot = getRoot(clone)
+		local cHum = clone:FindFirstChildOfClass("Humanoid")
+		if not cRoot or not cHum then
+			clone:Destroy()
+			return nil, nil, nil
+		end
+
+		local casterHum = character:FindFirstChildOfClass("Humanoid")
+		cHum.BreakJointsOnDeath = false
+		cHum.DisplayName = if casterHum and casterHum.DisplayName ~= "" then casterHum.DisplayName else character.Name
+
+		local curRoot = getRoot(character)
+		if curRoot then
+			local noCollideCaster = Instance.new("NoCollisionConstraint")
+			noCollideCaster.Name = "CloneOwnerNoCollide"
+			noCollideCaster.Part0 = cRoot
+			noCollideCaster.Part1 = curRoot
+			noCollideCaster.Parent = cRoot
+		end
+
+		for _, prevClone in spawnedClones do
+			local prevRoot = getRoot(prevClone)
+			if prevRoot then
+				local nc = Instance.new("NoCollisionConstraint")
+				nc.Name = "CloneSiblingNoCollide"
+				nc.Part0 = cRoot
+				nc.Part1 = prevRoot
+				nc.Parent = cRoot
+			end
+		end
+
+		clone:PivotTo(CFrame.lookAt(spawnPos, spawnPos + lookDir))
+		clone.Parent = Workspace
+		table.insert(spawnedClones, clone)
+		table.insert(rayExclude, clone)
+
+		pcall(function()
+			cRoot:SetNetworkOwner(nil)
+		end)
+
+		vfxRemote:FireAllClients("CloneSmoke", {
+			Position = spawnPos,
+			Scale = 1.15,
+		})
+
+		return clone, cRoot, cHum
+	end
+
+	local function createVanishHandler(clone: Model, cRoot: BasePart, fallbackPos: Vector3): (() -> (), () -> boolean)
+		local vanished = false
+		local function vanish()
+			if vanished then
+				return
+			end
+			vanished = true
+			local vPos = if cRoot.Parent then cRoot.Position else fallbackPos
+			if clone.Parent then
+				clone:SetAttribute("GrabLocked", true)
+				cRoot.Anchored = true
+				cRoot.AssemblyLinearVelocity = Vector3.zero
+				for _, d in clone:GetDescendants() do
+					if d:IsA("BasePart") then
+						d.Transparency = 1
+						d.CanCollide = false
+						d.CanQuery = false
+						d.CanTouch = false
+					elseif d:IsA("Decal") or d:IsA("Texture") then
+						d.Transparency = 1
+					elseif d:IsA("Highlight") then
+						d:Destroy()
+					end
+				end
+			end
+			vfxRemote:FireAllClients("CloneSmoke", {
+				Position = vPos,
+				Scale = 1.15,
+			})
+			task.delay(0.06, function()
+				if clone.Parent then
+					clone:Destroy()
+				end
+			end)
+		end
+		return vanish, function()
+			return vanished
+		end
+	end
+
+	-- MODO DEFESA (Naruto segurando F): mantém o Naruto em Blocking e cria barreira de 3 clones parados em Blocking à frente
+	if defenseBarrier then
+		ctx.StartCooldown(player, skill.Id, slotIndex, skill.Cooldown, vfxRemote)
+
+		local fwd = safeFlatDir(root.CFrame.LookVector)
+		local right = Vector3.new(-fwd.Z, 0, fwd.X).Unit
+		local spawnOffsets = {
+			right * -2.6 + fwd * 3.6,
+			fwd * 4.2,
+			right * 2.6 + fwd * 3.6,
+		}
+
+		local rayExclude: { Instance } = { character }
+		for _, child in Workspace:GetChildren() do
+			if child:IsA("Model") and child:FindFirstChildOfClass("Humanoid") then
+				table.insert(rayExclude, child)
+			end
+		end
+
+		local spawnedClones: { Model } = {}
+		local spawnClock = os.clock()
+
+		for _, offset in spawnOffsets do
+			local desiredPos = root.Position + offset
+			local spawnPos = groundCloneSpawnPos(desiredPos, rayExclude)
+			local clone, cRoot, cHum = spawnSingleCloneModel(spawnPos, fwd, "_DefenseClone", rayExclude, spawnedClones)
+			if clone and cRoot and cHum then
+				cHum.MaxHealth = 500
+				cHum.Health = 500
+				cHum.WalkSpeed = 0
+				cHum.JumpPower = 0
+				cHum.AutoRotate = false
+				cHum.HealthDisplayType = Enum.HumanoidHealthDisplayType.AlwaysOff
+				cRoot.Anchored = true
+				ctx.StateManager.SetState(clone, ctx.Constants.States.Blocking)
+
+				local vanishClone, isVanished = createVanishHandler(clone, cRoot, spawnPos)
+				local tankedHit = false
+				local checkToken = 0
+				local lastHp = cHum.Health
+
+				local function isLockedInCombo(): boolean
+					if clone:GetAttribute("GrabLocked") == true then
+						return true
+					end
+					local holdUntil = (clone:GetAttribute("ComboHoldUntil") :: number?) or 0
+					return os.clock() < holdUntil
+				end
+
+				local function scheduleDefenseCheck(delaySec: number)
+					if isVanished() or not clone.Parent then
+						return
+					end
+					checkToken += 1
+					local myToken = checkToken
+					task.delay(math.max(0.02, delaySec), function()
+						if isVanished() or not clone.Parent or checkToken ~= myToken then
+							return
+						end
+						if isLockedInCombo() then
+							local holdUntil = (clone:GetAttribute("ComboHoldUntil") :: number?) or 0
+							local rem = math.max(0.12, holdUntil - os.clock() + 0.14)
+							scheduleDefenseCheck(rem)
+							return
+						end
+						if tankedHit or clone:GetAttribute("DefenseTanked") == true or (os.clock() - spawnClock) >= cloneLifetime then
+							vanishClone()
+						end
+					end)
+				end
+
+				cHum.HealthChanged:Connect(function(newHp: number)
+					if isVanished() or not clone.Parent then
+						return
+					end
+					if newHp < lastHp - 0.001 then
+						tankedHit = true
+						clone:SetAttribute("DefenseTanked", true)
+						if isLockedInCombo() then
+							if newHp < 200 then
+								cHum.Health = 500
+								lastHp = 500
+							else
+								lastHp = newHp
+							end
+						else
+							lastHp = newHp
+							scheduleDefenseCheck(0.22)
+						end
+					else
+						lastHp = newHp
+					end
+				end)
+
+				clone:GetAttributeChangedSignal("GrabLocked"):Connect(function()
+					if isVanished() or not clone.Parent then
+						return
+					end
+					if clone:GetAttribute("GrabLocked") == true then
+						tankedHit = true
+						clone:SetAttribute("DefenseTanked", true)
+						checkToken += 1
+					else
+						tankedHit = true
+						scheduleDefenseCheck(0.20)
+					end
+				end)
+
+				clone:GetAttributeChangedSignal("ComboHoldUntil"):Connect(function()
+					if isVanished() or not clone.Parent then
+						return
+					end
+					tankedHit = true
+					local holdUntil = (clone:GetAttribute("ComboHoldUntil") :: number?) or 0
+					scheduleDefenseCheck(math.max(0.18, (holdUntil - os.clock()) + 0.14))
+				end)
+
+				clone:GetAttributeChangedSignal("DefenseTanked"):Connect(function()
+					if isVanished() or not clone.Parent then
+						return
+					end
+					if clone:GetAttribute("DefenseTanked") == true then
+						tankedHit = true
+						if not isLockedInCombo() then
+							scheduleDefenseCheck(0.22)
+						end
+					end
+				end)
+
+				task.delay(cloneLifetime, function()
+					if not isVanished() and clone.Parent then
+						scheduleDefenseCheck(0.02)
+					end
+				end)
+			end
+		end
+
+		return true
+	end
+
+	-- MODO ATAQUE (com alvo mirado pelo mouse)
 	local cast = ctx.BeginCast(player, character, "CloneRush", slotIndex, skill.Cooldown, windupTime + recoveryTime, initialAimDir)
 	ctx.StartCooldown(player, skill.Id, slotIndex, skill.Cooldown, vfxRemote)
 
@@ -432,9 +696,7 @@ function NarutoSkills.ExecuteCloneRush(
 		end
 
 		local aimDir = ctx.GetSkillAimDirection(character, cast)
-		local skinId = (character:GetAttribute("SkinId") :: string?) or "Default"
-		local template = getOrBuildCloneTemplate(ctx.CreateCharacterRig, skinId)
-		local initialTarget = resolveMouseCloneTarget(ctx, character, curRoot, aimDir, targetHint)
+		local initialTarget = explicitTarget
 
 		local fwd = safeFlatDir(aimDir)
 		local right = Vector3.new(-fwd.Z, 0, fwd.X).Unit
@@ -461,95 +723,13 @@ function NarutoSkills.ExecuteCloneRush(
 		for idx, offset in spawnOffsets do
 			local desiredPos = curRoot.Position + offset
 			local spawnPos = groundCloneSpawnPos(desiredPos, rayExclude)
-			local clone = template:Clone()
-			clone.Name = character.Name .. "_ShadowClone"
-			clone:SetAttribute("IsShadowClone", true)
-			clone:SetAttribute("SkinId", skinId)
-
-			local ownerVal = Instance.new("ObjectValue")
-			ownerVal.Name = "CloneOwner"
-			ownerVal.Value = character
-			ownerVal.Parent = clone
-
-			ctx.StateManager.InitCharacter(clone, "Naruto")
-			-- Preserve attribute SkinId exatamente igual ao Naruto invocador
-			clone:SetAttribute("SkinId", skinId)
-
-			local cRoot = getRoot(clone)
-			local cHum = clone:FindFirstChildOfClass("Humanoid")
-			if cRoot and cHum then
-				local casterHum = character:FindFirstChildOfClass("Humanoid")
+			local clone, cRoot, cHum = spawnSingleCloneModel(spawnPos, baseLookDir, "_ShadowClone", rayExclude, spawnedClones)
+			if clone and cRoot and cHum then
 				cHum.MaxHealth = 1
 				cHum.Health = 1
-				cHum.BreakJointsOnDeath = false
-				cHum.DisplayName = if casterHum and casterHum.DisplayName ~= "" then casterHum.DisplayName else character.Name
 				cHum.AutoRotate = true
 
-				local noCollideCaster = Instance.new("NoCollisionConstraint")
-				noCollideCaster.Name = "CloneOwnerNoCollide"
-				noCollideCaster.Part0 = cRoot
-				noCollideCaster.Part1 = curRoot
-				noCollideCaster.Parent = cRoot
-
-				for _, prevClone in spawnedClones do
-					local prevRoot = getRoot(prevClone)
-					if prevRoot then
-						local nc = Instance.new("NoCollisionConstraint")
-						nc.Name = "CloneSiblingNoCollide"
-						nc.Part0 = cRoot
-						nc.Part1 = prevRoot
-						nc.Parent = cRoot
-					end
-				end
-
-				clone:PivotTo(CFrame.lookAt(spawnPos, spawnPos + baseLookDir))
-				clone.Parent = Workspace
-				table.insert(spawnedClones, clone)
-				table.insert(rayExclude, clone)
-
-				pcall(function()
-					cRoot:SetNetworkOwner(nil)
-				end)
-
-				vfxRemote:FireAllClients("CloneSmoke", {
-					Position = spawnPos,
-					Scale = 1.15,
-				})
-
-				local vanished = false
-				local function vanishClone()
-					if vanished then
-						return
-					end
-					vanished = true
-					local vPos = if cRoot.Parent then cRoot.Position else spawnPos
-					if clone.Parent then
-						clone:SetAttribute("GrabLocked", true)
-						cRoot.Anchored = true
-						cRoot.AssemblyLinearVelocity = Vector3.zero
-						for _, d in clone:GetDescendants() do
-							if d:IsA("BasePart") then
-								d.Transparency = 1
-								d.CanCollide = false
-								d.CanQuery = false
-								d.CanTouch = false
-							elseif d:IsA("Decal") or d:IsA("Texture") then
-								d.Transparency = 1
-							elseif d:IsA("Highlight") then
-								d:Destroy()
-							end
-						end
-					end
-					vfxRemote:FireAllClients("CloneSmoke", {
-						Position = vPos,
-						Scale = 1.15,
-					})
-					task.delay(0.06, function()
-						if clone.Parent then
-							clone:Destroy()
-						end
-					end)
-				end
+				local vanishClone, isVanished = createVanishHandler(clone, cRoot, spawnPos)
 
 				-- Sumiço imediato em QUALQUER proc de dano (1 HP -> qualquer dano reduz abaixo de 1) ou após 5 segundos
 				cHum.HealthChanged:Connect(function(newHp: number)
@@ -564,7 +744,7 @@ function NarutoSkills.ExecuteCloneRush(
 				task.spawn(function()
 					local activeTarget = initialTarget
 					local spawnClock = os.clock()
-					while not vanished and clone.Parent and character.Parent and cHum.Health > 0 and cRoot.Parent do
+					while not isVanished() and clone.Parent and character.Parent and cHum.Health > 0 and cRoot.Parent do
 						if (os.clock() - spawnClock) >= cloneLifetime or cRoot.Position.Y < -6 then
 							vanishClone()
 							break
@@ -611,8 +791,6 @@ function NarutoSkills.ExecuteCloneRush(
 						task.wait(0.08)
 					end
 				end)
-			else
-				clone:Destroy()
 			end
 		end
 
@@ -620,6 +798,8 @@ function NarutoSkills.ExecuteCloneRush(
 			ctx.CleanupCast(player, character, cast)
 		end)
 	end)
+
+	return true
 end
 
 -- 3: Rasengan (corrida com esfera espiral azul que rompe defesas)

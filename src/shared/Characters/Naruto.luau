@@ -71,7 +71,7 @@ local Naruto: CharacterConfig = {
 			Cooldown = 9,
 			Damage = 22,
 			GuardBreak = false,
-			Description = "Invoca clones reais com sua skin em fumaça que perseguem e atacam o inimigo mirado por 5s ou até sofrerem qualquer dano.",
+			Description = "Mirando em um alvo, invoca 3 clones em fumaça que o perseguem e atacam. Segurando defesa (F), invoca os 3 clones à frente em barreira defensiva protegendo o Naruto.",
 		},
 		{
 			Id = "Rasengan",

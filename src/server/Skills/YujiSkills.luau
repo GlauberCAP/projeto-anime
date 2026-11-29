@@ -86,6 +86,7 @@ function YujiSkills.ExecuteDivergentFist(
 
 						if blocked then
 							local blockedDmg = ctx.CombatUtils.ApplyBlockedDamage(targetHumanoid, firstDamage, false)
+							ctx.CombatUtils.NotifyDefenseCloneHit(hitTarget, echoDelay + 0.16)
 							ctx.ApplyPush(targetRoot, knockDir, 18, 0, 0.12)
 							vfxRemote:FireAllClients("BlockedHit", {
 								Attacker = character,
@@ -93,6 +94,7 @@ function YujiSkills.ExecuteDivergentFist(
 								Damage = blockedDmg,
 							})
 						else
+							ctx.CombatUtils.NotifyDefenseCloneHit(hitTarget, echoDelay + 0.16)
 							targetHumanoid:TakeDamage(firstDamage)
 							ctx.StateManager.SetState(hitTarget, ctx.Constants.States.Stunned, 0.72)
 							ctx.ApplyPush(targetRoot, knockDir, 16, 0, 0.12)
@@ -224,7 +226,7 @@ function YujiSkills.ExecuteManjiKick(
 
 		ctx.HitboxDebugger.EmitBox(vfxRemote, boxCF, boxSize, Color3.fromRGB(70, 210, 255), 0.24)
 
-		local hits = ctx.CollectModelsInOrientedBox(character, boxCF, boxSize)
+		local hits = ctx.CombatUtils.SortAndFilterDefenseBarriers(strikeRoot.Position, ctx.CollectModelsInOrientedBox(character, boxCF, boxSize))
 		for _, target in hits do
 			local targetHumanoid = target:FindFirstChildOfClass("Humanoid")
 			local targetRoot = getRoot(target)

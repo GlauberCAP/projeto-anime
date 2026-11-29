@@ -77,7 +77,7 @@ local hasDoubleJumped = false
 local airToken = 0
 local tryDoubleJump: () -> ()
 
-local function findMouseAimTarget(): (Model?, Vector3?)
+local function findMouseAimTarget(maxPerpRadius: number?): (Model?, Vector3?)
 	local cam = Workspace.CurrentCamera
 	local char = localPlayer.Character
 	local myRoot = if char then (char:FindFirstChild("HumanoidRootPart") :: BasePart?) else nil
@@ -108,7 +108,7 @@ local function findMouseAimTarget(): (Model?, Vector3?)
 
 	-- 2. Proximidade ao raio do cursor (seleção responsiva mesmo na beira do corpo/silhueta)
 	local bestModel: Model? = nil
-	local bestPerp = 15.0
+	local bestPerp = maxPerpRadius or 15.0
 	for _, child in Workspace:GetChildren() do
 		if child:IsA("Model") and child ~= char and not child:GetAttribute("IsShadowClone") then
 			local hum = child:FindFirstChildOfClass("Humanoid")
@@ -147,7 +147,8 @@ local function triggerSkillSlot(slotIndex: number, isPressed: boolean)
 	local aimVec: Vector3? = if isPressed and cam then cam.CFrame.LookVector else nil
 	local targetHint: Model? = nil
 	if isPressed and (slotIndex == 4 or (slotIndex == 2 and localPlayer.Character and localPlayer.Character:GetAttribute("CharacterId") == "Naruto")) then
-		local foundTarget, mouseAim = findMouseAimTarget()
+		local perp = if slotIndex == 2 then 9.5 else 15.0
+		local foundTarget, mouseAim = findMouseAimTarget(perp)
 		targetHint = foundTarget
 		if mouseAim then
 			aimVec = mouseAim

@@ -157,10 +157,12 @@ Players.PlayerRemoving:Connect(function(player: Player)
 	HitboxDebugger.ClearPlayer(player)
 end)
 
--- Spawna os 4 dummies do mapa de testes: normal, atacante (M1 contínuo), defensor (Block) e andando (ida e volta)
+-- Spawna os 6 dummies do mapa de testes (todos afastados entre si para não se acertarem)
 CombatService.SpawnTrainingDummy(Vector3.new(0, 3, -18), "Idle", combatVfxRemote)
 CombatService.SpawnTrainingDummy(Vector3.new(18, 3, -18), "Attacking", combatVfxRemote)
 CombatService.SpawnTrainingDummy(Vector3.new(-18, 3, -18), "Blocking", combatVfxRemote)
 CombatService.SpawnTrainingDummy(Vector3.new(-28, 3, 18), "Walking", combatVfxRemote)
+CombatService.SpawnTrainingDummy(Vector3.new(-42, 3, -34), "Projectile", combatVfxRemote)
+CombatService.SpawnTrainingDummy(Vector3.new(42, 3, -34), "Combo", combatVfxRemote)
 
 print("[Projeto Anime] Servidor inicializado (Rig R15 articulado). Personagens disponíveis: Natsu, Yuji, Asta")
