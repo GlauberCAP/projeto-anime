@@ -524,7 +524,7 @@ function R15Animator.PlaySkill(character: Model, skillId: string, duration: numb
 	end
 end
 
-function R15Animator.PlaySkillDashStart(character: Model, skillId: string, duration: number, _critical: boolean?)
+function R15Animator.PlaySkillDashStart(character: Model, skillId: string, duration: number, _critical: boolean?, burstTime: number?)
 	local rig = rigs[character]
 	if skillId == "IronFist" then
 		NatsuVFX.SpawnIronFistDash(character, duration, function()
@@ -545,6 +545,10 @@ function R15Animator.PlaySkillDashStart(character: Model, skillId: string, durat
 	elseif skillId == "Rasengan" then
 		NarutoVFX.SpawnRasenganChargeAndDash(character, duration, function()
 			return rig ~= nil and (rig.ActionName == "Skill" or rig.ActionName == "SkillImpact")
+		end)
+	elseif skillId == "UzumakiBarrage" then
+		NarutoVFX.SpawnUzumakiApproachDash(character, duration, burstTime, function()
+			return rig == nil or rig.ActionName ~= "Skill" or rig.SkillStopped
 		end)
 	elseif skillId == "ShunpoStrike" then
 		IchigoVFX.SpawnShunpoDash(character, duration)
@@ -663,8 +667,14 @@ function R15Animator.StopSkill(character: Model, skillId: string, recovery: numb
 
 	rig.SkillStopped = true
 	local now = os.clock()
-	local elapsed = math.max(rig.SkillWindup + 0.14, rig.ActionDuration - (rig.ActionEnd - now))
 	local rec = math.max(0.05, recovery)
+	if skillId == "UzumakiBarrage" then
+		rig.ActionStartPose = table.clone(rig.LastPose)
+		rig.ActionDuration = rec
+		rig.ActionEnd = now + rec
+		return
+	end
+	local elapsed = math.max(rig.SkillWindup + 0.14, rig.ActionDuration - (rig.ActionEnd - now))
 	rig.ActionDuration = elapsed + rec
 	rig.ActionEnd = now + rec
 end
@@ -776,7 +786,11 @@ local function computeActionOffsets(rig: TrackedRig, now: number): { [string]: C
 		elseif rig.SkillId == "BlackDivider" then
 			return pack.GetBlackDividerAttackerPose(rig.Joints, elapsed)
 		elseif rig.SkillId == "UzumakiBarrage" then
-			return pack.GetUzumakiBarrageAttackerPose(rig.Joints, elapsed, rig.GrabTotalDuration)
+			local targetPose = pack.GetUzumakiBarrageAttackerPose(rig.Joints, elapsed, rig.GrabTotalDuration)
+			if elapsed < 0.09 and rig.ActionStartPose then
+				return lerpPoseTables(rig.ActionStartPose, targetPose, pack.EaseOutCubic(elapsed / 0.09), rig.WorkPose)
+			end
+			return targetPose
 		elseif rig.SkillId == "KyuubiFury" then
 			return pack.GetKyuubiFuryAttackerPose(rig.Joints, elapsed)
 		elseif rig.SkillId == "TensaGetsuga" then
@@ -838,6 +852,12 @@ local function computeActionOffsets(rig: TrackedRig, now: number): { [string]: C
 			return pack.GetGetsugaGroundPose(rig.Joints, elapsed, rig.SkillWindup)
 		elseif rig.SkillId == "ShunpoOrbit" then
 			return pack.GetShunpoOrbitPose(rig.Joints, animClock)
+		elseif rig.SkillId == "UzumakiBarrage" then
+			if rig.SkillStopped then
+				local idlePose = pack.Idle(rig.Joints, animClock)
+				return lerpPoseTables(rig.ActionStartPose or idlePose, idlePose, pack.EaseInOutSine(p), rig.WorkPose)
+			end
+			return pack.GetUzumakiApproachPose(rig.Joints, elapsed, rig.SkillWindup, rig.ActionDuration, animClock)
 		elseif rig.SkillId == "BlackMeteorite" then
 			local dashPose = pack.GetBlackMeteoriteDashPose(rig.Joints, math.max(0, elapsed - rig.SkillWindup))
 			if elapsed < rig.SkillWindup then

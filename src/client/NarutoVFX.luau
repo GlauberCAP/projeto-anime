@@ -155,6 +155,47 @@ function NarutoVFX.SpawnRasenganImpact(target: Model, isRedKyuubi: boolean?)
 	AnimeVFX.SpawnGroundCrack(pos, torso.CFrame.LookVector, 12.0, mainCol)
 end
 
+-- VFX da entrada da Skill 1: arrancada inicial estilo Q seguida de passos da corrida ninja padrão
+function NarutoVFX.SpawnUzumakiApproachDash(
+	character: Model,
+	duration: number,
+	burstTime: number?,
+	isDone: () -> boolean
+)
+	local root = character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if not root then
+		return
+	end
+	local isKyuubi = character:GetAttribute("SkinId") == "KyuubiChakra"
+	local accent = if isKyuubi then KYUUBI_RED else FOX_ORANGE
+	local burst = math.clamp(burstTime or GrabPaths.UzumakiBarrageApproachBurstTime, 0.08, duration)
+
+	-- Arrancada (Q): anel de ar, poeira nos pés e afterimage do impulso inicial
+	local startFeet = root.Position - Vector3.new(0, 2.2, 0)
+	AnimeVFX.SpawnShockwaveRing(root.CFrame * CFrame.Angles(math.rad(90), 0, 0), 0.8, 4.4, 0.5, accent, 0.24)
+	AnimeVFX.SpawnDustBurst(startFeet, SMOKE_WHITE, 5)
+
+	task.spawn(function()
+		local startClock = os.clock()
+		local afterimageCount = 0
+		local stepTick = 0
+		while (os.clock() - startClock) < duration and not isDone() and character.Parent and root.Parent do
+			local elapsed = os.clock() - startClock
+			if elapsed < burst then
+				if afterimageCount < 2 and (afterimageCount == 0 or elapsed >= burst * 0.52) then
+					afterimageCount += 1
+					AnimeVFX.SpawnAfterimage(character, accent, 0.20)
+				end
+				task.wait(0.04)
+			else
+				stepTick += 1
+				AnimeVFX.SpawnDustBurst(root.Position - Vector3.new(0, 2.35, 0), Color3.fromRGB(220, 224, 232), 2)
+				task.wait(0.14)
+			end
+		end
+	end)
+end
+
 type CloneJointMap = { [string]: Motor6D }
 
 local function clonePuppetFromAttacker(attacker: Model, startCF: CFrame): (Model?, BasePart?, CloneJointMap)
@@ -211,17 +252,44 @@ local function degAngles(rx: number, ry: number, rz: number): CFrame
 	return CFrame.Angles(math.rad(rx), math.rad(ry), math.rad(rz))
 end
 
-local function applyCloneJointPose(joints: CloneJointMap, pose: { [string]: CFrame })
+local function lerpCloneJoints(
+	joints: CloneJointMap,
+	poseA: { [string]: CFrame },
+	poseB: { [string]: CFrame },
+	t: number
+)
+	local alpha = math.clamp(t, 0, 1)
 	for name, motor in joints do
 		if motor.Parent then
-			motor.Transform = pose[name] or CFrame.identity
+			local a = poseA[name] or CFrame.identity
+			local b = poseB[name] or CFrame.identity
+			motor.Transform = a:Lerp(b, alpha)
 		end
 	end
+end
+
+local function easeOutCubic(t: number): number
+	local inv = 1 - math.clamp(t, 0, 1)
+	return 1 - inv * inv * inv
+end
+
+local function easeInOutCubic(t: number): number
+	local c = math.clamp(t, 0, 1)
+	if c < 0.5 then
+		return 4 * c * c * c
+	end
+	return 1 - ((-2 * c + 2) ^ 3) / 2
+end
+
+local function easeOutQuint(t: number): number
+	local inv = 1 - math.clamp(t, 0, 1)
+	return 1 - inv * inv * inv * inv * inv
 end
 
 local CLONE_POSE_GUARD: { [string]: CFrame } = {
 	Root = CFrame.new(0, -0.14, 0) * degAngles(-6, 14, 0),
 	Waist = degAngles(-6, -12, 0),
+	Neck = degAngles(8, -10, 0),
 	RightShoulder = degAngles(44, -12, 16),
 	RightElbow = degAngles(82, 0, 0),
 	LeftShoulder = degAngles(52, 14, -16),
@@ -246,10 +314,25 @@ local CLONE_POSE_VAULT_STEP: { [string]: CFrame } = {
 	LeftKnee = degAngles(-84, 0, 0),
 }
 
+local CLONE_POSE_VAULT_ABSORB: { [string]: CFrame } = {
+	Root = CFrame.new(0, -0.82, 0) * degAngles(-34, 0, 0),
+	Waist = degAngles(-28, 0, 0),
+	Neck = degAngles(34, 0, 0),
+	RightShoulder = degAngles(54, 24, -34),
+	RightElbow = degAngles(76, 0, 0),
+	LeftShoulder = degAngles(54, -24, 34),
+	LeftElbow = degAngles(76, 0, 0),
+	RightHip = degAngles(64, 0, 14),
+	RightKnee = degAngles(-96, 0, 0),
+	LeftHip = degAngles(64, 0, -14),
+	LeftKnee = degAngles(-96, 0, 0),
+}
+
 local function makeRunPose(tSec: number): { [string]: CFrame }
-	local s = math.sin(tSec * 22)
+	local s = math.sin(tSec * 20)
+	local c = math.cos(tSec * 20)
 	return {
-		Root = CFrame.new(0, -0.22 + math.abs(s) * 0.08, 0) * degAngles(-26, s * 6, 0),
+		Root = CFrame.new(0, -0.22 - c * 0.08, 0) * degAngles(-26, s * 6, 0),
 		Waist = degAngles(-28, 0, 0),
 		Neck = degAngles(44, 0, 0),
 		RightShoulder = degAngles(-58, -14, 16),
@@ -257,24 +340,52 @@ local function makeRunPose(tSec: number): { [string]: CFrame }
 		LeftShoulder = degAngles(-58, 14, -16),
 		LeftElbow = degAngles(14, 0, 0),
 		RightHip = degAngles(s * 54 + 12, 0, 4),
-		RightKnee = degAngles(-(22 + math.max(0, -s) * 52), 0, 0),
+		RightKnee = degAngles(-(22 + math.max(0, c) * 52), 0, 0),
 		LeftHip = degAngles(-s * 54 + 12, 0, -4),
-		LeftKnee = degAngles(-(22 + math.max(0, s) * 52), 0, 0),
+		LeftKnee = degAngles(-(22 + math.max(0, -c) * 52), 0, 0),
 	}
 end
 
+local CLONE_POSE_KICK_CHAMBER: { [string]: CFrame } = {
+	Root = CFrame.new(0, -0.10, 0.06) * degAngles(10, -12, 0),
+	Waist = degAngles(8, -10, 0),
+	Neck = degAngles(12, 12, 0),
+	RightShoulder = degAngles(-18, 0, 26),
+	RightElbow = degAngles(52, 0, 0),
+	LeftShoulder = degAngles(52, 0, -24),
+	LeftElbow = degAngles(64, 0, 0),
+	RightHip = degAngles(76, 0, 8),
+	RightKnee = degAngles(-92, 0, 0),
+	LeftHip = degAngles(-14, 0, -6),
+	LeftKnee = degAngles(-34, 0, 0),
+}
+
 local CLONE_POSE_UPKICK: { [string]: CFrame } = {
-	Root = CFrame.new(0, 0.1, -0.1) * degAngles(28, -20, 0),
+	Root = CFrame.new(0, 0.14, -0.1) * degAngles(28, -22, 0),
 	Waist = degAngles(22, -16, 0),
-	Neck = degAngles(12, 16, 0),
-	RightShoulder = degAngles(-34, 0, 34),
+	Neck = degAngles(12, 18, 0),
+	RightShoulder = degAngles(-36, 0, 38),
 	RightElbow = degAngles(24, 0, 0),
-	LeftShoulder = degAngles(48, 0, -28),
+	LeftShoulder = degAngles(52, 0, -30),
 	LeftElbow = degAngles(42, 0, 0),
-	RightHip = degAngles(102, 0, 6),
-	RightKnee = degAngles(-12, 0, 0),
-	LeftHip = degAngles(-26, 0, -6),
+	RightHip = degAngles(106, 0, 6),
+	RightKnee = degAngles(-8, 0, 0),
+	LeftHip = degAngles(-28, 0, -6),
 	LeftKnee = degAngles(-48, 0, 0),
+}
+
+local CLONE_POSE_UPKICK_ALT: { [string]: CFrame } = {
+	Root = CFrame.new(0, 0.18, -0.12) * degAngles(32, 22, 0),
+	Waist = degAngles(24, 16, 0),
+	Neck = degAngles(12, -18, 0),
+	RightShoulder = degAngles(54, 0, 30),
+	RightElbow = degAngles(42, 0, 0),
+	LeftShoulder = degAngles(-36, 0, -38),
+	LeftElbow = degAngles(24, 0, 0),
+	RightHip = degAngles(-28, 0, 6),
+	RightKnee = degAngles(-48, 0, 0),
+	LeftHip = degAngles(110, 0, -6),
+	LeftKnee = degAngles(-6, 0, 0),
 }
 
 -- Cutscene completa Naruto Rendan (vs Kiba 6:45):
@@ -399,36 +510,61 @@ function NarutoVFX.SpawnUzumakiCutscene(
 			if p.Kind == "VaultClone" then
 				if u >= F.VaultPush then
 					destroyPuppetWithSmoke(p)
-				elseif u < 0.24 then
-					local t = math.clamp((u - 0.05) / 0.19, 0, 1)
-					p.Root.CFrame = vaultSpawnCF:Lerp(vaultReadyCF, t)
-					applyCloneJointPose(p.Joints, makeRunPose(elapsed))
+				elseif u < 0.21 then
+					local t = math.clamp((u - 0.05) / 0.16, 0, 1)
+					p.Root.CFrame = vaultSpawnCF:Lerp(vaultReadyCF, easeOutCubic(t))
+					local runPose = makeRunPose(elapsed)
+					if t < 0.35 then
+						lerpCloneJoints(p.Joints, CLONE_POSE_GUARD, runPose, easeOutCubic(t / 0.35))
+					else
+						applyCloneJointPose(p.Joints, runPose)
+					end
+				elseif u < 0.27 then
+					local t = math.clamp((u - 0.21) / 0.06, 0, 1)
+					p.Root.CFrame = vaultReadyCF
+					lerpCloneJoints(p.Joints, makeRunPose(elapsed), CLONE_POSE_VAULT_STEP, easeOutCubic(t))
 				else
 					p.Root.CFrame = vaultReadyCF
-					applyCloneJointPose(p.Joints, CLONE_POSE_VAULT_STEP)
+					local absorbStart = F.VaultPush - 0.045
+					if u >= absorbStart then
+						local absorbT = math.clamp((u - absorbStart) / 0.045, 0, 1)
+						lerpCloneJoints(p.Joints, CLONE_POSE_VAULT_STEP, CLONE_POSE_VAULT_ABSORB, easeOutCubic(absorbT))
+					else
+						applyCloneJointPose(p.Joints, CLONE_POSE_VAULT_STEP)
+					end
 				end
 			elseif p.Kind == "BackKicker" then
 				local slot = backSlots[p.Index]
 				if u >= F.CloneKick2 + 0.07 then
 					destroyPuppetWithSmoke(p)
-				elseif u < 0.34 then
+				elseif u < 0.30 then
 					p.Root.CFrame = slot.Spawn
 					applyCloneJointPose(p.Joints, CLONE_POSE_GUARD)
 				elseif u < F.CloneKick1 then
-					local t = math.clamp((u - 0.34) / math.max(0.01, F.CloneKick1 - 0.34), 0, 1)
-					p.Root.CFrame = slot.Spawn:Lerp(slot.Kick1, t)
-					if t > 0.72 then
-						applyCloneJointPose(p.Joints, CLONE_POSE_UPKICK)
+					local t = math.clamp((u - 0.30) / math.max(0.01, F.CloneKick1 - 0.30), 0, 1)
+					p.Root.CFrame = slot.Spawn:Lerp(slot.Kick1, easeOutCubic(t))
+					local runPose = makeRunPose(elapsed)
+					if t < 0.22 then
+						lerpCloneJoints(p.Joints, CLONE_POSE_GUARD, runPose, easeOutCubic(t / 0.22))
+					elseif t < 0.56 then
+						applyCloneJointPose(p.Joints, runPose)
+					elseif t < 0.80 then
+						lerpCloneJoints(p.Joints, runPose, CLONE_POSE_KICK_CHAMBER, easeOutCubic((t - 0.56) / 0.24))
 					else
-						applyCloneJointPose(p.Joints, makeRunPose(elapsed))
+						lerpCloneJoints(p.Joints, CLONE_POSE_KICK_CHAMBER, CLONE_POSE_UPKICK, easeOutQuint((t - 0.80) / 0.20))
 					end
 				elseif u < F.CloneKick2 then
 					local t = math.clamp((u - F.CloneKick1) / math.max(0.01, F.CloneKick2 - F.CloneKick1), 0, 1)
-					p.Root.CFrame = slot.Kick1:Lerp(slot.Kick2, t)
-					applyCloneJointPose(p.Joints, CLONE_POSE_UPKICK)
+					local jumpArc = math.sin(t * math.pi) * 0.45
+					p.Root.CFrame = slot.Kick1:Lerp(slot.Kick2, easeInOutCubic(t)) + Vector3.new(0, jumpArc, 0)
+					if t < 0.48 then
+						lerpCloneJoints(p.Joints, CLONE_POSE_UPKICK, CLONE_POSE_KICK_CHAMBER, easeInOutCubic(t / 0.48))
+					else
+						lerpCloneJoints(p.Joints, CLONE_POSE_KICK_CHAMBER, CLONE_POSE_UPKICK_ALT, easeOutQuint((t - 0.48) / 0.52))
+					end
 				else
 					p.Root.CFrame = slot.Kick2
-					applyCloneJointPose(p.Joints, CLONE_POSE_UPKICK)
+					applyCloneJointPose(p.Joints, CLONE_POSE_UPKICK_ALT)
 				end
 			end
 		end

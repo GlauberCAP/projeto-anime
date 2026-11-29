@@ -1222,6 +1222,8 @@ runPathDashSkill = function(opts: {
 	SkillId: string,
 	DashSpeed: number,
 	DashTime: number,
+	InitialBurstSpeed: number?,
+	InitialBurstTime: number?,
 	Width: number,
 	Height: number,
 	BackPad: number,
@@ -1259,7 +1261,12 @@ runPathDashSkill = function(opts: {
 	local rawAim = getSkillAimDirection(character, cast)
 	local dashDir = if rawAim.Magnitude > 0.05 then rawAim.Unit else Vector3.new(0, 0, -1)
 	local startPos = curRoot.Position
-	local dashDist = opts.DashSpeed * opts.DashTime
+	local burstTime = math.clamp(opts.InitialBurstTime or 0, 0, opts.DashTime)
+	local burstSpeed = opts.InitialBurstSpeed or opts.DashSpeed
+	local hasBurst = burstTime > 0.001
+	local mainTime = math.max(0, opts.DashTime - burstTime)
+	local burstDist = burstSpeed * burstTime
+	local dashDist = burstDist + opts.DashSpeed * mainTime
 	local pathLen = opts.BackPad + dashDist + opts.EndPad
 	local pathCenterDist = (dashDist + opts.EndPad - opts.BackPad) * 0.5
 	local pathBoxSize = Vector3.new(opts.Width, opts.Height, pathLen)
@@ -1273,7 +1280,7 @@ runPathDashSkill = function(opts: {
 	local bv = Instance.new("BodyVelocity")
 	bv.Name = opts.BVName
 	bv.MaxForce = Vector3.new(1e5, if cast.IsAirborne then 1e5 else 0, 1e5)
-	bv.Velocity = dashDir * opts.DashSpeed
+	bv.Velocity = dashDir * (if hasBurst then burstSpeed else opts.DashSpeed)
 	bv.Parent = curRoot
 
 	local dashPayload: { [string]: any } = {
@@ -1323,6 +1330,7 @@ runPathDashSkill = function(opts: {
 	end
 
 	local hitTarget: Model? = nil
+	local switchedToMainSpeed = not hasBurst
 	local startClock = os.clock()
 	while (os.clock() - startClock) < opts.DashTime do
 		if not isAlive() then
@@ -1332,10 +1340,26 @@ runPathDashSkill = function(opts: {
 		if not liveRoot then
 			break
 		end
+		local elapsedDash = os.clock() - startClock
+		if not switchedToMainSpeed and elapsedDash >= burstTime then
+			switchedToMainSpeed = true
+			if bv.Parent then
+				bv.Velocity = dashDir * opts.DashSpeed
+			end
+		end
 		if not hitTarget then
 			local candidates = getOrderedCandidates()
 			if #candidates > 0 then
-				local expectedTravel = math.min((os.clock() - startClock) / opts.DashTime, 1.0) * dashDist
+				local expectedTravel: number
+				if hasBurst then
+					if elapsedDash < burstTime then
+						expectedTravel = burstSpeed * elapsedDash
+					else
+						expectedTravel = math.min(burstDist + opts.DashSpeed * (elapsedDash - burstTime), dashDist)
+					end
+				else
+					expectedTravel = math.min(elapsedDash / opts.DashTime, 1.0) * dashDist
+				end
 				local actualTravel = math.max(0, (liveRoot.Position - startPos):Dot(dashDir))
 				local progress = math.max(expectedTravel, actualTravel)
 				if progress + 3.0 >= math.min(candidates[1].ForwardProj, dashDist) then

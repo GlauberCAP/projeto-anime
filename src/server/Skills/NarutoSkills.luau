@@ -18,7 +18,7 @@ local function safeFlatDir(dir: Vector3): Vector3
 	return flat.Unit
 end
 
--- 1: Combo Uzumaki (Grab: chute ascendente + surra de clones no ar + golpe de calcanhar)
+-- 1: Combo Uzumaki (Arrancada Q + corrida padrão com hitbox retangular -> agarra e ativa o combo de 4 clones)
 function NarutoSkills.ExecuteUzumakiBarrage(
 	ctx: any,
 	player: Player,
@@ -33,249 +33,252 @@ function NarutoSkills.ExecuteUzumakiBarrage(
 		return
 	end
 
-	local windupTime = 0.20
-	local recoveryTime = 0.20
-	local cast = ctx.BeginCast(player, character, "UzumakiBarrage", slotIndex, skill.Cooldown, windupTime + recoveryTime + 0.1, initialAimDir)
+	local windupTime = ctx.GrabPaths.UzumakiBarrageApproachWindup
+	local burstTime = ctx.GrabPaths.UzumakiBarrageApproachBurstTime
+	local dashTime = ctx.GrabPaths.UzumakiBarrageApproachDashTime
+	local recoveryTime = 0.18
+	local maxApproachDuration = windupTime + dashTime + recoveryTime + 0.20
+
+	local cast = ctx.BeginCast(player, character, "UzumakiBarrage", slotIndex, skill.Cooldown, maxApproachDuration, initialAimDir)
 	ctx.StartCooldown(player, skill.Id, slotIndex, skill.Cooldown, vfxRemote)
 
 	vfxRemote:FireAllClients("SkillCast", {
 		Character = character,
 		SkillId = "UzumakiBarrage",
-		Duration = windupTime + recoveryTime,
+		Duration = windupTime + dashTime + recoveryTime,
 		Windup = windupTime,
 	})
 
 	task.spawn(function()
-		ctx.ReleaseAirHold(cast)
-		local grabDir = ctx.GetSkillAimDirection(character, cast)
-		local lungeBV = Instance.new("BodyVelocity")
-		lungeBV.Name = "UzumakiLungeBV"
-		lungeBV.MaxForce = Vector3.new(1e5, if cast.IsAirborne then 1e5 else 0, 1e5)
-		lungeBV.Velocity = grabDir * 38
-		lungeBV.Parent = root
-
-		local hitboxPart = ctx.CreateAttachedHitbox(character, root, CFrame.new(0, 0, -3.4), Vector3.new(7.0, 6.8, 7.8), "Block", Color3.fromRGB(255, 145, 35), windupTime, "UzumakiBarrage", vfxRemote)
-
-		local hitTarget: Model? = nil
-		local t0 = os.clock()
-		while (os.clock() - t0) < windupTime do
-			if not ctx.IsCastAlive(player, character, cast) then
-				break
-			end
-			grabDir = ctx.GetSkillAimDirection(character, cast)
-			lungeBV.Velocity = grabDir * 38
-			local parts = Workspace:GetPartsInPart(hitboxPart, ctx.ExcludeAttacker(character))
-			local found = ctx.FindValidEnemyFromParts(parts, character)
-			if found then
-				hitTarget = found
-				break
-			end
-			task.wait(0.02)
-		end
-
-		hitboxPart:Destroy()
-		ctx.ClearAttachedHitbox(vfxRemote, root, "UzumakiBarrage")
-		if lungeBV.Parent then
-			lungeBV:Destroy()
-		end
+		task.wait(windupTime)
 
 		if not ctx.IsCastAlive(player, character, cast) then
 			ctx.CleanupCast(player, character, cast)
 			return
 		end
 
-		local currentRoot = getRoot(character)
-		if not currentRoot then
-			ctx.CleanupCast(player, character, cast)
-			return
-		end
-
-		if not hitTarget then
-			vfxRemote:FireAllClients("SkillStop", { Character = character, SkillId = "UzumakiBarrage", Recovery = recoveryTime })
-			ctx.StateManager.SetState(character, ctx.Constants.States.Attacking, recoveryTime)
-			task.delay(recoveryTime, function()
-				ctx.CleanupCast(player, character, cast)
-			end)
-			return
-		end
-
-		local targetHumanoid = hitTarget:FindFirstChildOfClass("Humanoid")
-		local targetRoot = getRoot(hitTarget)
-		if not targetHumanoid or targetHumanoid.Health <= 0 or not targetRoot then
-			ctx.CleanupCast(player, character, cast)
-			return
-		end
-
-		if ctx.CombatUtils.IsBlockingAttack(currentRoot, hitTarget, targetRoot) then
-			local bDmg = ctx.CombatUtils.ApplyBlockedDamage(targetHumanoid, skill.Damage, false)
-			vfxRemote:FireAllClients("BlockedHit", {
-				Attacker = character,
-				Target = hitTarget,
-				Damage = bDmg,
-				Style = "Punch",
-			})
-			ctx.StateManager.SetState(character, ctx.Constants.States.Attacking, recoveryTime)
-			task.delay(recoveryTime, function()
-				ctx.CleanupCast(player, character, cast)
-			end)
-			return
-		end
-
-		character:SetAttribute("SkillFreeAim", false)
-		character:SetAttribute("GrabLocked", true)
-		hitTarget:SetAttribute("GrabLocked", true)
-
-		local flatFwd = safeFlatDir(grabDir)
-		local originCF = CFrame.lookAt(currentRoot.Position, currentRoot.Position + flatFwd)
-		local victimStartCF = targetRoot.CFrame
-		local totalDur = ctx.GrabPaths.UzumakiBarrageTotalDuration
-		local F = ctx.GrabPaths.UzumakiBarrageFractions
-		local finisherTime = totalDur * F.FinisherImpact
-
-		-- Calcula a altura exata do solo onde o inimigo cai para o impacto quebrar o chão mesmo se começar no ar
-		local rayExclude: { Instance } = { character, hitTarget }
-		for _, child in Workspace:GetChildren() do
-			if child:IsA("Model") and child:FindFirstChildOfClass("Humanoid") then
-				table.insert(rayExclude, child)
-			end
-		end
-		local slamProbe = (originCF * CFrame.new(0, 4, -11.0)).Position
-		local floorOp = RaycastParams.new()
-		floorOp.FilterType = Enum.RaycastFilterType.Exclude
-		floorOp.FilterDescendantsInstances = rayExclude
-		local floorHit = Workspace:Raycast(slamProbe, Vector3.new(0, -44, 0), floorOp)
-		local groundDropY = if floorHit
-			then math.clamp((floorHit.Position.Y + 3.0) - originCF.Position.Y, -24, 2)
-			else 0
-
-		local attHum = character:FindFirstChildOfClass("Humanoid")
-		local prevAttAR = if attHum then attHum.AutoRotate else true
-		local prevTgtAR = targetHumanoid.AutoRotate
-		if attHum then
-			attHum.AutoRotate = false
-		end
-		targetHumanoid.AutoRotate = false
-
-		currentRoot.AssemblyLinearVelocity = Vector3.zero
-		targetRoot.AssemblyLinearVelocity = Vector3.zero
-		currentRoot.Anchored = true
-		targetRoot.Anchored = true
-		currentRoot.CFrame = originCF
-
-		ctx.StateManager.SetState(character, ctx.Constants.States.Attacking, totalDur + 0.1)
-		ctx.StateManager.SetState(hitTarget, ctx.Constants.States.Stunned, finisherTime + 1.15)
-
-		vfxRemote:FireAllClients("GrabCutscene", {
-			Attacker = character,
-			Target = hitTarget,
+		ctx.RunPathDashSkill({
+			Player = player,
+			Character = character,
+			Cast = cast,
+			VfxRemote = vfxRemote,
 			SkillId = "UzumakiBarrage",
-			OriginCF = originCF,
-			VictimStartCF = victimStartCF,
-			ExplosionTime = finisherTime,
-			Duration = totalDur,
-			GroundDropY = groundDropY,
-		})
-
-		local function unlockAtt()
-			if character.Parent then
-				character:SetAttribute("GrabLocked", nil)
-			end
-			if attHum and attHum.Parent then
-				attHum.AutoRotate = prevAttAR
-			end
-			if currentRoot.Parent then
-				currentRoot.Anchored = false
-				currentRoot.AssemblyLinearVelocity = Vector3.zero
-			end
-		end
-		local function unlockTgt()
-			if hitTarget and hitTarget.Parent then
-				hitTarget:SetAttribute("GrabLocked", nil)
-			end
-			if targetHumanoid.Parent then
-				targetHumanoid.AutoRotate = prevTgtAR
-			end
-			if targetRoot.Parent then
-				targetRoot.Anchored = false
-			end
-		end
-
-		local grabStart = os.clock()
-		local hitMask = { false, false, false, false }
-		local beats = {
-			totalDur * F.PunchHit,
-			totalDur * F.CloneKick1,
-			totalDur * F.CloneKick2,
-			finisherTime,
-		}
-		local victimReleased = false
-		local cutsceneEnded = false
-		local hbConn: RBXScriptConnection? = nil
-
-		hbConn = RunService.Heartbeat:Connect(function()
-			local elapsed = os.clock() - grabStart
-			if not character.Parent or not hitTarget.Parent or (attHum and attHum.Health <= 0) then
-				if hbConn then
-					hbConn:Disconnect()
-					hbConn = nil
+			DashSpeed = ctx.Constants.Movement.SprintSpeed,
+			DashTime = dashTime,
+			InitialBurstSpeed = ctx.Constants.Movement.DashSpeed,
+			InitialBurstTime = burstTime,
+			Width = 4.0,
+			Height = 6.0,
+			BackPad = 1.5,
+			EndPad = ctx.Constants.Combat.M1HitboxSize.Z,
+			DebugColor = Color3.fromRGB(255, 145, 35),
+			BVName = "UzumakiApproachDash",
+			StopOnHit = true,
+			DashStartData = {
+				BurstTime = burstTime,
+				RunSpeed = ctx.Constants.Movement.SprintSpeed,
+			},
+			OnFinish = function(hitTarget, approachOrigin, dashDir, _finalRoot)
+				if not hitTarget then
+					vfxRemote:FireAllClients("SkillStop", {
+						Character = character,
+						SkillId = "UzumakiBarrage",
+						Recovery = recoveryTime,
+					})
+					ctx.StateManager.SetState(character, ctx.Constants.States.Attacking, recoveryTime)
+					task.delay(recoveryTime, function()
+						ctx.CleanupCast(player, character, cast)
+					end)
+					return
 				end
-				if not cutsceneEnded then
-					cutsceneEnded = true
-					unlockTgt()
-					unlockAtt()
+
+				local currentRoot = getRoot(character)
+				local targetHumanoid = hitTarget:FindFirstChildOfClass("Humanoid")
+				local targetRoot = getRoot(hitTarget)
+				if not currentRoot or not targetHumanoid or targetHumanoid.Health <= 0 or not targetRoot then
 					ctx.CleanupCast(player, character, cast)
+					return
 				end
-				return
-			end
 
-			if currentRoot.Parent then
-				currentRoot.CFrame = ctx.GrabPaths.GetUzumakiBarrageAttackerCFrame(originCF, elapsed, totalDur, groundDropY)
-				currentRoot.AssemblyLinearVelocity = Vector3.zero
-			end
-
-			for bIdx, tBeat in beats do
-				if not hitMask[bIdx] and elapsed >= tBeat then
-					hitMask[bIdx] = true
-					local isLast = (bIdx == 4)
-					local dmg = if isLast then 12 else 4
-					if targetHumanoid.Parent and targetHumanoid.Health > 0 then
-						if not isLast and targetHumanoid.Health > 1 then
-							targetHumanoid:TakeDamage(math.min(dmg, targetHumanoid.Health - 1))
-						elseif isLast then
-							targetHumanoid:TakeDamage(dmg)
-						end
-					end
-					vfxRemote:FireAllClients("SkillHit", {
+				if ctx.CombatUtils.IsBlockingAttack(approachOrigin, hitTarget, targetRoot) then
+					local bDmg = ctx.CombatUtils.ApplyBlockedDamage(targetHumanoid, skill.Damage, false)
+					ctx.ApplyPush(targetRoot, safeFlatDir(dashDir), 18, 0, 0.12)
+					vfxRemote:FireAllClients("BlockedHit", {
 						Attacker = character,
 						Target = hitTarget,
-						SkillId = "UzumakiBarrage",
-						Damage = dmg,
-						Heavy = isLast,
+						Damage = bDmg,
+						Style = "Punch",
 					})
+					vfxRemote:FireAllClients("SkillStop", {
+						Character = character,
+						SkillId = "UzumakiBarrage",
+						Recovery = recoveryTime,
+					})
+					ctx.StateManager.SetState(character, ctx.Constants.States.Attacking, recoveryTime)
+					task.delay(recoveryTime, function()
+						ctx.CleanupCast(player, character, cast)
+					end)
+					return
 				end
-			end
 
-			if elapsed < finisherTime and targetRoot.Parent then
-				targetRoot.CFrame = ctx.GrabPaths.GetUzumakiBarrageVictimCFrame(originCF, elapsed, victimStartCF, totalDur, groundDropY)
+				ctx.ReleaseAirHold(cast)
+				character:SetAttribute("SkillFreeAim", false)
+				character:SetAttribute("GrabLocked", true)
+				hitTarget:SetAttribute("GrabLocked", true)
+
+				local flatFwd = safeFlatDir(dashDir)
+				local originCF = CFrame.lookAt(currentRoot.Position, currentRoot.Position + flatFwd)
+				local victimStartCF = targetRoot.CFrame
+				local totalDur = ctx.GrabPaths.UzumakiBarrageTotalDuration
+				local F = ctx.GrabPaths.UzumakiBarrageFractions
+				local finisherTime = totalDur * F.FinisherImpact
+
+				-- Calcula a altura exata do solo onde o inimigo cai para o impacto quebrar o chão mesmo se começar no ar
+				local rayExclude: { Instance } = { character, hitTarget }
+				for _, child in Workspace:GetChildren() do
+					if child:IsA("Model") and child:FindFirstChildOfClass("Humanoid") then
+						table.insert(rayExclude, child)
+					end
+				end
+				local slamProbe = (originCF * CFrame.new(0, 4, -11.0)).Position
+				local floorOp = RaycastParams.new()
+				floorOp.FilterType = Enum.RaycastFilterType.Exclude
+				floorOp.FilterDescendantsInstances = rayExclude
+				local floorHit = Workspace:Raycast(slamProbe, Vector3.new(0, -44, 0), floorOp)
+				local groundDropY = if floorHit
+					then math.clamp((floorHit.Position.Y + 3.0) - originCF.Position.Y, -24, 2)
+					else 0
+
+				local attHum = character:FindFirstChildOfClass("Humanoid")
+				local prevAttAR = if attHum then attHum.AutoRotate else true
+				local prevTgtAR = targetHumanoid.AutoRotate
+				if attHum then
+					attHum.AutoRotate = false
+				end
+				targetHumanoid.AutoRotate = false
+
+				currentRoot.AssemblyLinearVelocity = Vector3.zero
 				targetRoot.AssemblyLinearVelocity = Vector3.zero
-			elseif not victimReleased then
-				victimReleased = true
-				unlockTgt()
-				if targetRoot.Parent then
-					ctx.ApplyPush(targetRoot, flatFwd, 48, 16, 0.2)
-				end
-			end
+				currentRoot.Anchored = true
+				targetRoot.Anchored = true
+				currentRoot.CFrame = originCF
 
-			if elapsed >= totalDur and not cutsceneEnded then
-				cutsceneEnded = true
-				if hbConn then
-					hbConn:Disconnect()
-					hbConn = nil
+				ctx.StateManager.SetState(character, ctx.Constants.States.Attacking, totalDur + 0.1)
+				ctx.StateManager.SetState(hitTarget, ctx.Constants.States.Stunned, finisherTime + 1.15)
+
+				vfxRemote:FireAllClients("GrabCutscene", {
+					Attacker = character,
+					Target = hitTarget,
+					SkillId = "UzumakiBarrage",
+					OriginCF = originCF,
+					VictimStartCF = victimStartCF,
+					ExplosionTime = finisherTime,
+					Duration = totalDur,
+					GroundDropY = groundDropY,
+				})
+
+				local function unlockAtt()
+					if character.Parent then
+						character:SetAttribute("GrabLocked", nil)
+					end
+					if attHum and attHum.Parent then
+						attHum.AutoRotate = prevAttAR
+					end
+					if currentRoot.Parent then
+						currentRoot.Anchored = false
+						currentRoot.AssemblyLinearVelocity = Vector3.zero
+					end
 				end
-				unlockAtt()
-				ctx.CleanupCast(player, character, cast)
-			end
-		end)
+				local function unlockTgt()
+					if hitTarget and hitTarget.Parent then
+						hitTarget:SetAttribute("GrabLocked", nil)
+					end
+					if targetHumanoid.Parent then
+						targetHumanoid.AutoRotate = prevTgtAR
+					end
+					if targetRoot.Parent then
+						targetRoot.Anchored = false
+					end
+				end
+
+				local grabStart = os.clock()
+				local hitMask = { false, false, false, false }
+				local beats = {
+					totalDur * F.PunchHit,
+					totalDur * F.CloneKick1,
+					totalDur * F.CloneKick2,
+					finisherTime,
+				}
+				local victimReleased = false
+				local cutsceneEnded = false
+				local hbConn: RBXScriptConnection? = nil
+
+				hbConn = RunService.Heartbeat:Connect(function()
+					local elapsed = os.clock() - grabStart
+					if not character.Parent or not hitTarget.Parent or (attHum and attHum.Health <= 0) then
+						if hbConn then
+							hbConn:Disconnect()
+							hbConn = nil
+						end
+						if not cutsceneEnded then
+							cutsceneEnded = true
+							unlockTgt()
+							unlockAtt()
+							ctx.CleanupCast(player, character, cast)
+						end
+						return
+					end
+
+					if currentRoot.Parent then
+						currentRoot.CFrame = ctx.GrabPaths.GetUzumakiBarrageAttackerCFrame(originCF, elapsed, totalDur, groundDropY)
+						currentRoot.AssemblyLinearVelocity = Vector3.zero
+					end
+
+					for bIdx, tBeat in beats do
+						if not hitMask[bIdx] and elapsed >= tBeat then
+							hitMask[bIdx] = true
+							local isLast = (bIdx == 4)
+							local dmg = if isLast then 12 else 4
+							if targetHumanoid.Parent and targetHumanoid.Health > 0 then
+								if not isLast and targetHumanoid.Health > 1 then
+									targetHumanoid:TakeDamage(math.min(dmg, targetHumanoid.Health - 1))
+								elseif isLast then
+									targetHumanoid:TakeDamage(dmg)
+								end
+							end
+							vfxRemote:FireAllClients("SkillHit", {
+								Attacker = character,
+								Target = hitTarget,
+								SkillId = "UzumakiBarrage",
+								Damage = dmg,
+								Heavy = isLast,
+							})
+						end
+					end
+
+					if elapsed < finisherTime and targetRoot.Parent then
+						targetRoot.CFrame = ctx.GrabPaths.GetUzumakiBarrageVictimCFrame(originCF, elapsed, victimStartCF, totalDur, groundDropY)
+						targetRoot.AssemblyLinearVelocity = Vector3.zero
+					elseif not victimReleased then
+						victimReleased = true
+						unlockTgt()
+						if targetRoot.Parent then
+							ctx.ApplyPush(targetRoot, flatFwd, 48, 16, 0.2)
+						end
+					end
+
+					if elapsed >= totalDur and not cutsceneEnded then
+						cutsceneEnded = true
+						if hbConn then
+							hbConn:Disconnect()
+							hbConn = nil
+						end
+						unlockAtt()
+						ctx.CleanupCast(player, character, cast)
+					end
+				end)
+			end,
+		})
 	end)
 end
 

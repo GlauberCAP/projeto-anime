@@ -11,6 +11,10 @@ GrabPaths.CursedRushTotalDuration = 1.98
 GrabPaths.BlackDividerFinisherTime = 1.48
 GrabPaths.BlackDividerTotalDuration = 1.85
 
+GrabPaths.UzumakiBarrageApproachWindup = 0.08
+GrabPaths.UzumakiBarrageApproachBurstTime = 0.18
+GrabPaths.UzumakiBarrageApproachRunTime = 0.52
+GrabPaths.UzumakiBarrageApproachDashTime = GrabPaths.UzumakiBarrageApproachBurstTime + GrabPaths.UzumakiBarrageApproachRunTime
 GrabPaths.UzumakiBarrageTotalDuration = 2.65
 GrabPaths.UzumakiBarrageFractions = {
 	Surround = 0.14,
@@ -177,31 +181,42 @@ function GrabPaths.GetUzumakiBarrageAttackerCFrame(
 	local dropY = groundDropY or 0
 
 	local startCF = originCF
-	local punchCF = originCF * CFrame.new(0, 0, -2.8)
-	local vaultCF = originCF * CFrame.new(0, 1.85, -5.8)
-	local skyApexCF = originCF * CFrame.new(0, math.max(12.8, dropY + 12.8), -9.6) * CFrame.Angles(math.rad(-14), 0, 0)
-	local slamCF = originCF * CFrame.new(0, dropY + 0.55, -9.6) * CFrame.Angles(math.rad(-12), 0, 0)
+	local braceCF = originCF * CFrame.new(0, 0, -0.5)
+	local punchCF = originCF * CFrame.new(0, 0, -2.9)
+	local vaultCF = originCF * CFrame.new(0, 1.95, -5.8)
+	local skyApexCF = originCF * CFrame.new(0, math.max(13.0, dropY + 13.0), -9.2)
+	local slamCF = originCF * CFrame.new(0, dropY + 0.55, -9.8) * CFrame.Angles(math.rad(-8), 0, 0)
 	local landCF = originCF * CFrame.new(0, dropY, -7.8)
 
 	if u < F.Surround then
-		return startCF
+		return startCF:Lerp(braceCF, easeInOutCubic(lerpSegment(0, F.Surround, u)))
 	elseif u < F.PunchHit then
-		return startCF:Lerp(punchCF, easeOutCubic(lerpSegment(F.Surround, F.PunchHit, u)))
+		return braceCF:Lerp(punchCF, easeOutCubic(lerpSegment(F.Surround, F.PunchHit, u)))
 	elseif u < F.VaultPush then
 		local t = easeInOutCubic(lerpSegment(F.PunchHit, F.VaultPush, u))
-		local hopArc = math.sin(t * math.pi) * 1.1
+		local hopArc = math.sin(t * math.pi) * 1.35
 		return punchCF:Lerp(vaultCF, t) + Vector3.new(0, hopArc, 0)
 	elseif u < F.SlamStart then
-		local t = easeOutCubic(lerpSegment(F.VaultPush, F.SlamStart, u))
-		local riseBias = math.sin(t * math.pi * 0.5)
-		return vaultCF:Lerp(skyApexCF, riseBias)
+		local lin = lerpSegment(F.VaultPush, F.SlamStart, u)
+		local inv = 1 - lin
+		local riseY = 1 - inv * inv
+		local glideZ = easeInOutCubic(lin)
+		local p = vaultCF.Position:Lerp(skyApexCF.Position, glideZ)
+		local yPos = vaultCF.Position.Y + (skyApexCF.Position.Y - vaultCF.Position.Y) * riseY
+		local look = originCF.LookVector
+		return CFrame.lookAt(Vector3.new(p.X, yPos, p.Z), Vector3.new(p.X + look.X, yPos, p.Z + look.Z))
 	elseif u < F.FinisherImpact then
-		local t = easeInOutCubic(lerpSegment(F.SlamStart, F.FinisherImpact, u))
-		-- Acelera na descida final de calcanhar
-		return skyApexCF:Lerp(slamCF, t * t)
+		local lin = lerpSegment(F.SlamStart, F.FinisherImpact, u)
+		local fallY = lin ^ 1.85
+		local glideZ = easeInOutCubic(lin)
+		local p = skyApexCF.Position:Lerp(slamCF.Position, glideZ)
+		local yPos = skyApexCF.Position.Y + (slamCF.Position.Y - skyApexCF.Position.Y) * fallY
+		local baseCF = originCF - originCF.Position + Vector3.new(p.X, yPos, p.Z)
+		return baseCF * CFrame.Angles(math.rad(-8 * glideZ), 0, 0)
 	else
-		local t = easeInOutCubic(lerpSegment(F.FinisherImpact, 1.0, u))
-		return slamCF:Lerp(landCF, t)
+		local t = easeOutCubic(lerpSegment(F.FinisherImpact, 1.0, u))
+		local hopBack = math.sin(t * math.pi) * 1.15
+		return slamCF:Lerp(landCF, t) + Vector3.new(0, hopBack, 0)
 	end
 end
 
@@ -217,33 +232,45 @@ function GrabPaths.GetUzumakiBarrageVictimCFrame(
 	local F = GrabPaths.UzumakiBarrageFractions
 	local dropY = groundDropY or 0
 
-	local startHoldCF = originCF * CFrame.new(0, 0.1, -4.5) * CFrame.Angles(0, math.pi, 0)
-	local flyToClonesCF = originCF * CFrame.new(0, 1.65, -12.0) * CFrame.Angles(math.rad(-34), math.pi, 0)
-	local juggleMidCF = originCF * CFrame.new(0, 4.4, -12.2) * CFrame.Angles(math.rad(-52), math.pi + math.rad(14), math.rad(10))
-	local airTargetCF = originCF * CFrame.new(0, math.max(10.8, dropY + 10.8), -10.8) * CFrame.Angles(math.rad(-68), math.pi, 0)
+	local startHoldCF = originCF * CFrame.new(0, 0.08, -4.4) * CFrame.Angles(0, math.pi, 0)
+	local recoilSetCF = originCF * CFrame.new(0, 0.14, -4.6) * CFrame.Angles(math.rad(-8), math.pi, 0)
+	local flyToClonesCF = originCF * CFrame.new(0, 1.75, -12.0) * CFrame.Angles(math.rad(-32), math.pi, 0)
+	local juggleMidCF = originCF * CFrame.new(0, 4.6, -12.1) * CFrame.Angles(math.rad(-48), math.pi + math.rad(14), math.rad(8))
+	local airTargetCF = originCF * CFrame.new(0, math.max(11.0, dropY + 11.0), -10.8) * CFrame.Angles(math.rad(-64), math.pi - math.rad(8), 0)
 	local groundCrushCF = originCF * CFrame.new(0, dropY - 0.55, -11.0) * CFrame.Angles(math.rad(76), math.pi, 0)
 
 	if u < F.Surround then
 		local sCF = victimStartCF or (originCF * CFrame.new(0, 0, -4.4) * CFrame.Angles(0, math.pi, 0))
 		return sCF:Lerp(startHoldCF, easeOutCubic(lerpSegment(0, F.Surround, u)))
 	elseif u < F.PunchHit then
-		return startHoldCF
+		local t = easeOutCubic(lerpSegment(F.Surround, F.PunchHit, u))
+		return startHoldCF:Lerp(recoilSetCF, t)
 	elseif u < F.CloneKick1 then
-		local t = easeOutCubic(lerpSegment(F.PunchHit, F.CloneKick1, u))
-		local arc = math.sin(t * math.pi) * 1.4
-		return startHoldCF:Lerp(flyToClonesCF, t) + Vector3.new(0, arc, 0)
+		local lin = lerpSegment(F.PunchHit, F.CloneKick1, u)
+		local t = easeOutCubic(lin)
+		local arc = math.sin(lin * math.pi) * 1.75
+		return recoilSetCF:Lerp(flyToClonesCF, t) + Vector3.new(0, arc, 0)
 	elseif u < F.CloneKick2 then
-		local t = easeOutCubic(lerpSegment(F.CloneKick1, F.CloneKick2, u))
-		local hitShake = math.sin(t * math.pi * 3) * 0.22
-		return flyToClonesCF:Lerp(juggleMidCF, t) + Vector3.new(hitShake, 0, 0)
+		local lin = lerpSegment(F.CloneKick1, F.CloneKick2, u)
+		local t = easeOutCubic(lin)
+		local popUp = math.sin(lin * math.pi) * 0.55
+		return flyToClonesCF:Lerp(juggleMidCF, t) + Vector3.new(0, popUp, 0)
 	elseif u < F.SlamStart then
-		local t = easeOutCubic(lerpSegment(F.CloneKick2, F.SlamStart, u))
-		return juggleMidCF:Lerp(airTargetCF, t)
+		local lin = lerpSegment(F.CloneKick2, F.SlamStart, u)
+		local inv = 1 - lin
+		local riseY = 1 - inv * inv
+		local glideZ = easeOutCubic(lin)
+		local base = juggleMidCF:Lerp(airTargetCF, glideZ)
+		local yPos = juggleMidCF.Position.Y + (airTargetCF.Position.Y - juggleMidCF.Position.Y) * riseY
+		return (base - base.Position) + Vector3.new(base.Position.X, yPos, base.Position.Z)
 	elseif u < F.FinisherImpact then
-		local t = easeInOutCubic(lerpSegment(F.SlamStart, F.FinisherImpact, u))
-		return airTargetCF:Lerp(groundCrushCF, t * t)
+		local lin = lerpSegment(F.SlamStart, F.FinisherImpact, u)
+		local fall = lin ^ 1.9
+		return airTargetCF:Lerp(groundCrushCF, fall)
 	else
-		return groundCrushCF
+		local lin = lerpSegment(F.FinisherImpact, 1.0, u)
+		local microBounce = if lin < 0.25 then math.sin((lin / 0.25) * math.pi) * 0.35 else 0
+		return groundCrushCF + Vector3.new(0, microBounce, 0)
 	end
 end
 

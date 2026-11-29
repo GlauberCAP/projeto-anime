@@ -150,122 +150,245 @@ function NarutoStyle.GetSkillImpactPose(_j: any, skillId: string): PoseMap
 	return NarutoStyle.Idle(_j, os.clock())
 end
 
+function NarutoStyle.GetUzumakiApproachPose(
+	_j: any,
+	elapsed: number,
+	windup: number,
+	totalDuration: number,
+	animClock: number
+): PoseMap
+	local idle = NarutoStyle.Idle(_j, animClock)
+	local takeoffDash, midDash = NarutoStyle.GetDashKeyframes(_j, "Forward")
+	local runPose = NarutoStyle.Run(_j, animClock, 24)
+
+	local w = math.max(0.04, windup)
+	local burstT = GrabPaths.UzumakiBarrageApproachBurstTime
+	local dashT = GrabPaths.UzumakiBarrageApproachDashTime
+	local blendToRun = 0.11
+
+	if elapsed < w then
+		local t = math.clamp(elapsed / w, 0, 1)
+		return lerpPose(idle, takeoffDash, NarutoStyle.EaseOutCubic(t))
+	elseif elapsed < w + burstT then
+		local t = math.clamp((elapsed - w) / math.max(0.01, burstT), 0, 1)
+		return lerpPose(takeoffDash, midDash, NarutoStyle.EaseOutCubic(t))
+	elseif elapsed < w + dashT then
+		local runElapsed = elapsed - (w + burstT)
+		if runElapsed < blendToRun then
+			return lerpPose(midDash, runPose, NarutoStyle.EaseOutCubic(runElapsed / blendToRun))
+		end
+		return runPose
+	else
+		local rem = math.max(0.05, totalDuration - (w + dashT))
+		local t = math.clamp((elapsed - (w + dashT)) / rem, 0, 1)
+		return lerpPose(runPose, idle, NarutoStyle.EaseInOutSine(t))
+	end
+end
+
 function NarutoStyle.GetUzumakiBarrageAttackerPose(_j: any, elapsed: number, totalDuration: number?): PoseMap
 	local total = totalDuration or GrabPaths.UzumakiBarrageTotalDuration
 	local u = math.clamp(elapsed / math.max(0.05, total), 0, 1)
 	local F = GrabPaths.UzumakiBarrageFractions
 	local idle = NarutoStyle.Idle(_j, elapsed)
 
-	-- 1) Selo cruzado invocando os 4 clones ao redor
+	-- 1) Selo cruzado ágil -> armar o soco direito girando o quadril
 	local sealCross: PoseMap = {
-		Root = CFrame.new(0, -0.14, 0) * NarutoStyle.AnglesDeg(-6, 0, 0),
-		Waist = NarutoStyle.AnglesDeg(-8, 0, 0),
-		Neck = NarutoStyle.AnglesDeg(10, 0, 0),
+		Root = CFrame.new(0, -0.14, 0) * NarutoStyle.AnglesDeg(-8, 0, 0),
+		Waist = NarutoStyle.AnglesDeg(-10, 0, 0),
+		Neck = NarutoStyle.AnglesDeg(12, 0, 0),
 		RightShoulder = NarutoStyle.AnglesDeg(64, 34, -22),
 		RightElbow = NarutoStyle.ElbowBend(96),
 		LeftShoulder = NarutoStyle.AnglesDeg(64, -34, 22),
 		LeftElbow = NarutoStyle.ElbowBend(96),
-		RightHip = NarutoStyle.AnglesDeg(18, 0, 6),
-		RightKnee = NarutoStyle.KneeBend(28),
+		RightHip = NarutoStyle.AnglesDeg(20, 0, 6),
+		RightKnee = NarutoStyle.KneeBend(30),
 		LeftHip = NarutoStyle.AnglesDeg(-14, 0, -6),
-		LeftKnee = NarutoStyle.KneeBend(22),
+		LeftKnee = NarutoStyle.KneeBend(24),
+	}
+
+	local punchCock: PoseMap = {
+		Root = CFrame.new(0, -0.22, 0.10) * NarutoStyle.AnglesDeg(-10, -28, 0),
+		Waist = NarutoStyle.AnglesDeg(-14, -32, 0),
+		Neck = NarutoStyle.AnglesDeg(16, 46, 0),
+		RightShoulder = NarutoStyle.AnglesDeg(-36, -24, 18),
+		RightElbow = NarutoStyle.ElbowBend(98),
+		RightWrist = NarutoStyle.AnglesDeg(0, 0, 10),
+		LeftShoulder = NarutoStyle.AnglesDeg(78, 12, -10),
+		LeftElbow = NarutoStyle.ElbowBend(34),
+		RightHip = NarutoStyle.AnglesDeg(-20, 0, 8),
+		RightKnee = NarutoStyle.KneeBend(38),
+		LeftHip = NarutoStyle.AnglesDeg(36, 0, -8),
+		LeftKnee = NarutoStyle.KneeBend(44),
 	}
 
 	-- 2) Soco direito potente mandando o alvo na direção dos 3 clones
 	local punchStrike: PoseMap = {
-		Root = CFrame.new(0, -0.18, -0.22) * NarutoStyle.AnglesDeg(-18, 34, 0),
-		Waist = NarutoStyle.AnglesDeg(-18, 38, 0),
-		Neck = NarutoStyle.AnglesDeg(22, -48, 0),
-		RightShoulder = NarutoStyle.AnglesDeg(92, 14, 6),
-		RightElbow = NarutoStyle.ElbowBend(8),
-		LeftShoulder = NarutoStyle.AnglesDeg(-34, 0, -24),
-		LeftElbow = NarutoStyle.ElbowBend(42),
-		RightHip = NarutoStyle.AnglesDeg(34, 0, 8),
-		RightKnee = NarutoStyle.KneeBend(38),
-		LeftHip = NarutoStyle.AnglesDeg(-30, 0, -8),
-		LeftKnee = NarutoStyle.KneeBend(18),
+		Root = CFrame.new(0, -0.20, -0.26) * NarutoStyle.AnglesDeg(-20, 38, 0),
+		Waist = NarutoStyle.AnglesDeg(-20, 42, 0),
+		Neck = NarutoStyle.AnglesDeg(24, -56, 0),
+		RightShoulder = NarutoStyle.AnglesDeg(94, 14, 6),
+		RightElbow = NarutoStyle.ElbowBend(6),
+		RightWrist = NarutoStyle.AnglesDeg(4, 0, -8),
+		LeftShoulder = NarutoStyle.AnglesDeg(-38, -8, -24),
+		LeftElbow = NarutoStyle.ElbowBend(46),
+		RightHip = NarutoStyle.AnglesDeg(38, 0, 8),
+		RightKnee = NarutoStyle.KneeBend(42),
+		RightAnkle = NarutoStyle.AnglesDeg(-10, 0, 0),
+		LeftHip = NarutoStyle.AnglesDeg(-32, 0, -8),
+		LeftKnee = NarutoStyle.KneeBend(20),
 	}
 
-	-- 3) Pulo ninja usando o 4º clone como trampolim (agrupa joelhos subindo alto)
-	local vaultPush: PoseMap = {
-		Root = CFrame.new(0, -0.1, 0) * NarutoStyle.AnglesDeg(18, 0, 0),
-		Waist = NarutoStyle.AnglesDeg(-24, 0, 0),
-		Neck = NarutoStyle.AnglesDeg(22, 0, 0),
-		RightShoulder = NarutoStyle.AnglesDeg(-48, -14, 18),
-		RightElbow = NarutoStyle.ElbowBend(22),
-		LeftShoulder = NarutoStyle.AnglesDeg(-48, 14, -18),
-		LeftElbow = NarutoStyle.ElbowBend(22),
-		RightHip = NarutoStyle.AnglesDeg(56, 0, 8),
-		RightKnee = NarutoStyle.KneeBend(82),
-		LeftHip = NarutoStyle.AnglesDeg(-24, 0, -8),
-		LeftKnee = NarutoStyle.KneeBend(68),
-	}
-
-	-- 4) Mortal / preparação no topo do ar mirando o alvo lançado pelos clones
-	local spinAngle = if u >= F.VaultPush and u < F.SlamStart
-		then ((u - F.VaultPush) / math.max(0.01, F.SlamStart - F.VaultPush)) * 360
-		else 0
-	local airFlip: PoseMap = {
-		Root = NarutoStyle.AnglesDeg(-22 - spinAngle, 0, 0),
-		Waist = NarutoStyle.AnglesDeg(-22, 0, 0),
+	-- 3) Transição de corrida aérea -> apoio e impulso no 4º clone
+	local vaultStep: PoseMap = {
+		Root = CFrame.new(0, -0.24, -0.06) * NarutoStyle.AnglesDeg(-24, -8, 0),
+		Waist = NarutoStyle.AnglesDeg(-22, 6, 0),
 		Neck = NarutoStyle.AnglesDeg(30, 0, 0),
-		RightShoulder = NarutoStyle.AnglesDeg(115, 0, 38),
-		RightElbow = NarutoStyle.ElbowBend(34),
-		LeftShoulder = NarutoStyle.AnglesDeg(115, 0, -38),
-		LeftElbow = NarutoStyle.ElbowBend(34),
-		RightHip = NarutoStyle.AnglesDeg(74, 0, 8),
-		RightKnee = NarutoStyle.KneeBend(78),
-		LeftHip = NarutoStyle.AnglesDeg(46, 0, -8),
-		LeftKnee = NarutoStyle.KneeBend(72),
+		RightShoulder = NarutoStyle.AnglesDeg(-54, -12, 18),
+		RightElbow = NarutoStyle.ElbowBend(22),
+		LeftShoulder = NarutoStyle.AnglesDeg(-48, 12, -18),
+		LeftElbow = NarutoStyle.ElbowBend(28),
+		RightHip = NarutoStyle.AnglesDeg(48, 0, 6),
+		RightKnee = NarutoStyle.KneeBend(64),
+		LeftHip = NarutoStyle.AnglesDeg(-24, 0, -6),
+		LeftKnee = NarutoStyle.KneeBend(34),
 	}
 
-	-- 5) Perna direita erguida bem alto -> calcanhar descendo com tudo ("UZUMAKI NARUTO RENDAN!")
-	local heelWindup: PoseMap = {
-		Root = NarutoStyle.AnglesDeg(22, -24, 0),
-		Waist = NarutoStyle.AnglesDeg(16, -18, 0),
-		Neck = NarutoStyle.AnglesDeg(24, 24, 0),
-		RightShoulder = NarutoStyle.AnglesDeg(-32, 0, 48),
-		RightElbow = NarutoStyle.ElbowBend(24),
-		LeftShoulder = NarutoStyle.AnglesDeg(68, 0, -32),
+	local vaultLaunch: PoseMap = {
+		Root = CFrame.new(0, 0.06, 0) * NarutoStyle.AnglesDeg(12, 0, 0),
+		Waist = NarutoStyle.AnglesDeg(-18, 0, 0),
+		Neck = NarutoStyle.AnglesDeg(20, 0, 0),
+		RightShoulder = NarutoStyle.AnglesDeg(56, 0, 32),
+		RightElbow = NarutoStyle.ElbowBend(38),
+		LeftShoulder = NarutoStyle.AnglesDeg(56, 0, -32),
 		LeftElbow = NarutoStyle.ElbowBend(38),
-		RightHip = NarutoStyle.AnglesDeg(104, 0, 6),
-		RightKnee = NarutoStyle.KneeBend(18),
-		LeftHip = NarutoStyle.AnglesDeg(-32, 0, -6),
-		LeftKnee = NarutoStyle.KneeBend(42),
-	}
-	local heelSlam: PoseMap = {
-		Root = CFrame.new(0, -0.22, -0.25) * NarutoStyle.AnglesDeg(-34, 18, 0),
-		Waist = NarutoStyle.AnglesDeg(-30, 12, 0),
-		Neck = NarutoStyle.AnglesDeg(38, -16, 0),
-		RightShoulder = NarutoStyle.AnglesDeg(-46, 0, 52),
-		RightElbow = NarutoStyle.ElbowBend(20),
-		LeftShoulder = NarutoStyle.AnglesDeg(-38, 0, -48),
-		LeftElbow = NarutoStyle.ElbowBend(26),
-		RightHip = NarutoStyle.AnglesDeg(64, 0, 6),
-		RightKnee = NarutoStyle.KneeBend(8),
-		LeftHip = NarutoStyle.AnglesDeg(-40, 0, -6),
-		LeftKnee = NarutoStyle.KneeBend(56),
+		RightHip = NarutoStyle.AnglesDeg(-32, 0, 6),
+		RightKnee = NarutoStyle.KneeBend(14),
+		RightAnkle = NarutoStyle.AnglesDeg(-26, 0, 0),
+		LeftHip = NarutoStyle.AnglesDeg(68, 0, -6),
+		LeftKnee = NarutoStyle.KneeBend(92),
 	}
 
-	if u < F.Surround then
-		return lerpPose(idle, sealCross, NarutoStyle.EaseOutCubic(math.clamp(u / F.Surround, 0, 1)))
+	-- 4) Mortal agrupado fluido (360° sem snap saindo do vaultLaunch)
+	local airTuckBase: PoseMap = {
+		Root = NarutoStyle.AnglesDeg(-12, 0, 0),
+		Waist = NarutoStyle.AnglesDeg(-26, 0, 0),
+		Neck = NarutoStyle.AnglesDeg(28, 0, 0),
+		RightShoulder = NarutoStyle.AnglesDeg(112, 0, 32),
+		RightElbow = NarutoStyle.ElbowBend(44),
+		LeftShoulder = NarutoStyle.AnglesDeg(112, 0, -32),
+		LeftElbow = NarutoStyle.ElbowBend(44),
+		RightHip = NarutoStyle.AnglesDeg(78, 0, 8),
+		RightKnee = NarutoStyle.KneeBend(92),
+		RightAnkle = NarutoStyle.AnglesDeg(-18, 0, 0),
+		LeftHip = NarutoStyle.AnglesDeg(58, 0, -8),
+		LeftKnee = NarutoStyle.KneeBend(86),
+		LeftAnkle = NarutoStyle.AnglesDeg(-18, 0, 0),
+	}
+
+	-- 5) Abertura no ápice -> chute de calcanhar em chicote
+	local heelWindup: PoseMap = {
+		Root = NarutoStyle.AnglesDeg(22, -26, 0),
+		Waist = NarutoStyle.AnglesDeg(18, -18, 0),
+		Neck = NarutoStyle.AnglesDeg(22, 24, 0),
+		RightShoulder = NarutoStyle.AnglesDeg(-34, 0, 52),
+		RightElbow = NarutoStyle.ElbowBend(24),
+		LeftShoulder = NarutoStyle.AnglesDeg(76, 0, -34),
+		LeftElbow = NarutoStyle.ElbowBend(34),
+		RightHip = NarutoStyle.AnglesDeg(110, 0, 6),
+		RightKnee = NarutoStyle.KneeBend(34),
+		RightAnkle = NarutoStyle.AnglesDeg(-16, 0, 0),
+		LeftHip = NarutoStyle.AnglesDeg(-34, 0, -6),
+		LeftKnee = NarutoStyle.KneeBend(46),
+	}
+
+	local heelWhipMid: PoseMap = {
+		Root = NarutoStyle.AnglesDeg(-4, 0, 0),
+		Waist = NarutoStyle.AnglesDeg(-8, 0, 0),
+		Neck = NarutoStyle.AnglesDeg(28, 0, 0),
+		RightShoulder = NarutoStyle.AnglesDeg(-42, 0, 56),
+		RightElbow = NarutoStyle.ElbowBend(22),
+		LeftShoulder = NarutoStyle.AnglesDeg(22, 0, -48),
+		LeftElbow = NarutoStyle.ElbowBend(28),
+		RightHip = NarutoStyle.AnglesDeg(88, 0, 6),
+		RightKnee = NarutoStyle.KneeBend(20),
+		RightAnkle = NarutoStyle.AnglesDeg(-22, 0, 0),
+		LeftHip = NarutoStyle.AnglesDeg(-36, 0, -6),
+		LeftKnee = NarutoStyle.KneeBend(52),
+	}
+
+	local heelSlam: PoseMap = {
+		Root = CFrame.new(0, -0.22, -0.26) * NarutoStyle.AnglesDeg(-36, 18, 0),
+		Waist = NarutoStyle.AnglesDeg(-32, 14, 0),
+		Neck = NarutoStyle.AnglesDeg(40, -16, 0),
+		RightShoulder = NarutoStyle.AnglesDeg(-50, 0, 56),
+		RightElbow = NarutoStyle.ElbowBend(18),
+		LeftShoulder = NarutoStyle.AnglesDeg(-40, 0, -52),
+		LeftElbow = NarutoStyle.ElbowBend(24),
+		RightHip = NarutoStyle.AnglesDeg(66, 0, 6),
+		RightKnee = NarutoStyle.KneeBend(4),
+		RightAnkle = NarutoStyle.AnglesDeg(-28, 0, 0),
+		LeftHip = NarutoStyle.AnglesDeg(-42, 0, -6),
+		LeftKnee = NarutoStyle.KneeBend(62),
+	}
+
+	local heelSquash: PoseMap = {
+		Root = CFrame.new(0, -0.34, -0.14) * NarutoStyle.AnglesDeg(-18, 8, 0),
+		Waist = NarutoStyle.AnglesDeg(-18, 6, 0),
+		Neck = NarutoStyle.AnglesDeg(24, -6, 0),
+		RightShoulder = NarutoStyle.AnglesDeg(-32, 0, 38),
+		RightElbow = NarutoStyle.ElbowBend(28),
+		LeftShoulder = NarutoStyle.AnglesDeg(-28, 0, -38),
+		LeftElbow = NarutoStyle.ElbowBend(28),
+		RightHip = NarutoStyle.AnglesDeg(36, 0, 8),
+		RightKnee = NarutoStyle.KneeBend(54),
+		LeftHip = NarutoStyle.AnglesDeg(-18, 0, -8),
+		LeftKnee = NarutoStyle.KneeBend(48),
+	}
+
+	local sealDone = F.Surround * 0.62
+	local cockEnd = F.Surround + (F.PunchHit - F.Surround) * 0.30
+	local vaultRunEnd = F.PunchHit + (F.VaultPush - F.PunchHit) * 0.62
+	local flipEnd = F.SlamStart - 0.08
+	local whipMid = F.SlamStart + (F.FinisherImpact - F.SlamStart) * 0.45
+	local squashEnd = F.FinisherImpact + 0.055
+
+	if u < sealDone then
+		return lerpPose(idle, sealCross, NarutoStyle.EaseOutCubic(math.clamp(u / sealDone, 0, 1)))
+	elseif u < cockEnd then
+		local t = math.clamp((u - sealDone) / math.max(0.01, cockEnd - sealDone), 0, 1)
+		return lerpPose(sealCross, punchCock, NarutoStyle.EaseInOutCubic(t))
 	elseif u < F.PunchHit then
-		local t = math.clamp((u - F.Surround) / math.max(0.01, F.PunchHit - F.Surround), 0, 1)
-		return lerpPose(sealCross, punchStrike, NarutoStyle.EaseOutQuint(t))
+		local t = math.clamp((u - cockEnd) / math.max(0.01, F.PunchHit - cockEnd), 0, 1)
+		return lerpPose(punchCock, punchStrike, NarutoStyle.EaseOutQuint(t))
+	elseif u < vaultRunEnd then
+		local t = math.clamp((u - F.PunchHit) / math.max(0.01, vaultRunEnd - F.PunchHit), 0, 1)
+		return lerpPose(punchStrike, vaultStep, NarutoStyle.EaseInOutCubic(t))
 	elseif u < F.VaultPush then
-		local t = math.clamp((u - F.PunchHit) / math.max(0.01, F.VaultPush - F.PunchHit), 0, 1)
-		return lerpPose(punchStrike, vaultPush, NarutoStyle.EaseInOutCubic(t))
-	elseif u < F.SlamStart - 0.06 then
-		return airFlip
+		local t = math.clamp((u - vaultRunEnd) / math.max(0.01, F.VaultPush - vaultRunEnd), 0, 1)
+		return lerpPose(vaultStep, vaultLaunch, NarutoStyle.EaseOutCubic(t))
+	elseif u < flipEnd then
+		local flipLin = math.clamp((u - F.VaultPush) / math.max(0.01, flipEnd - F.VaultPush), 0, 1)
+		local spinDeg = NarutoStyle.EaseInOutCubic(flipLin) * 360
+		local limbBlend = NarutoStyle.EaseOutCubic(math.clamp(flipLin / 0.34, 0, 1))
+		local blended = lerpPose(vaultLaunch, airTuckBase, limbBlend)
+		local pitchBase = 12 * (1 - limbBlend) - 12 * limbBlend
+		blended.Root = CFrame.new(0, 0.06 * (1 - limbBlend), 0) * NarutoStyle.AnglesDeg(pitchBase - spinDeg, 0, 0)
+		return blended
 	elseif u < F.SlamStart then
-		local t = math.clamp((u - (F.SlamStart - 0.06)) / 0.06, 0, 1)
-		return lerpPose(airFlip, heelWindup, NarutoStyle.EaseOutCubic(t))
+		local t = math.clamp((u - flipEnd) / math.max(0.01, F.SlamStart - flipEnd), 0, 1)
+		return lerpPose(airTuckBase, heelWindup, NarutoStyle.EaseInOutCubic(t))
+	elseif u < whipMid then
+		local t = math.clamp((u - F.SlamStart) / math.max(0.01, whipMid - F.SlamStart), 0, 1)
+		return lerpPose(heelWindup, heelWhipMid, NarutoStyle.EaseInOutSine(t))
 	elseif u < F.FinisherImpact then
-		local t = math.clamp((u - F.SlamStart) / math.max(0.01, F.FinisherImpact - F.SlamStart), 0, 1)
-		return lerpPose(heelWindup, heelSlam, NarutoStyle.EaseOutQuint(t))
+		local t = math.clamp((u - whipMid) / math.max(0.01, F.FinisherImpact - whipMid), 0, 1)
+		return lerpPose(heelWhipMid, heelSlam, NarutoStyle.EaseOutQuint(t))
+	elseif u < squashEnd then
+		local t = math.clamp((u - F.FinisherImpact) / math.max(0.01, squashEnd - F.FinisherImpact), 0, 1)
+		return lerpPose(heelSlam, heelSquash, NarutoStyle.EaseOutCubic(t))
 	else
-		local t = math.clamp((u - F.FinisherImpact) / math.max(0.01, 1.0 - F.FinisherImpact), 0, 1)
-		return lerpPose(heelSlam, idle, NarutoStyle.EaseInOutSine(t))
+		local t = math.clamp((u - squashEnd) / math.max(0.01, 1.0 - squashEnd), 0, 1)
+		return lerpPose(heelSquash, idle, NarutoStyle.EaseInOutSine(t))
 	end
 end
 
@@ -273,29 +396,46 @@ function NarutoStyle.GetUzumakiBarrageVictimPose(_j: any, elapsed: number, total
 	local total = totalDuration or GrabPaths.UzumakiBarrageTotalDuration
 	local u = math.clamp(elapsed / math.max(0.05, total), 0, 1)
 	local F = GrabPaths.UzumakiBarrageFractions
-	local flail = math.sin(u * 26) * 18
+	local flail = math.sin(u * 22) * 16
 
 	local stunnedHold: PoseMap = {
 		Root = NarutoStyle.AnglesDeg(-6, 0, 0),
-		Waist = NarutoStyle.AnglesDeg(-12, 0, 0),
-		Neck = NarutoStyle.AnglesDeg(-18, 0, 0),
-		RightShoulder = NarutoStyle.AnglesDeg(22, 0, 38),
-		RightElbow = NarutoStyle.ElbowBend(44),
-		LeftShoulder = NarutoStyle.AnglesDeg(22, 0, -38),
-		LeftElbow = NarutoStyle.ElbowBend(44),
+		Waist = NarutoStyle.AnglesDeg(-10, 0, 0),
+		Neck = NarutoStyle.AnglesDeg(-14, 0, 0),
+		RightShoulder = NarutoStyle.AnglesDeg(24, 0, 34),
+		RightElbow = NarutoStyle.ElbowBend(48),
+		LeftShoulder = NarutoStyle.AnglesDeg(24, 0, -34),
+		LeftElbow = NarutoStyle.ElbowBend(48),
+		RightHip = NarutoStyle.AnglesDeg(10, 0, 6),
+		RightKnee = NarutoStyle.KneeBend(22),
+		LeftHip = NarutoStyle.AnglesDeg(-8, 0, -6),
+		LeftKnee = NarutoStyle.KneeBend(18),
+	}
+	local gutPunchRecoil: PoseMap = {
+		Root = NarutoStyle.AnglesDeg(16, 0, 0),
+		Waist = NarutoStyle.AnglesDeg(-34, 0, 0),
+		Neck = NarutoStyle.AnglesDeg(36, 0, 0),
+		RightShoulder = NarutoStyle.AnglesDeg(46, 0, 62),
+		RightElbow = NarutoStyle.ElbowBend(28),
+		LeftShoulder = NarutoStyle.AnglesDeg(46, 0, -62),
+		LeftElbow = NarutoStyle.ElbowBend(28),
+		RightHip = NarutoStyle.AnglesDeg(28, 0, 10),
+		RightKnee = NarutoStyle.KneeBend(46),
+		LeftHip = NarutoStyle.AnglesDeg(22, 0, -10),
+		LeftKnee = NarutoStyle.KneeBend(42),
 	}
 	local airJuggled: PoseMap = {
 		Root = NarutoStyle.AnglesDeg(12, 0, 0),
-		Waist = NarutoStyle.AnglesDeg(22, math.cos(u * 20) * 14, 0),
-		Neck = NarutoStyle.AnglesDeg(24, flail * 0.5, 0),
+		Waist = NarutoStyle.AnglesDeg(22, math.cos(u * 18) * 14, 0),
+		Neck = NarutoStyle.AnglesDeg(22, flail * 0.45, 0),
 		RightShoulder = NarutoStyle.AnglesDeg(54 + flail, 0, 62),
 		RightElbow = NarutoStyle.ElbowBend(38),
 		LeftShoulder = NarutoStyle.AnglesDeg(54 - flail, 0, -62),
 		LeftElbow = NarutoStyle.ElbowBend(38),
-		RightHip = NarutoStyle.AnglesDeg(24 + flail * 0.6, 0, 12),
-		RightKnee = NarutoStyle.KneeBend(42),
-		LeftHip = NarutoStyle.AnglesDeg(-14 - flail * 0.6, 0, -12),
-		LeftKnee = NarutoStyle.KneeBend(32),
+		RightHip = NarutoStyle.AnglesDeg(24 + flail * 0.55, 0, 12),
+		RightKnee = NarutoStyle.KneeBend(44),
+		LeftHip = NarutoStyle.AnglesDeg(-14 - flail * 0.55, 0, -12),
+		LeftKnee = NarutoStyle.KneeBend(34),
 	}
 	local floorCrush: PoseMap = {
 		Root = NarutoStyle.AnglesDeg(8, 0, 0),
@@ -311,8 +451,16 @@ function NarutoStyle.GetUzumakiBarrageVictimPose(_j: any, elapsed: number, total
 		LeftKnee = NarutoStyle.KneeBend(18),
 	}
 
+	local punchRecoilPeak = F.PunchHit + (F.CloneKick1 - F.PunchHit) * 0.34
 	if u < F.PunchHit then
-		return stunnedHold
+		local t = math.clamp(u / math.max(0.01, F.PunchHit), 0, 1)
+		return lerpPose(stunnedHold, gutPunchRecoil, NarutoStyle.EaseInOutSine(t * 0.25))
+	elseif u < punchRecoilPeak then
+		local t = math.clamp((u - F.PunchHit) / math.max(0.01, punchRecoilPeak - F.PunchHit), 0, 1)
+		return lerpPose(stunnedHold, gutPunchRecoil, NarutoStyle.EaseOutQuint(0.25 + t * 0.75))
+	elseif u < F.CloneKick1 then
+		local t = math.clamp((u - punchRecoilPeak) / math.max(0.01, F.CloneKick1 - punchRecoilPeak), 0, 1)
+		return lerpPose(gutPunchRecoil, airJuggled, NarutoStyle.EaseInOutCubic(t))
 	elseif u < F.SlamStart then
 		return airJuggled
 	elseif u < F.FinisherImpact then

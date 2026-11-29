@@ -903,10 +903,9 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 			elseif skillId == "SpiritBomb" then
 				CombatSFX.PlayJump(castRoot.Position, true)
 
-			-- Naruto: poof imediato de clones + vórtice contínuo real no Rasengan
+			-- Naruto: arrancada ágil inicial no Combo Uzumaki + fumaça/vórtice nas demais
 			elseif skillId == "UzumakiBarrage" then
-				CombatSFX.PlaySmokePoof(castRoot.Position)
-				CombatSFX.PlayDash(castRoot.Position, "Wind")
+				CombatSFX.PlayGuardRaise(castRoot.Position)
 			elseif skillId == "CloneRush" then
 				CombatSFX.PlaySmokePoof(castRoot.Position)
 				CombatSFX.PlayCharge(castRoot.Position, "Wind")
@@ -987,9 +986,10 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 			local dashRule = SKILL_AUDIO[skillId]
 			CombatSFX.PlayDash(dashRoot.Position, if dashRule then dashRule.Element else nil)
 		end
-		R15Animator.PlaySkillDashStart(data.Character, skillId, dur, data.Critical == true)
+		R15Animator.PlaySkillDashStart(data.Character, skillId, dur, data.Critical == true, data.BurstTime :: number?)
 		if data.Character == localPlayer.Character then
-			kickFOV(if skillId == "BlackFlash" or skillId == "KaiokenAssault" then 10 else 8, 0.35)
+			local fovKick = if skillId == "BlackFlash" or skillId == "KaiokenAssault" then 10 elseif skillId == "UzumakiBarrage" then 6 else 8
+			kickFOV(fovKick, if skillId == "UzumakiBarrage" then 0.25 else 0.35)
 		end
 	elseif eventType == "SkillImpact" and typeof(data.Attacker) == "Instance" and data.Attacker:IsA("Model") then
 		local skillId = (data.SkillId :: string?) or ""
@@ -1336,6 +1336,7 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 				CombatSFX.PlaySwing(sfxPos, true, true, elem)
 			end)
 		elseif skillId == "UzumakiBarrage" then
+			CombatSFX.PlaySmokePoof(sfxPos)
 			local F = GrabPaths.UzumakiBarrageFractions
 			local punchPos = (originCF * CFrame.new(0, 0.8, -4.4)).Position
 			local vaultPos = (originCF * CFrame.new(0, 1.4, -5.8)).Position

@@ -63,7 +63,7 @@ local Naruto: CharacterConfig = {
 			Cooldown = 8,
 			Damage = 24,
 			GuardBreak = false,
-			Description = "Invoca 4 clones cercando o alvo, soca-o para trás rumo a 3 clones, usa o 4º como impulso ao ar e finaliza esmagando o inimigo no chão.",
+			Description = "Arranca em velocidade e corre na direção do alvo; ao alcançá-lo, invoca 4 clones cercando a luta, soca-o para 3 clones chutarem ao alto, usa o 4º como impulso e finaliza esmagando o inimigo no chão.",
 		},
 		{
 			Id = "CloneRush",
