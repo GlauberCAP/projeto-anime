@@ -1443,7 +1443,8 @@ local skillCtx = {
 		slotIndex: number,
 		cooldown: number,
 		totalDuration: number,
-		initialAimDir: Vector3?
+		initialAimDir: Vector3?,
+		skipAirLock: boolean?
 	): ActiveCast
 		castTokenCounter += 1
 		local cast: ActiveCast = {
@@ -1461,7 +1462,12 @@ local skillCtx = {
 		pendingLockedTarget[player] = nil
 		activeCasts[player] = cast
 		StateManager.SetState(character, Constants.States.Attacking, totalDuration)
-		setupAirSkillControl(character, cast, initialAimDir)
+		if skipAirLock then
+			cast.IsAirborne = false
+			character:SetAttribute("SkillFreeAim", false)
+		else
+			setupAirSkillControl(character, cast, initialAimDir)
+		end
 		local humanoid = character:FindFirstChildOfClass("Humanoid")
 		if humanoid then
 			humanoid.WalkSpeed = 0
@@ -1564,7 +1570,7 @@ function SkillService.HandleUseSkill(
 	end
 
 	local character = player.Character
-	if not character or character:GetAttribute("GrabLocked") then
+	if not character or character:GetAttribute("GrabLocked") or character:GetAttribute("RasenganActive") then
 		return
 	end
 

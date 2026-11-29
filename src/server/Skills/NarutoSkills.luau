@@ -39,7 +39,7 @@ function NarutoSkills.ExecuteUzumakiBarrage(
 	local recoveryTime = 0.18
 	local maxApproachDuration = windupTime + dashTime + recoveryTime + 0.20
 
-	local cast = ctx.BeginCast(player, character, "UzumakiBarrage", slotIndex, skill.Cooldown, maxApproachDuration, initialAimDir)
+	local cast = ctx.BeginCast(player, character, "UzumakiBarrage", slotIndex, skill.Cooldown, maxApproachDuration, initialAimDir, true)
 	ctx.StartCooldown(player, skill.Id, slotIndex, skill.Cooldown, vfxRemote)
 
 	vfxRemote:FireAllClients("SkillCast", {
@@ -802,7 +802,7 @@ function NarutoSkills.ExecuteCloneRush(
 	return true
 end
 
--- 3: Rasengan (corrida com esfera espiral azul que rompe defesas)
+-- 3: Rasengan (clone molda esfera na mão por ~1s; +30% velocidade em corrida contínua por 5s com hitbox fixa do M1; acerta girando o inimigo contra paredes)
 function NarutoSkills.ExecuteRasengan(
 	ctx: any,
 	player: Player,
@@ -813,103 +813,290 @@ function NarutoSkills.ExecuteRasengan(
 	vfxRemote: RemoteEvent
 )
 	local root = getRoot(character)
-	if not root then
+	local attHum = character:FindFirstChildOfClass("Humanoid")
+	if not root or not attHum then
 		return
 	end
 
-	local windupTime = 0.28
-	local dashTime = 0.42
-	local holdTime = 0.30
-	local recoveryTime = 0.20
+	local formTime = 1.05
+	local holdDuration = 5.0
 
-	local cast = ctx.BeginCast(player, character, "Rasengan", slotIndex, skill.Cooldown, windupTime + dashTime + holdTime, initialAimDir)
+	local cast = ctx.BeginCast(player, character, "Rasengan", slotIndex, skill.Cooldown, formTime + 0.25, initialAimDir)
 	ctx.StartCooldown(player, skill.Id, slotIndex, skill.Cooldown, vfxRemote)
 
 	vfxRemote:FireAllClients("SkillCast", {
 		Character = character,
 		SkillId = "Rasengan",
-		Duration = windupTime + dashTime + recoveryTime,
-		Windup = windupTime,
+		Duration = formTime,
+		Windup = formTime,
 	})
 
 	task.spawn(function()
-		task.wait(windupTime)
+		task.wait(formTime)
 		if not ctx.IsCastAlive(player, character, cast) then
 			ctx.CleanupCast(player, character, cast)
 			return
 		end
 
-		ctx.RunPathDashSkill({
-			Player = player,
+		local curRoot = getRoot(character)
+		if not curRoot or attHum.Health <= 0 then
+			ctx.CleanupCast(player, character, cast)
+			return
+		end
+
+		-- Clone desaparece e Naruto recupera movimento livre com +30% de velocidade e esfera fixa na mão
+		ctx.ReleaseAirHold(cast)
+		character:SetAttribute("RasenganActive", true)
+		ctx.CleanupCast(player, character, cast)
+
+		vfxRemote:FireAllClients("RasenganReady", {
 			Character = character,
-			Cast = cast,
-			VfxRemote = vfxRemote,
-			SkillId = "Rasengan",
-			DashSpeed = 74,
-			DashTime = dashTime,
-			Width = 4.0,
-			Height = 6.0,
-			BackPad = 1.5,
-			EndPad = ctx.Constants.Combat.M1HitboxSize.Z,
-			DebugColor = Color3.fromRGB(55, 195, 255),
-			BVName = "RasenganBV",
-			StopOnHit = true,
-			OnFinish = function(hitTarget, approachOrigin, dashDir)
-				if hitTarget then
-					local hum = hitTarget:FindFirstChildOfClass("Humanoid")
-					local tRoot = getRoot(hitTarget)
-					local blocked = tRoot ~= nil and ctx.CombatUtils.IsBlockingAttack(approachOrigin, hitTarget, tRoot)
-
-					vfxRemote:FireAllClients("SkillImpact", {
-						Attacker = character,
-						Target = hitTarget,
-						SkillId = "Rasengan",
-						Duration = holdTime,
-						Blocked = blocked,
-					})
-
-					if hum and tRoot then
-						local knockDir = if cast.IsAirborne
-							then Vector3.new(dashDir.X, math.max(0.1, dashDir.Y), dashDir.Z).Unit
-							else safeFlatDir(dashDir)
-
-						if blocked then
-							local bDmg = ctx.CombatUtils.ApplyBlockedDamage(hum, skill.Damage, true)
-							tRoot.AssemblyLinearVelocity = Vector3.zero
-							ctx.StateManager.SetState(hitTarget, ctx.Constants.States.Stunned, 1.5)
-							vfxRemote:FireAllClients("GuardBreak", {
-								Attacker = character,
-								Target = hitTarget,
-								Damage = bDmg,
-								Duration = 1.5,
-							})
-						else
-							hum:TakeDamage(skill.Damage)
-							ctx.StateManager.SetState(hitTarget, ctx.Constants.States.Stunned, 1.1)
-							ctx.ApplyPush(tRoot, knockDir, 68, 20, 0.24)
-							vfxRemote:FireAllClients("SkillHit", {
-								Attacker = character,
-								Target = hitTarget,
-								SkillId = "Rasengan",
-								Damage = skill.Damage,
-								Heavy = true,
-							})
-						end
-					end
-
-					ctx.StateManager.SetState(character, ctx.Constants.States.Attacking, holdTime)
-					task.delay(holdTime, function()
-						ctx.CleanupCast(player, character, cast)
-					end)
-				else
-					vfxRemote:FireAllClients("SkillStop", { Character = character, SkillId = "Rasengan", Recovery = recoveryTime })
-					ctx.StateManager.SetState(character, ctx.Constants.States.Attacking, recoveryTime)
-					task.delay(recoveryTime, function()
-						ctx.CleanupCast(player, character, cast)
-					end)
-				end
-			end,
+			Duration = holdDuration,
 		})
+
+		local m1Size = ctx.Constants.Combat.M1HitboxSize
+		local m1Offset = CFrame.new(ctx.Constants.Combat.M1HitboxOffset)
+		local hitboxPart = ctx.CreateAttachedHitbox(
+			character,
+			curRoot,
+			m1Offset,
+			m1Size,
+			"Block",
+			Color3.fromRGB(55, 195, 255),
+			holdDuration,
+			"Rasengan",
+			vfxRemote
+		)
+
+		local holdStart = os.clock()
+		local hitTarget: Model? = nil
+		local interrupted = false
+
+		while (os.clock() - holdStart) < holdDuration do
+			RunService.Heartbeat:Wait()
+			if not character.Parent or not curRoot.Parent or attHum.Health <= 0 then
+				interrupted = true
+				break
+			end
+			if character:GetAttribute("GrabLocked") then
+				interrupted = true
+				break
+			end
+			local curState = ctx.StateManager.GetState(character)
+			if curState == ctx.Constants.States.Stunned or curState == ctx.Constants.States.Ragdolled then
+				interrupted = true
+				break
+			end
+
+			local parts = Workspace:GetPartsInPart(hitboxPart, ctx.ExcludeAttacker(character))
+			local found = ctx.FindValidEnemyFromParts(parts, character)
+			if found then
+				hitTarget = found
+				break
+			end
+		end
+
+		if hitboxPart.Parent then
+			hitboxPart:Destroy()
+		end
+		if curRoot.Parent then
+			ctx.ClearAttachedHitbox(vfxRemote, curRoot, "Rasengan")
+		end
+
+		character:SetAttribute("RasenganActive", nil)
+		if character.Parent and attHum.Health > 0 and ctx.StateManager.GetState(character) == ctx.Constants.States.Idle then
+			ctx.StateManager.SetState(character, ctx.Constants.States.Idle)
+		end
+
+		if not hitTarget then
+			vfxRemote:FireAllClients("RasenganExpire", {
+				Character = character,
+				Shrink = not interrupted,
+			})
+			return
+		end
+
+		vfxRemote:FireAllClients("RasenganExpire", {
+			Character = character,
+			Shrink = false,
+		})
+
+		local tHum = hitTarget:FindFirstChildOfClass("Humanoid")
+		local tRoot = getRoot(hitTarget)
+		if not curRoot.Parent or not tHum or tHum.Health <= 0 or not tRoot then
+			return
+		end
+
+		local isDefClone = ctx.CombatUtils.GetDefenseCloneOwner(hitTarget) ~= nil
+		local blocked = (not isDefClone) and ctx.CombatUtils.IsBlockingAttack(curRoot, hitTarget, tRoot)
+
+		if isDefClone then
+			ctx.CombatUtils.NotifyDefenseCloneHit(hitTarget, 0.20)
+			tHum:TakeDamage(skill.Damage)
+			vfxRemote:FireAllClients("SkillImpact", {
+				Attacker = character,
+				Target = hitTarget,
+				SkillId = "Rasengan",
+				Duration = 0.22,
+				Blocked = false,
+			})
+			return
+		end
+
+		if blocked then
+			local bDmg = ctx.CombatUtils.ApplyBlockedDamage(tHum, skill.Damage, true)
+			tRoot.AssemblyLinearVelocity = Vector3.zero
+			ctx.StateManager.SetState(hitTarget, ctx.Constants.States.Stunned, 1.5)
+			vfxRemote:FireAllClients("SkillImpact", {
+				Attacker = character,
+				Target = hitTarget,
+				SkillId = "Rasengan",
+				Duration = 0.22,
+				Blocked = true,
+			})
+			vfxRemote:FireAllClients("GuardBreak", {
+				Attacker = character,
+				Target = hitTarget,
+				Damage = bDmg,
+				Duration = 1.5,
+			})
+			return
+		end
+
+		local isRed = character:GetAttribute("SkinId") == "KyuubiChakra"
+		local flyDur = 0.72
+		local wallSpinDur = 0.42
+		local wallBonusDmg = 8
+		local hitDamage = math.max(1, (skill.Damage or 30) - wallBonusDmg)
+		local launchDir = safeFlatDir(curRoot.CFrame.LookVector)
+
+		tHum:TakeDamage(hitDamage)
+		vfxRemote:FireAllClients("SkillImpact", {
+			Attacker = character,
+			Target = hitTarget,
+			SkillId = "Rasengan",
+			Duration = 0.22,
+			Blocked = false,
+		})
+		vfxRemote:FireAllClients("SkillHit", {
+			Attacker = character,
+			Target = hitTarget,
+			SkillId = "Rasengan",
+			Damage = hitDamage,
+			Heavy = true,
+		})
+
+		if tHum.Health <= 0 then
+			ctx.ApplyPush(tRoot, launchDir, 44, 16, 0.20)
+			return
+		end
+
+		ctx.StateManager.SetState(hitTarget, ctx.Constants.States.Stunned, flyDur + wallSpinDur + 0.85)
+		hitTarget:SetAttribute("GrabLocked", true)
+		vfxRemote:FireAllClients("RasenganHitLaunch", {
+			Target = hitTarget,
+			Duration = flyDur,
+			IsRed = isRed,
+		})
+
+		local excludeList: { Instance } = { character, hitTarget }
+		for _, child in Workspace:GetChildren() do
+			if child:IsA("Model") and child:FindFirstChildOfClass("Humanoid") then
+				table.insert(excludeList, child)
+			elseif child.Name == "AnimeVFX" or child.Name == "HitboxDebug" then
+				table.insert(excludeList, child)
+			end
+		end
+		local worldOp = RaycastParams.new()
+		worldOp.FilterType = Enum.RaycastFilterType.Exclude
+		worldOp.FilterDescendantsInstances = excludeList
+		worldOp.RespectCanCollide = true
+
+		local prevAnchored = tRoot.Anchored
+		tRoot.Anchored = true
+		tRoot.AssemblyLinearVelocity = Vector3.zero
+		tRoot.AssemblyAngularVelocity = Vector3.zero
+
+		local launchSpeed = 68
+		local flyElapsed = 0
+		local hitWall = false
+
+		while flyElapsed < flyDur do
+			local dt = RunService.Heartbeat:Wait()
+			flyElapsed += dt
+			if not hitTarget.Parent or not tRoot.Parent or tHum.Health <= 0 then
+				break
+			end
+
+			local curPos = tRoot.Position
+			local stepDist = launchSpeed * dt
+			local wallHit = Workspace:Raycast(curPos, launchDir * (stepDist + 2.4), worldOp)
+			if wallHit and wallHit.Instance and wallHit.Instance.CanCollide and math.abs(wallHit.Normal.Y) < 0.65 then
+				hitWall = true
+				local n = wallHit.Normal
+				local pinnedPos = Vector3.new(wallHit.Position.X + n.X * 2.1, curPos.Y, wallHit.Position.Z + n.Z * 2.1)
+				tRoot.CFrame = CFrame.lookAt(pinnedPos, pinnedPos - launchDir)
+
+				tHum:TakeDamage(wallBonusDmg)
+				vfxRemote:FireAllClients("SkillHit", {
+					Attacker = character,
+					Target = hitTarget,
+					SkillId = "Rasengan",
+					Damage = wallBonusDmg,
+					Heavy = true,
+				})
+				vfxRemote:FireAllClients("RasenganHitLaunch", {
+					Target = hitTarget,
+					Duration = wallSpinDur,
+					IsRed = isRed,
+				})
+				vfxRemote:FireAllClients("RasenganWallImpact", {
+					Target = hitTarget,
+					HitPos = wallHit.Position,
+					WallNormal = n,
+					WallColor = wallHit.Instance.Color,
+					WallMaterial = wallHit.Instance.Material,
+					IsRed = isRed,
+				})
+
+				local spinElapsed = 0
+				while spinElapsed < wallSpinDur do
+					spinElapsed += RunService.Heartbeat:Wait()
+					if not hitTarget.Parent or not tRoot.Parent or tHum.Health <= 0 then
+						break
+					end
+					tRoot.CFrame = CFrame.lookAt(pinnedPos, pinnedPos - launchDir)
+				end
+
+				if tRoot.Parent then
+					tRoot.Anchored = prevAnchored
+				end
+				hitTarget:SetAttribute("GrabLocked", nil)
+				if tRoot.Parent and tHum.Health > 0 then
+					ctx.ApplyPush(tRoot, Vector3.new(n.X, 0, n.Z).Unit, 16, 8, 0.14)
+					ctx.StateManager.SetState(hitTarget, ctx.Constants.States.Stunned, 0.75)
+				end
+				break
+			end
+
+			local nextPos = curPos + launchDir * stepDist
+			local floorHit = Workspace:Raycast(nextPos + Vector3.new(0, 3, 0), Vector3.new(0, -14, 0), worldOp)
+			if floorHit and nextPos.Y < (floorHit.Position.Y + 3.0) then
+				nextPos = Vector3.new(nextPos.X, floorHit.Position.Y + 3.0, nextPos.Z)
+			end
+			tRoot.CFrame = CFrame.lookAt(nextPos, nextPos + launchDir)
+		end
+
+		if not hitWall then
+			if tRoot.Parent then
+				tRoot.Anchored = prevAnchored
+			end
+			hitTarget:SetAttribute("GrabLocked", nil)
+			if tRoot.Parent and tHum.Health > 0 then
+				ctx.ApplyPush(tRoot, launchDir, 34, 12, 0.16)
+				ctx.StateManager.SetState(hitTarget, ctx.Constants.States.Stunned, 0.65)
+			end
+		end
 	end)
 end
 

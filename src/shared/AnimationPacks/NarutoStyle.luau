@@ -131,6 +131,60 @@ function NarutoStyle.GetSkillKeyframes(_j: any, skillId: string, _now: number): 
 	return idle, idle, idle
 end
 
+function NarutoStyle.GetRasenganFormPose(_j: any, elapsed: number, windup: number): PoseMap
+	local alpha = math.clamp(elapsed / math.max(windup, 0.05), 0, 1)
+	local jitter = math.sin(elapsed * 30) * 1.4 * alpha
+	return {
+		Root = CFrame.new(0, -0.18, 0) * NarutoStyle.AnglesDeg(-8, -14, 0),
+		Waist = NarutoStyle.AnglesDeg(-6, -12, 0),
+		Neck = NarutoStyle.AnglesDeg(8, 12, 0),
+		RightShoulder = NarutoStyle.AnglesDeg(84 + jitter, -8, 18),
+		RightElbow = NarutoStyle.ElbowBend(16),
+		RightWrist = NarutoStyle.AnglesDeg(16, 0, -6),
+		LeftShoulder = NarutoStyle.AnglesDeg(34, 18, -18),
+		LeftElbow = NarutoStyle.ElbowBend(56),
+		RightHip = NarutoStyle.AnglesDeg(-14, 0, 6),
+		RightKnee = NarutoStyle.KneeBend(26),
+		LeftHip = NarutoStyle.AnglesDeg(18, 0, -6),
+		LeftKnee = NarutoStyle.KneeBend(24),
+	}
+end
+
+function NarutoStyle.GetRasenganIdlePose(j: any, now: number): PoseMap
+	local pose = NarutoStyle.Idle(j, now)
+	local breath = math.sin(now * 2.4)
+	pose.RightShoulder = NarutoStyle.AnglesDeg(18 + breath * 1.2, -10, 16)
+	pose.RightElbow = NarutoStyle.ElbowBend(46)
+	pose.RightWrist = NarutoStyle.AnglesDeg(-10, 6, -8)
+	return pose
+end
+
+function NarutoStyle.GetRasenganRunPose(j: any, now: number, speed: number): PoseMap
+	local pose = NarutoStyle.Run(j, now, speed)
+	local rootRot = (pose.Root or CFrame.identity).Rotation
+	local waistRot = (pose.Waist or CFrame.identity).Rotation
+	pose.RightShoulder = (rootRot * waistRot):Inverse() * CFrame.Angles(math.rad(90), 0, 0)
+	pose.RightElbow = NarutoStyle.ElbowBend(0)
+	pose.RightWrist = CFrame.identity
+	return pose
+end
+
+function NarutoStyle.GetRasenganVictimSpinPose(elapsed: number): PoseMap
+	return {
+		Root = CFrame.Angles(math.rad(-22), math.rad(elapsed * 980), math.rad(elapsed * 1380)),
+		Waist = NarutoStyle.AnglesDeg(-18, 0, 0),
+		Neck = NarutoStyle.AnglesDeg(-16, 0, 0),
+		RightShoulder = NarutoStyle.AnglesDeg(38, 0, 42),
+		RightElbow = NarutoStyle.ElbowBend(76),
+		LeftShoulder = NarutoStyle.AnglesDeg(38, 0, -42),
+		LeftElbow = NarutoStyle.ElbowBend(76),
+		RightHip = NarutoStyle.AnglesDeg(32, 0, 14),
+		RightKnee = NarutoStyle.KneeBend(68),
+		LeftHip = NarutoStyle.AnglesDeg(-22, 0, -14),
+		LeftKnee = NarutoStyle.KneeBend(74),
+	}
+end
+
 function NarutoStyle.GetSkillImpactPose(_j: any, skillId: string): PoseMap
 	if skillId == "Rasengan" then
 		return {

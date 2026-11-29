@@ -65,6 +65,7 @@ type TrackedRig = {
 	SkillId: string,
 	SkillWindup: number,
 	SkillStopped: boolean,
+	RasenganActiveUntil: number?,
 	GuardBrokenEnd: number,
 	GrabOriginCF: CFrame?,
 	VictimStartCF: CFrame?,
@@ -515,6 +516,10 @@ function R15Animator.PlaySkill(character: Model, skillId: string, duration: numb
 		AnimeVFX.AttachLimbTrail(character, handName, Color3.fromRGB(255, 220, 190), Color3.fromRGB(255, 42, 55), duration, 0.95)
 	elseif skillId == "CloneRush" then
 		NarutoVFX.SpawnSmokePoof(rig.RootPart.Position, 1.35)
+	elseif skillId == "Rasengan" then
+		NarutoVFX.SpawnRasenganCharge(character, windup, function()
+			return rig.ActionName ~= "Skill" or rig.SkillStopped
+		end)
 	elseif skillId == "ShunpoStrike" or skillId == "GetsugaTensho" then
 		IchigoVFX.AttachSwordTrail(character, duration, skillId ~= "ShunpoStrike")
 	elseif skillId == "GetsugaGround" then
@@ -541,10 +546,6 @@ function R15Animator.PlaySkillDashStart(character: Model, skillId: string, durat
 	elseif skillId == "KaiokenAssault" then
 		GokuVFX.SpawnKaiokenDash(character, duration, function()
 			return rig == nil or rig.ActionName ~= "SkillImpact"
-		end)
-	elseif skillId == "Rasengan" then
-		NarutoVFX.SpawnRasenganChargeAndDash(character, duration, function()
-			return rig ~= nil and (rig.ActionName == "Skill" or rig.ActionName == "SkillImpact")
 		end)
 	elseif skillId == "UzumakiBarrage" then
 		NarutoVFX.SpawnUzumakiApproachDash(character, duration, burstTime, function()
@@ -606,6 +607,53 @@ end
 
 function R15Animator.PlayCloneRush(character: Model, startPos: Vector3, aimDir: Vector3, range: number, duration: number)
 	NarutoVFX.SpawnCloneRush(character, startPos, aimDir, range, duration)
+end
+
+function R15Animator.PlayRasenganReady(character: Model, duration: number)
+	R15Animator.BindCharacter(character)
+	local rig = rigs[character]
+	if rig then
+		if rig.ActionName == "Skill" and rig.SkillId == "Rasengan" then
+			rig.ActionName = nil
+			rig.ActionStartPose = nil
+		end
+		rig.RasenganActiveUntil = os.clock() + duration
+	end
+	local isRed = character:GetAttribute("SkinId") == "KyuubiChakra"
+	NarutoVFX.AttachRasenganOrb(character, duration, isRed)
+end
+
+function R15Animator.PlayRasenganExpire(character: Model, shrink: boolean)
+	local rig = rigs[character]
+	if rig then
+		rig.RasenganActiveUntil = nil
+	end
+	NarutoVFX.DismissRasenganOrb(character, shrink)
+end
+
+function R15Animator.PlayRasenganSpin(target: Model, duration: number, isRedKyuubi: boolean?)
+	R15Animator.BindCharacter(target)
+	local rig = rigs[target]
+	if rig then
+		rig.ActionStartPose = table.clone(rig.LastPose)
+		rig.ActionName = "RasenganVictim"
+		rig.SkillId = "Rasengan"
+		rig.GrabOriginCF = nil
+		rig.VictimStartCF = nil
+		rig.ActionDuration = duration
+		rig.ActionEnd = os.clock() + duration
+	end
+	NarutoVFX.SpawnRasenganSpinTarget(target, duration, isRedKyuubi)
+end
+
+function R15Animator.PlayRasenganWallImpact(
+	hitPos: Vector3,
+	wallNormal: Vector3,
+	wallColor: Color3?,
+	wallMaterial: Enum.Material?,
+	isRedKyuubi: boolean?
+)
+	NarutoVFX.SpawnRasenganWallImpact(hitPos, wallNormal, wallColor, wallMaterial, isRedKyuubi)
 end
 
 function R15Animator.PlayGetsugaWave(startPos: Vector3, aimDir: Vector3, travelDistance: number, duration: number, bankaiColors: boolean)
@@ -812,6 +860,8 @@ local function computeActionOffsets(rig: TrackedRig, now: number): { [string]: C
 		elseif rig.SkillId == "TensaGetsuga" then
 			return (pack.GetTensaGetsugaVictimPose or AnimationPacks.IchigoStyle.GetTensaGetsugaVictimPose)(rig.Joints, elapsed)
 		end
+	elseif rig.ActionName == "RasenganVictim" then
+		return AnimationPacks.NarutoStyle.GetRasenganVictimSpinPose(elapsed)
 	end
 
 	local currentState = (rig.Character:GetAttribute("State") :: string?) or Constants.States.Idle
@@ -852,6 +902,8 @@ local function computeActionOffsets(rig: TrackedRig, now: number): { [string]: C
 			return pack.GetBlackHurricanePose(rig.Joints, elapsed, rig.ActionDuration)
 		elseif rig.SkillId == "GetsugaGround" then
 			return pack.GetGetsugaGroundPose(rig.Joints, elapsed, rig.SkillWindup)
+		elseif rig.SkillId == "Rasengan" then
+			return (pack.GetRasenganFormPose or AnimationPacks.NarutoStyle.GetRasenganFormPose)(rig.Joints, elapsed, rig.SkillWindup)
 		elseif rig.SkillId == "ShunpoOrbit" then
 			return pack.GetShunpoOrbitPose(rig.Joints, animClock)
 		elseif rig.SkillId == "UzumakiBarrage" then
@@ -976,6 +1028,30 @@ local function computeStateOffsets(rig: TrackedRig, now: number): { [string]: CF
 	local velocity = rig.RootPart.AssemblyLinearVelocity
 	local flatSpeed = Vector3.new(velocity.X, 0, velocity.Z).Magnitude
 	local humState = rig.Humanoid:GetState()
+
+	local rasenganActive = (rig.Character:GetAttribute("RasenganActive") == true)
+		or (rig.RasenganActiveUntil ~= nil and now < rig.RasenganActiveUntil)
+	if rasenganActive then
+		if humState == Enum.HumanoidStateType.Jumping or humState == Enum.HumanoidStateType.Freefall then
+			local p = table.clone(pack.Jump(rig.Joints))
+			if flatSpeed > 2 then
+				local rootRot = (p.Root or CFrame.identity).Rotation
+				local waistRot = (p.Waist or CFrame.identity).Rotation
+				p.RightShoulder = (rootRot * waistRot):Inverse() * CFrame.Angles(math.rad(90), 0, 0)
+				p.RightElbow = pack.ElbowBend(0)
+				p.RightWrist = CFrame.identity
+			else
+				local armPose = AnimationPacks.NarutoStyle.GetRasenganIdlePose(rig.Joints, now)
+				p.RightShoulder = armPose.RightShoulder
+				p.RightElbow = armPose.RightElbow
+				p.RightWrist = armPose.RightWrist
+			end
+			return p
+		elseif flatSpeed > 2 then
+			return AnimationPacks.NarutoStyle.GetRasenganRunPose(rig.Joints, now, math.max(flatSpeed, 28))
+		end
+		return AnimationPacks.NarutoStyle.GetRasenganIdlePose(rig.Joints, now)
+	end
 
 	if humState == Enum.HumanoidStateType.Jumping or humState == Enum.HumanoidStateType.Freefall then
 		return pack.Jump(rig.Joints)

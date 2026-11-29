@@ -58,6 +58,9 @@ function StateManager.SetState(character: Model, newState: string, duration: num
 		elseif newState == Constants.States.Blocking then
 			humanoid.WalkSpeed = Constants.Movement.BlockWalkSpeed
 			humanoid.JumpPower = 0
+		elseif character:GetAttribute("RasenganActive") == true then
+			humanoid.WalkSpeed = Constants.Movement.SprintSpeed * 1.30
+			humanoid.JumpPower = 50
 		else
 			humanoid.WalkSpeed = Constants.Movement.WalkSpeed
 			humanoid.JumpPower = 50

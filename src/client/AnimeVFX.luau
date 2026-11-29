@@ -932,26 +932,38 @@ function AnimeVFX.SpawnLightningArcs(
 	end
 end
 
--- Cratera / estilhaços do chão usando Raycast cacheado e Pool
-function AnimeVFX.SpawnGroundCrater(position: Vector3, radius: number, rockCount: number)
-	startScheduler()
-	local result = Workspace:Raycast(position + Vector3.new(0, 4, 0), Vector3.new(0, -18, 0), cachedRayParams)
-	if not result then
-		return
-	end
+local function makeSurfaceBasis(surfaceNormal: Vector3): (Vector3, Vector3, Vector3)
+	local n = if surfaceNormal.Magnitude > 0.01 then surfaceNormal.Unit else Vector3.new(0, 1, 0)
+	local ref = if math.abs(n.Y) < 0.92 then Vector3.new(0, 1, 0) else Vector3.new(0, 0, 1)
+	local tangU = ref:Cross(n).Unit
+	local tangV = n:Cross(tangU).Unit
+	return n, tangU, tangV
+end
 
-	local floorPos = result.Position
-	local floorColor = result.Instance.Color
-	local floorMat = result.Instance.Material
+-- Cratera / estilhaços em qualquer superfície (chão horizontal ou parede vertical) usando Pool
+function AnimeVFX.SpawnSurfaceCrater(
+	surfPos: Vector3,
+	surfaceNormal: Vector3,
+	radius: number,
+	rockCount: number,
+	surfColor: Color3?,
+	surfMat: Enum.Material?
+)
+	startScheduler()
+	local n, tangU, tangV = makeSurfaceBasis(surfaceNormal)
+	local color = surfColor or Color3.fromRGB(72, 76, 88)
+	local mat = surfMat or Enum.Material.Concrete
 
 	for i = 1, rockCount do
 		local angle = ((i - 1) / rockCount) * math.pi * 2 + (math.random() - 0.5) * 0.35
 		local rad = radius * (0.65 + math.random() * 0.45)
-		local rockPos = floorPos + Vector3.new(math.cos(angle) * rad, -0.35, math.sin(angle) * rad)
+		local radialVec = tangU * math.cos(angle) + tangV * math.sin(angle)
+		local rockPos = surfPos + radialVec * rad - n * 0.35
 		local sz = Vector3.new(1.1 + math.random() * 1.1, 0.8 + math.random() * 0.85, 1.4 + math.random() * 1.1)
-		local baseRot = safeLookAt(rockPos, floorPos).Rotation * CFrame.Angles(math.rad(-36 - math.random() * 24), 0, math.rad((math.random() - 0.5) * 20))
+		local lookInCF = CFrame.lookAt(rockPos, surfPos, n)
+		local baseRot = lookInCF.Rotation * CFrame.Angles(math.rad(-36 - math.random() * 24), 0, math.rad((math.random() - 0.5) * 20))
 
-		local rock = acquirePart("Wedge", sz, floorColor, floorMat, 0)
+		local rock = acquirePart("Wedge", sz, color, mat, 0)
 		rock.CFrame = CFrame.new(rockPos) * baseRot
 
 		local totalLife = 1.55
@@ -962,11 +974,11 @@ function AnimeVFX.SpawnGroundCrater(position: Vector3, radius: number, rockCount
 				if elapsed < 0.14 then
 					local u = elapsed / 0.14
 					local rise = math.sin(u * math.pi * 0.65) * 0.62
-					rock.CFrame = CFrame.new(rockPos + Vector3.new(0, rise, 0)) * baseRot
+					rock.CFrame = CFrame.new(rockPos + n * rise) * baseRot
 				elseif elapsed > 1.12 then
 					local u = math.clamp((elapsed - 1.12) / (totalLife - 1.12), 0, 1)
 					local sink = u * u * 1.4
-					rock.CFrame = CFrame.new(rockPos + Vector3.new(0, 0.55 - sink, 0)) * baseRot
+					rock.CFrame = CFrame.new(rockPos + n * (0.55 - sink)) * baseRot
 					rock.Transparency = u
 				end
 				return true
@@ -978,28 +990,48 @@ function AnimeVFX.SpawnGroundCrater(position: Vector3, radius: number, rockCount
 	end
 end
 
--- Rachadura / fissura no chão (para golpes pesados como M1-5 / Divisor Negro)
-function AnimeVFX.SpawnGroundCrack(origin: Vector3, dir: Vector3, length: number, glowColor: Color3)
+-- Cratera no chão usando Raycast cacheado
+function AnimeVFX.SpawnGroundCrater(position: Vector3, radius: number, rockCount: number)
 	startScheduler()
-	local flat = Vector3.new(dir.X, 0, dir.Z)
-	local fwd = if flat.Magnitude > 0.05 then flat.Unit else Vector3.new(0, 0, -1)
-	local res = Workspace:Raycast(origin + Vector3.new(0, 4, 0), Vector3.new(0, -16, 0), cachedRayParams)
-	local yPos = if res then res.Position.Y + 0.04 else origin.Y
+	local result = Workspace:Raycast(position + Vector3.new(0, 4, 0), Vector3.new(0, -18, 0), cachedRayParams)
+	if not result then
+		return
+	end
+	AnimeVFX.SpawnSurfaceCrater(result.Position, Vector3.new(0, 1, 0), radius, rockCount, result.Instance.Color, result.Instance.Material)
+end
+
+-- Rachadura / fissura em qualquer superfície (chão ou parede vertical)
+function AnimeVFX.SpawnSurfaceCrack(
+	origin: Vector3,
+	surfaceNormal: Vector3,
+	dir: Vector3,
+	length: number,
+	glowColor: Color3
+)
+	startScheduler()
+	local n, tangU, _ = makeSurfaceBasis(surfaceNormal)
+	local projected = dir - n * dir:Dot(n)
+	local fwd = if projected.Magnitude > 0.05 then projected.Unit else tangU
+	local sideVec = fwd:Cross(n)
+	if sideVec.Magnitude < 0.05 then
+		sideVec = tangU
+	else
+		sideVec = sideVec.Unit
+	end
 
 	local segCount = 4
 	local segLen = length / segCount
-	local curPos = Vector3.new(origin.X, yPos, origin.Z)
-	local rightVec = fwd:Cross(Vector3.new(0, 1, 0)).Unit
+	local curPos = origin + n * 0.05
 
 	for s = 1, segCount do
-		local nextPos = curPos + fwd * segLen + rightVec * ((math.random() - 0.5) * 1.6)
+		local nextPos = curPos + fwd * segLen + sideVec * ((math.random() - 0.5) * 1.6)
 		local mid = (curPos + nextPos) * 0.5
 		local dist = (nextPos - curPos).Magnitude
 		local width = math.max(0.18, 0.52 * (1 - (s - 1) / (segCount + 1)))
 
 		local scar = acquirePart("Block", Vector3.new(width, 0.08, dist + 0.15), Color3.fromRGB(12, 10, 14), Enum.Material.SmoothPlastic, 0.1)
 		local glow = acquirePart("Block", Vector3.new(width * 0.45, 0.10, dist), glowColor, Enum.Material.Neon, 0.15)
-		local cf = safeLookAt(mid, nextPos)
+		local cf = CFrame.lookAt(mid, nextPos, n)
 		scar.CFrame = cf
 		glow.CFrame = cf
 
@@ -1020,6 +1052,49 @@ function AnimeVFX.SpawnGroundCrack(origin: Vector3, dir: Vector3, length: number
 			end,
 		})
 		curPos = nextPos
+	end
+end
+
+-- Rachadura no chão usando Raycast cacheado
+function AnimeVFX.SpawnGroundCrack(origin: Vector3, dir: Vector3, length: number, glowColor: Color3)
+	startScheduler()
+	local res = Workspace:Raycast(origin + Vector3.new(0, 4, 0), Vector3.new(0, -16, 0), cachedRayParams)
+	local groundOrigin = if res then (Vector3.new(origin.X, res.Position.Y, origin.Z)) else origin
+	AnimeVFX.SpawnSurfaceCrack(groundOrigin, Vector3.new(0, 1, 0), dir, length, glowColor)
+end
+
+-- Poeira espalhada ao longo da superfície atingida (usado no impacto vertical na parede)
+function AnimeVFX.SpawnSurfaceDustBurst(origin: Vector3, surfaceNormal: Vector3, color: Color3?, count: number?)
+	startScheduler()
+	if #activeTasks >= MAX_ACTIVE_EFFECTS then
+		return
+	end
+	local n, tangU, tangV = makeSurfaceBasis(surfaceNormal)
+	local col = color or Color3.fromRGB(205, 208, 218)
+	local num = count or 8
+	for i = 1, num do
+		local angle = ((i - 1) / num) * math.pi * 2 + (math.random() - 0.5) * 0.4
+		local tangent = tangU * math.cos(angle) + tangV * math.sin(angle)
+		local spreadDir = (tangent * (0.85 + math.random() * 0.3) + n * (0.25 + math.random() * 0.35)).Unit
+		local puff = acquirePart("Sphere", Vector3.new(1.0, 0.85, 1.0), col, Enum.Material.SmoothPlastic, 0.32)
+		local p0 = origin + tangent * 1.1 + n * 0.35
+		puff.CFrame = CFrame.new(p0)
+
+		table.insert(activeTasks, {
+			Start = os.clock(),
+			Duration = 0.38,
+			Update = function(_elapsed: number, p: number)
+				local ease = 1 - ((1 - p) ^ 2)
+				local sz = 1.0 + 1.45 * ease
+				puff.CFrame = CFrame.new(p0 + spreadDir * (3.6 * ease))
+				puff.Size = Vector3.new(sz, sz, sz)
+				puff.Transparency = 0.32 + 0.68 * p
+				return true
+			end,
+			Cleanup = function()
+				releasePart("Sphere", puff)
+			end,
+		})
 	end
 end
 

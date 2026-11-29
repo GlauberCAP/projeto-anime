@@ -32,171 +32,6 @@ local function makeVFXFolder(): Folder
 	return folder
 end
 
-function NarutoVFX.SpawnM1Taijutsu(character: Model, comboStep: number)
-	local limbName = if comboStep == 2
-		then (if character:FindFirstChild("RightFoot") then "RightFoot" else "RightLowerLeg")
-		elseif comboStep == 4 then (if character:FindFirstChild("LeftHand") then "LeftHand" else "LeftLowerArm")
-		else (if character:FindFirstChild("RightHand") then "RightHand" else "RightLowerArm")
-	local isKyuubi = character:GetAttribute("SkinId") == "KyuubiChakra"
-	local edge = if isKyuubi then KYUUBI_RED else FOX_ORANGE
-	AnimeVFX.AttachLimbTrail(character, limbName, CHAKRA_CORE, edge, if comboStep >= 5 then 0.34 else 0.22, if comboStep >= 5 then 0.95 else 0.68)
-end
-
-function NarutoVFX.SpawnSmokePoof(origin: Vector3, scale: number?)
-	local sc = scale or 1.0
-	AnimeVFX.SpawnDustBurst(origin - Vector3.new(0, 0.5, 0), SMOKE_WHITE, math.clamp(math.round(8 * sc), 6, 12))
-	AnimeVFX.SpawnDustBurst(origin + Vector3.new(0, 1.15, 0), Color3.fromRGB(224, 228, 238), math.clamp(math.round(7 * sc), 5, 10))
-	AnimeVFX.SpawnShockwaveRing(CFrame.new(origin), 0.7 * sc, 5.2 * sc, 0.55 * sc, SMOKE_WHITE, 0.24)
-end
-
-function NarutoVFX.SpawnCloneRush(character: Model, startPos: Vector3, aimDir: Vector3, range: number, duration: number)
-	local dir = if aimDir.Magnitude > 0.01 then aimDir.Unit else Vector3.new(0, 0, -1)
-	local right = dir:Cross(Vector3.new(0, 1, 0))
-	if right.Magnitude < 0.05 then
-		right = Vector3.new(1, 0, 0)
-	end
-	right = right.Unit
-
-	NarutoVFX.SpawnSmokePoof(startPos, 1.3)
-	for _, sideOffset in { -3.8, 0, 3.8 } do
-		local cOrigin = startPos + right * sideOffset
-		NarutoVFX.SpawnSmokePoof(cOrigin, 0.95)
-		task.spawn(function()
-			for step = 1, 4 do
-				local p = step / 4
-				local pos = cOrigin + dir * (range * p)
-				AnimeVFX.SpawnCelBurst(pos, 1.2, 3.0, SMOKE_WHITE, FOX_ORANGE, 0.16, 4)
-				AnimeVFX.SpawnCrescentSlash(CFrame.lookAt(pos, pos + dir), 0.9, 2.8, 130, 0.4, CHAKRA_CORE, FOX_ORANGE, 0.16, 20)
-				task.wait(duration / 4.2)
-			end
-		end)
-	end
-end
-
-function NarutoVFX.SpawnRasenganChargeAndDash(character: Model, duration: number, stillActive: () -> boolean)
-	local hand = (character:FindFirstChild("RightHand") or character:FindFirstChild("RightLowerArm")) :: BasePart?
-	if not hand then
-		return
-	end
-
-	local orbCore = Instance.new("Part")
-	orbCore.Name = "RasenganCore"
-	orbCore.Shape = Enum.PartType.Ball
-	orbCore.Size = Vector3.new(1.15, 1.15, 1.15)
-	orbCore.Color = CHAKRA_CORE
-	orbCore.Material = Enum.Material.Neon
-	orbCore.Transparency = 0.08
-	orbCore.CanCollide = false
-	orbCore.CanQuery = false
-	orbCore.CanTouch = false
-	orbCore.CastShadow = false
-	orbCore.Massless = true
-	orbCore.CFrame = hand.CFrame * CFrame.new(0, -0.35, 0)
-	orbCore.Parent = character
-
-	local orbShell = Instance.new("Part")
-	orbShell.Name = "RasenganShell"
-	orbShell.Shape = Enum.PartType.Ball
-	orbShell.Size = Vector3.new(1.75, 1.75, 1.75)
-	orbShell.Color = CHAKRA_BLUE
-	orbShell.Material = Enum.Material.Neon
-	orbShell.Transparency = 0.42
-	orbShell.CanCollide = false
-	orbShell.CanQuery = false
-	orbShell.CanTouch = false
-	orbShell.CastShadow = false
-	orbShell.Massless = true
-	orbShell.CFrame = orbCore.CFrame
-	orbShell.Parent = character
-
-	local w1 = Instance.new("WeldConstraint")
-	w1.Part0 = hand
-	w1.Part1 = orbCore
-	w1.Parent = orbCore
-
-	local w2 = Instance.new("WeldConstraint")
-	w2.Part0 = hand
-	w2.Part1 = orbShell
-	w2.Parent = orbShell
-
-	AnimeVFX.AttachLimbTrail(character, hand.Name, CHAKRA_CORE, CHAKRA_BLUE, duration, 1.05)
-
-	task.spawn(function()
-		local start = os.clock()
-		while (os.clock() - start) < duration and stillActive() and character.Parent and hand.Parent do
-			AnimeVFX.SpawnLightningArcs(orbCore.Position, 2, CHAKRA_CORE, CHAKRA_BLUE, 2.2, 0.09, 0.12)
-			AnimeVFX.SpawnShockwaveRing(CFrame.new(orbCore.Position) * CFrame.Angles(math.random() * 6, math.random() * 6, 0), 0.7, 2.2, 0.28, CHAKRA_BLUE, 0.14)
-			task.wait(0.055)
-		end
-		if orbCore.Parent then
-			orbCore:Destroy()
-		end
-		if orbShell.Parent then
-			orbShell:Destroy()
-		end
-	end)
-end
-
-function NarutoVFX.SpawnRasenganImpact(target: Model, isRedKyuubi: boolean?)
-	local torso = (target:FindFirstChild("UpperTorso") or target:FindFirstChild("HumanoidRootPart")) :: BasePart?
-	if not torso then
-		return
-	end
-	local pos = torso.Position
-	local mainCol = if isRedKyuubi then KYUUBI_RED else CHAKRA_BLUE
-	local coreCol = if isRedKyuubi then KYUUBI_CORE else CHAKRA_CORE
-
-	AnimeVFX.PlayImpactFrame(mainCol, 0.065, isRedKyuubi == true)
-	AnimeVFX.FlashCharacterRim(target, mainCol, 0.38)
-	AnimeVFX.SpawnCelBurst(pos, 2.4, 13.5, coreCol, mainCol, 0.36, 18)
-	AnimeVFX.SpawnShockwaveRing(CFrame.new(pos), 1.6, 13.5, 1.1, mainCol, 0.34)
-	AnimeVFX.SpawnShockwaveRing(CFrame.new(pos) * CFrame.Angles(math.rad(65), math.rad(25), 0), 1.2, 10.5, 0.85, coreCol, 0.30)
-	AnimeVFX.SpawnGroundCrater(pos, 6.2, 10)
-	AnimeVFX.SpawnGroundCrack(pos, torso.CFrame.LookVector, 12.0, mainCol)
-end
-
--- VFX da entrada da Skill 1: arrancada inicial estilo Q seguida de passos da corrida ninja padrão
-function NarutoVFX.SpawnUzumakiApproachDash(
-	character: Model,
-	duration: number,
-	burstTime: number?,
-	isDone: () -> boolean
-)
-	local root = character:FindFirstChild("HumanoidRootPart") :: BasePart?
-	if not root then
-		return
-	end
-	local isKyuubi = character:GetAttribute("SkinId") == "KyuubiChakra"
-	local accent = if isKyuubi then KYUUBI_RED else FOX_ORANGE
-	local safeDur = math.max(0.05, duration)
-	local burst = math.min(safeDur, math.max(0.05, burstTime or GrabPaths.UzumakiBarrageApproachBurstTime))
-
-	-- Arrancada (Q): anel de ar, poeira nos pés e afterimage do impulso inicial
-	local startFeet = root.Position - Vector3.new(0, 2.2, 0)
-	AnimeVFX.SpawnShockwaveRing(root.CFrame * CFrame.Angles(math.rad(90), 0, 0), 0.8, 4.4, 0.5, accent, 0.24)
-	AnimeVFX.SpawnDustBurst(startFeet, SMOKE_WHITE, 5)
-
-	task.spawn(function()
-		local startClock = os.clock()
-		local afterimageCount = 0
-		local stepTick = 0
-		while (os.clock() - startClock) < duration and not isDone() and character.Parent and root.Parent do
-			local elapsed = os.clock() - startClock
-			if elapsed < burst then
-				if afterimageCount < 2 and (afterimageCount == 0 or elapsed >= burst * 0.52) then
-					afterimageCount += 1
-					AnimeVFX.SpawnAfterimage(character, accent, 0.20)
-				end
-				task.wait(0.04)
-			else
-				stepTick += 1
-				AnimeVFX.SpawnDustBurst(root.Position - Vector3.new(0, 2.35, 0), Color3.fromRGB(220, 224, 232), 2)
-				task.wait(0.14)
-			end
-		end
-	end)
-end
-
 type CloneJointMap = { [string]: Motor6D }
 
 local function clonePuppetFromAttacker(attacker: Model, startCF: CFrame): (Model?, BasePart?, CloneJointMap)
@@ -215,12 +50,12 @@ local function clonePuppetFromAttacker(attacker: Model, startCF: CFrame): (Model
 	end
 
 	local clone = cloneOrErr :: Model
-	clone.Name = "UzumakiCutsceneClone"
+	clone.Name = "NarutoVFXClone"
 	for _, d in clone:GetDescendants() do
 		if d:IsA("Script") or d:IsA("LocalScript") or d:IsA("Sound") or d:IsA("BodyMover") or d:IsA("Animator") then
 			d:Destroy()
 		elseif d:IsA("Folder") or d:IsA("Highlight") then
-			if d.Name:sub(1, 7) == "DebugHB" or d.Name == "CelOutline" then
+			if d.Name:sub(1, 7) == "DebugHB" or d.Name == "CelOutline" or d.Name == "AnimeCelOutline" then
 				d:Destroy()
 			end
 		elseif d:IsA("BasePart") then
@@ -294,6 +129,527 @@ end
 local function easeOutQuint(t: number): number
 	local inv = 1 - math.clamp(t, 0, 1)
 	return 1 - inv * inv * inv * inv * inv
+end
+
+function NarutoVFX.SpawnM1Taijutsu(character: Model, comboStep: number)
+	local limbName = if comboStep == 2
+		then (if character:FindFirstChild("RightFoot") then "RightFoot" else "RightLowerLeg")
+		elseif comboStep == 4 then (if character:FindFirstChild("LeftHand") then "LeftHand" else "LeftLowerArm")
+		else (if character:FindFirstChild("RightHand") then "RightHand" else "RightLowerArm")
+	local isKyuubi = character:GetAttribute("SkinId") == "KyuubiChakra"
+	local edge = if isKyuubi then KYUUBI_RED else FOX_ORANGE
+	AnimeVFX.AttachLimbTrail(character, limbName, CHAKRA_CORE, edge, if comboStep >= 5 then 0.34 else 0.22, if comboStep >= 5 then 0.95 else 0.68)
+end
+
+function NarutoVFX.SpawnSmokePoof(origin: Vector3, scale: number?)
+	local sc = scale or 1.0
+	AnimeVFX.SpawnDustBurst(origin - Vector3.new(0, 0.5, 0), SMOKE_WHITE, math.clamp(math.round(8 * sc), 6, 12))
+	AnimeVFX.SpawnDustBurst(origin + Vector3.new(0, 1.15, 0), Color3.fromRGB(224, 228, 238), math.clamp(math.round(7 * sc), 5, 10))
+	AnimeVFX.SpawnShockwaveRing(CFrame.new(origin), 0.7 * sc, 5.2 * sc, 0.55 * sc, SMOKE_WHITE, 0.24)
+end
+
+function NarutoVFX.SpawnCloneRush(character: Model, startPos: Vector3, aimDir: Vector3, range: number, duration: number)
+	local dir = if aimDir.Magnitude > 0.01 then aimDir.Unit else Vector3.new(0, 0, -1)
+	local right = dir:Cross(Vector3.new(0, 1, 0))
+	if right.Magnitude < 0.05 then
+		right = Vector3.new(1, 0, 0)
+	end
+	right = right.Unit
+
+	NarutoVFX.SpawnSmokePoof(startPos, 1.3)
+	for _, sideOffset in { -3.8, 0, 3.8 } do
+		local cOrigin = startPos + right * sideOffset
+		NarutoVFX.SpawnSmokePoof(cOrigin, 0.95)
+		task.spawn(function()
+			for step = 1, 4 do
+				local p = step / 4
+				local pos = cOrigin + dir * (range * p)
+				AnimeVFX.SpawnCelBurst(pos, 1.2, 3.0, SMOKE_WHITE, FOX_ORANGE, 0.16, 4)
+				AnimeVFX.SpawnCrescentSlash(CFrame.lookAt(pos, pos + dir), 0.9, 2.8, 130, 0.4, CHAKRA_CORE, FOX_ORANGE, 0.16, 20)
+				task.wait(duration / 4.2)
+			end
+		end)
+	end
+end
+
+type ActiveOrbState = {
+	Core: Part,
+	Shell: Part,
+	Hand: BasePart,
+	Conn: RBXScriptConnection?,
+	Closed: boolean,
+}
+
+local activeRasenganOrbs: { [Model]: ActiveOrbState } = {}
+local activeRasenganSpins: { [Model]: number } = {}
+
+local function makeRasenganOrbParts(hand: BasePart, isRedKyuubi: boolean?, scaleFactor: number?): (Part, Part)
+	local sc = scaleFactor or 1
+	local mainCol = if isRedKyuubi then KYUUBI_RED else CHAKRA_BLUE
+	local coreCol = if isRedKyuubi then KYUUBI_CORE else CHAKRA_CORE
+
+	local orbCore = Instance.new("Part")
+	orbCore.Name = "RasenganCore"
+	orbCore.Shape = Enum.PartType.Ball
+	orbCore.Size = Vector3.new(1.18, 1.18, 1.18) * sc
+	orbCore.Color = coreCol
+	orbCore.Material = Enum.Material.Neon
+	orbCore.Transparency = 0.08
+	orbCore.CanCollide = false
+	orbCore.CanQuery = false
+	orbCore.CanTouch = false
+	orbCore.CastShadow = false
+	orbCore.Massless = true
+	orbCore.CFrame = hand.CFrame * CFrame.new(0, -0.42, -0.08)
+	orbCore.Parent = makeVFXFolder()
+
+	local orbShell = Instance.new("Part")
+	orbShell.Name = "RasenganShell"
+	orbShell.Shape = Enum.PartType.Ball
+	orbShell.Size = Vector3.new(1.80, 1.80, 1.80) * sc
+	orbShell.Color = mainCol
+	orbShell.Material = Enum.Material.Neon
+	orbShell.Transparency = 0.38
+	orbShell.CanCollide = false
+	orbShell.CanQuery = false
+	orbShell.CanTouch = false
+	orbShell.CastShadow = false
+	orbShell.Massless = true
+	orbShell.CFrame = orbCore.CFrame
+	orbShell.Parent = orbCore.Parent
+
+	local w1 = Instance.new("WeldConstraint")
+	w1.Part0 = hand
+	w1.Part1 = orbCore
+	w1.Parent = orbCore
+
+	local w2 = Instance.new("WeldConstraint")
+	w2.Part0 = hand
+	w2.Part1 = orbShell
+	w2.Parent = orbShell
+
+	return orbCore, orbShell
+end
+
+function NarutoVFX.DismissRasenganOrb(character: Model, shrink: boolean)
+	local state = activeRasenganOrbs[character]
+	if not state or state.Closed then
+		return
+	end
+	state.Closed = true
+	activeRasenganOrbs[character] = nil
+	if state.Conn then
+		state.Conn:Disconnect()
+		state.Conn = nil
+	end
+
+	local core = state.Core
+	local shell = state.Shell
+	if not shrink then
+		if core.Parent then
+			core:Destroy()
+		end
+		if shell.Parent then
+			shell:Destroy()
+		end
+		return
+	end
+
+	local startCoreSz = core.Size
+	local startShellSz = shell.Size
+	local startTime = os.clock()
+	local shrinkDur = 0.28
+	local shrinkConn: RBXScriptConnection
+	shrinkConn = RunService.RenderStepped:Connect(function()
+		local u = math.clamp((os.clock() - startTime) / shrinkDur, 0, 1)
+		local s = math.max(0.02, 1 - (u ^ 1.35))
+		if core.Parent then
+			core.Size = startCoreSz * s
+			core.Transparency = math.clamp(0.08 + u * 0.92, 0, 1)
+		end
+		if shell.Parent then
+			shell.Size = startShellSz * s
+			shell.Transparency = math.clamp(0.38 + u * 0.62, 0, 1)
+		end
+		if u >= 1 then
+			shrinkConn:Disconnect()
+			if core.Parent then
+				core:Destroy()
+			end
+			if shell.Parent then
+				shell:Destroy()
+			end
+		end
+	end)
+end
+
+-- Formação fiel do Rasengan: clone surge em frente à mão direita dando soquinhos alternados enquanto partículas de vento azuis aceleram, multiplicam e engrossam até condensar na esfera
+function NarutoVFX.SpawnRasenganCharge(character: Model, formDuration: number, isStoppedFn: (() -> boolean)?)
+	NarutoVFX.DismissRasenganOrb(character, false)
+	local root = character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	local hand = (character:FindFirstChild("RightHand") or character:FindFirstChild("RightLowerArm")) :: BasePart?
+	if not root or not hand then
+		return
+	end
+
+	local isRed = character:GetAttribute("SkinId") == "KyuubiChakra"
+	local mainCol = if isRed then KYUUBI_RED else CHAKRA_BLUE
+	local coreCol = if isRed then KYUUBI_CORE else CHAKRA_CORE
+	local vfxFolder = makeVFXFolder()
+
+	-- Invoca clone visual ao lado/frente da mão direita do Naruto olhando para a palma
+	local initPalm = (hand.CFrame * CFrame.new(0, -0.4, -0.1)).Position
+	local clonePos = (root.CFrame * CFrame.new(2.3, 0, -2.6)).Position
+	local cloneCF = CFrame.lookAt(Vector3.new(clonePos.X, root.Position.Y, clonePos.Z), Vector3.new(initPalm.X, root.Position.Y, initPalm.Z))
+	NarutoVFX.SpawnSmokePoof(cloneCF.Position, 1.05)
+	CombatSFX.PlaySmokePoof(cloneCF.Position)
+	local cloneModel, cloneRoot, cloneJoints = clonePuppetFromAttacker(character, cloneCF)
+
+	-- Partículas de vento azuis em órbita espiral na mão (vão ficando mais numerosas, mais rápidas e mais grossas)
+	type WindRibbon = {
+		Part: Part,
+		Angle: number,
+		Tilt: CFrame,
+		SpeedBias: number,
+		RadiusFrac: number,
+		BaseLen: number,
+		UnlockAt: number,
+	}
+	local ribbons: { WindRibbon } = {}
+	local maxRibbons = 26
+	for i = 1, maxRibbons do
+		local ribbon = Instance.new("Part")
+		ribbon.Name = "RasenganWindParticle"
+		ribbon.Shape = Enum.PartType.Block
+		ribbon.Size = Vector3.new(0.06, 0.06, 0.5)
+		ribbon.Color = if i % 3 == 0 then coreCol else mainCol
+		ribbon.Material = Enum.Material.Neon
+		ribbon.Transparency = 1
+		ribbon.Anchored = true
+		ribbon.CanCollide = false
+		ribbon.CanQuery = false
+		ribbon.CanTouch = false
+		ribbon.CastShadow = false
+		ribbon.Parent = vfxFolder
+
+		local tilt = CFrame.Angles((math.random() - 0.5) * 2.4, math.random() * math.pi * 2, (math.random() - 0.5) * 2.4)
+		table.insert(ribbons, {
+			Part = ribbon,
+			Angle = math.random() * math.pi * 2,
+			Tilt = tilt,
+			SpeedBias = 0.8 + math.random() * 0.5,
+			RadiusFrac = 0.72 + math.random() * 0.45,
+			BaseLen = 0.65 + math.random() * 0.55,
+			UnlockAt = ((i - 1) / maxRibbons) * 0.82,
+		})
+	end
+
+	local previewCore = Instance.new("Part")
+	previewCore.Name = "RasenganChargeCore"
+	previewCore.Shape = Enum.PartType.Ball
+	previewCore.Size = Vector3.new(0.1, 0.1, 0.1)
+	previewCore.Color = coreCol
+	previewCore.Material = Enum.Material.Neon
+	previewCore.Transparency = 1
+	previewCore.Anchored = true
+	previewCore.CanCollide = false
+	previewCore.CanQuery = false
+	previewCore.CanTouch = false
+	previewCore.CastShadow = false
+	previewCore.Parent = vfxFolder
+
+	local previewShell = Instance.new("Part")
+	previewShell.Name = "RasenganChargeShell"
+	previewShell.Shape = Enum.PartType.Ball
+	previewShell.Size = Vector3.new(0.15, 0.15, 0.15)
+	previewShell.Color = mainCol
+	previewShell.Material = Enum.Material.Neon
+	previewShell.Transparency = 1
+	previewShell.Anchored = true
+	previewShell.CanCollide = false
+	previewShell.CanQuery = false
+	previewShell.CanTouch = false
+	previewShell.CastShadow = false
+	previewShell.Parent = vfxFolder
+
+	local chargeStart = os.clock()
+	local lastClock = chargeStart
+	local finished = false
+	local renderConn: RBXScriptConnection
+
+	local function cleanupCharge(spawnSmokeOnClone: boolean)
+		if finished then
+			return
+		end
+		finished = true
+		renderConn:Disconnect()
+		for _, r in ribbons do
+			if r.Part.Parent then
+				r.Part:Destroy()
+			end
+		end
+		if previewCore.Parent then
+			previewCore:Destroy()
+		end
+		if previewShell.Parent then
+			previewShell:Destroy()
+		end
+		if cloneModel and cloneModel.Parent then
+			if spawnSmokeOnClone and cloneRoot and cloneRoot.Parent then
+				NarutoVFX.SpawnSmokePoof(cloneRoot.Position, 1.0)
+				CombatSFX.PlaySmokePoof(cloneRoot.Position)
+			end
+			cloneModel:Destroy()
+		end
+	end
+
+	renderConn = RunService.RenderStepped:Connect(function()
+		local now = os.clock()
+		local dt = math.clamp(now - lastClock, 0, 0.05)
+		lastClock = now
+		local elapsed = now - chargeStart
+		local p = math.clamp(elapsed / math.max(0.1, formDuration), 0, 1)
+
+		if not character.Parent or not hand.Parent or (isStoppedFn and isStoppedFn()) then
+			cleanupCharge(true)
+			return
+		end
+
+		local palmPos = (hand.CFrame * CFrame.new(0, -0.42, -0.08)).Position
+
+		-- Clone faz "soquinhos" alternados rápidos em direção à mão do Naruto original
+		if cloneModel and cloneModel.Parent and cloneRoot and cloneRoot.Parent then
+			local targetPos = (root.CFrame * CFrame.new(2.2, 0, -2.5)).Position
+			cloneRoot.CFrame = CFrame.lookAt(Vector3.new(targetPos.X, root.Position.Y, targetPos.Z), Vector3.new(palmPos.X, root.Position.Y, palmPos.Z))
+			local punchWave = math.sin(elapsed * 26)
+			local rAmt = math.max(0, punchWave)
+			local lAmt = math.max(0, -punchWave)
+			applyCloneJointPose(cloneJoints, {
+				Root = CFrame.new(0, -0.20, -0.04) * degAngles(-14, punchWave * 10, 0),
+				Waist = degAngles(-16, -punchWave * 14, 0),
+				Neck = degAngles(18, 0, 0),
+				RightShoulder = degAngles(68 + rAmt * 24, -10 + rAmt * 18, 12 - rAmt * 18),
+				RightElbow = degAngles(92 - rAmt * 66, 0, 0),
+				LeftShoulder = degAngles(68 + lAmt * 24, 10 - lAmt * 18, -12 + lAmt * 18),
+				LeftElbow = degAngles(92 - lAmt * 66, 0, 0),
+				RightHip = degAngles(24, 0, 7),
+				RightKnee = degAngles(-36, 0, 0),
+				LeftHip = degAngles(-20, 0, -7),
+				LeftKnee = degAngles(-28, 0, 0),
+			})
+		end
+
+		-- Vento azul girando cada vez mais rápido, denso e grosso na mão
+		local angSpeed = 8 + 46 * (p ^ 1.65)
+		local thickness = 0.055 + 0.24 * (p ^ 1.35)
+		local lenScale = 0.65 + 0.95 * p
+		local orbitRadius = 1.95 - 1.15 * easeOutCubic(p)
+
+		for _, r in ribbons do
+			if p < r.UnlockAt then
+				r.Part.Transparency = 1
+				continue
+			end
+			local localAppear = math.clamp((p - r.UnlockAt) / 0.14, 0, 1)
+			r.Angle += angSpeed * r.SpeedBias * dt
+			local rad = orbitRadius * r.RadiusFrac
+			local localPos = Vector3.new(math.cos(r.Angle) * rad, 0, math.sin(r.Angle) * rad)
+			local tangent = Vector3.new(-math.sin(r.Angle), 0, math.cos(r.Angle))
+			local worldPos = palmPos + r.Tilt:VectorToWorldSpace(localPos)
+			local worldTang = r.Tilt:VectorToWorldSpace(tangent)
+			local segLen = r.BaseLen * lenScale * (0.75 + 0.35 * p)
+			r.Part.Size = Vector3.new(thickness, thickness * 0.72, segLen)
+			r.Part.CFrame = CFrame.lookAt(worldPos, worldPos + worldTang)
+			r.Part.Transparency = 0.78 - 0.66 * localAppear * (0.4 + 0.6 * p)
+		end
+
+		-- Núcleo esférico condensando a partir da metade da carga até formar a esfera completa
+		if p >= 0.42 then
+			local sphereT = easeOutCubic(math.clamp((p - 0.42) / 0.58, 0, 1))
+			local coreSz = 1.18 * sphereT
+			local shellSz = 1.80 * sphereT
+			previewCore.Size = Vector3.new(coreSz, coreSz, coreSz)
+			previewShell.Size = Vector3.new(shellSz, shellSz, shellSz)
+			previewCore.CFrame = CFrame.new(palmPos)
+			previewShell.CFrame = CFrame.new(palmPos)
+			previewCore.Transparency = 0.85 - 0.77 * sphereT
+			previewShell.Transparency = 0.92 - 0.54 * sphereT
+		end
+
+		if p >= 1 then
+			AnimeVFX.SpawnShockwaveRing(CFrame.new(palmPos) * CFrame.Angles(math.rad(90), 0, 0), 0.7, 3.6, 0.45, mainCol, 0.22)
+			AnimeVFX.SpawnSparkShards(palmPos, 8, coreCol, mainCol, 18, 0.38, 0)
+			cleanupCharge(true)
+		end
+	end)
+end
+
+-- Mantém o Rasengan ativo girando na mão direita pelos 5s enquanto o Naruto corre livremente
+function NarutoVFX.AttachRasenganOrb(character: Model, holdDuration: number, isRedKyuubi: boolean?)
+	NarutoVFX.DismissRasenganOrb(character, false)
+	local hand = (character:FindFirstChild("RightHand") or character:FindFirstChild("RightLowerArm")) :: BasePart?
+	if not hand then
+		return
+	end
+
+	local red = if isRedKyuubi ~= nil then isRedKyuubi else (character:GetAttribute("SkinId") == "KyuubiChakra")
+	local mainCol = if red then KYUUBI_RED else CHAKRA_BLUE
+	local coreCol = if red then KYUUBI_CORE else CHAKRA_CORE
+	local orbCore, orbShell = makeRasenganOrbParts(hand, red, 1.0)
+	AnimeVFX.AttachLimbTrail(character, hand.Name, coreCol, mainCol, holdDuration, 0.95)
+
+	local state: ActiveOrbState = {
+		Core = orbCore,
+		Shell = orbShell,
+		Hand = hand,
+		Conn = nil,
+		Closed = false,
+	}
+	activeRasenganOrbs[character] = state
+
+	local startClock = os.clock()
+	local lastBurst = 0
+	state.Conn = RunService.RenderStepped:Connect(function()
+		if state.Closed or not character.Parent or not hand.Parent then
+			NarutoVFX.DismissRasenganOrb(character, false)
+			return
+		end
+		local now = os.clock()
+		local elapsed = now - startClock
+		local pulse = 1 + math.sin(elapsed * 24) * 0.06
+		if orbShell.Parent then
+			orbShell.Size = Vector3.new(1.80, 1.80, 1.80) * pulse
+		end
+		if (now - lastBurst) >= 0.055 and orbCore.Parent then
+			lastBurst = now
+			AnimeVFX.SpawnLightningArcs(orbCore.Position, 2, coreCol, mainCol, 2.0, 0.08, 0.11)
+			AnimeVFX.SpawnShockwaveRing(CFrame.new(orbCore.Position) * CFrame.Angles(math.random() * 6, math.random() * 6, 0), 0.72, 2.15, 0.25, mainCol, 0.14)
+		end
+		if elapsed >= holdDuration + 0.5 then
+			NarutoVFX.DismissRasenganOrb(character, true)
+		end
+	end)
+end
+
+-- Efeito azul em espiral girando junto ao corpo do inimigo arremessado para trás pelo Rasengan
+function NarutoVFX.SpawnRasenganSpinTarget(target: Model, totalDuration: number, isRedKyuubi: boolean?)
+	local token = (activeRasenganSpins[target] or 0) + 1
+	activeRasenganSpins[target] = token
+
+	local red = isRedKyuubi == true
+	local mainCol = if red then KYUUBI_RED else CHAKRA_BLUE
+	local coreCol = if red then KYUUBI_CORE else CHAKRA_CORE
+	local startClock = os.clock()
+
+	task.spawn(function()
+		local tickIdx = 0
+		while (os.clock() - startClock) < totalDuration and activeRasenganSpins[target] == token and target.Parent do
+			local torso = (target:FindFirstChild("UpperTorso") or target:FindFirstChild("HumanoidRootPart")) :: BasePart?
+			if not torso then
+				break
+			end
+			tickIdx += 1
+			local pos = torso.Position
+			local rot = CFrame.Angles((os.clock() * 14) % 6.28, (os.clock() * 19) % 6.28, (os.clock() * 11) % 6.28)
+			AnimeVFX.SpawnCrescentSlash(CFrame.new(pos) * rot, 1.4, 4.4, 235, 0.58, coreCol, mainCol, 0.18, 46)
+			if tickIdx % 2 == 0 then
+				AnimeVFX.SpawnSparkShards(pos, 4, coreCol, mainCol, 20, 0.38, 0)
+			end
+			task.wait(0.045)
+		end
+	end)
+end
+
+-- Impacto vertical contra parede (cratera, rachaduras radiais, ondas de choque e poeira na vertical)
+function NarutoVFX.SpawnRasenganWallImpact(
+	hitPos: Vector3,
+	wallNormal: Vector3,
+	wallColor: Color3?,
+	wallMaterial: Enum.Material?,
+	isRedKyuubi: boolean?
+)
+	local n = if wallNormal.Magnitude > 0.05 then wallNormal.Unit else Vector3.new(0, 0, 1)
+	local ref = if math.abs(n.Y) < 0.92 then Vector3.new(0, 1, 0) else Vector3.new(0, 0, 1)
+	local tangU = ref:Cross(n).Unit
+	local tangV = n:Cross(tangU).Unit
+	local wallPlaneCF = CFrame.fromMatrix(hitPos + n * 0.25, tangU, n, tangV)
+
+	local red = isRedKyuubi == true
+	local mainCol = if red then KYUUBI_RED else CHAKRA_BLUE
+	local coreCol = if red then KYUUBI_CORE else CHAKRA_CORE
+
+	AnimeVFX.PlayImpactFrame(mainCol, 0.085, true)
+	AnimeVFX.FlashSpeedLines(mainCol, 0.38, 0.88)
+	AnimeVFX.SpawnCelBurst(hitPos + n * 0.8, 2.4, 15.0, coreCol, mainCol, 0.42, 22)
+	AnimeVFX.SpawnShockwaveRing(wallPlaneCF, 1.8, 16.5, 1.35, mainCol, 0.38)
+	AnimeVFX.SpawnShockwaveRing(wallPlaneCF + n * 0.65, 1.4, 12.8, 1.05, SMOKE_WHITE, 0.34)
+	AnimeVFX.SpawnSurfaceDustBurst(hitPos, n, SMOKE_WHITE, 12)
+	AnimeVFX.SpawnSurfaceDustBurst(hitPos + n * 0.3, n, Color3.fromRGB(205, 198, 188), 8)
+	AnimeVFX.SpawnSurfaceCrater(hitPos, n, 10.2, 14, wallColor, wallMaterial)
+	for r = 1, 8 do
+		local ang = (r / 8) * math.pi * 2
+		local radialDir = tangU * math.cos(ang) + tangV * math.sin(ang)
+		AnimeVFX.SpawnSurfaceCrack(hitPos + n * 0.08, n, radialDir, 14.5, mainCol)
+	end
+	AnimeVFX.SpawnSparkShards(hitPos + n * 0.9, 14, coreCol, mainCol, 36, 0.65, 0)
+end
+
+function NarutoVFX.SpawnRasenganImpact(target: Model, isRedKyuubi: boolean?)
+	local torso = (target:FindFirstChild("UpperTorso") or target:FindFirstChild("HumanoidRootPart")) :: BasePart?
+	if not torso then
+		return
+	end
+	local pos = torso.Position
+	local mainCol = if isRedKyuubi then KYUUBI_RED else CHAKRA_BLUE
+	local coreCol = if isRedKyuubi then KYUUBI_CORE else CHAKRA_CORE
+
+	AnimeVFX.PlayImpactFrame(mainCol, 0.065, isRedKyuubi == true)
+	AnimeVFX.FlashCharacterRim(target, mainCol, 0.38)
+	AnimeVFX.SpawnCelBurst(pos, 2.4, 13.5, coreCol, mainCol, 0.36, 18)
+	AnimeVFX.SpawnShockwaveRing(CFrame.new(pos), 1.6, 13.5, 1.1, mainCol, 0.34)
+	AnimeVFX.SpawnShockwaveRing(CFrame.new(pos) * CFrame.Angles(math.rad(65), math.rad(25), 0), 1.2, 10.5, 0.85, coreCol, 0.30)
+end
+
+-- VFX da entrada da Skill 1: arrancada inicial estilo Q seguida de passos da corrida ninja padrão
+function NarutoVFX.SpawnUzumakiApproachDash(
+	character: Model,
+	duration: number,
+	burstTime: number?,
+	isDone: () -> boolean
+)
+	local root = character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if not root then
+		return
+	end
+	local isKyuubi = character:GetAttribute("SkinId") == "KyuubiChakra"
+	local accent = if isKyuubi then KYUUBI_RED else FOX_ORANGE
+	local safeDur = math.max(0.05, duration)
+	local burst = math.min(safeDur, math.max(0.05, burstTime or GrabPaths.UzumakiBarrageApproachBurstTime))
+
+	-- Arrancada (Q): anel de ar, poeira nos pés e afterimage do impulso inicial
+	local startFeet = root.Position - Vector3.new(0, 2.2, 0)
+	AnimeVFX.SpawnShockwaveRing(root.CFrame * CFrame.Angles(math.rad(90), 0, 0), 0.8, 4.4, 0.5, accent, 0.24)
+	AnimeVFX.SpawnDustBurst(startFeet, SMOKE_WHITE, 5)
+
+	task.spawn(function()
+		local startClock = os.clock()
+		local afterimageCount = 0
+		local stepTick = 0
+		while (os.clock() - startClock) < duration and not isDone() and character.Parent and root.Parent do
+			local elapsed = os.clock() - startClock
+			if elapsed < burst then
+				if afterimageCount < 2 and (afterimageCount == 0 or elapsed >= burst * 0.52) then
+					afterimageCount += 1
+					AnimeVFX.SpawnAfterimage(character, accent, 0.20)
+				end
+				task.wait(0.04)
+			else
+				stepTick += 1
+				AnimeVFX.SpawnDustBurst(root.Position - Vector3.new(0, 2.35, 0), Color3.fromRGB(220, 224, 232), 2)
+				task.wait(0.14)
+			end
+		end
+	end)
 end
 
 local CLONE_POSE_GUARD: { [string]: CFrame } = {

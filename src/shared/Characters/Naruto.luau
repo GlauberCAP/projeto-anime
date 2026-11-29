@@ -79,7 +79,7 @@ local Naruto: CharacterConfig = {
 			Cooldown = 11,
 			Damage = 30,
 			GuardBreak = true,
-			Description = "Avança girando uma esfera espiral concentrada de chakra azul que rompe defesas e arremessa o alvo.",
+			Description = "Invoca um clone que molda uma esfera espiral de chakra azul em sua mão; ganhe +30% de velocidade por 5s e acerte o alvo para arremessá-lo girando contra obstáculos e paredes.",
 		},
 		{
 			Id = "KyuubiFury",

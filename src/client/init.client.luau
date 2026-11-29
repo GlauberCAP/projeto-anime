@@ -137,6 +137,9 @@ local function findMouseAimTarget(maxPerpRadius: number?): (Model?, Vector3?)
 end
 
 local function triggerSkillSlot(slotIndex: number, isPressed: boolean)
+	if isPressed and localPlayer.Character and localPlayer.Character:GetAttribute("RasenganActive") == true then
+		return
+	end
 	if slotIndex == 4 and isPressed and os.clock() <= blackFlashWindowUntil then
 		blackFlashWindowUntil = 0
 		combatActionRemote:FireServer("BlackFlashTrigger")
@@ -262,7 +265,11 @@ local function updateSprintSpeed()
 	end
 	local state = (character:GetAttribute("State") :: string?) or Constants.States.Idle
 	if state == Constants.States.Idle then
-		humanoid.WalkSpeed = if isSprinting then Constants.Movement.SprintSpeed else Constants.Movement.WalkSpeed
+		if character:GetAttribute("RasenganActive") == true then
+			humanoid.WalkSpeed = Constants.Movement.SprintSpeed * 1.30
+		else
+			humanoid.WalkSpeed = if isSprinting then Constants.Movement.SprintSpeed else Constants.Movement.WalkSpeed
+		end
 	end
 end
 
@@ -912,7 +919,7 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 				CombatSFX.PlayCharge(castRoot.Position, "Wind")
 			elseif skillId == "Rasengan" then
 				CombatSFX.PlayCharge(castRoot.Position, "Wind")
-				CombatSFX.StartLoop("RasenganSpin", data.Character, "AirWhooshLoop", castRoot, dur, 0.62, 1.18, isCharInterrupted)
+				CombatSFX.StartLoop("RasenganForm", data.Character, "AirWhooshLoop", castRoot, dur, 0.42, 1.05, isCharInterrupted)
 			elseif skillId == "KyuubiFury" then
 				CombatSFX.PlayCharge(castRoot.Position, "Fire")
 				CombatSFX.StartLoop("KyuubiAura", data.Character, "FireStreamLoop", castRoot, dur, 0.44, 1.12, isCharInterrupted)
@@ -1185,6 +1192,42 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 		local pos = data.Position :: Vector3
 		NarutoVFX.SpawnSmokePoof(pos, (data.Scale :: number?) or 1.15)
 		CombatSFX.PlaySmokePoof(pos)
+	elseif eventType == "RasenganReady" and typeof(data.Character) == "Instance" and data.Character:IsA("Model") then
+		local dur = (data.Duration :: number?) or 5.0
+		R15Animator.PlayRasenganReady(data.Character, dur)
+		local rRoot = data.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
+		if rRoot then
+			CombatSFX.StartLoop("RasenganSpin", data.Character, "AirWhooshLoop", rRoot, dur, 0.62, 1.18, function()
+				return not data.Character.Parent
+			end)
+		end
+		if data.Character == localPlayer.Character then
+			kickFOV(5, 0.30)
+		end
+	elseif eventType == "RasenganExpire" and typeof(data.Character) == "Instance" and data.Character:IsA("Model") then
+		CombatSFX.StopLoop(data.Character, "RasenganSpin", 0.15)
+		R15Animator.PlayRasenganExpire(data.Character, data.Shrink == true)
+	elseif eventType == "RasenganHitLaunch" and typeof(data.Target) == "Instance" and data.Target:IsA("Model") then
+		local dur = (data.Duration :: number?) or 0.72
+		R15Animator.PlayRasenganSpin(data.Target, dur, data.IsRed == true)
+		local tRoot = data.Target:FindFirstChild("HumanoidRootPart") :: BasePart?
+		if tRoot then
+			CombatSFX.StartLoop("RasenganLaunchWhoosh", data.Target, "WindGustLoop", tRoot, dur, 0.56, 1.24, function()
+				return not data.Target.Parent
+			end)
+		end
+	elseif eventType == "RasenganWallImpact" and typeof(data.HitPos) == "Vector3" and typeof(data.WallNormal) == "Vector3" then
+		local hitPos = data.HitPos :: Vector3
+		local wallNormal = data.WallNormal :: Vector3
+		R15Animator.PlayRasenganWallImpact(hitPos, wallNormal, data.WallColor, data.WallMaterial, data.IsRed == true)
+		local elem = if data.IsRed == true then "Fire" else "Wind"
+		CombatSFX.PlayImpact(hitPos, { Style = "Explosion", Heavy = true, HasExplosion = true, Element = elem })
+		CombatSFX.PlayExplosion(hitPos, true, elem)
+		local localRoot = if localPlayer.Character then localPlayer.Character:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
+		if data.Target == localPlayer.Character or (localRoot and (localRoot.Position - hitPos).Magnitude <= 55) then
+			shakeCamera(1.55)
+			kickFOV(10, 0.34)
+		end
 	elseif eventType == "CloneRush"
 		and typeof(data.Attacker) == "Instance" and data.Attacker:IsA("Model")
 		and typeof(data.StartPos) == "Vector3"
@@ -1485,7 +1528,7 @@ local function syncBlockingState(forceSend: boolean?)
 	end
 
 	local typing = UserInputService:GetFocusedTextBox() ~= nil
-	local wantsBlock = isWindowFocused and not typing and (isBlockHeld or UserInputService:IsKeyDown(Enum.KeyCode.F))
+	local wantsBlock = isWindowFocused and not typing and (character:GetAttribute("RasenganActive") ~= true) and (isBlockHeld or UserInputService:IsKeyDown(Enum.KeyCode.F))
 	local state = (character:GetAttribute("State") :: string?) or Constants.States.Idle
 	local now = os.clock()
 
@@ -1547,12 +1590,15 @@ UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessed: 
 		if gameProcessed then
 			return
 		end
+		local character = localPlayer.Character
+		if character and character:GetAttribute("RasenganActive") == true then
+			return
+		end
 		if os.clock() <= blackFlashWindowUntil then
 			blackFlashWindowUntil = 0
 			combatActionRemote:FireServer("BlackFlashTrigger")
 			return
 		end
-		local character = localPlayer.Character
 		local state = if character then (character:GetAttribute("State") :: string?) else nil
 		if state == Constants.States.Idle or state == nil then
 			m1BufferUntil = 0
@@ -1570,7 +1616,10 @@ UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessed: 
 			syncBlockingState(true)
 		end
 	elseif input.KeyCode == Enum.KeyCode.Q then
-		local _, humanoid = getCharacterAndHumanoid()
+		local character, humanoid = getCharacterAndHumanoid()
+		if character and character:GetAttribute("RasenganActive") == true then
+			return
+		end
 		local moveDir = if humanoid then humanoid.MoveDirection else Vector3.zero
 		combatActionRemote:FireServer("Dash", moveDir)
 	elseif input.KeyCode == Enum.KeyCode.LeftShift then
@@ -1853,6 +1902,7 @@ local function bindCharacter(character: Model)
 	isBlockHeld = isWindowFocused and not UserInputService:GetFocusedTextBox() and UserInputService:IsKeyDown(Enum.KeyCode.F)
 	airToken += 1
 	character:GetAttributeChangedSignal("State"):Connect(onStateChanged)
+	character:GetAttributeChangedSignal("RasenganActive"):Connect(updateSprintSpeed)
 	character:GetAttributeChangedSignal("CharacterId"):Connect(refreshHUDForCharacter)
 	character:GetAttributeChangedSignal("SkinId"):Connect(refreshHUDForCharacter)
 	refreshHUDForCharacter()

@@ -75,7 +75,7 @@ local function queryHitbox(attacker: Model, size: Vector3, offset: Vector3, vfxR
 end
 
 function CombatService.ExecuteM1(character: Model, vfxRemote: RemoteEvent, isNpc: boolean?)
-	if not StateManager.CanAct(character) or character:GetAttribute("GrabLocked") then
+	if not StateManager.CanAct(character) or character:GetAttribute("GrabLocked") or character:GetAttribute("RasenganActive") then
 		return
 	end
 
@@ -203,7 +203,7 @@ end
 
 function CombatService.HandleM1(player: Player, vfxRemote: RemoteEvent)
 	local character = player.Character
-	if not character then
+	if not character or character:GetAttribute("RasenganActive") then
 		return
 	end
 	CombatService.ExecuteM1(character, vfxRemote, false)
@@ -217,7 +217,7 @@ function CombatService.SetBlocking(player: Player, isBlocking: boolean)
 
 	local currentState = StateManager.GetState(character)
 	if isBlocking then
-		if not character:GetAttribute("GrabLocked") and StateManager.CanAct(character) then
+		if not character:GetAttribute("GrabLocked") and not character:GetAttribute("RasenganActive") and StateManager.CanAct(character) then
 			StateManager.SetState(character, Constants.States.Blocking)
 		end
 	else
@@ -229,7 +229,7 @@ end
 
 function CombatService.HandleDash(player: Player, moveDirection: Vector3, vfxRemote: RemoteEvent)
 	local character = player.Character
-	if not character then
+	if not character or character:GetAttribute("RasenganActive") then
 		return
 	end
 

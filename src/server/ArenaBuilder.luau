@@ -98,6 +98,13 @@ function ArenaBuilder.Build()
 	makeRing(arena, "InnerDuelRing", Vector3.new(0, 0.12, 0), 26, 28, 0.55, Color3.fromRGB(98, 108, 134), Enum.Material.SmoothPlastic)
 	makeRing(arena, "OuterArenaBorder", Vector3.new(0, 0.12, 0), 66, 36, 1.45, Color3.fromRGB(76, 82, 104), Enum.Material.Concrete)
 
+	-- Parede ampla de impacto na parte norte da arena para testar colisões (ex: Rasengan) sem atrapalhar os dummies
+	local impactWall = makeStaticPart(arena, "ImpactTestWall", Vector3.new(36, 16, 3.2), CFrame.new(0, 8, -44), Color3.fromRGB(48, 53, 68), Enum.Material.Concrete, true, true)
+	impactWall.Name = "ImpactTestWall"
+	makeStaticPart(arena, "ImpactWallCap", Vector3.new(37.4, 1.2, 4.0), CFrame.new(0, 16.4, -44), Color3.fromRGB(30, 34, 44), Enum.Material.Slate, true, false)
+	makeStaticPart(arena, "ImpactWallBase", Vector3.new(37.4, 1.0, 4.2), CFrame.new(0, 0.5, -44), Color3.fromRGB(30, 34, 44), Enum.Material.Slate, true, false)
+	makeStaticPart(arena, "ImpactWallTrim", Vector3.new(35.2, 0.45, 3.45), CFrame.new(0, 15.6, -44), Color3.fromRGB(55, 195, 255), Enum.Material.Neon, false, false)
+
 	local wallSegs = 28
 	local wallRadius = 68.2
 	for i = 1, wallSegs do
