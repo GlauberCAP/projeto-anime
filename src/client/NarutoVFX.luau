@@ -51,24 +51,47 @@ local function clonePuppetFromAttacker(attacker: Model, startCF: CFrame): (Model
 
 	local clone = cloneOrErr :: Model
 	clone.Name = "NarutoVFXClone"
+	local cloneParts: { BasePart } = {}
 	for _, d in clone:GetDescendants() do
-		if d:IsA("Script") or d:IsA("LocalScript") or d:IsA("Sound") or d:IsA("BodyMover") or d:IsA("Animator") then
+		if
+			d:IsA("Script")
+			or d:IsA("LocalScript")
+			or d:IsA("Sound")
+			or d:IsA("BodyMover")
+			or d:IsA("LinearVelocity")
+			or d:IsA("AngularVelocity")
+			or d:IsA("AlignPosition")
+			or d:IsA("AlignOrientation")
+			or d:IsA("VectorForce")
+			or d:IsA("Animator")
+		then
 			d:Destroy()
 		elseif d:IsA("Folder") or d:IsA("Highlight") then
 			if d.Name:sub(1, 7) == "DebugHB" or d.Name == "CelOutline" or d.Name == "AnimeCelOutline" then
 				d:Destroy()
 			end
 		elseif d:IsA("BasePart") then
+			if d.Name:find("Hitbox") then
+				d:Destroy()
+				continue
+			end
 			d.CanCollide = false
 			d.CanQuery = false
 			d.CanTouch = false
 			d.Massless = true
 			d.CastShadow = false
+			table.insert(cloneParts, d)
 		elseif d:IsA("Motor6D") then
 			joints[d.Name] = d
 		elseif d:IsA("Humanoid") then
 			d.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
 			d.AutoRotate = false
+			d.PlatformStand = true
+			d.BreakJointsOnDeath = false
+			pcall(function()
+				(d :: any).EvaluateStateMachine = false
+			end)
+			d:ChangeState(Enum.HumanoidStateType.Physics)
 		end
 	end
 
@@ -81,6 +104,26 @@ local function clonePuppetFromAttacker(attacker: Model, startCF: CFrame): (Model
 	cRoot.Transparency = 1
 	cRoot.CFrame = startCF
 	clone.Parent = makeVFXFolder()
+
+	-- Humanoid pode tentar reativar CanCollide no torso/cabeça em alguns frames; garante CanCollide = false continuamente
+	local noCollideConn: RBXScriptConnection
+	noCollideConn = RunService.Stepped:Connect(function()
+		if not clone.Parent then
+			noCollideConn:Disconnect()
+			return
+		end
+		for _, part in cloneParts do
+			if part.Parent and part.CanCollide then
+				part.CanCollide = false
+			end
+		end
+	end)
+	clone.Destroying:Connect(function()
+		if noCollideConn.Connected then
+			noCollideConn:Disconnect()
+		end
+	end)
+
 	return clone, cRoot, joints
 end
 
@@ -297,10 +340,13 @@ function NarutoVFX.SpawnRasenganCharge(character: Model, formDuration: number, i
 	local coreCol = if isRed then KYUUBI_CORE else CHAKRA_CORE
 	local vfxFolder = makeVFXFolder()
 
-	-- Invoca clone visual ao lado/frente da mão direita do Naruto olhando para a palma
-	local initPalm = (hand.CFrame * CFrame.new(0, -0.4, -0.1)).Position
-	local clonePos = (root.CFrame * CFrame.new(2.3, 0, -2.6)).Position
-	local cloneCF = CFrame.lookAt(Vector3.new(clonePos.X, root.Position.Y, clonePos.Z), Vector3.new(initPalm.X, root.Position.Y, initPalm.Z))
+	-- Invoca clone visual ao lado direito do Naruto, do outro lado do Rasengan (Naruto à esquerda, Rasengan no meio, Clone à direita)
+	local initPalm = (hand.CFrame * CFrame.new(0, -0.4, -0.08)).Position
+	local lookFlat = Vector3.new(root.CFrame.LookVector.X, 0, root.CFrame.LookVector.Z)
+	local baseFwd = if lookFlat.Magnitude > 0.05 then lookFlat.Unit else Vector3.new(0, 0, -1)
+	local baseRight = baseFwd:Cross(Vector3.new(0, 1, 0)).Unit
+	local clonePos = root.Position + baseRight * 5.25 + baseFwd * 0.6
+	local cloneCF = CFrame.lookAt(clonePos, Vector3.new(initPalm.X, clonePos.Y, initPalm.Z))
 	NarutoVFX.SpawnSmokePoof(cloneCF.Position, 1.05)
 	CombatSFX.PlaySmokePoof(cloneCF.Position)
 	local cloneModel, cloneRoot, cloneJoints = clonePuppetFromAttacker(character, cloneCF)
@@ -417,10 +463,13 @@ function NarutoVFX.SpawnRasenganCharge(character: Model, formDuration: number, i
 
 		local palmPos = (hand.CFrame * CFrame.new(0, -0.42, -0.08)).Position
 
-		-- Clone faz "soquinhos" alternados rápidos em direção à mão do Naruto original
+		-- Clone à direita do Rasengan faz "soquinhos" alternados rápidos para a esquerda em direção à palma do Naruto original
 		if cloneModel and cloneModel.Parent and cloneRoot and cloneRoot.Parent then
-			local targetPos = (root.CFrame * CFrame.new(2.2, 0, -2.5)).Position
-			cloneRoot.CFrame = CFrame.lookAt(Vector3.new(targetPos.X, root.Position.Y, targetPos.Z), Vector3.new(palmPos.X, root.Position.Y, palmPos.Z))
+			local curLookFlat = Vector3.new(root.CFrame.LookVector.X, 0, root.CFrame.LookVector.Z)
+			local fwd = if curLookFlat.Magnitude > 0.05 then curLookFlat.Unit else baseFwd
+			local right = fwd:Cross(Vector3.new(0, 1, 0)).Unit
+			local targetPos = root.Position + right * 5.25 + fwd * 0.6
+			cloneRoot.CFrame = CFrame.lookAt(targetPos, Vector3.new(palmPos.X, targetPos.Y, palmPos.Z))
 			local punchWave = math.sin(elapsed * 26)
 			local rAmt = math.max(0, punchWave)
 			local lAmt = math.max(0, -punchWave)

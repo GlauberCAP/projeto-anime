@@ -824,6 +824,19 @@ function NarutoSkills.ExecuteRasengan(
 	local cast = ctx.BeginCast(player, character, "Rasengan", slotIndex, skill.Cooldown, formTime + 0.25, initialAimDir)
 	ctx.StartCooldown(player, skill.Id, slotIndex, skill.Cooldown, vfxRemote)
 
+	-- Impede qualquer deslizamento ou recuo horizontal enquanto molda o Rasengan (sem travar gravidade quando no chão)
+	local formHoldBV: BodyVelocity? = nil
+	if not cast.IsAirborne then
+		root.AssemblyLinearVelocity = Vector3.new(0, root.AssemblyLinearVelocity.Y, 0)
+		local bv = Instance.new("BodyVelocity")
+		bv.Name = "RasenganFormAnchor"
+		bv.Velocity = Vector3.zero
+		bv.MaxForce = Vector3.new(1e5, 0, 1e5)
+		bv.Parent = root
+		Debris:AddItem(bv, formTime + 0.1)
+		formHoldBV = bv
+	end
+
 	vfxRemote:FireAllClients("SkillCast", {
 		Character = character,
 		SkillId = "Rasengan",
@@ -832,7 +845,16 @@ function NarutoSkills.ExecuteRasengan(
 	})
 
 	task.spawn(function()
-		task.wait(formTime)
+		local formEnd = os.clock() + formTime
+		while os.clock() < formEnd do
+			if not ctx.IsCastAlive(player, character, cast) then
+				break
+			end
+			RunService.Heartbeat:Wait()
+		end
+		if formHoldBV and formHoldBV.Parent then
+			formHoldBV:Destroy()
+		end
 		if not ctx.IsCastAlive(player, character, cast) then
 			ctx.CleanupCast(player, character, cast)
 			return

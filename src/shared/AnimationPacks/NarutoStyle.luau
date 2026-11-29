@@ -134,19 +134,22 @@ end
 function NarutoStyle.GetRasenganFormPose(_j: any, elapsed: number, windup: number): PoseMap
 	local alpha = math.clamp(elapsed / math.max(windup, 0.05), 0, 1)
 	local jitter = math.sin(elapsed * 30) * 1.4 * alpha
+	local rootRot = NarutoStyle.AnglesDeg(-4, -18, 0)
+	local waistRot = NarutoStyle.AnglesDeg(-6, -24, 0)
 	return {
-		Root = CFrame.new(0, -0.18, 0) * NarutoStyle.AnglesDeg(-8, -14, 0),
-		Waist = NarutoStyle.AnglesDeg(-6, -12, 0),
-		Neck = NarutoStyle.AnglesDeg(8, 12, 0),
-		RightShoulder = NarutoStyle.AnglesDeg(84 + jitter, -8, 18),
-		RightElbow = NarutoStyle.ElbowBend(16),
-		RightWrist = NarutoStyle.AnglesDeg(16, 0, -6),
-		LeftShoulder = NarutoStyle.AnglesDeg(34, 18, -18),
-		LeftElbow = NarutoStyle.ElbowBend(56),
-		RightHip = NarutoStyle.AnglesDeg(-14, 0, 6),
-		RightKnee = NarutoStyle.KneeBend(26),
-		LeftHip = NarutoStyle.AnglesDeg(18, 0, -6),
-		LeftKnee = NarutoStyle.KneeBend(24),
+		Root = CFrame.new(0, -0.14, 0) * rootRot,
+		Waist = waistRot,
+		Neck = NarutoStyle.AnglesDeg(6, -30, 0),
+		-- Braço direito estendido para a direita/meio mantendo Naruto à esquerda, Rasengan ao centro e clone à direita
+		RightShoulder = (rootRot * waistRot):Inverse() * CFrame.Angles(0, math.rad(14), math.rad(92 + jitter)),
+		RightElbow = NarutoStyle.ElbowBend(10),
+		RightWrist = NarutoStyle.AnglesDeg(0, 0, -12),
+		LeftShoulder = NarutoStyle.AnglesDeg(28, 16, -18),
+		LeftElbow = NarutoStyle.ElbowBend(68),
+		RightHip = NarutoStyle.AnglesDeg(-10, 0, 10),
+		RightKnee = NarutoStyle.KneeBend(24),
+		LeftHip = NarutoStyle.AnglesDeg(12, 0, -10),
+		LeftKnee = NarutoStyle.KneeBend(22),
 	}
 end
 
