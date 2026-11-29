@@ -449,13 +449,16 @@ local function spawnCloneFromTemplate(
 	cHum.BreakJointsOnDeath = false
 	cHum.DisplayName = if casterHum and casterHum.DisplayName ~= "" then casterHum.DisplayName else character.Name
 
-	local curRoot = getRoot(character)
-	if curRoot then
-		local noCollideCaster = Instance.new("NoCollisionConstraint")
-		noCollideCaster.Name = "CloneOwnerNoCollide"
-		noCollideCaster.Part0 = cRoot
-		noCollideCaster.Part1 = curRoot
-		noCollideCaster.Parent = cRoot
+	for _, partName in { "HumanoidRootPart", "LowerTorso", "UpperTorso", "Head" } do
+		local cPart = clone:FindFirstChild(partName)
+		local pPart = character:FindFirstChild(partName)
+		if cPart and cPart:IsA("BasePart") and pPart and pPart:IsA("BasePart") then
+			local noCollideCaster = Instance.new("NoCollisionConstraint")
+			noCollideCaster.Name = "CloneOwnerNoCollide_" .. partName
+			noCollideCaster.Part0 = cPart
+			noCollideCaster.Part1 = pPart
+			noCollideCaster.Parent = cRoot
+		end
 	end
 
 	for _, prevClone in spawnedClones do
@@ -1844,17 +1847,41 @@ function NarutoSkills.ExecuteFuumaShuriken(
 		character:SetAttribute("SkillFreeAim", false)
 		character:SetAttribute("FuumaTransformed", true)
 
+		-- Remove todas as colisões físicas do Naruto enquanto na forma de Fūma Shuriken (mantendo CanQuery e a hitbox de dano)
+		local prevPlatformStand = attHum.PlatformStand
+		attHum.PlatformStand = true
+		local savedCollides: { { Part: BasePart, Collide: boolean } } = {}
+		for _, d in character:GetDescendants() do
+			if d:IsA("BasePart") then
+				table.insert(savedCollides, { Part = d, Collide = d.CanCollide })
+				d.CanCollide = false
+			end
+		end
+		local noCollideStepped = RunService.Stepped:Connect(function()
+			if not character.Parent then
+				return
+			end
+			for _, rec in savedCollides do
+				if rec.Part.Parent and rec.Part.CanCollide then
+					rec.Part.CanCollide = false
+				end
+			end
+		end)
+
 		local tempNoCollides: { NoCollisionConstraint } = {}
 		for _, child in Workspace:GetChildren() do
 			if child:IsA("Model") and child ~= character and child:FindFirstChildOfClass("Humanoid") then
-				local cR = getRoot(child)
-				if cR then
-					local nc = Instance.new("NoCollisionConstraint")
-					nc.Name = "FuumaTransformNoCollide"
-					nc.Part0 = launchRoot
-					nc.Part1 = cR
-					nc.Parent = launchRoot
-					table.insert(tempNoCollides, nc)
+				for _, pName in { "HumanoidRootPart", "LowerTorso", "UpperTorso", "Head" } do
+					local mP = launchRoot
+					local oP = child:FindFirstChild(pName)
+					if oP and oP:IsA("BasePart") then
+						local nc = Instance.new("NoCollisionConstraint")
+						nc.Name = "FuumaTransformNoCollide"
+						nc.Part0 = mP
+						nc.Part1 = oP
+						nc.Parent = launchRoot
+						table.insert(tempNoCollides, nc)
+					end
 				end
 			end
 		end
@@ -1862,6 +1889,16 @@ function NarutoSkills.ExecuteFuumaShuriken(
 		local flySpeed = 84
 		local maxRange = 76
 		local maxFlyDur = maxRange / flySpeed
+		launchRoot.CFrame = ctx.SafeLookAt(launchRoot.Position, launchRoot.Position + flyDir)
+
+		local flightGyro = Instance.new("BodyGyro")
+		flightGyro.Name = "FuumaFlightGyro"
+		flightGyro.MaxTorque = Vector3.new(1e6, 1e6, 1e6)
+		flightGyro.P = 4.5e4
+		flightGyro.D = 900
+		flightGyro.CFrame = ctx.SafeLookAt(launchRoot.Position, launchRoot.Position + flyDir)
+		flightGyro.Parent = launchRoot
+
 		local flightBV = Instance.new("BodyVelocity")
 		flightBV.Name = "FuumaFlightBV"
 		flightBV.MaxForce = Vector3.new(1e5, 1e5, 1e5)
@@ -1891,6 +1928,12 @@ function NarutoSkills.ExecuteFuumaShuriken(
 				return
 			end
 			cleanedTransform = true
+			if noCollideStepped.Connected then
+				noCollideStepped:Disconnect()
+			end
+			if flightGyro.Parent then
+				flightGyro:Destroy()
+			end
 			if flightBV.Parent then
 				flightBV:Destroy()
 			end
@@ -1900,6 +1943,14 @@ function NarutoSkills.ExecuteFuumaShuriken(
 			if launchRoot.Parent then
 				ctx.ClearAttachedHitbox(vfxRemote, launchRoot, "FuumaTransformed")
 				launchRoot.AssemblyLinearVelocity = Vector3.zero
+			end
+			for _, rec in savedCollides do
+				if rec.Part.Parent then
+					rec.Part.CanCollide = rec.Collide
+				end
+			end
+			if attHum.Parent then
+				attHum.PlatformStand = prevPlatformStand
 			end
 			for _, nc in tempNoCollides do
 				if nc.Parent then
@@ -1941,14 +1992,18 @@ function NarutoSkills.ExecuteFuumaShuriken(
 			end
 
 			local curPos = launchRoot.Position
-			launchRoot.CFrame = ctx.SafeLookAt(curPos, curPos + flyDir)
-			flightBV.Velocity = flyDir * flySpeed
+			local targetVel = flyDir * flySpeed
+			local floorRay = Workspace:Raycast(curPos + Vector3.new(0, 3.0, 0), Vector3.new(0, -10.0, 0), worldOp)
+			if floorRay and curPos.Y < (floorRay.Position.Y + 2.8) and targetVel.Y < 0 then
+				targetVel = Vector3.new(targetVel.X, 12, targetVel.Z)
+			end
+			flightBV.Velocity = targetVel
 
 			local segVec = curPos - prevFlyPos
 			local stepProbe = if segVec.Magnitude > 0.05 then segVec.Magnitude else (flySpeed * dt)
 			local wallHit = Workspace:Raycast(curPos, flyDir * (stepProbe + 2.6), worldOp)
 			prevFlyPos = curPos
-			if wallHit and wallHit.Instance and wallHit.Instance.CanCollide then
+			if wallHit and wallHit.Instance and wallHit.Instance.CanCollide and math.abs(wallHit.Normal.Y) < 0.65 then
 				hitWall = true
 				break
 			end

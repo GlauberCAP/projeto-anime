@@ -1343,7 +1343,20 @@ function NarutoVFX.AttachFuumaHand(character: Model, holdDuration: number, isRed
 end
 
 local activeFuumaProjs: { [string]: { Model: Model, Hub: Part, Conn: RBXScriptConnection?, Done: boolean, IsRed: boolean } } = {}
-local activeFuumaTransforms: { [Model]: { Model: Model, Hub: Part, Conn: RBXScriptConnection?, SavedParts: { { Part: BasePart, Trans: number } }, SavedDecals: { { Decal: Decal, Trans: number } }, Outline: Highlight?, OutlineWasEnabled: boolean } } = {}
+local activeFuumaTransforms: {
+	[Model]: {
+		Model: Model,
+		Hub: Part,
+		Conn: RBXScriptConnection?,
+		SteppedConn: RBXScriptConnection?,
+		SavedParts: { { Part: BasePart, Trans: number, Collide: boolean } },
+		SavedDecals: { { Decal: Decal, Trans: number } },
+		Outline: Highlight?,
+		OutlineWasEnabled: boolean,
+		Hum: Humanoid?,
+		SavedPlatformStand: boolean,
+	},
+} = {}
 local activeKunaiProjs: { [string]: { Model: Model, Core: Part, Conn: RBXScriptConnection?, Done: boolean, IsRed: boolean } } = {}
 
 function NarutoVFX.StopFuumaProjectile(projId: string, hitPos: Vector3?)
@@ -1429,13 +1442,21 @@ function NarutoVFX.SetFuumaTransformed(character: Model, active: boolean, isRedK
 				existing.Conn:Disconnect()
 				existing.Conn = nil
 			end
+			if existing.SteppedConn then
+				existing.SteppedConn:Disconnect()
+				existing.SteppedConn = nil
+			end
 			if existing.Model.Parent then
 				existing.Model:Destroy()
 			end
 			for _, rec in existing.SavedParts do
 				if rec.Part.Parent then
 					rec.Part.Transparency = rec.Trans
+					rec.Part.CanCollide = rec.Collide
 				end
+			end
+			if existing.Hum and existing.Hum.Parent then
+				existing.Hum.PlatformStand = existing.SavedPlatformStand
 			end
 			for _, rec in existing.SavedDecals do
 				if rec.Decal.Parent then
@@ -1463,14 +1484,21 @@ function NarutoVFX.SetFuumaTransformed(character: Model, active: boolean, isRedK
 		return
 	end
 
-	local savedParts = {}
+	local hum = character:FindFirstChildOfClass("Humanoid")
+	local savedPlatformStand = if hum then hum.PlatformStand else false
+	if hum then
+		hum.PlatformStand = true
+	end
+
+	local savedParts: { { Part: BasePart, Trans: number, Collide: boolean } } = {}
 	local savedDecals = {}
 	local outline: Highlight? = nil
 	local outlineWasEnabled = true
 	for _, d in character:GetDescendants() do
 		if d:IsA("BasePart") then
-			table.insert(savedParts, { Part = d, Trans = d.Transparency })
+			table.insert(savedParts, { Part = d, Trans = d.Transparency, Collide = d.CanCollide })
 			d.Transparency = 1
+			d.CanCollide = false
 		elseif d:IsA("Decal") then
 			table.insert(savedDecals, { Decal = d, Trans = d.Transparency })
 			d.Transparency = 1
@@ -1489,12 +1517,30 @@ function NarutoVFX.SetFuumaTransformed(character: Model, active: boolean, isRedK
 		Model = model,
 		Hub = hub,
 		Conn = nil :: RBXScriptConnection?,
+		SteppedConn = nil :: RBXScriptConnection?,
 		SavedParts = savedParts,
 		SavedDecals = savedDecals,
 		Outline = outline,
 		OutlineWasEnabled = outlineWasEnabled,
+		Hum = hum,
+		SavedPlatformStand = savedPlatformStand,
 	}
 	activeFuumaTransforms[character] = state
+
+	state.SteppedConn = RunService.Stepped:Connect(function()
+		if not character.Parent or activeFuumaTransforms[character] ~= state then
+			if state.SteppedConn then
+				state.SteppedConn:Disconnect()
+				state.SteppedConn = nil
+			end
+			return
+		end
+		for _, rec in savedParts do
+			if rec.Part.Parent and rec.Part.CanCollide then
+				rec.Part.CanCollide = false
+			end
+		end
+	end)
 
 	local startClock = os.clock()
 	local lastTrail = 0
