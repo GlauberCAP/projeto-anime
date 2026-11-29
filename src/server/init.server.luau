@@ -6,7 +6,7 @@ local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Constants = require(Shared:WaitForChild("Constants"))
-local NatsuConfig = require(Shared:WaitForChild("Characters"):WaitForChild("Natsu"))
+local CharacterRegistry = require(Shared:WaitForChild("Characters"))
 
 local StateManager = require(script:WaitForChild("StateManager"))
 local CombatService = require(script:WaitForChild("CombatService"))
@@ -39,7 +39,7 @@ local combatActionRemote = ensureRemote(Constants.Remotes.CombatAction)
 local combatVfxRemote = ensureRemote(Constants.Remotes.CombatVFX)
 local useSkillRemote = ensureRemote(Constants.Remotes.UseSkill)
 
-local function spawnPlayerCharacter(player: Player)
+local function spawnPlayerCharacter(player: Player, spawnAtCFrame: CFrame?)
 	if not player.Parent then
 		return
 	end
@@ -50,9 +50,12 @@ local function spawnPlayerCharacter(player: Player)
 	local charModel = RigBuilder.CreateCharacterRig(player, characterId, skinId)
 	charModel.Name = player.Name
 
-	local spawnLoc = Workspace:FindFirstChildOfClass("SpawnLocation")
-	local spawnCF = if spawnLoc then spawnLoc.CFrame * CFrame.new(0, 4, 0) else CFrame.new(0, 5, 0)
-	charModel:PivotTo(spawnCF)
+	local spawnCF = spawnAtCFrame
+	if not spawnCF then
+		local spawnLoc = Workspace:FindFirstChildOfClass("SpawnLocation")
+		spawnCF = if spawnLoc then spawnLoc.CFrame * CFrame.new(0, 4, 0) else CFrame.new(0, 5, 0)
+	end
+	charModel:PivotTo(spawnCF :: CFrame)
 	charModel.Parent = Workspace
 	player.Character = charModel
 
@@ -62,7 +65,7 @@ local function spawnPlayerCharacter(player: Player)
 	if humanoid then
 		humanoid.Died:Connect(function()
 			task.delay(Players.RespawnTime, function()
-				if player.Parent then
+				if player.Parent and player.Character == charModel then
 					spawnPlayerCharacter(player)
 				end
 			end)
@@ -86,6 +89,37 @@ combatActionRemote.OnServerEvent:Connect(function(player: Player, action: string
 		HitboxDebugger.SetEnabled(player, payload == true)
 	elseif action == "SkillAim" and typeof(payload) == "Vector3" then
 		SkillService.UpdateAirAim(player, payload)
+	elseif action == "BlackFlashTrigger" then
+		SkillService.TriggerBlackFlashTiming(player, combatVfxRemote)
+	elseif action == "SelectCharacter" and typeof(payload) == "table" then
+		local reqChar = payload.CharacterId
+		local reqSkin = payload.SkinId
+		if typeof(reqChar) ~= "string" or not CharacterRegistry.ById[reqChar] then
+			return
+		end
+
+		local currentChar = player.Character
+		if currentChar then
+			if currentChar:GetAttribute("GrabLocked") then
+				return
+			end
+			local state = StateManager.GetState(currentChar)
+			if state == Constants.States.Stunned or state == Constants.States.Ragdolled or state == Constants.States.Attacking then
+				return
+			end
+		end
+
+		local cfg = CharacterRegistry.Get(reqChar)
+		local validSkin = if typeof(reqSkin) == "string" and cfg.Skins[reqSkin] then reqSkin else "Default"
+		player:SetAttribute("SelectedCharacter", reqChar)
+		player:SetAttribute("SelectedSkin", validSkin)
+
+		local prevCF = if currentChar and currentChar.PrimaryPart then currentChar:GetPivot() else nil
+		SkillService.ClearCastAndCooldowns(player)
+		if currentChar then
+			currentChar:Destroy()
+		end
+		spawnPlayerCharacter(player, prevCF)
 	end
 end)
 
@@ -98,21 +132,27 @@ useSkillRemote.OnServerEvent:Connect(function(player: Player, slotIndex: number,
 end)
 
 local function onPlayerAdded(player: Player)
+	if not player:GetAttribute("SelectedCharacter") then
+		player:SetAttribute("SelectedCharacter", "Natsu")
+	end
+	if not player:GetAttribute("SelectedSkin") then
+		player:SetAttribute("SelectedSkin", "Default")
+	end
 	task.spawn(spawnPlayerCharacter, player)
 end
 
 Players.PlayerAdded:Connect(onPlayerAdded)
+for _, player in Players:GetPlayers() do
+	onPlayerAdded(player)
+end
 Players.PlayerRemoving:Connect(function(player: Player)
 	SkillService.ClearPlayer(player)
 	HitboxDebugger.ClearPlayer(player)
 end)
-for _, player in Players:GetPlayers() do
-	onPlayerAdded(player)
-end
 
 -- Spawna os 3 dummies do mapa de testes: normal, atacante (M1 contínuo) e defensor (Block)
 CombatService.SpawnTrainingDummy(Vector3.new(0, 3, -18), "Idle", combatVfxRemote)
 CombatService.SpawnTrainingDummy(Vector3.new(18, 3, -18), "Attacking", combatVfxRemote)
 CombatService.SpawnTrainingDummy(Vector3.new(-18, 3, -18), "Blocking", combatVfxRemote)
 
-print("[Projeto Anime] Servidor inicializado (Rig R15 articulado). Personagem padrão: Natsu Dragneel")
+print("[Projeto Anime] Servidor inicializado (Rig R15 articulado). Personagens disponíveis: Natsu, Yuji")

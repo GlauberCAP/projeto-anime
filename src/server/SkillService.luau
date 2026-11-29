@@ -12,6 +12,7 @@ local CharactersFolder = Shared:WaitForChild("Characters")
 local StateManager = require(script.Parent:WaitForChild("StateManager"))
 local CombatUtils = require(script.Parent:WaitForChild("CombatUtils"))
 local HitboxDebugger = require(script.Parent:WaitForChild("HitboxDebugger"))
+local YujiSkills = require(script.Parent:WaitForChild("Skills"):WaitForChild("YujiSkills"))
 
 local SkillService = {}
 
@@ -25,6 +26,8 @@ type ActiveCast = {
 	AimDirection: Vector3?,
 	AirHold: BodyVelocity?,
 	StateConn: RBXScriptConnection?,
+	TimingWindowOpen: boolean?,
+	TimingHit: boolean?,
 }
 
 local lastUsed: { [Player]: { [string]: number } } = {}
@@ -1293,6 +1296,125 @@ function SkillService.UpdateAirAim(player: Player, aimDir: Vector3)
 	end
 end
 
+function SkillService.TriggerBlackFlashTiming(player: Player, vfxRemote: RemoteEvent)
+	local cast = activeCasts[player]
+	if cast and cast.SkillId == "BlackFlash" and cast.TimingWindowOpen and not cast.TimingHit then
+		cast.TimingHit = true
+		vfxRemote:FireClient(player, "BlackFlashCritArmed", {
+			Character = player.Character,
+		})
+	end
+end
+
+local skillCtx = {
+	Constants = Constants,
+	GrabPaths = GrabPaths,
+	StateManager = StateManager,
+	CombatUtils = CombatUtils,
+	HitboxDebugger = HitboxDebugger,
+	SafeLookAt = safeLookAt,
+	ApplyPush = applyPush,
+	StartCooldown = startCooldown,
+	CleanupCast = cleanupCast,
+	GetSkillAimDirection = getSkillAimDirection,
+	CollectModelsInOrientedBox = collectModelsInOrientedBox,
+	FindValidEnemyFromParts = findValidEnemyFromParts,
+	QueryMeleeDashHit = queryIronFistHit,
+	BeginCast = function(
+		player: Player,
+		character: Model,
+		skillId: string,
+		slotIndex: number,
+		cooldown: number,
+		totalDuration: number,
+		initialAimDir: Vector3?
+	): ActiveCast
+		castTokenCounter += 1
+		local cast: ActiveCast = {
+			SkillId = skillId,
+			SlotIndex = slotIndex,
+			Cooldown = cooldown,
+			Token = castTokenCounter,
+			Released = false,
+			IsAirborne = false,
+			AimDirection = nil,
+			AirHold = nil,
+			StateConn = nil,
+		}
+		activeCasts[player] = cast
+		StateManager.SetState(character, Constants.States.Attacking, totalDuration)
+		setupAirSkillControl(character, cast, initialAimDir)
+		local humanoid = character:FindFirstChildOfClass("Humanoid")
+		if humanoid then
+			humanoid.WalkSpeed = 0
+			humanoid.JumpPower = 0
+		end
+		return cast
+	end,
+	IsCastAlive = function(player: Player, character: Model, cast: ActiveCast): boolean
+		return character.Parent ~= nil
+			and activeCasts[player] == cast
+			and StateManager.GetState(character) == Constants.States.Attacking
+	end,
+	ReleaseAirHold = function(cast: ActiveCast)
+		if cast.AirHold then
+			cast.AirHold:Destroy()
+			cast.AirHold = nil
+		end
+	end,
+	ReattachAirHold = function(character: Model, root: BasePart, cast: ActiveCast)
+		if cast.AirHold then
+			cast.AirHold:Destroy()
+		end
+		local hold = Instance.new("BodyVelocity")
+		hold.Name = "SkillAirHold"
+		hold.Velocity = Vector3.zero
+		hold.MaxForce = Vector3.new(1.5e4, 1e6, 1.5e4)
+		hold.Parent = root
+		cast.AirHold = hold
+	end,
+	CreateAttachedHitbox = function(
+		character: Model,
+		root: BasePart,
+		localOffset: CFrame,
+		size: Vector3,
+		shapeName: string,
+		debugColor: Color3,
+		duration: number,
+		tag: string,
+		vfxRemote: RemoteEvent
+	): Part
+		local hb = Instance.new("Part")
+		hb.Name = tag .. "Hitbox"
+		hb.Shape = if shapeName == "Ball" then Enum.PartType.Ball else Enum.PartType.Block
+		hb.Size = size
+		hb.Transparency = 1
+		hb.CanCollide = false
+		hb.CanQuery = false
+		hb.CanTouch = false
+		hb.Massless = true
+		hb.CFrame = root.CFrame * localOffset
+		hb.Parent = character
+
+		local weld = Instance.new("WeldConstraint")
+		weld.Part0 = root
+		weld.Part1 = hb
+		weld.Parent = hb
+
+		HitboxDebugger.EmitAttached(vfxRemote, root, localOffset, size, shapeName, debugColor, duration, tag)
+		return hb
+	end,
+	ClearAttachedHitbox = function(vfxRemote: RemoteEvent, root: BasePart, tag: string)
+		HitboxDebugger.ClearAttached(vfxRemote, root, tag)
+	end,
+	ExcludeAttacker = function(attacker: Model): OverlapParams
+		local op = OverlapParams.new()
+		op.FilterType = Enum.RaycastFilterType.Exclude
+		op.FilterDescendantsInstances = { attacker }
+		return op
+	end,
+}
+
 function SkillService.HandleUseSkill(
 	player: Player,
 	slotIndex: number,
@@ -1335,17 +1457,29 @@ function SkillService.HandleUseSkill(
 		executeExplodingFlameBlade(player, character, skill, slotIndex, aimDir, vfxRemote)
 	elseif skill.Id == "WingAttack" then
 		executeWingAttack(player, character, skill, slotIndex, aimDir, vfxRemote)
+	elseif skill.Id == "DivergentFist" then
+		YujiSkills.ExecuteDivergentFist(skillCtx, player, character, skill, slotIndex, aimDir, vfxRemote)
+	elseif skill.Id == "ManjiKick" then
+		YujiSkills.ExecuteManjiKick(skillCtx, player, character, skill, slotIndex, aimDir, vfxRemote)
+	elseif skill.Id == "CursedRush" then
+		YujiSkills.ExecuteCursedRush(skillCtx, player, character, skill, slotIndex, aimDir, vfxRemote)
+	elseif skill.Id == "BlackFlash" then
+		YujiSkills.ExecuteBlackFlash(skillCtx, player, character, skill, slotIndex, aimDir, vfxRemote)
 	else
 		print(("[%s] Skill %d (%s) ainda será implementada."):format(config.DisplayName, slotIndex, skill.Name))
 	end
 end
 
-function SkillService.ClearPlayer(player: Player)
+function SkillService.ClearCastAndCooldowns(player: Player)
 	local active = activeCasts[player]
 	if active then
 		cleanupCast(player, player.Character, active)
 	end
 	lastUsed[player] = nil
+end
+
+function SkillService.ClearPlayer(player: Player)
+	SkillService.ClearCastAndCooldowns(player)
 	noCooldowns[player] = nil
 end
 

@@ -5,6 +5,9 @@ local GrabPaths = {}
 GrabPaths.ExplosionTime = 2.65
 GrabPaths.TotalDuration = 3.05
 
+GrabPaths.CursedRushFinisherTime = 1.62
+GrabPaths.CursedRushTotalDuration = 1.98
+
 local function easeOutCubic(t: number): number
 	local inv = 1 - t
 	return 1 - inv * inv * inv
@@ -29,7 +32,6 @@ function GrabPaths.GetExplodingFlameBladeVictimCFrame(
 	elapsed: number,
 	victimStartCF: CFrame?
 ): CFrame
-	-- Alvo de barriga para baixo (local -Z apontando para -Y do mundo) apoiado nos braços do atacante
 	local bellyDownRot = CFrame.Angles(0, math.rad(90), 0) * CFrame.Angles(math.rad(-90), 0, 0)
 	local bellyHold = originCF * CFrame.new(0, 1.25, -2.15) * bellyDownRot
 	local overheadHold = originCF * CFrame.new(0, 5.15, -0.35) * bellyDownRot
@@ -62,6 +64,45 @@ function GrabPaths.GetExplodingFlameBladeVictimCFrame(
 		return (airSuspend + Vector3.new(0, hoverBob, 0))
 			* CFrame.new(swayX, 0, 0)
 			* CFrame.Angles(tilt, 0, tilt * 0.6)
+	end
+end
+
+-- Trajetória determinística da vítima na Investida Brutal (Yuji Itadori):
+-- 0.00..0.18: puxado pela gola bem perto do Yuji
+-- 0.18..0.58: joelhada no estômago (levanta leve e dobra para frente)
+-- 0.58..1.05: cruzado pesado girando o alvo
+-- 1.05..1.62: erguido leve e esmagado com soco descendente até a detonação
+function GrabPaths.GetCursedRushVictimCFrame(
+	originCF: CFrame,
+	elapsed: number,
+	victimStartCF: CFrame?
+): CFrame
+	local collarHold = originCF * CFrame.new(0, 0.1, -2.55) * CFrame.Angles(0, math.pi, 0)
+	local kneeRecoil = originCF * CFrame.new(0, 0.65, -2.7) * CFrame.Angles(math.rad(-22), math.pi, 0)
+	local hookRecoil = originCF * CFrame.new(0.25, 0.85, -3.1) * CFrame.Angles(math.rad(-14), math.pi + math.rad(20), math.rad(14))
+	local slamAir = originCF * CFrame.new(0, 2.2, -3.6) * CFrame.Angles(math.rad(16), math.pi, 0)
+	local slamImpact = originCF * CFrame.new(0, -0.35, -3.95) * CFrame.Angles(math.rad(42), math.pi, 0)
+
+	if elapsed < 0.18 then
+		local t = easeOutCubic(math.clamp(elapsed / 0.18, 0, 1))
+		local startCF = victimStartCF or (originCF * CFrame.new(0, 0, -4.4) * CFrame.Angles(0, math.pi, 0))
+		return startCF:Lerp(collarHold, t)
+	elseif elapsed < 0.45 then
+		return collarHold
+	elseif elapsed < 0.66 then
+		local t = easeOutCubic(math.clamp((elapsed - 0.45) / 0.21, 0, 1))
+		return collarHold:Lerp(kneeRecoil, t)
+	elseif elapsed < 0.90 then
+		local t = easeInOutCubic(math.clamp((elapsed - 0.66) / 0.24, 0, 1))
+		return kneeRecoil:Lerp(hookRecoil, t)
+	elseif elapsed < 1.25 then
+		local t = easeOutCubic(math.clamp((elapsed - 0.90) / 0.35, 0, 1))
+		return hookRecoil:Lerp(slamAir, t)
+	elseif elapsed < 1.50 then
+		local t = easeOutCubic(math.clamp((elapsed - 1.25) / 0.25, 0, 1))
+		return slamAir:Lerp(slamImpact, t)
+	else
+		return slamImpact
 	end
 end
 

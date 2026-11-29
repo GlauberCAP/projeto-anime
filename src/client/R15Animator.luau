@@ -11,8 +11,8 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Constants = require(Shared:WaitForChild("Constants"))
 local GrabPaths = require(Shared:WaitForChild("GrabPaths"))
 local AnimationPacks = require(Shared:WaitForChild("AnimationPacks"))
-local CharactersFolder = Shared:WaitForChild("Characters")
-local NatsuConfig = require(CharactersFolder:WaitForChild("Natsu"))
+local CharacterRegistry = require(Shared:WaitForChild("Characters"))
+local YujiVFX = require(script.Parent:WaitForChild("YujiVFX"))
 
 local R15Animator = {}
 
@@ -71,14 +71,15 @@ local function isAnimJoint(inst: Instance?): boolean
 	return inst ~= nil and (inst:IsA("AnimationConstraint") or inst:IsA("Motor6D"))
 end
 
-local function getPackForCharacter(character: Model): any
+local function getCharacterConfig(character: Model): any
 	local charId = (character:GetAttribute("CharacterId") :: string?) or "Natsu"
-	local configModule = CharactersFolder:FindFirstChild(charId)
-	if configModule and configModule:IsA("ModuleScript") then
-		local config = require(configModule) :: any
-		if config and config.AnimationPack and AnimationPacks[config.AnimationPack] then
-			return AnimationPacks[config.AnimationPack]
-		end
+	return CharacterRegistry.Get(charId)
+end
+
+local function getPackForCharacter(character: Model): any
+	local config = getCharacterConfig(character)
+	if config and config.AnimationPack and AnimationPacks[config.AnimationPack] then
+		return AnimationPacks[config.AnimationPack]
 	end
 	return AnimationPacks.BrawlerBase
 end
@@ -1169,24 +1170,33 @@ function R15Animator.PlayM1(character: Model, comboStep: number)
 		return
 	end
 
+	local config = getCharacterConfig(character)
 	local isFinisher = comboStep >= Constants.Combat.MaxCombo
-	local rightFist = if character:FindFirstChild("RightHand") then "RightHand" else "RightLowerArm"
-	local leftFist = if character:FindFirstChild("LeftHand") then "LeftHand" else "LeftLowerArm"
-
-	if comboStep == 2 or comboStep == 4 then
-		spawnFistFlame(character, leftFist, false)
+	if config.VFXStyle == "CursedEnergy" then
+		YujiVFX.SpawnM1Energy(character, comboStep)
 	else
-		spawnFistFlame(character, rightFist, isFinisher)
+		local rightFist = if character:FindFirstChild("RightHand") then "RightHand" else "RightLowerArm"
+		local leftFist = if character:FindFirstChild("LeftHand") then "LeftHand" else "LeftLowerArm"
+
+		if comboStep == 2 or comboStep == 4 then
+			spawnFistFlame(character, leftFist, false)
+		else
+			spawnFistFlame(character, rightFist, isFinisher)
+		end
 	end
 
 	local slashDelay = if isFinisher then 0.24 else 0.09
 	task.delay(slashDelay, function()
 		if character.Parent then
-			spawnSlashVFX(character, comboStep)
+			if config.VFXStyle == "CursedEnergy" then
+				YujiVFX.SpawnSlashVFX(character, comboStep)
+			else
+				spawnSlashVFX(character, comboStep)
+			end
 		end
 	end)
 
-	local customId = NatsuConfig.Animations.M1[comboStep] or ""
+	local customId = config.Animations.M1[comboStep] or ""
 	local track = getOrLoadTrack(rig, "M1_" .. tostring(comboStep), customId)
 	if track then
 		track.Priority = Enum.AnimationPriority.Action2
@@ -1255,23 +1265,39 @@ function R15Animator.PlaySkill(character: Model, skillId: string, duration: numb
 		spawnIronFistHandVFX(character, duration)
 	elseif skillId == "WingAttack" then
 		spawnWingAttackWhipsVFX(character, duration)
+	elseif skillId == "DivergentFist" then
+		local handName = if character:FindFirstChild("RightHand") then "RightHand" else "RightLowerArm"
+		YujiVFX.AttachLimbEnergy(character, handName, duration, false)
+	elseif skillId == "ManjiKick" then
+		YujiVFX.SpawnManjiKickArc(character)
+	elseif skillId == "BlackFlash" then
+		local handName = if character:FindFirstChild("RightHand") then "RightHand" else "RightLowerArm"
+		YujiVFX.AttachLimbEnergy(character, handName, duration, true)
 	end
 end
 
-function R15Animator.PlaySkillDashStart(character: Model, skillId: string, duration: number)
+function R15Animator.PlaySkillDashStart(character: Model, skillId: string, duration: number, critical: boolean?)
 	if skillId == "IronFist" then
 		spawnIronFistDashVFX(character, duration)
+	elseif skillId == "DivergentFist" then
+		YujiVFX.SpawnDashTrail(character, duration, false)
+	elseif skillId == "BlackFlash" then
+		YujiVFX.SpawnDashTrail(character, duration, true)
 	end
 end
 
-function R15Animator.PlaySkillImpact(character: Model, target: Model?, skillId: string, duration: number, blocked: boolean)
+function R15Animator.PlaySkillImpact(character: Model, target: Model?, skillId: string, duration: number, blocked: boolean, critical: boolean?)
 	R15Animator.BindCharacter(character)
 	local rig = rigs[character]
 	if rig then
 		local torso = character:FindFirstChild("UpperTorso") or character:FindFirstChild("HumanoidRootPart")
-		local oldAura = if torso then torso:FindFirstChild("IronFistDashAura") else nil
-		if oldAura and oldAura:IsA("ParticleEmitter") then
-			oldAura.Enabled = false
+		if torso then
+			for _, auraName in { "IronFistDashAura", "YujiDashAura" } do
+				local oldAura = torso:FindFirstChild(auraName)
+				if oldAura and oldAura:IsA("ParticleEmitter") then
+					oldAura.Enabled = false
+				end
+			end
 		end
 
 		rig.ActionStartPose = table.clone(rig.LastPose)
@@ -1279,13 +1305,19 @@ function R15Animator.PlaySkillImpact(character: Model, target: Model?, skillId: 
 		rig.SkillId = skillId
 		rig.ActionDuration = duration
 		rig.ActionEnd = os.clock() + duration
-		R15Animator.TriggerHitstop(character, 0.085)
+		local hitstopDur = if skillId == "BlackFlash" and critical then 0.14 elseif skillId == "BlackFlash" then 0.10 else 0.085
+		R15Animator.TriggerHitstop(character, hitstopDur)
 	end
 
 	if target then
-		R15Animator.TriggerHitstop(target, 0.085)
+		local hitstopDur = if skillId == "BlackFlash" and critical then 0.14 elseif skillId == "BlackFlash" then 0.10 else 0.085
+		R15Animator.TriggerHitstop(target, hitstopDur)
 		if skillId == "IronFist" and not blocked then
 			spawnEnemyFlameTrailVFX(target)
+		elseif skillId == "DivergentFist" and not blocked then
+			YujiVFX.SpawnDivergentChargeOnTarget(target, 0.38)
+		elseif skillId == "BlackFlash" then
+			YujiVFX.SpawnBlackFlashBurst(target, critical == true)
 		end
 	end
 end
@@ -1779,6 +1811,8 @@ function R15Animator.PlayGrabCutscene(
 
 	if skillId == "ExplodingFlameBlade" then
 		spawnExplodingFlameBladeVFX(attacker, target, originCF, victimStartCF, explosionTime, duration)
+	elseif skillId == "CursedRush" then
+		YujiVFX.SpawnCursedRushCutscene(attacker, target, originCF, explosionTime)
 	end
 end
 
@@ -1832,10 +1866,14 @@ local function computeActionOffsets(rig: TrackedRig, now: number): { [string]: C
 	if rig.ActionName == "GrabAttacker" then
 		if rig.SkillId == "ExplodingFlameBlade" then
 			return pack.GetExplodingFlameBladeAttackerPose(rig.Joints, elapsed)
+		elseif rig.SkillId == "CursedRush" then
+			return pack.GetCursedRushAttackerPose(rig.Joints, elapsed)
 		end
 	elseif rig.ActionName == "GrabVictim" then
 		if rig.SkillId == "ExplodingFlameBlade" then
 			return pack.GetExplodingFlameBladeVictimPose(rig.Joints, elapsed)
+		elseif rig.SkillId == "CursedRush" then
+			return pack.GetCursedRushVictimPose(rig.Joints, elapsed)
 		end
 	end
 
@@ -1864,6 +1902,10 @@ local function computeActionOffsets(rig: TrackedRig, now: number): { [string]: C
 
 		if rig.SkillId == "WingAttack" then
 			return pack.GetWingAttackPose(rig.Joints, elapsed)
+		elseif rig.SkillId == "ManjiKick" then
+			return pack.GetManjiKickPose(rig.Joints, elapsed)
+		elseif rig.SkillId == "BlackFlash" then
+			return pack.GetBlackFlashPose(rig.Joints, elapsed, rig.SkillWindup)
 		end
 
 		local prepPose, channelPose, recoveryPose = pack.GetSkillKeyframes(rig.Joints, rig.SkillId, animClock)
@@ -2083,7 +2125,11 @@ function R15Animator.Start()
 				and now < rig.ActionEnd
 			then
 				local elapsed = math.max(0, rig.ActionDuration - (rig.ActionEnd - now))
-				rig.RootPart.CFrame = GrabPaths.GetExplodingFlameBladeVictimCFrame(rig.GrabOriginCF, elapsed, rig.VictimStartCF)
+				if rig.SkillId == "CursedRush" then
+					rig.RootPart.CFrame = GrabPaths.GetCursedRushVictimCFrame(rig.GrabOriginCF, elapsed, rig.VictimStartCF)
+				else
+					rig.RootPart.CFrame = GrabPaths.GetExplodingFlameBladeVictimCFrame(rig.GrabOriginCF, elapsed, rig.VictimStartCF)
+				end
 			end
 		end
 	end)

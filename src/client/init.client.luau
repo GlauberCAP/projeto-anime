@@ -10,9 +10,10 @@ local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Constants = require(Shared:WaitForChild("Constants"))
-local NatsuConfig = require(Shared:WaitForChild("Characters"):WaitForChild("Natsu"))
+local CharacterRegistry = require(Shared:WaitForChild("Characters"))
 
 local R15Animator = require(script:WaitForChild("R15Animator"))
+local YujiVFX = require(script:WaitForChild("YujiVFX"))
 
 local Remotes = ReplicatedStorage:WaitForChild("Remotes")
 local combatActionRemote = Remotes:WaitForChild(Constants.Remotes.CombatAction) :: RemoteEvent
@@ -29,6 +30,7 @@ local noCooldowns = false
 local showDamageNumbers = true
 local showHitboxes = false
 local m1BufferUntil = 0
+local blackFlashWindowUntil = 0
 local canDoubleJump = false
 local hasDoubleJumped = false
 local airToken = 0
@@ -39,9 +41,49 @@ local shiftLockButton: TextButton? = nil
 local noCooldownButton: TextButton? = nil
 local damageNumbersButton: TextButton? = nil
 local hitboxDebugButton: TextButton? = nil
+local charMenuButton: TextButton? = nil
+local characterMenuFrame: Frame? = nil
+local hudHeaderLabel: TextLabel? = nil
+local blackFlashBanner: TextLabel? = nil
 local crosshairFrame: Frame? = nil
 local skillSlots: { [number]: TextLabel } = {}
 local skillCooldownEnd: { [number]: number } = {}
+local refreshHUDForCharacter: () -> ()
+local rebuildCharacterMenu: () -> ()
+
+local function getActiveCharacterId(): string
+	local char = localPlayer.Character
+	if char then
+		local id = char:GetAttribute("CharacterId")
+		if typeof(id) == "string" and CharacterRegistry.ById[id] then
+			return id
+		end
+	end
+	local sel = localPlayer:GetAttribute("SelectedCharacter")
+	if typeof(sel) == "string" and CharacterRegistry.ById[sel] then
+		return sel
+	end
+	return "Natsu"
+end
+
+local function getActiveSkinId(): string
+	local char = localPlayer.Character
+	if char then
+		local skin = char:GetAttribute("SkinId")
+		if typeof(skin) == "string" then
+			return skin
+		end
+	end
+	local sel = localPlayer:GetAttribute("SelectedSkin")
+	if typeof(sel) == "string" then
+		return sel
+	end
+	return "Default"
+end
+
+local function getActiveConfig(): any
+	return CharacterRegistry.Get(getActiveCharacterId())
+end
 
 local function getCharacterAndHumanoid(): (Model?, Humanoid?)
 	local character = localPlayer.Character
@@ -197,23 +239,44 @@ local function createBasicHUD()
 	crosshairFrame = crosshair
 
 	local header = Instance.new("TextLabel")
-	header.Size = UDim2.fromOffset(440, 28)
-	header.Position = UDim2.new(0.5, -220, 1, -110)
+	header.Size = UDim2.fromOffset(500, 28)
+	header.Position = UDim2.new(0.5, -250, 1, -110)
 	header.BackgroundColor3 = Color3.fromRGB(20, 20, 24)
 	header.BackgroundTransparency = 0.25
 	header.TextColor3 = Color3.fromRGB(255, 160, 70)
 	header.Font = Enum.Font.GothamBold
 	header.TextSize = 13
-	header.Text = "Natsu Dragneel | M1: Golpe | F: Block | Q: Dash | Shift: Correr | C: Câmera"
+	header.Text = "Natsu Dragneel | M1: Golpe | F: Block | Q: Dash | Shift: Correr | C: Câmera | M: Personagens"
 	header.Parent = screenGui
+	hudHeaderLabel = header
 
 	local corner = Instance.new("UICorner")
 	corner.CornerRadius = UDim.new(0, 6)
 	corner.Parent = header
 
+	local bfBanner = Instance.new("TextLabel")
+	bfBanner.Size = UDim2.fromOffset(360, 32)
+	bfBanner.Position = UDim2.new(0.5, -180, 1, -150)
+	bfBanner.BackgroundColor3 = Color3.fromRGB(16, 12, 20)
+	bfBanner.BackgroundTransparency = 0.15
+	bfBanner.TextColor3 = Color3.fromRGB(255, 45, 75)
+	bfBanner.Font = Enum.Font.GothamBlack
+	bfBanner.TextSize = 15
+	bfBanner.Text = "⚡ FULGOR NEGRO — APERTE [4] OU [M1]!"
+	bfBanner.Visible = false
+	bfBanner.Parent = screenGui
+	local bfCorner = Instance.new("UICorner")
+	bfCorner.CornerRadius = UDim.new(0, 8)
+	bfCorner.Parent = bfBanner
+	local bfStroke = Instance.new("UIStroke")
+	bfStroke.Color = Color3.fromRGB(255, 40, 70)
+	bfStroke.Thickness = 2
+	bfStroke.Parent = bfBanner
+	blackFlashBanner = bfBanner
+
 	local bar = Instance.new("Frame")
-	bar.Size = UDim2.fromOffset(420, 64)
-	bar.Position = UDim2.new(0.5, -210, 1, -76)
+	bar.Size = UDim2.fromOffset(440, 64)
+	bar.Position = UDim2.new(0.5, -220, 1, -76)
 	bar.BackgroundTransparency = 1
 	bar.Parent = screenGui
 
@@ -223,16 +286,16 @@ local function createBasicHUD()
 	layout.Padding = UDim.new(0, 8)
 	layout.Parent = bar
 
-	for i, skill in NatsuConfig.BaseSkills do
+	for i = 1, 4 do
 		local slot = Instance.new("TextLabel")
-		slot.Size = UDim2.fromOffset(96, 56)
+		slot.Size = UDim2.fromOffset(102, 56)
 		slot.BackgroundColor3 = Color3.fromRGB(24, 24, 30)
 		slot.BackgroundTransparency = 0.2
 		slot.TextColor3 = Color3.fromRGB(245, 245, 245)
 		slot.Font = Enum.Font.GothamMedium
 		slot.TextSize = 11
 		slot.TextWrapped = true
-		slot.Text = ("[%d]\n%s"):format(i, skill.Name)
+		slot.Text = ("[%d]"):format(i)
 		slot.Parent = bar
 
 		local slotCorner = Instance.new("UICorner")
@@ -241,10 +304,147 @@ local function createBasicHUD()
 		skillSlots[i] = slot
 	end
 
-	-- Painel lateral direito de opções rápidas (Modo de Corrida, ShiftLock, Sem Cooldown, Números de Dano e Hitboxes)
+	-- Menu flutuante de Seleção de Personagem e Skins (tecla M ou botão no painel)
+	local charMenu = Instance.new("Frame")
+	charMenu.Name = "CharacterSelectMenu"
+	charMenu.Size = UDim2.fromOffset(300, 0)
+	charMenu.AutomaticSize = Enum.AutomaticSize.Y
+	charMenu.AnchorPoint = Vector2.new(0, 1)
+	charMenu.Position = UDim2.new(1, -508, 1, -18)
+	charMenu.BackgroundColor3 = Color3.fromRGB(16, 16, 22)
+	charMenu.BackgroundTransparency = 0.08
+	charMenu.Visible = false
+	charMenu.Parent = screenGui
+	characterMenuFrame = charMenu
+
+	local menuCorner = Instance.new("UICorner")
+	menuCorner.CornerRadius = UDim.new(0, 10)
+	menuCorner.Parent = charMenu
+
+	local menuStroke = Instance.new("UIStroke")
+	menuStroke.Color = Color3.fromRGB(65, 70, 90)
+	menuStroke.Thickness = 1.5
+	menuStroke.Parent = charMenu
+
+	function rebuildCharacterMenu()
+		for _, child in charMenu:GetChildren() do
+			if not child:IsA("UICorner") and not child:IsA("UIStroke") then
+				child:Destroy()
+			end
+		end
+
+		local padding = Instance.new("UIPadding")
+		padding.PaddingTop = UDim.new(0, 10)
+		padding.PaddingBottom = UDim.new(0, 10)
+		padding.PaddingLeft = UDim.new(0, 12)
+		padding.PaddingRight = UDim.new(0, 12)
+		padding.Parent = charMenu
+
+		local listLayout = Instance.new("UIListLayout")
+		listLayout.FillDirection = Enum.FillDirection.Vertical
+		listLayout.Padding = UDim.new(0, 6)
+		listLayout.Parent = charMenu
+
+		local title = Instance.new("TextLabel")
+		title.Size = UDim2.new(1, 0, 0, 22)
+		title.BackgroundTransparency = 1
+		title.Text = "SELECIONAR PERSONAGEM [M]"
+		title.TextColor3 = Color3.fromRGB(240, 240, 250)
+		title.Font = Enum.Font.GothamBlack
+		title.TextSize = 13
+		title.TextXAlignment = Enum.TextXAlignment.Left
+		title.Parent = charMenu
+
+		local activeCharId = getActiveCharacterId()
+		local activeSkinId = getActiveSkinId()
+
+		for _, charId in CharacterRegistry.Order do
+			local cfg = CharacterRegistry.Get(charId)
+			local isSelected = (charId == activeCharId)
+
+			local btn = Instance.new("TextButton")
+			btn.Size = UDim2.new(1, 0, 0, 42)
+			btn.BackgroundColor3 = if isSelected then cfg.AccentColor else Color3.fromRGB(30, 32, 42)
+			btn.BackgroundTransparency = if isSelected then 0.2 else 0.1
+			btn.Text = ("  %s (%s)%s"):format(cfg.DisplayName, cfg.Anime, if isSelected then "  ✓" else "")
+			btn.TextColor3 = Color3.fromRGB(255, 255, 255)
+			btn.Font = Enum.Font.GothamBold
+			btn.TextSize = 12
+			btn.TextXAlignment = Enum.TextXAlignment.Left
+			btn.AutoButtonColor = true
+			btn.Parent = charMenu
+
+			local btnCorner = Instance.new("UICorner")
+			btnCorner.CornerRadius = UDim.new(0, 8)
+			btnCorner.Parent = btn
+
+			btn.MouseButton1Click:Connect(function()
+				combatActionRemote:FireServer("SelectCharacter", {
+					CharacterId = charId,
+					SkinId = "Default",
+				})
+				charMenu.Visible = false
+			end)
+		end
+
+		local skinHeader = Instance.new("TextLabel")
+		skinHeader.Size = UDim2.new(1, 0, 0, 20)
+		skinHeader.BackgroundTransparency = 1
+		skinHeader.Text = "SKINS (" .. getActiveConfig().DisplayName .. ")"
+		skinHeader.TextColor3 = Color3.fromRGB(190, 195, 215)
+		skinHeader.Font = Enum.Font.GothamBold
+		skinHeader.TextSize = 11
+		skinHeader.TextXAlignment = Enum.TextXAlignment.Left
+		skinHeader.Parent = charMenu
+
+		for _, skin in CharacterRegistry.GetSkinList(activeCharId) do
+			local isSkinSelected = (skin.Id == activeSkinId)
+			local sBtn = Instance.new("TextButton")
+			sBtn.Size = UDim2.new(1, 0, 0, 28)
+			sBtn.BackgroundColor3 = if isSkinSelected then Color3.fromRGB(65, 130, 210) else Color3.fromRGB(28, 28, 36)
+			sBtn.Text = ("  %s%s"):format(skin.DisplayName, if isSkinSelected then " ✓" else "")
+			sBtn.TextColor3 = Color3.fromRGB(235, 235, 245)
+			sBtn.Font = Enum.Font.GothamMedium
+			sBtn.TextSize = 11
+			sBtn.TextXAlignment = Enum.TextXAlignment.Left
+			sBtn.Parent = charMenu
+
+			local sCorner = Instance.new("UICorner")
+			sCorner.CornerRadius = UDim.new(0, 6)
+			sCorner.Parent = sBtn
+
+			sBtn.MouseButton1Click:Connect(function()
+				combatActionRemote:FireServer("SelectCharacter", {
+					CharacterId = activeCharId,
+					SkinId = skin.Id,
+				})
+				charMenu.Visible = false
+			end)
+		end
+	end
+
+	function refreshHUDForCharacter()
+		local cfg = getActiveConfig()
+		if hudHeaderLabel then
+			hudHeaderLabel.Text = ("%s | M1: Golpe | F: Block | Q: Dash | Shift: Correr | C: Câmera | M: Personagens"):format(cfg.DisplayName)
+			hudHeaderLabel.TextColor3 = cfg.AccentColor
+		end
+		for i = 1, 4 do
+			skillCooldownEnd[i] = 0
+			local slot = skillSlots[i]
+			local skill = cfg.BaseSkills[i]
+			if slot then
+				slot.BackgroundColor3 = Color3.fromRGB(24, 24, 30)
+				slot.Text = if skill then ("[%d]\n%s"):format(i, skill.Name) else ("[%d]\n-"):format(i)
+			end
+		end
+		rebuildCharacterMenu()
+	end
+
+	-- Painel lateral direito de opções rápidas
 	local controlsPanel = Instance.new("Frame")
-	controlsPanel.Size = UDim2.fromOffset(180, 194)
-	controlsPanel.Position = UDim2.new(1, -196, 1, -212)
+	controlsPanel.Size = UDim2.fromOffset(180, 234)
+	controlsPanel.Position = UDim2.new(1, -196, 1, -252)
 	controlsPanel.BackgroundTransparency = 1
 	controlsPanel.Parent = screenGui
 
@@ -252,6 +452,26 @@ local function createBasicHUD()
 	panelLayout.FillDirection = Enum.FillDirection.Vertical
 	panelLayout.Padding = UDim.new(0, 6)
 	panelLayout.Parent = controlsPanel
+
+	local charBtn = Instance.new("TextButton")
+	charBtn.Size = UDim2.fromOffset(180, 34)
+	charBtn.BackgroundColor3 = Color3.fromRGB(80, 55, 165)
+	charBtn.BackgroundTransparency = 0.12
+	charBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+	charBtn.Font = Enum.Font.GothamBold
+	charBtn.TextSize = 12
+	charBtn.Text = "Personagens [M]"
+	charBtn.AutoButtonColor = true
+	charBtn.Parent = controlsPanel
+	local charBtnCorner = Instance.new("UICorner")
+	charBtnCorner.CornerRadius = UDim.new(0, 8)
+	charBtnCorner.Parent = charBtn
+	charMenuButton = charBtn
+
+	charBtn.MouseButton1Click:Connect(function()
+		rebuildCharacterMenu()
+		charMenu.Visible = not charMenu.Visible
+	end)
 
 	local sprintBtn = Instance.new("TextButton")
 	sprintBtn.Size = UDim2.fromOffset(180, 34)
@@ -314,7 +534,8 @@ local function createBasicHUD()
 		applyNoCooldownVisuals()
 		combatActionRemote:FireServer("ToggleNoCooldown", noCooldowns)
 		if noCooldowns then
-			for i, skill in NatsuConfig.BaseSkills do
+			local cfg = getActiveConfig()
+			for i, skill in cfg.BaseSkills do
 				skillCooldownEnd[i] = 0
 				local slot = skillSlots[i]
 				if slot then
@@ -565,21 +786,24 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 	elseif eventType == "SkillCooldown" and typeof(data.Slot) == "number" and typeof(data.Cooldown) == "number" then
 		local slotIdx = data.Slot :: number
 		local cd = data.Cooldown :: number
+		local castCharId = getActiveCharacterId()
 		skillCooldownEnd[slotIdx] = os.clock() + cd
 		task.spawn(function()
 			local slot = skillSlots[slotIdx]
-			local skill = NatsuConfig.BaseSkills[slotIdx]
+			local skill = CharacterRegistry.Get(castCharId).BaseSkills[slotIdx]
 			if not slot or not skill then
 				return
 			end
 			slot.BackgroundColor3 = Color3.fromRGB(55, 28, 24)
-			while os.clock() < (skillCooldownEnd[slotIdx] or 0) do
+			while os.clock() < (skillCooldownEnd[slotIdx] or 0) and getActiveCharacterId() == castCharId do
 				local left = math.max(0, (skillCooldownEnd[slotIdx] or 0) - os.clock())
 				slot.Text = ("[%d] %.1fs\n%s"):format(slotIdx, left, skill.Name)
 				task.wait(0.1)
 			end
-			slot.BackgroundColor3 = Color3.fromRGB(24, 24, 30)
-			slot.Text = ("[%d]\n%s"):format(slotIdx, skill.Name)
+			if getActiveCharacterId() == castCharId then
+				slot.BackgroundColor3 = Color3.fromRGB(24, 24, 30)
+				slot.Text = ("[%d]\n%s"):format(slotIdx, skill.Name)
+			end
 		end)
 	elseif eventType == "SkillCast" and typeof(data.Character) == "Instance" and data.Character:IsA("Model") then
 		local skillId = (data.SkillId :: string?) or ""
@@ -591,6 +815,11 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 				shakeCamera(0.45)
 				kickFOV(5, 0.45)
 			end)
+		elseif data.Character == localPlayer.Character and skillId == "ManjiKick" then
+			task.delay(0.36, function()
+				shakeCamera(0.65)
+				kickFOV(6, 0.25)
+			end)
 		end
 	elseif eventType == "SkillStop" and typeof(data.Character) == "Instance" and data.Character:IsA("Model") then
 		local skillId = (data.SkillId :: string?) or ""
@@ -599,29 +828,82 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 	elseif eventType == "SkillDashStart" and typeof(data.Character) == "Instance" and data.Character:IsA("Model") then
 		local skillId = (data.SkillId :: string?) or ""
 		local dur = (data.Duration :: number?) or 0.42
-		R15Animator.PlaySkillDashStart(data.Character, skillId, dur)
+		R15Animator.PlaySkillDashStart(data.Character, skillId, dur, data.Critical == true)
 		if data.Character == localPlayer.Character then
-			kickFOV(8, 0.35)
+			kickFOV(if skillId == "BlackFlash" then 10 else 8, 0.35)
 		end
 	elseif eventType == "SkillImpact" and typeof(data.Attacker) == "Instance" and data.Attacker:IsA("Model") then
 		local skillId = (data.SkillId :: string?) or ""
 		local dur = (data.Duration :: number?) or 0.34
 		local target = if typeof(data.Target) == "Instance" and data.Target:IsA("Model") then data.Target else nil
-		R15Animator.PlaySkillImpact(data.Attacker, target, skillId, dur, data.Blocked == true)
+		local isCrit = data.Critical == true
+		R15Animator.PlaySkillImpact(data.Attacker, target, skillId, dur, data.Blocked == true, isCrit)
 		if data.Attacker == localPlayer.Character then
-			shakeCamera(1.15)
-			kickFOV(7, 0.2)
+			if skillId == "BlackFlash" then
+				shakeCamera(if isCrit then 1.6 else 1.2)
+				kickFOV(if isCrit then 12 else 9, 0.28)
+			else
+				shakeCamera(1.15)
+				kickFOV(7, 0.2)
+			end
 		end
 	elseif eventType == "SkillHit" and typeof(data.Target) == "Instance" and data.Target:IsA("Model") then
 		local isHeavy = data.Heavy == true
-		spawnHitEffect(data.Target, Color3.fromRGB(255, 110, 25), isHeavy)
+		local skillId = (data.SkillId :: string?) or ""
+		local isCursed = skillId == "DivergentFist" or skillId == "ManjiKick" or skillId == "CursedRush"
+		local sparkColor = if isCursed then Color3.fromRGB(55, 205, 255) else Color3.fromRGB(255, 110, 25)
+		local dmgColor = if isCursed then Color3.fromRGB(85, 220, 255) else Color3.fromRGB(255, 150, 40)
+		spawnHitEffect(data.Target, sparkColor, isHeavy)
 		if data.Attacker == localPlayer.Character then
 			if typeof(data.Damage) == "number" then
-				spawnDamageNumber(data.Target, data.Damage :: number, Color3.fromRGB(255, 150, 40), isHeavy)
+				spawnDamageNumber(data.Target, data.Damage :: number, dmgColor, isHeavy)
 			end
 			if isHeavy then
 				shakeCamera(0.6)
 			end
+		end
+	elseif eventType == "DivergentEcho" and typeof(data.Target) == "Instance" and data.Target:IsA("Model") then
+		YujiVFX.SpawnDivergentEchoBurst(data.Target)
+		if data.Attacker == localPlayer.Character or data.Target == localPlayer.Character then
+			shakeCamera(0.85)
+			kickFOV(5, 0.22)
+		end
+		if data.Attacker == localPlayer.Character and typeof(data.Damage) == "number" then
+			spawnDamageNumber(data.Target, data.Damage :: number, Color3.fromRGB(120, 240, 255), true)
+		end
+	elseif eventType == "BlackFlashWindow" and typeof(data.Character) == "Instance" and data.Character:IsA("Model") then
+		local dur = (data.Duration :: number?) or 0.34
+		YujiVFX.SpawnBlackFlashTimingRing(data.Character, dur)
+		blackFlashWindowUntil = os.clock() + dur + 0.04
+		if blackFlashBanner then
+			blackFlashBanner.Text = "⚡ FULGOR NEGRO — APERTE [4] OU [M1]!"
+			blackFlashBanner.TextColor3 = Color3.fromRGB(255, 65, 95)
+			blackFlashBanner.Visible = true
+			task.delay(dur + 0.05, function()
+				if blackFlashBanner and os.clock() >= blackFlashWindowUntil then
+					blackFlashBanner.Visible = false
+				end
+			end)
+		end
+	elseif eventType == "BlackFlashCritArmed" then
+		blackFlashWindowUntil = 0
+		if blackFlashBanner then
+			blackFlashBanner.Text = "★ FULGOR NEGRO CRÍTICO ARMADO! ★"
+			blackFlashBanner.TextColor3 = Color3.fromRGB(255, 225, 90)
+			blackFlashBanner.Visible = true
+			task.delay(0.45, function()
+				if blackFlashBanner then
+					blackFlashBanner.Visible = false
+				end
+			end)
+		end
+	elseif eventType == "BlackFlashHit" and typeof(data.Target) == "Instance" and data.Target:IsA("Model") then
+		local isCrit = data.Critical == true
+		if data.Attacker == localPlayer.Character and typeof(data.Damage) == "number" then
+			spawnDamageNumber(data.Target, data.Damage :: number, if isCrit then Color3.fromRGB(255, 35, 70) else Color3.fromRGB(255, 95, 115), true)
+		end
+		if data.Target == localPlayer.Character then
+			shakeCamera(1.3)
 		end
 	elseif eventType == "WingGroundFire"
 		and typeof(data.StartPos) == "Vector3"
@@ -663,18 +945,34 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 			dur
 		)
 		if data.Attacker == localPlayer.Character or data.Target == localPlayer.Character then
-			shakeCamera(0.45)
-			task.delay(1.14, function()
-				shakeCamera(0.55)
-				kickFOV(5, 0.25)
-			end)
-			task.delay(1.50, function()
-				kickFOV(7, 0.45)
-			end)
-			task.delay(explosionTime, function()
-				shakeCamera(1.45)
-				kickFOV(10, 0.35)
-			end)
+			if skillId == "CursedRush" then
+				shakeCamera(0.45)
+				task.delay(0.45, function()
+					shakeCamera(0.65)
+					kickFOV(5, 0.2)
+				end)
+				task.delay(0.78, function()
+					shakeCamera(0.75)
+					kickFOV(6, 0.22)
+				end)
+				task.delay(explosionTime, function()
+					shakeCamera(1.35)
+					kickFOV(9, 0.32)
+				end)
+			else
+				shakeCamera(0.45)
+				task.delay(1.14, function()
+					shakeCamera(0.55)
+					kickFOV(5, 0.25)
+				end)
+				task.delay(1.50, function()
+					kickFOV(7, 0.45)
+				end)
+				task.delay(explosionTime, function()
+					shakeCamera(1.45)
+					kickFOV(10, 0.35)
+				end)
+			end
 		end
 	elseif eventType == "GuardBreak" and typeof(data.Target) == "Instance" and data.Target:IsA("Model") then
 		local gbDur = (data.Duration :: number?) or 1.5
@@ -700,6 +998,11 @@ UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessed: 
 	end
 
 	if input.UserInputType == Enum.UserInputType.MouseButton1 then
+		if os.clock() <= blackFlashWindowUntil then
+			blackFlashWindowUntil = 0
+			combatActionRemote:FireServer("BlackFlashTrigger")
+			return
+		end
 		local character = localPlayer.Character
 		local state = if character then (character:GetAttribute("State") :: string?) else nil
 		if state == Constants.States.Idle or state == nil then
@@ -726,6 +1029,11 @@ UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessed: 
 	elseif input.KeyCode == Enum.KeyCode.C then
 		isShiftLock = not isShiftLock
 		applyShiftLockVisuals()
+	elseif input.KeyCode == Enum.KeyCode.M then
+		if characterMenuFrame then
+			rebuildCharacterMenu()
+			characterMenuFrame.Visible = not characterMenuFrame.Visible
+		end
 	elseif input.KeyCode == Enum.KeyCode.One then
 		local cam = Workspace.CurrentCamera
 		useSkillRemote:FireServer(1, true, if cam then cam.CFrame.LookVector else nil)
@@ -736,6 +1044,11 @@ UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessed: 
 		local cam = Workspace.CurrentCamera
 		useSkillRemote:FireServer(3, true, if cam then cam.CFrame.LookVector else nil)
 	elseif input.KeyCode == Enum.KeyCode.Four then
+		if os.clock() <= blackFlashWindowUntil then
+			blackFlashWindowUntil = 0
+			combatActionRemote:FireServer("BlackFlashTrigger")
+			return
+		end
 		local cam = Workspace.CurrentCamera
 		useSkillRemote:FireServer(4, true, if cam then cam.CFrame.LookVector else nil)
 	end
@@ -750,7 +1063,7 @@ UserInputService.InputEnded:Connect(function(input: InputObject)
 			updateSprintSpeed()
 		end
 	elseif input.KeyCode == Enum.KeyCode.Two then
-		local skill = NatsuConfig.BaseSkills[2]
+		local skill = getActiveConfig().BaseSkills[2]
 		if skill and skill.Holdable then
 			useSkillRemote:FireServer(2, false)
 		end
@@ -892,8 +1205,12 @@ end
 local function bindCharacter(character: Model)
 	canDoubleJump = false
 	hasDoubleJumped = false
+	blackFlashWindowUntil = 0
 	airToken += 1
 	character:GetAttributeChangedSignal("State"):Connect(onStateChanged)
+	character:GetAttributeChangedSignal("CharacterId"):Connect(refreshHUDForCharacter)
+	character:GetAttributeChangedSignal("SkinId"):Connect(refreshHUDForCharacter)
+	refreshHUDForCharacter()
 	local humanoid = character:WaitForChild("Humanoid", 5) :: Humanoid?
 	character:WaitForChild("UpperTorso", 5)
 	character:WaitForChild("HumanoidRootPart", 5)
@@ -963,3 +1280,4 @@ localPlayer.CharacterAdded:Connect(bindCharacter)
 
 R15Animator.Start()
 createBasicHUD()
+refreshHUDForCharacter()

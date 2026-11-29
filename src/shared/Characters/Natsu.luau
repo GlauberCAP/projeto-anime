@@ -35,6 +35,8 @@ export type CharacterConfig = {
 	DisplayName: string,
 	Anime: string,
 	MaxHealth: number,
+	AccentColor: Color3,
+	VFXStyle: string,
 	AwakeningName: string,
 	AnimationPack: string,
 	Skins: { [string]: SkinConfig },
@@ -47,6 +49,8 @@ local Natsu: CharacterConfig = {
 	DisplayName = "Natsu Dragneel",
 	Anime = "Fairy Tail",
 	MaxHealth = 100,
+	AccentColor = Color3.fromRGB(255, 130, 40),
+	VFXStyle = "Fire",
 	AwakeningName = "Dragon Force",
 	AnimationPack = "BrawlerBase",
 	Skins = {
