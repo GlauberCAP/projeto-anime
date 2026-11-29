@@ -78,6 +78,14 @@ local hasDoubleJumped = false
 local airToken = 0
 local tryDoubleJump: () -> ()
 
+local function getCharacterAndHumanoid(): (Model?, Humanoid?)
+	local character = localPlayer.Character
+	if not character then
+		return nil, nil
+	end
+	return character, character:FindFirstChildOfClass("Humanoid")
+end
+
 local function findMouseAimTarget(maxPerpRadius: number?): (Model?, Vector3?)
 	local cam = Workspace.CurrentCamera
 	local char = localPlayer.Character
@@ -209,14 +217,6 @@ refreshHUDForCharacter = function()
 	if hudController then
 		hudController.RefreshCharacter()
 	end
-end
-
-local function getCharacterAndHumanoid(): (Model?, Humanoid?)
-	local character = localPlayer.Character
-	if not character then
-		return nil, nil
-	end
-	return character, character:FindFirstChildOfClass("Humanoid")
 end
 
 local function getBaseCameraOffset(): Vector3
