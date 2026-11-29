@@ -12,6 +12,7 @@ local CharactersFolder = Shared:WaitForChild("Characters")
 local StateManager = require(script.Parent:WaitForChild("StateManager"))
 local CombatUtils = require(script.Parent:WaitForChild("CombatUtils"))
 local CombatService = require(script.Parent:WaitForChild("CombatService"))
+local ProjectileService = require(script.Parent:WaitForChild("ProjectileService"))
 local RigBuilder = require(script.Parent:WaitForChild("RigBuilder"))
 local HitboxDebugger = require(script.Parent:WaitForChild("HitboxDebugger"))
 local YujiSkills = require(script.Parent:WaitForChild("Skills"):WaitForChild("YujiSkills"))
@@ -41,12 +42,14 @@ type ActiveCast = {
 	StateConn: RBXScriptConnection?,
 	TimingWindowOpen: boolean?,
 	TimingHit: boolean?,
+	TimingFailed: boolean?,
 }
 
 local lastUsed: { [Player]: { [string]: number } } = {}
 local noCooldowns: { [Player]: boolean } = {}
 local activeCasts: { [Player]: ActiveCast } = {}
 local pendingLockedTarget: { [Player]: Model? } = {}
+local slotHeld: { [Player]: { [number]: boolean } } = {}
 local castTokenCounter = 0
 local runPathDashSkill: (opts: any) -> ()
 
@@ -111,6 +114,7 @@ local function setupAirSkillControl(character: Model, cast: ActiveCast, initialA
 	cast.StateConn = character:GetAttributeChangedSignal("State"):Connect(function()
 		if StateManager.GetState(character) ~= Constants.States.Attacking then
 			character:SetAttribute("SkillFreeAim", false)
+			character:SetAttribute("RotationLocked", false)
 			if cast.AirHold then
 				cast.AirHold:Destroy()
 				cast.AirHold = nil
@@ -130,6 +134,8 @@ local function cleanupCast(player: Player, character: Model?, cast: ActiveCast)
 	end
 	if character and character.Parent then
 		character:SetAttribute("SkillFreeAim", false)
+		character:SetAttribute("RotationLocked", false)
+		character:SetAttribute("AstaSwordBlock", false)
 		if wasActiveCast and StateManager.GetState(character) == Constants.States.Attacking then
 			StateManager.SetState(character, Constants.States.Idle)
 		end
@@ -675,9 +681,12 @@ local function executeExplodingFlameBlade(
 
 	StateManager.SetState(character, Constants.States.Attacking, windupTime + recoveryTime + 0.1)
 	setupAirSkillControl(character, cast, initialAimDir)
+	-- Trava rotação contra ShiftLock durante toda a animação da Skill 3 do Natsu
+	character:SetAttribute("RotationLocked", true)
 
 	local humanoid = character:FindFirstChildOfClass("Humanoid")
 	if humanoid then
+		humanoid.AutoRotate = false
 		humanoid.WalkSpeed = 0
 		humanoid.JumpPower = 0
 	end
@@ -787,6 +796,19 @@ local function executeExplodingFlameBlade(
 			return
 		end
 
+		if CombatUtils.TryTriggerSuperSpeedDodge(currentRoot, hitTarget, vfxRemote, false) then
+			vfxRemote:FireAllClients("SkillStop", {
+				Character = character,
+				SkillId = "ExplodingFlameBlade",
+				Recovery = recoveryTime,
+			})
+			StateManager.SetState(character, Constants.States.Attacking, recoveryTime)
+			task.delay(recoveryTime, function()
+				cleanupCast(player, character, cast)
+			end)
+			return
+		end
+
 		-- Skill é bloqueável: se o alvo estiver defendendo de frente, não agarra e aplica 20% (ou 0 a 1 HP)
 		if CombatUtils.IsBlockingAttack(currentRoot, hitTarget, targetRoot) then
 			local knockDir = if cast.IsAirborne
@@ -813,6 +835,10 @@ local function executeExplodingFlameBlade(
 
 		-- GRAB CONECTOU: inicia sequência coreografada sem interrupções e imune à gravidade
 		character:SetAttribute("SkillFreeAim", false)
+	character:SetAttribute("RotationLocked", false)
+	character:SetAttribute("GrabLocked", false)
+	character:SetAttribute("YujiSprinting", false)
+	character:SetAttribute("AstaSwordBlock", false)
 		character:SetAttribute("GrabLocked", true)
 		hitTarget:SetAttribute("GrabLocked", true)
 
@@ -861,6 +887,7 @@ local function executeExplodingFlameBlade(
 		local function unlockAttacker()
 			if character.Parent then
 				character:SetAttribute("GrabLocked", nil)
+				character:SetAttribute("RotationLocked", false)
 			end
 			if attHum and attHum.Parent then
 				attHum.AutoRotate = prevAttAutoRotate
@@ -1122,82 +1149,134 @@ local function executeWingAttack(
 			})
 		end
 
-		-- Incendeia o chão formando duas estradas retas de fogo suavizadas (5s, 25 de dano)
-		local midSamplePos = currentRoot.Position + aimDir * 12.5
-		local groundSample, isGrounded = findGroundBelow(midSamplePos, 28)
-		local flatDir = Vector3.new(aimDir.X, 0, aimDir.Z)
-		if flatDir.Magnitude < 0.05 then
-			flatDir = Vector3.new(0, 0, -1)
+		-- Detecta APENAS superfícies realmente tocadas pelos dois chicotes de fogo
+		-- (inclui paredes verticais e chão; no ar sem encostar em nada -> 0 fogo)
+		local rayParams = RaycastParams.new()
+		rayParams.FilterType = Enum.RaycastFilterType.Exclude
+		local excluded: { Instance } = {}
+		for _, m in Workspace:GetChildren() do
+			if m:IsA("Model") and m:FindFirstChildOfClass("Humanoid") then
+				table.insert(excluded, m)
+			elseif m:IsA("Folder") and m.Name == "VFX" then
+				table.insert(excluded, m)
+			end
 		end
-		flatDir = flatDir.Unit
+		rayParams.FilterDescendantsInstances = excluded
+		rayParams.IgnoreWater = true
 
-		local fireStart = Vector3.new(currentRoot.Position.X, groundSample.Y, currentRoot.Position.Z) - flatDir * 4.0
-		if not isGrounded then
-			fireStart = currentRoot.Position - aimDir * 4.0
+		local safeUp = if math.abs(aimDir.Y) > 0.96 then Vector3.new(0, 0, -1) else Vector3.new(0, 1, 0)
+		local rightVec = aimDir:Cross(safeUp).Unit
+		local upVec = rightVec:Cross(aimDir).Unit
+
+		type FirePatch = { Pos: Vector3, Normal: Vector3, Radius: number }
+		local patches: { FirePatch } = {}
+		local function addFirePatch(pos: Vector3, normal: Vector3, radius: number)
+			for _, existing in patches do
+				if (existing.Pos - pos).Magnitude < 3.2 and existing.Normal:Dot(normal) > 0.7 then
+					return
+				end
+			end
+			table.insert(patches, { Pos = pos, Normal = normal, Radius = radius })
 		end
-		local fireAimDir = if isGrounded then flatDir else aimDir
-		local fireRoadCF = safeLookAt(fireStart + fireAimDir * (roadLength * 0.5) + Vector3.new(0, 2.0, 0), fireAimDir)
-		local fireWidth = 15.3
-		local fireBoxSize = Vector3.new(fireWidth, 9.0, roadLength)
 
-		local fireDuration = 5.0
-		local fireTicks = 20
-		local tickInterval = fireDuration / fireTicks -- 0.25s
-		local tickDamage = 25 / fireTicks -- 1.25 por tick -> 25 total
+		for _, laneSide in { -1, 1 } do
+			local laneOffsetVec = rightVec * (laneSide * 3.9)
+			local maxFloorDist = roadLength - 1.5
 
-		vfxRemote:FireAllClients("WingGroundFire", {
-			Attacker = character,
-			StartPos = fireStart,
-			AimDir = fireAimDir,
-			SlamPos = slamBoxCF.Position,
-			Length = roadLength,
-			Width = fireWidth,
-			Duration = fireDuration,
-			IsGrounded = isGrounded,
-		})
-
-		-- Dano contínuo do fogo no chão roda independente enquanto o jogador já se recupera
-		task.spawn(function()
-			for _ = 1, fireTicks do
-				task.wait(tickInterval)
-
-				HitboxDebugger.EmitBox(
-					vfxRemote,
-					fireRoadCF,
-					fireBoxSize,
-					Color3.fromRGB(255, 80, 15),
-					tickInterval
-				)
-
-				local fireHits = CombatUtils.SortAndFilterDefenseBarriers(fireStart, collectModelsInOrientedBox(character, fireRoadCF, fireBoxSize))
-				for _, model in fireHits do
-					CombatUtils.NotifyDefenseCloneHit(model, tickInterval + 0.14)
-					local targetHumanoid = model:FindFirstChildOfClass("Humanoid")
-					local targetRoot = model:FindFirstChild("HumanoidRootPart") :: BasePart?
-					if not targetHumanoid or not targetRoot then
-						continue
-					end
-
-					if StateManager.GetState(model) == Constants.States.Blocking then
-						local blockedDmg = CombatUtils.ApplyBlockedDamage(targetHumanoid, tickDamage, false)
-						vfxRemote:FireAllClients("BlockedHit", {
-							Attacker = character,
-							Target = model,
-							Damage = blockedDmg,
-						})
-					else
-						targetHumanoid:TakeDamage(tickDamage)
-						vfxRemote:FireAllClients("SkillHit", {
-							Attacker = character,
-							Target = model,
-							SkillId = "WingAttack",
-							Damage = tickDamage,
-							Heavy = false,
-						})
+			-- 1) Raycasts horizontais/frontais ao longo do chicote (pegam paredes verticais ou rampas íngremes)
+			for _, yOff in { 0.8, -1.6, -3.5 } do
+				local originFwd = currentRoot.Position + laneOffsetVec + upVec * yOff
+				local wallRes = Workspace:Raycast(originFwd, aimDir * (roadLength + 1.0), rayParams)
+				if wallRes and wallRes.Instance and wallRes.Instance.CanCollide then
+					addFirePatch(wallRes.Position, wallRes.Normal, 4.8)
+					if yOff > -2.5 then
+						maxFloorDist = math.min(maxFloorDist, math.max(0, wallRes.Distance - 0.8))
 					end
 				end
 			end
-		end)
+
+			-- 2) Amostras ao longo do chicote até o chão alcançável (não gera fogo suspenso no vazio/ar)
+			local d = 3.5
+			while d <= maxFloorDist do
+				local probeOrigin = currentRoot.Position + laneOffsetVec + aimDir * d + Vector3.new(0, 1.4, 0)
+				local floorRes = Workspace:Raycast(probeOrigin, Vector3.new(0, -7.2, 0), rayParams)
+				if floorRes and floorRes.Instance and floorRes.Instance.CanCollide then
+					addFirePatch(floorRes.Position, floorRes.Normal, 4.4)
+				end
+				d += 4.5
+			end
+		end
+
+		if #patches > 0 then
+			local fireDuration = 5.0
+			local fireTicks = 20
+			local tickInterval = fireDuration / fireTicks -- 0.25s
+			local tickDamage = 25 / fireTicks -- 1.25 por tick -> 25 total
+
+			vfxRemote:FireAllClients("WingWhipFirePatches", {
+				Attacker = character,
+				Patches = patches,
+				Duration = fireDuration,
+			})
+
+			-- Dano contínuo APENAS perto das manchas onde os chicotes tocaram
+			task.spawn(function()
+				for _ = 1, fireTicks do
+					task.wait(tickInterval)
+
+					for _, p in patches do
+						HitboxDebugger.EmitBox(
+							vfxRemote,
+							CFrame.lookAt(p.Pos, p.Pos + p.Normal),
+							Vector3.new(p.Radius * 1.4, p.Radius * 1.4, 4.2),
+							Color3.fromRGB(255, 80, 15),
+							tickInterval
+						)
+					end
+
+					local hitThisTick: { [Model]: boolean } = {}
+					for _, p in patches do
+						local boxCF = CFrame.lookAt(p.Pos + p.Normal * 2.0, p.Pos + p.Normal * 3.0)
+						local boxSize = Vector3.new(p.Radius * 1.75, p.Radius * 1.75, 5.2)
+						local candidates = CombatUtils.SortAndFilterDefenseBarriers(
+							p.Pos,
+							collectModelsInOrientedBox(character, boxCF, boxSize),
+							hitThisTick
+						)
+						for _, model in candidates do
+							if hitThisTick[model] then
+								continue
+							end
+							hitThisTick[model] = true
+							CombatUtils.NotifyDefenseCloneHit(model, tickInterval + 0.14)
+							local targetHumanoid = model:FindFirstChildOfClass("Humanoid")
+							local targetRoot = model:FindFirstChild("HumanoidRootPart") :: BasePart?
+							if not targetHumanoid or targetHumanoid.Health <= 0 or not targetRoot or model:GetAttribute("GrabLocked") then
+								continue
+							end
+
+							if StateManager.GetState(model) == Constants.States.Blocking then
+								local blockedDmg = CombatUtils.ApplyBlockedDamage(targetHumanoid, tickDamage, false)
+								vfxRemote:FireAllClients("BlockedHit", {
+									Attacker = character,
+									Target = model,
+									Damage = blockedDmg,
+								})
+							else
+								targetHumanoid:TakeDamage(tickDamage)
+								vfxRemote:FireAllClients("SkillHit", {
+									Attacker = character,
+									Target = model,
+									SkillId = "WingAttack",
+									Damage = tickDamage,
+									Heavy = false,
+								})
+							end
+						end
+					end
+				end
+			end)
+		end
 
 		local remaining = math.max(0.05, totalAnimDur - slamTime)
 		task.delay(remaining, function()
@@ -1223,12 +1302,28 @@ end
 
 function SkillService.TriggerBlackFlashTiming(player: Player, vfxRemote: RemoteEvent)
 	local cast = activeCasts[player]
-	if cast and cast.SkillId == "BlackFlash" and cast.TimingWindowOpen and not cast.TimingHit then
-		cast.TimingHit = true
-		vfxRemote:FireClient(player, "BlackFlashCritArmed", {
+	if not cast then
+		return
+	end
+	if cast.SkillId ~= "BlackFlash" and cast.SkillId ~= "DivergentFist" then
+		return
+	end
+	if cast.TimingFailed or cast.TimingHit then
+		return
+	end
+	if not cast.TimingWindowOpen then
+		-- Jogador apertou cedo / tentou spamar: invalida a chance de Black Flash deste cast
+		cast.TimingFailed = true
+		vfxRemote:FireClient(player, "BlackFlashMissed", {
 			Character = player.Character,
 		})
+		return
 	end
+	cast.TimingWindowOpen = false
+	cast.TimingHit = true
+	vfxRemote:FireClient(player, "BlackFlashCritArmed", {
+		Character = player.Character,
+	})
 end
 
 runPathDashSkill = function(opts: {
@@ -1436,7 +1531,13 @@ local skillCtx = {
 	GrabPaths = GrabPaths,
 	StateManager = StateManager,
 	CombatUtils = CombatUtils,
+	CombatService = CombatService,
+	ProjectileService = ProjectileService,
 	HitboxDebugger = HitboxDebugger,
+	IsSlotHeld = function(player: Player, slotIndex: number): boolean
+		local map = slotHeld[player]
+		return map ~= nil and map[slotIndex] == true
+	end,
 	SafeLookAt = safeLookAt,
 	ApplyPush = applyPush,
 	StartCooldown = startCooldown,
@@ -1580,6 +1681,9 @@ function SkillService.HandleUseSkill(
 	targetHint: Model?,
 	moveDir: Vector3?
 )
+	slotHeld[player] = slotHeld[player] or {}
+	slotHeld[player][slotIndex] = isPressed
+
 	if not isPressed then
 		local active = activeCasts[player]
 		if active and active.SlotIndex == slotIndex then
@@ -1599,6 +1703,12 @@ function SkillService.HandleUseSkill(
 		return
 	end
 
+	local isYujiSprint = character:GetAttribute("YujiSprinting") == true
+	if isYujiSprint and skill.Id == "CursedRush" then
+		-- Durante a arrancada do Yuji (Skill 4), usar Skill 3 não faz nada
+		return
+	end
+
 	local active = activeCasts[player]
 	local isOrbitFollowUp = (active ~= nil)
 		and active.SkillId == "ShunpoOrbit"
@@ -1607,12 +1717,20 @@ function SkillService.HandleUseSkill(
 		and slotIndex <= 3
 	local isDefenseCloneCast = (skill.Id == "CloneRush")
 		and (StateManager.GetState(character) == Constants.States.Blocking)
+	local isSprintFollowUp = isYujiSprint and (skill.Id == "DivergentFist" or skill.Id == "ManjiKick")
+	local isGokuSpeedRecast = (skill.Id == "SuperSpeedDodge") and (character:GetAttribute("GokuSuperSpeed") == true)
 
-	if not isOrbitFollowUp and not isDefenseCloneCast and not StateManager.CanAct(character) then
+	if not isOrbitFollowUp and not isDefenseCloneCast and not isSprintFollowUp and not isGokuSpeedRecast and not StateManager.CanAct(character) then
 		return
 	end
+	if isGokuSpeedRecast then
+		local curState = StateManager.GetState(character)
+		if curState == Constants.States.Stunned or curState == Constants.States.Ragdolled then
+			return
+		end
+	end
 
-	if not noCooldowns[player] then
+	if not noCooldowns[player] and not isGokuSpeedRecast then
 		local playerCooldowns = lastUsed[player]
 		local prev = if playerCooldowns then playerCooldowns[skill.Id] else nil
 		if prev and (os.clock() - prev) < skill.Cooldown then
@@ -1663,24 +1781,24 @@ function SkillService.HandleUseSkill(
 		YujiSkills.ExecuteManjiKick(skillCtx, player, character, skill, slotIndex, aimDir, vfxRemote)
 	elseif skill.Id == "CursedRush" then
 		YujiSkills.ExecuteCursedRush(skillCtx, player, character, skill, slotIndex, aimDir, vfxRemote)
-	elseif skill.Id == "BlackFlash" then
-		YujiSkills.ExecuteBlackFlash(skillCtx, player, character, skill, slotIndex, aimDir, vfxRemote)
+	elseif skill.Id == "CursedSprint" then
+		YujiSkills.ExecuteCursedSprint(skillCtx, player, character, skill, slotIndex, aimDir, vfxRemote)
 	elseif skill.Id == "BlackHurricane" then
 		AstaSkills.ExecuteBlackHurricane(skillCtx, player, character, skill, slotIndex, aimDir, vfxRemote)
 	elseif skill.Id == "BlackSlash" then
 		AstaSkills.ExecuteBlackSlash(skillCtx, player, character, skill, slotIndex, aimDir, vfxRemote)
 	elseif skill.Id == "BlackMeteorite" then
 		AstaSkills.ExecuteBlackMeteorite(skillCtx, player, character, skill, slotIndex, aimDir, vfxRemote)
-	elseif skill.Id == "BlackDivider" then
-		AstaSkills.ExecuteBlackDivider(skillCtx, player, character, skill, slotIndex, aimDir, vfxRemote)
-	elseif skill.Id == "KiBarrage" then
-		GokuSkills.ExecuteKiBarrage(skillCtx, player, character, skill, slotIndex, aimDir, vfxRemote)
+	elseif skill.Id == "AntiMagicDeflect" then
+		AstaSkills.ExecuteAntiMagicDeflect(skillCtx, player, character, skill, slotIndex, aimDir, vfxRemote)
+	elseif skill.Id == "MeteorFlurry" then
+		GokuSkills.ExecuteMeteorFlurry(skillCtx, player, character, skill, slotIndex, aimDir, vfxRemote)
 	elseif skill.Id == "KaiokenAssault" then
-		GokuSkills.ExecuteKaiokenAssault(skillCtx, player, character, skill, slotIndex, aimDir, vfxRemote)
+		GokuSkills.ExecuteKaiokenAssault(skillCtx, player, character, skill, slotIndex, aimDir, targetHint, vfxRemote)
 	elseif skill.Id == "Kamehameha" then
 		GokuSkills.ExecuteKamehameha(skillCtx, player, character, skill, slotIndex, aimDir, vfxRemote)
-	elseif skill.Id == "SpiritBomb" then
-		GokuSkills.ExecuteSpiritBomb(skillCtx, player, character, skill, slotIndex, aimDir, vfxRemote)
+	elseif skill.Id == "SuperSpeedDodge" then
+		GokuSkills.ExecuteSuperSpeedDodge(skillCtx, player, character, skill, slotIndex, aimDir, targetHint, vfxRemote)
 	elseif skill.Id == "UzumakiBarrage" then
 		NarutoSkills.ExecuteUzumakiBarrage(skillCtx, player, character, skill, slotIndex, aimDir, vfxRemote)
 	elseif skill.Id == "CloneRush" then

@@ -397,6 +397,7 @@ function LuffySkills.ExecuteGomuWhip(
 						PushUp = 22,
 						PushDur = 0.24,
 						Heavy = true,
+						IsAreaAttack = true,
 					}) then
 						hitMap[target] = true
 					end

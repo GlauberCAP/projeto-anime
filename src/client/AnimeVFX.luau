@@ -778,7 +778,7 @@ function AnimeVFX.SpawnSparkShards(
 	end
 end
 
--- Línguas de fogo esculpidas com Wedge (pooled)
+-- Línguas de fogo esculpidas com Wedge + núcleo incandescente e mudança de cor (pooled)
 function AnimeVFX.SpawnFlameTongues(
 	origin: Vector3,
 	count: number,
@@ -795,20 +795,23 @@ function AnimeVFX.SpawnFlameTongues(
 
 	for i = 1, count do
 		local p0 = origin + Vector3.new((math.random() - 0.5) * spread, math.random() * 0.4, (math.random() - 0.5) * spread)
-		local life = 0.22 + math.random() * 0.14
-		local isCore = (i % 3 == 0)
-		local baseW = 0.65 * scale
-		local baseH = 1.85 * scale
-		local startTrans = if isCore then 0.1 else 0.22
-		local drift = Vector3.new((math.random() - 0.5) * spread * 0.8, riseSpeed * life, (math.random() - 0.5) * spread * 0.8)
+		local life = 0.24 + math.random() * 0.16
+		local isCore = (i % 2 == 1)
+		local baseW = (if isCore then 0.52 else 0.88) * scale
+		local baseH = (if isCore then 1.65 else 2.35) * scale
+		local startTrans = if isCore then 0.05 else 0.24
+		local drift = Vector3.new((math.random() - 0.5) * spread * 0.95, riseSpeed * life, (math.random() - 0.5) * spread * 0.95)
 		local yaw = math.random() * math.pi * 2
-		local tilt = (math.random() - 0.5) * 0.45
+		local tilt = (math.random() - 0.5) * 0.55
+		local spinDir = if i % 2 == 0 then 2.8 else -2.8
 		local rotCF = CFrame.Angles(tilt, yaw, tilt * 0.6)
+		local startCol = if isCore then Color3.fromRGB(255, 250, 220) else colorCore
+		local endCol = if isCore then colorCore else colorOuter
 
 		local blade = acquirePart(
 			"Wedge",
 			Vector3.new(baseW, baseH, baseW),
-			if isCore then colorCore else colorOuter,
+			startCol,
 			Enum.Material.Neon,
 			startTrans
 		)
@@ -819,11 +822,12 @@ function AnimeVFX.SpawnFlameTongues(
 			Duration = life,
 			Update = function(_elapsed: number, p: number)
 				local ease = 1 - ((1 - p) ^ 2)
-				local w = baseW * (1 - 0.8 * ease)
-				local h = baseH * (1 + 0.45 * ease)
-				blade.CFrame = CFrame.new(p0 + drift * ease) * rotCF
+				local w = baseW * (1 - 0.85 * ease)
+				local h = baseH * (1 + 0.62 * ease)
+				blade.CFrame = CFrame.new(p0 + drift * ease) * rotCF * CFrame.Angles(0, spinDir * ease, 0)
 				blade.Size = Vector3.new(w, h, w)
-				blade.Transparency = startTrans + (1 - startTrans) * p
+				blade.Color = startCol:Lerp(endCol, math.min(1, p * 1.25))
+				blade.Transparency = startTrans + (1 - startTrans) * (p ^ 1.35)
 				return true
 			end,
 			Cleanup = function()
@@ -833,7 +837,7 @@ function AnimeVFX.SpawnFlameTongues(
 	end
 end
 
--- Cunhas de cone de fogo para habilidades contínuas (Roar) usando o pool sem alocação por frame
+-- Cunhas de cone de fogo para habilidades contínuas (Roar/Chicotes) usando o pool sem alocação por frame
 function AnimeVFX.SpawnFlameWedgeBurst(
 	origin: Vector3,
 	targetPos: Vector3,
@@ -850,10 +854,10 @@ function AnimeVFX.SpawnFlameWedgeBurst(
 
 	local startRot = CFrame.lookAt(origin, targetPos).Rotation * CFrame.Angles(math.rad(-90), 0, math.random() * 6.28)
 	local endRot = CFrame.lookAt(targetPos, targetPos + aimDir).Rotation * CFrame.Angles(math.rad(-90), 0, math.random() * 6.28)
-	local startSize = Vector3.new(1.8, 3.0, 2.2)
-	local endSize = Vector3.new(endScale, endScale * 1.45, endScale)
+	local startSize = Vector3.new(1.9, 3.2, 2.3)
+	local endSize = Vector3.new(endScale * 1.08, endScale * 1.62, endScale * 1.08)
 
-	local blade = acquirePart("Wedge", startSize, startColor, Enum.Material.Neon, 0.22)
+	local blade = acquirePart("Wedge", startSize, startColor, Enum.Material.Neon, 0.14)
 	blade.CFrame = CFrame.new(origin) * startRot
 
 	table.insert(activeTasks, {
@@ -864,8 +868,8 @@ function AnimeVFX.SpawnFlameWedgeBurst(
 			local pos = origin:Lerp(targetPos, ease)
 			blade.CFrame = CFrame.new(pos) * startRot:Lerp(endRot, ease)
 			blade.Size = startSize:Lerp(endSize, ease)
-			blade.Color = startColor:Lerp(endColor, ease)
-			blade.Transparency = 0.22 + 0.78 * p
+			blade.Color = startColor:Lerp(endColor, math.min(1, p * 1.15))
+			blade.Transparency = 0.14 + 0.86 * (p ^ 1.25)
 			return true
 		end,
 		Cleanup = function()

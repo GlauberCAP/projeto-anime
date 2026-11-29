@@ -8,6 +8,96 @@ local StateManager = require(script.Parent:WaitForChild("StateManager"))
 
 local CombatUtils = {}
 
+-- CATEGORIAS DE DANO / PROJÉTIL PARA INTERAÇÕES ENTRE HABILIDADES (Asta Antimagia, bloqueio de espada, etc.):
+--   "MagicEnergy" -> Habilidades e projéteis de MAGIA e ENERGIA (Getsuga Tensho, Black Slash, Ki Shot, Jajanken Papel, Kamehameha, etc.).
+--                    * Corte de Antimagia (Asta Skill 2) APAGA projéteis "MagicEnergy" e continua seu trajeto normalmente.
+--                    * Defesa de Antimagia (Asta Skill 4) anula 100% do dano e REBATE projéteis "MagicEnergy" de volta ao lançador.
+--   "Physical"    -> Ataques e projéteis FÍSICOS (Fuuma Shuriken, Kunai, projéteis sólidos/físicos, socos, chutes, cortes físicos).
+--                    * Corte de Antimagia (Asta Skill 2) e projétil "Physical" se ANULAM e explodem mutuamente como projéteis comuns.
+--                    * Defesa de Antimagia (Asta Skill 4) apenas reduz o dano como block comum em projéteis "Physical" (e não bloqueia corpo a corpo).
+CombatUtils.DamageCategories = {
+	MagicEnergy = "MagicEnergy",
+	Physical = "Physical",
+}
+
+local lastSuperDodgeVfxAt: { [Model]: number } = {}
+
+function CombatUtils.GetDamageMultiplier(attacker: Model?): number
+	if not attacker then
+		return 1
+	end
+	local mult = attacker:GetAttribute("DamageMultiplier")
+	if typeof(mult) == "number" and mult > 0 then
+		return mult
+	end
+	return 1
+end
+
+-- Tenta acionar a esquiva automática de Velocidade Máxima do Goku (Skill 4).
+-- Ataques em área (isAreaAttack = true) AINDA atingem o Goku normalmente.
+function CombatUtils.TryTriggerSuperSpeedDodge(
+	originRef: BasePart | CFrame | Vector3,
+	targetCharacter: Model,
+	vfxRemote: RemoteEvent,
+	isAreaAttack: boolean?
+): boolean
+	if isAreaAttack then
+		return false
+	end
+	if targetCharacter:GetAttribute("GokuSuperSpeed") ~= true or targetCharacter:GetAttribute("GrabLocked") == true then
+		return false
+	end
+	local hum = targetCharacter:FindFirstChildOfClass("Humanoid")
+	local tRoot = targetCharacter:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if not hum or hum.Health <= 0 or not tRoot then
+		return false
+	end
+	local state = StateManager.GetState(targetCharacter)
+	if state == Constants.States.Stunned or state == Constants.States.Ragdolled then
+		return false
+	end
+
+	local originPos = if typeof(originRef) == "Vector3" then originRef else originRef.Position
+	local toOrigin = originPos - tRoot.Position
+	local flatToOrigin = Vector3.new(toOrigin.X, 0, toOrigin.Z)
+	local rightDot = if flatToOrigin.Magnitude > 0.01 then flatToOrigin.Unit:Dot(tRoot.CFrame.RightVector) else 1
+	-- Se o ataque vem da direita (>= 0), o corpo desvia indo para a esquerda ("Left"), e vice-versa
+	local dodgeSide = if rightDot >= 0 then "Left" else "Right"
+
+	local now = os.clock()
+	local prevAt = lastSuperDodgeVfxAt[targetCharacter] or 0
+	if (now - prevAt) >= 0.14 then
+		lastSuperDodgeVfxAt[targetCharacter] = now
+		vfxRemote:FireAllClients("GokuSpeedDodge", {
+			Target = targetCharacter,
+			Side = dodgeSide,
+			Duration = 0.22,
+		})
+	end
+	return true
+end
+
+-- Verifica se Asta está com a postura da Skill 4 (Defesa de Antimagia) voltada para a origem do projétil
+function CombatUtils.IsAstaSwordBlocking(
+	originRef: BasePart | CFrame | Vector3,
+	targetCharacter: Model,
+	targetRoot: BasePart
+): boolean
+	if targetCharacter:GetAttribute("AstaSwordBlock") ~= true then
+		return false
+	end
+	local originPos = if typeof(originRef) == "Vector3" then originRef else originRef.Position
+	local toAttacker = Vector3.new(originPos.X - targetRoot.Position.X, 0, originPos.Z - targetRoot.Position.Z)
+	if toAttacker.Magnitude < 0.01 then
+		return true
+	end
+	local targetLook = Vector3.new(targetRoot.CFrame.LookVector.X, 0, targetRoot.CFrame.LookVector.Z)
+	if targetLook.Magnitude < 0.01 then
+		return true
+	end
+	return targetLook.Unit:Dot(toAttacker.Unit) > -0.25
+end
+
 -- Garante que um jogador não atinja os próprios clones das sombras e clones não atinjam o invocador nem clones aliados
 function CombatUtils.IsHostileTarget(attacker: Model, target: Model): boolean
 	if target == attacker then
@@ -27,6 +117,11 @@ function CombatUtils.IsHostileTarget(attacker: Model, target: Model): boolean
 end
 
 function CombatUtils.IsBlockingAttack(attackerRoot: BasePart | CFrame, targetCharacter: Model, targetRoot: BasePart): boolean
+	-- Asta com a Skill 4 (Defesa de Antimagia) ativa NÃO bloqueia ataques que não sejam projéteis:
+	-- projéteis são tratados no ProjectileService; ataques corpo a corpo atingem por completo.
+	if targetCharacter:GetAttribute("AstaSwordBlock") == true then
+		return false
+	end
 	if StateManager.GetState(targetCharacter) ~= Constants.States.Blocking then
 		return false
 	end
@@ -217,6 +312,8 @@ export type SkillStrikeOpts = {
 	BlockPushHoriz: number?,
 	Heavy: boolean?,
 	ComboHoldSec: number?,
+	IsAreaAttack: boolean?,
+	DamageCategory: string?,
 }
 
 -- Aplica dano/stun/guard-break/VFX compartilhado para hits de habilidades (bloqueáveis ou quebra-guarda)
@@ -234,15 +331,20 @@ function CombatUtils.ApplySkillStrike(
 		return false
 	end
 
+	if CombatUtils.TryTriggerSuperSpeedDodge(originRef, target, vfxRemote, opts.IsAreaAttack) then
+		return false
+	end
+
 	if opts.ComboHoldSec then
 		CombatUtils.NotifyDefenseCloneHit(target, opts.ComboHoldSec)
 	end
 
+	local finalDamage = opts.Damage * CombatUtils.GetDamageMultiplier(attacker)
 	local blocked = CombatUtils.IsBlockingAttack(originRef, target, tRoot)
 	if blocked then
 		if opts.GuardBreak then
 			tRoot.AssemblyLinearVelocity = Vector3.zero
-			local blockedDmg = CombatUtils.ApplyBlockedDamage(hum, opts.Damage, true)
+			local blockedDmg = CombatUtils.ApplyBlockedDamage(hum, finalDamage, true)
 			StateManager.SetState(target, Constants.States.Stunned, 1.5)
 			vfxRemote:FireAllClients("GuardBreak", {
 				Attacker = attacker,
@@ -251,7 +353,7 @@ function CombatUtils.ApplySkillStrike(
 				Duration = 1.5,
 			})
 		else
-			local blockedDmg = CombatUtils.ApplyBlockedDamage(hum, opts.Damage, false)
+			local blockedDmg = CombatUtils.ApplyBlockedDamage(hum, finalDamage, false)
 			if opts.BlockPushHoriz and opts.BlockPushHoriz > 0 then
 				applyPushFn(tRoot, opts.PushDir, opts.BlockPushHoriz, 0, 0.12)
 			end
@@ -264,7 +366,7 @@ function CombatUtils.ApplySkillStrike(
 		return true
 	end
 
-	hum:TakeDamage(opts.Damage)
+	hum:TakeDamage(finalDamage)
 	StateManager.SetState(target, Constants.States.Stunned, opts.StunDuration or 0.7)
 	local horiz = opts.PushHoriz or 0
 	local up = opts.PushUp or 0
@@ -275,7 +377,7 @@ function CombatUtils.ApplySkillStrike(
 		Attacker = attacker,
 		Target = target,
 		SkillId = opts.SkillId,
-		Damage = opts.Damage,
+		Damage = finalDamage,
 		Heavy = opts.Heavy == true,
 	})
 	return true

@@ -74,6 +74,9 @@ type TrackedRig = {
 	VictimStartCF: CFrame?,
 	GrabTotalDuration: number?,
 	GrabDropY: number?,
+	DodgeEnd: number?,
+	DodgeDuration: number?,
+	DodgeSide: string?,
 	RunningSound: Sound?,
 	DefaultRunningVolume: number,
 	LoggedCount: boolean,
@@ -536,13 +539,27 @@ function R15Animator.PlaySkill(character: Model, skillId: string, duration: numb
 		YujiVFX.AttachLimbEnergy(character, handName, duration, false)
 	elseif skillId == "ManjiKick" then
 		YujiVFX.SpawnManjiKickArc(character)
+	elseif skillId == "ManjiDropkick" then
+		YujiVFX.SpawnManjiKickArc(character)
+		YujiVFX.SpawnDashTrail(character, duration * 0.72, false)
+	elseif skillId == "CursedSprint" then
+		YujiVFX.SpawnDashTrail(character, duration, false)
 	elseif skillId == "BlackFlash" then
 		local handName = if character:FindFirstChild("RightHand") then "RightHand" else "RightLowerArm"
 		YujiVFX.AttachLimbEnergy(character, handName, duration, true)
 	elseif skillId == "BlackHurricane" then
 		AstaVFX.SpawnBlackHurricane(character, duration)
-	elseif skillId == "BlackSlash" or skillId == "BlackMeteorite" or skillId == "BlackDivider" then
+	elseif skillId == "BlackSlash" or skillId == "BlackMeteorite" or skillId == "AntiMagicDeflect" then
 		AstaVFX.AttachSwordTrail(character, duration, skillId ~= "BlackSlash")
+	elseif skillId == "MeteorFlurry" then
+		local isK = character:GetAttribute("GokuKaioken") == true or character:GetAttribute("SkinId") == "Kaioken"
+		local edgeCol = if isK then Color3.fromRGB(255, 42, 55) else Color3.fromRGB(255, 195, 65)
+		local coreCol = Color3.fromRGB(255, 245, 200)
+		for _, limb in { "RightHand", "LeftHand", "RightFoot", "LeftFoot" } do
+			if character:FindFirstChild(limb) then
+				AnimeVFX.AttachLimbTrail(character, limb, coreCol, edgeCol, duration, 0.78)
+			end
+		end
 	elseif skillId == "KaiokenAssault" then
 		local handName = if character:FindFirstChild("RightHand") then "RightHand" else "RightLowerArm"
 		AnimeVFX.AttachLimbTrail(character, handName, Color3.fromRGB(255, 220, 190), Color3.fromRGB(255, 42, 55), duration, 0.95)
@@ -635,16 +652,56 @@ function R15Animator.PlaySkillImpact(character: Model, target: Model?, skillId: 
 	end
 end
 
-function R15Animator.PlayAntiMagicSlashWave(startPos: Vector3, aimDir: Vector3, distance: number, duration: number)
-	AstaVFX.SpawnAntiMagicSlashWave(startPos, aimDir, distance, duration)
+function R15Animator.PlayAntiMagicSlashWave(startPos: Vector3, aimDir: Vector3, distance: number, duration: number, projId: string?)
+	AstaVFX.SpawnAntiMagicSlashWave(startPos, aimDir, distance, duration, projId)
 end
 
-function R15Animator.PlayKiShot(startPos: Vector3, aimDir: Vector3, distance: number, duration: number, isKaioken: boolean)
-	GokuVFX.SpawnKiShot(startPos, aimDir, distance, duration, isKaioken)
+function R15Animator.PlayKiShot(startPos: Vector3, aimDir: Vector3, distance: number, duration: number, isKaioken: boolean, projId: string?)
+	GokuVFX.SpawnKiShot(startPos, aimDir, distance, duration, isKaioken, projId)
 end
 
-function R15Animator.PlayKamehameha(character: Model, originPos: Vector3, aimDir: Vector3, chargeTime: number, range: number, beamDuration: number)
-	GokuVFX.SpawnKamehameha(character, originPos, aimDir, chargeTime, range, beamDuration)
+function R15Animator.PlayAstaDeflect(defender: Model, pos: Vector3, reflected: boolean)
+	AstaVFX.SpawnDeflectFlash(defender, pos, reflected)
+end
+
+function R15Animator.CancelProjectile(projId: string, hitPos: Vector3?)
+	AstaVFX.StopAntiMagicSlashWave(projId, hitPos)
+	IchigoVFX.StopGetsugaWave(projId, hitPos)
+	GokuVFX.StopKiShot(projId, hitPos)
+	GonVFX.StopJajankenPaper(projId, hitPos)
+	NarutoVFX.StopFuumaProjectile(projId, hitPos)
+	NarutoVFX.StopKunaiProjectile(projId, hitPos)
+end
+
+function R15Animator.PlayKamehamehaCharge(character: Model, maxHold: number)
+	R15Animator.BindCharacter(character)
+	local rig = rigs[character]
+	GokuVFX.SpawnKamehamehaCharge(character, maxHold, function()
+		return rig == nil or rig.SkillStopped or rig.ActionName ~= "Skill" or rig.SkillId ~= "Kamehameha"
+	end)
+end
+
+function R15Animator.PlayKamehameha(character: Model, originPos: Vector3, aimDir: Vector3, chargeTime: number, range: number, beamDuration: number, scaleMult: number?)
+	GokuVFX.SpawnKamehameha(character, originPos, aimDir, chargeTime, range, beamDuration, scaleMult)
+end
+
+function R15Animator.PlayKaiokenStart(character: Model, duration: number)
+	GokuVFX.StartKaiokenAura(character, duration)
+end
+
+function R15Animator.PlaySuperSpeedStart(character: Model, duration: number)
+	GokuVFX.StartSuperSpeedMode(character, duration)
+end
+
+function R15Animator.PlaySpeedDodge(target: Model, side: string, duration: number)
+	R15Animator.BindCharacter(target)
+	local rig = rigs[target]
+	if rig then
+		rig.DodgeSide = side
+		rig.DodgeDuration = duration
+		rig.DodgeEnd = os.clock() + duration
+	end
+	GokuVFX.SpawnSuperSpeedDodge(target, side)
 end
 
 function R15Animator.PlaySpiritBomb(character: Model, chargeTime: number, startPos: Vector3, impactPos: Vector3, travelTime: number)
@@ -758,8 +815,8 @@ function R15Animator.StopKunaiProjectile(projId: string, hitPos: Vector3?)
 	NarutoVFX.StopKunaiProjectile(projId, hitPos)
 end
 
-function R15Animator.PlayGetsugaWave(startPos: Vector3, aimDir: Vector3, travelDistance: number, duration: number, bankaiColors: boolean)
-	IchigoVFX.SpawnGetsugaWave(startPos, aimDir, travelDistance, duration, bankaiColors)
+function R15Animator.PlayGetsugaWave(startPos: Vector3, aimDir: Vector3, travelDistance: number, duration: number, bankaiColors: boolean, projId: string?)
+	IchigoVFX.SpawnGetsugaWave(startPos, aimDir, travelDistance, duration, bankaiColors, projId)
 end
 
 function R15Animator.PlayShunpoBlink(character: Model, vanishPos: Vector3, aimDir: Vector3, vanishDuration: number, noSlash: boolean?)
@@ -824,6 +881,10 @@ end
 
 function R15Animator.PlayFloorFlip(originCF: CFrame, slabColor: Color3, slabMaterial: Enum.Material, distance: number, duration: number)
 	GonVFX.SpawnFloorFlip(originCF, slabColor, slabMaterial, distance, duration)
+end
+
+function R15Animator.PlayWingWhipFirePatches(patches: { { Pos: Vector3, Normal: Vector3, Radius: number } }, duration: number)
+	NatsuVFX.PlayWingWhipFirePatches(patches, duration)
 end
 
 function R15Animator.PlayWingGroundFire(
@@ -927,6 +988,10 @@ function R15Animator.PlayGrabCutscene(
 		NarutoVFX.SpawnKyuubiFuryCutscene(attacker, target, originCF, explosionTime)
 	elseif skillId == "TensaGetsuga" then
 		IchigoVFX.SpawnTensaGetsugaCutscene(attacker, target, originCF, explosionTime)
+	elseif skillId == "KaiokenAssault" then
+		GokuVFX.SpawnKaiokenDash(attacker, math.max(0.25, explosionTime - 0.15), function()
+			return true
+		end)
 	end
 end
 
@@ -991,6 +1056,8 @@ local function computeActionOffsets(rig: TrackedRig, now: number): { [string]: C
 			return (pack.GetKyuubiFuryAttackerPose or AnimationPacks.NarutoStyle.GetKyuubiFuryAttackerPose)(rig.Joints, elapsed)
 		elseif rig.SkillId == "TensaGetsuga" then
 			return (pack.GetTensaGetsugaAttackerPose or AnimationPacks.IchigoStyle.GetTensaGetsugaAttackerPose)(rig.Joints, elapsed)
+		elseif rig.SkillId == "KaiokenAssault" then
+			return (pack.GetKaiokenAssaultAttackerPose or AnimationPacks.GokuStyle.GetKaiokenAssaultAttackerPose)(rig.Joints, elapsed)
 		end
 	elseif rig.ActionName == "GrabVictim" then
 		if rig.SkillId == "ExplodingFlameBlade" then
@@ -1005,6 +1072,8 @@ local function computeActionOffsets(rig: TrackedRig, now: number): { [string]: C
 			return (pack.GetKyuubiFuryVictimPose or AnimationPacks.NarutoStyle.GetKyuubiFuryVictimPose)(rig.Joints, elapsed)
 		elseif rig.SkillId == "TensaGetsuga" then
 			return (pack.GetTensaGetsugaVictimPose or AnimationPacks.IchigoStyle.GetTensaGetsugaVictimPose)(rig.Joints, elapsed)
+		elseif rig.SkillId == "KaiokenAssault" then
+			return (pack.GetKaiokenAssaultVictimPose or AnimationPacks.GokuStyle.GetKaiokenAssaultVictimPose)(rig.Joints, elapsed)
 		end
 	elseif rig.ActionName == "RasenganVictim" then
 		return AnimationPacks.NarutoStyle.GetRasenganVictimSpinPose(elapsed)
@@ -1042,6 +1111,12 @@ local function computeActionOffsets(rig: TrackedRig, now: number): { [string]: C
 			return pack.GetWingAttackPose(rig.Joints, elapsed)
 		elseif rig.SkillId == "ManjiKick" then
 			return pack.GetManjiKickPose(rig.Joints, elapsed)
+		elseif rig.SkillId == "ManjiDropkick" then
+			return (pack.GetManjiDropkickPose or pack.GetManjiKickPose)(rig.Joints, elapsed)
+		elseif rig.SkillId == "MeteorFlurry" then
+			return (pack.GetMeteorFlurryPose or AnimationPacks.GokuStyle.GetMeteorFlurryPose)(rig.Joints, elapsed)
+		elseif rig.SkillId == "GokuExhausted" then
+			return (pack.GetExhaustedPose or AnimationPacks.GokuStyle.GetExhaustedPose)(rig.Joints, elapsed)
 		elseif rig.SkillId == "BlackFlash" then
 			return pack.GetBlackFlashPose(rig.Joints, elapsed, rig.SkillWindup)
 		elseif rig.SkillId == "BlackHurricane" then
@@ -1177,10 +1252,24 @@ local function computeStateOffsets(rig: TrackedRig, now: number): { [string]: CF
 		local dashDir = (rig.Character:GetAttribute("DashDirection") :: string?) or "Forward"
 		return pack.Dash(rig.Joints, dashDir)
 	elseif state == Constants.States.Stunned or state == Constants.States.Ragdolled then
+		if rig.Character:GetAttribute("GokuExhausted") == true then
+			return (pack.GetExhaustedPose or AnimationPacks.GokuStyle.GetExhaustedPose)(rig.Joints, now)
+		end
 		if now < rig.GuardBrokenEnd then
 			return pack.GuardBroken(rig.Joints, now)
 		end
 		return pack.Stunned(rig.Joints, now)
+	end
+
+	-- Esquiva lateral da Velocidade Máxima do Goku (sobrepõe pose em deslocamento sem travar movimento)
+	if rig.DodgeEnd and rig.DodgeDuration and rig.DodgeSide and now < rig.DodgeEnd then
+		local u = 1 - ((rig.DodgeEnd - now) / math.max(0.05, rig.DodgeDuration))
+		return AnimationPacks.GokuStyle.GetSpeedDodgePose(rig.Joints, rig.DodgeSide, u)
+	end
+
+	-- Arrancada Amaldiçoada do Yuji usa pose de corrida acelerada
+	if rig.Character:GetAttribute("YujiSprinting") == true then
+		return pack.Run(rig.Joints, now, 36)
 	end
 
 	local velocity = rig.RootPart.AssemblyLinearVelocity
@@ -1321,6 +1410,8 @@ function R15Animator.Start()
 						rig.RootPart.CFrame = GrabPaths.GetKyuubiFuryVictimCFrame(rig.GrabOriginCF, elapsed, rig.VictimStartCF)
 					elseif rig.SkillId == "TensaGetsuga" then
 						rig.RootPart.CFrame = GrabPaths.GetTensaGetsugaVictimCFrame(rig.GrabOriginCF, elapsed, rig.VictimStartCF)
+					elseif rig.SkillId == "KaiokenAssault" then
+						rig.RootPart.CFrame = GrabPaths.GetKaiokenAssaultVictimCFrame(rig.GrabOriginCF, elapsed, rig.VictimStartCF)
 					else
 						rig.RootPart.CFrame = GrabPaths.GetExplodingFlameBladeVictimCFrame(rig.GrabOriginCF, elapsed, rig.VictimStartCF)
 					end

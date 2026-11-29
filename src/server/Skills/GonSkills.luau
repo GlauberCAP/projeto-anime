@@ -148,99 +148,93 @@ function GonSkills.ExecuteJajankenPaper(
 		latestRoot.CFrame = ctx.SafeLookAt(latestRoot.Position, latestRoot.Position + horizDir)
 
 		local startPos = latestRoot.Position + aimDir * 2.8 + Vector3.new(0, 0.3, 0)
-		local projId = ("JajankenPaper_%d_%d"):format(player.UserId, math.floor(os.clock() * 1000))
 
-		vfxRemote:FireAllClients("JajankenPaperStart", {
-			ProjId = projId,
-			StartPos = startPos,
-			AimDir = aimDir,
-			Distance = maxDistance,
-			Duration = travelDur,
-		})
+		local function spawnPaperProj(ownerChar: Model, origLauncher: Model?, origPos: Vector3, dirVec: Vector3, reflectCount: number)
+			local projId = ctx.ProjectileService.NextId("JajankenPaper")
+			vfxRemote:FireAllClients("JajankenPaperStart", {
+				ProjId = projId,
+				StartPos = origPos,
+				AimDir = dirVec,
+				Distance = maxDistance,
+				Duration = travelDur,
+			})
 
-		-- Varredura do projétil independente da recuperação do Gon
-		task.spawn(function()
-			local wallParams = RaycastParams.new()
-			wallParams.FilterType = Enum.RaycastFilterType.Exclude
-			local excluded: { Instance } = { character }
-			for _, obj in Workspace:GetChildren() do
-				if obj:IsA("Model") and obj:FindFirstChildOfClass("Humanoid") then
-					table.insert(excluded, obj)
-				end
-			end
-			wallParams.FilterDescendantsInstances = excluded
-
-			local traveled = 0
-			local currentPos = startPos
-			local exploded = false
-
-			while traveled < maxDistance and not exploded do
-				local dt = RunService.Heartbeat:Wait()
-				local stepDist = math.min(projSpeed * dt, maxDistance - traveled)
-				local nextPos = currentPos + aimDir * stepDist
-
-				local wallRay = Workspace:Raycast(currentPos, aimDir * stepDist, wallParams)
-				local segEnd = if wallRay then wallRay.Position else nextPos
-				local segVec = segEnd - currentPos
-				local segLen = math.max(0.5, segVec.Magnitude)
-				local segMid = (currentPos + segEnd) * 0.5
-				local segCF = CFrame.lookAt(segMid, segMid + aimDir)
-				local sweepSize = Vector3.new(5.6, 5.6, segLen + 2.6)
-
-				ctx.HitboxDebugger.EmitBox(vfxRemote, segCF, sweepSize, Color3.fromRGB(255, 175, 45), 0.10)
-
-				local rawHits = ctx.CollectModelsInOrientedBox(character, segCF, sweepSize)
-				local hits = ctx.CombatUtils.SortAndFilterDefenseBarriers(currentPos, rawHits)
-				if #hits > 0 then
-					exploded = true
-					local splashCF = CFrame.new(segMid)
+			ctx.ProjectileService.Spawn({
+				Id = projId,
+				Owner = ownerChar,
+				OriginalLauncher = origLauncher or ownerChar,
+				SkillId = "JajankenPaper",
+				-- Jajanken Papel é projétil puro de NEN / ENERGIA ("MagicEnergy")
+				Category = ctx.CombatUtils.DamageCategories.MagicEnergy,
+				IsAntiMagic = false,
+				ReflectCount = reflectCount,
+				Origin = origPos,
+				Direction = dirVec,
+				Speed = projSpeed,
+				MaxDistance = maxDistance,
+				HitboxSize = Vector3.new(5.6, 5.6, 4.2),
+				ClashRadius = 3.0,
+				DebugColor = Color3.fromRGB(255, 175, 45),
+				Damage = skill.Damage,
+				GuardBreak = false,
+				StunDuration = 0.80,
+				Heavy = true,
+				PushHoriz = 56,
+				PushUp = 16,
+				PushDur = 0.20,
+				BlockPushHoriz = 18,
+				CheckWorld = true,
+				VfxRemote = vfxRemote,
+				ApplyPushFn = ctx.ApplyPush,
+				OnHitTarget = function(hitTarget: Model, hitPos: Vector3): boolean
+					local splashCF = CFrame.new(hitPos)
 					local splashSize = Vector3.new(8.5, 8.5, 8.5)
-					local splashRaw = ctx.CollectModelsInOrientedBox(character, splashCF, splashSize)
-					local splashHits = ctx.CombatUtils.SortAndFilterDefenseBarriers(segMid, splashRaw)
+					local splashRaw = ctx.CollectModelsInOrientedBox(ownerChar, splashCF, splashSize)
+					local splashHits = ctx.CombatUtils.SortAndFilterDefenseBarriers(hitPos, splashRaw)
 					if #splashHits == 0 then
-						splashHits = hits
+						splashHits = { hitTarget }
 					end
-					for _, target in splashHits do
-						ctx.CombatUtils.ApplySkillStrike(ctx.ApplyPush, character, target, splashCF, vfxRemote, {
+					for _, t in splashHits do
+						ctx.CombatUtils.ApplySkillStrike(ctx.ApplyPush, ownerChar, t, splashCF, vfxRemote, {
 							SkillId = "JajankenPaper",
 							Damage = skill.Damage,
 							GuardBreak = false,
 							StunDuration = 0.80,
-							PushDir = aimDir,
+							PushDir = dirVec,
 							PushHoriz = 56,
 							PushUp = 16,
 							PushDur = 0.20,
 							BlockPushHoriz = 18,
 							Heavy = true,
+							IsAreaAttack = (t ~= hitTarget),
 						})
 					end
 					vfxRemote:FireAllClients("JajankenPaperEnd", {
 						ProjId = projId,
-						HitPos = segMid,
+						HitPos = hitPos,
 					})
-					break
-				end
-
-				if wallRay then
-					exploded = true
+					return true
+				end,
+				OnHitWorld = function(hitPos: Vector3): boolean
 					vfxRemote:FireAllClients("JajankenPaperEnd", {
 						ProjId = projId,
-						HitPos = wallRay.Position,
+						HitPos = hitPos,
 					})
-					break
-				end
+					return true
+				end,
+				OnCancelled = function(cancelPos: Vector3)
+					vfxRemote:FireAllClients("JajankenPaperEnd", {
+						ProjId = projId,
+						HitPos = cancelPos,
+					})
+				end,
+				OnReflect = function(defender, reflectOrigin, reflectDir, nextReflect, originalLauncher)
+					spawnPaperProj(defender, originalLauncher, reflectOrigin, reflectDir, nextReflect)
+				end,
+			})
+		end
 
-				traveled += stepDist
-				currentPos = nextPos
-			end
-
-			if not exploded then
-				vfxRemote:FireAllClients("JajankenPaperEnd", {
-					ProjId = projId,
-					HitPos = startPos + aimDir * maxDistance,
-				})
-			end
-		end)
+		spawnPaperProj(character, character, startPos, aimDir, 0)
 
 		task.delay(recoveryTime, function()
 			ctx.CleanupCast(player, character, cast)
@@ -440,6 +434,7 @@ function GonSkills.ExecuteFloorFlip(
 						PushUp = 38,
 						PushDur = 0.28,
 						Heavy = true,
+						IsAreaAttack = true,
 					}) then
 						hitMap[target] = true
 					end

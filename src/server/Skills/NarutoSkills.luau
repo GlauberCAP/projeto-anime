@@ -1525,137 +1525,140 @@ local function runBlockableProjectile(
 	vfxRemote: RemoteEvent
 )
 	local dir = if aimDir.Magnitude > 0.05 then aimDir.Unit else Vector3.new(0, 0, -1)
-	local worldOp = buildWorldRayParams({ attacker })
-	local hitAlready: { [Model]: boolean } = {}
-	local projStart = os.clock()
-	local prevPos = startPos
+	local speed = opts.Distance / math.max(0.04, opts.Duration)
 
-	task.spawn(function()
-		while (os.clock() - projStart) < opts.Duration do
-			local elapsed = os.clock() - projStart
-			local p = math.clamp(elapsed / math.max(0.04, opts.Duration), 0, 1)
-			local curPos = startPos + dir * (opts.Distance * p)
-			local segVec = curPos - prevPos
-			if segVec.Magnitude > 0.05 then
-				local wallHit = Workspace:Raycast(prevPos, segVec, worldOp)
-				if wallHit and wallHit.Instance and wallHit.Instance.CanCollide then
-					vfxRemote:FireAllClients(opts.EndEvent, {
-						ProjId = opts.ProjId,
-						HitPos = wallHit.Position,
-						IsWall = true,
-					})
-					return
-				end
+	ctx.ProjectileService.Spawn({
+		Id = opts.ProjId,
+		Owner = attacker,
+		OriginalLauncher = attacker,
+		SkillId = opts.SkillId,
+		-- Projéteis físicos (Fuuma Shuriken e Kunai):
+		-- * Se anulam e explodem mutuamente ao colidir com Corte de Antimagia do Asta ou outros projéteis;
+		-- * Na Skill 4 do Asta (Defesa Antimagia), funcionam apenas como block comum do jogo.
+		Category = ctx.CombatUtils.DamageCategories.Physical,
+		IsAntiMagic = false,
+		Origin = startPos,
+		Direction = dir,
+		Speed = speed,
+		MaxDistance = opts.Distance,
+		HitboxSize = opts.BoxSize,
+		ClashRadius = math.max(opts.BoxSize.X, opts.BoxSize.Y, opts.BoxSize.Z) * 0.42,
+		DebugColor = opts.DebugColor,
+		Damage = opts.Damage,
+		GuardBreak = false,
+		StunDuration = opts.StunDuration,
+		Heavy = opts.HeavyHit,
+		PushHoriz = opts.PushHoriz,
+		PushUp = opts.PushUp,
+		PushDur = 0.18,
+		BlockPushHoriz = 16,
+		CheckWorld = true,
+		VfxRemote = vfxRemote,
+		ApplyPushFn = ctx.ApplyPush,
+		OnHitTarget = function(target: Model, curPos: Vector3): boolean
+			local tHum = target:FindFirstChildOfClass("Humanoid")
+			local tRoot = getRoot(target)
+			if not tHum or tHum.Health <= 0 or not tRoot then
+				return false
 			end
-			prevPos = curPos
 
-			local boxCF = ctx.SafeLookAt(curPos, curPos + dir)
-			local blockOrigin = CFrame.new(curPos - dir * 6.0)
-			ctx.HitboxDebugger.EmitBox(vfxRemote, boxCF, opts.BoxSize, opts.DebugColor, 0.05)
+			local isDefClone = ctx.CombatUtils.GetDefenseCloneOwner(target) ~= nil
+			if isDefClone then
+				ctx.CombatUtils.NotifyDefenseCloneHit(target, if opts.StickDuration then opts.StickDuration else 0.22)
+				tHum:TakeDamage(opts.Damage)
+				vfxRemote:FireAllClients(opts.EndEvent, {
+					ProjId = opts.ProjId,
+					HitPos = tRoot.Position,
+					Target = target,
+					Blocked = false,
+				})
+				return true
+			end
 
-			local candidates = ctx.CombatUtils.SortAndFilterDefenseBarriers(
-				startPos,
-				ctx.CollectModelsInOrientedBox(attacker, boxCF, opts.BoxSize),
-				hitAlready
-			)
-			for _, target in candidates do
-				if hitAlready[target] then
-					continue
-				end
-				hitAlready[target] = true
-
-				local tHum = target:FindFirstChildOfClass("Humanoid")
-				local tRoot = getRoot(target)
-				if tHum and tHum.Health > 0 and tRoot and not target:GetAttribute("GrabLocked") then
-					local isDefClone = ctx.CombatUtils.GetDefenseCloneOwner(target) ~= nil
-					if isDefClone then
-						ctx.CombatUtils.NotifyDefenseCloneHit(target, if opts.StickDuration then opts.StickDuration else 0.22)
-						tHum:TakeDamage(opts.Damage)
-						vfxRemote:FireAllClients(opts.EndEvent, {
-							ProjId = opts.ProjId,
-							HitPos = tRoot.Position,
-							Target = target,
-							Blocked = false,
-						})
-						return
-					end
-
-					local pushDir = safeFlatDir(dir)
-					if opts.StickEvent and opts.StickDuration and opts.StickDuration > 0 then
-						vfxRemote:FireAllClients(opts.StickEvent, {
-							ProjId = opts.ProjId,
-							Target = target,
-							AimDir = dir,
-							Duration = opts.StickDuration,
-							IsRed = opts.IsRed == true,
-						})
-						local anyUnblocked = runFuumaGrindTicks(ctx, attacker, target, dir, opts.Damage, opts.IsRed == true, vfxRemote, nil)
-						if anyUnblocked and target.Parent and tRoot.Parent and tHum.Health > 0 then
-							ctx.ApplyPush(tRoot, pushDir, opts.PushHoriz, opts.PushUp, 0.18)
-						end
-						vfxRemote:FireAllClients(opts.EndEvent, {
-							ProjId = opts.ProjId,
-							HitPos = if tRoot.Parent then tRoot.Position else curPos,
-							Target = target,
-							Blocked = not anyUnblocked,
-						})
-						return
-					end
-
-					local blocked = ctx.CombatUtils.IsBlockingAttack(blockOrigin, target, tRoot)
-					if blocked then
-						local bDmg = ctx.CombatUtils.ApplyBlockedDamage(tHum, opts.Damage, false)
-						ctx.ApplyPush(tRoot, pushDir, 16, 0, 0.12)
-						vfxRemote:FireAllClients("BlockedHit", {
-							Attacker = attacker,
-							Target = target,
-							Damage = bDmg,
-						})
-						vfxRemote:FireAllClients("SkillImpact", {
-							Attacker = attacker,
-							Target = target,
-							SkillId = opts.SkillId,
-							Duration = 0.18,
-							Blocked = true,
-						})
-					else
-						tHum:TakeDamage(opts.Damage)
-						ctx.StateManager.SetState(target, ctx.Constants.States.Stunned, opts.StunDuration)
+			local pushDir = safeFlatDir(dir)
+			if opts.StickEvent and opts.StickDuration and opts.StickDuration > 0 then
+				vfxRemote:FireAllClients(opts.StickEvent, {
+					ProjId = opts.ProjId,
+					Target = target,
+					AimDir = dir,
+					Duration = opts.StickDuration,
+					IsRed = opts.IsRed == true,
+				})
+				task.spawn(function()
+					local anyUnblocked = runFuumaGrindTicks(ctx, attacker, target, dir, opts.Damage, opts.IsRed == true, vfxRemote, nil)
+					if anyUnblocked and target.Parent and tRoot.Parent and tHum.Health > 0 then
 						ctx.ApplyPush(tRoot, pushDir, opts.PushHoriz, opts.PushUp, 0.18)
-						vfxRemote:FireAllClients("SkillHit", {
-							Attacker = attacker,
-							Target = target,
-							SkillId = opts.SkillId,
-							Damage = opts.Damage,
-							Heavy = opts.HeavyHit,
-						})
-						vfxRemote:FireAllClients("SkillImpact", {
-							Attacker = attacker,
-							Target = target,
-							SkillId = opts.SkillId,
-							Duration = 0.20,
-							Blocked = false,
-						})
 					end
 					vfxRemote:FireAllClients(opts.EndEvent, {
 						ProjId = opts.ProjId,
-						HitPos = tRoot.Position,
+						HitPos = if tRoot.Parent then tRoot.Position else curPos,
 						Target = target,
-						Blocked = blocked,
+						Blocked = not anyUnblocked,
 					})
-					return
-				end
+				end)
+				return true
 			end
 
-			RunService.Heartbeat:Wait()
-		end
-
-		vfxRemote:FireAllClients(opts.EndEvent, {
-			ProjId = opts.ProjId,
-			HitPos = startPos + dir * opts.Distance,
-			IsWall = false,
-		})
-	end)
+			local blockOrigin = CFrame.new(curPos - dir * 6.0)
+			local blocked = ctx.CombatUtils.IsBlockingAttack(blockOrigin, target, tRoot)
+			if blocked then
+				local bDmg = ctx.CombatUtils.ApplyBlockedDamage(tHum, opts.Damage, false)
+				ctx.ApplyPush(tRoot, pushDir, 16, 0, 0.12)
+				vfxRemote:FireAllClients("BlockedHit", {
+					Attacker = attacker,
+					Target = target,
+					Damage = bDmg,
+				})
+				vfxRemote:FireAllClients("SkillImpact", {
+					Attacker = attacker,
+					Target = target,
+					SkillId = opts.SkillId,
+					Duration = 0.18,
+					Blocked = true,
+				})
+			else
+				tHum:TakeDamage(opts.Damage)
+				ctx.StateManager.SetState(target, ctx.Constants.States.Stunned, opts.StunDuration)
+				ctx.ApplyPush(tRoot, pushDir, opts.PushHoriz, opts.PushUp, 0.18)
+				vfxRemote:FireAllClients("SkillHit", {
+					Attacker = attacker,
+					Target = target,
+					SkillId = opts.SkillId,
+					Damage = opts.Damage,
+					Heavy = opts.HeavyHit,
+				})
+				vfxRemote:FireAllClients("SkillImpact", {
+					Attacker = attacker,
+					Target = target,
+					SkillId = opts.SkillId,
+					Duration = 0.20,
+					Blocked = false,
+				})
+			end
+			vfxRemote:FireAllClients(opts.EndEvent, {
+				ProjId = opts.ProjId,
+				HitPos = tRoot.Position,
+				Target = target,
+				Blocked = blocked,
+			})
+			return true
+		end,
+		OnHitWorld = function(hitPos: Vector3): boolean
+			vfxRemote:FireAllClients(opts.EndEvent, {
+				ProjId = opts.ProjId,
+				HitPos = hitPos,
+				IsWall = true,
+			})
+			return true
+		end,
+		OnCancelled = function(cancelPos: Vector3)
+			vfxRemote:FireAllClients(opts.EndEvent, {
+				ProjId = opts.ProjId,
+				HitPos = cancelPos,
+				IsWall = false,
+			})
+		end,
+	})
 end
 
 -- Aplica exatamente os atributos do 5º golpe do M1 no chute surpresa ao destransformar da Fūma Shuriken
@@ -2066,6 +2069,27 @@ function NarutoSkills.ExecuteFuumaShuriken(
 				break
 			end
 
+			-- Colisão externa com outros projéteis (Naruto transformado conta como projétil "Physical")
+			local clashed, _, clashPos = ctx.ProjectileService.CheckExternalClash(
+				character,
+				curPos,
+				3.2,
+				ctx.CombatUtils.DamageCategories.Physical,
+				vfxRemote
+			)
+			if clashed then
+				untransformNaruto(true)
+				if launchRoot.Parent and cast.IsAirborne then
+					ctx.ReattachAirHold(character, launchRoot, cast)
+				end
+				ctx.StateManager.SetState(character, ctx.Constants.States.Stunned, 0.45)
+				vfxRemote:FireAllClients("CloneSmoke", { Position = clashPos or curPos, Scale = 1.45 })
+				task.delay(0.45, function()
+					ctx.CleanupCast(player, character, cast)
+				end)
+				return
+			end
+
 			local parts = Workspace:GetPartsInPart(shurikenHB, ctx.ExcludeAttacker(character))
 			local candidates = ctx.CombatUtils.SortAndFilterDefenseBarriers(flyStartPos, ctx.CollectModelsInOrientedBox(character, shurikenHB.CFrame, Vector3.new(5.6, 3.2, 5.6)), {})
 			if #candidates == 0 then
@@ -2079,6 +2103,9 @@ function NarutoSkills.ExecuteFuumaShuriken(
 				if not cand:GetAttribute("GrabLocked") then
 					local cHum = cand:FindFirstChildOfClass("Humanoid")
 					if cHum and cHum.Health > 0 then
+						if ctx.CombatUtils.TryTriggerSuperSpeedDodge(curPos, cand, vfxRemote, false) then
+							continue
+						end
 						hitTarget = cand
 						break
 					end

@@ -521,6 +521,32 @@ function YujiStyle.GetManjiKickPose(_j: any, elapsed: number): PoseMap
 	end
 end
 
+function YujiStyle.GetManjiDropkickPose(_j: any, elapsed: number): PoseMap
+	local idle = YujiStyle.Idle(_j, elapsed)
+	local flyDropkick: PoseMap = {
+		Root = CFrame.new(0, 0.42, -0.35) * YujiStyle.AnglesDeg(68, -8, 12),
+		Waist = YujiStyle.AnglesDeg(16, 8, -8),
+		Neck = YujiStyle.AnglesDeg(-58, 0, -10),
+		RightShoulder = YujiStyle.AnglesDeg(-48, 0, 38),
+		RightElbow = YujiStyle.ElbowBend(42),
+		LeftShoulder = YujiStyle.AnglesDeg(-44, 0, -38),
+		LeftElbow = YujiStyle.ElbowBend(42),
+		RightHip = YujiStyle.AnglesDeg(78, -6, 8),
+		RightKnee = YujiStyle.KneeBend(10),
+		RightAnkle = YujiStyle.AnglesDeg(-28, 0, 0),
+		LeftHip = YujiStyle.AnglesDeg(68, 6, -8),
+		LeftKnee = YujiStyle.KneeBend(22),
+		LeftAnkle = YujiStyle.AnglesDeg(-24, 0, 0),
+	}
+	if elapsed < 0.14 then
+		return lerpPose(idle, flyDropkick, YujiStyle.EaseOutCubic(elapsed / 0.14))
+	elseif elapsed < 0.62 then
+		return flyDropkick
+	else
+		return lerpPose(flyDropkick, idle, YujiStyle.EaseInOutSine(math.clamp((elapsed - 0.62) / 0.24, 0, 1)))
+	end
+end
+
 function YujiStyle.GetBlackFlashPose(_j: any, elapsed: number, windup: number): PoseMap
 	local idle = YujiStyle.Idle(_j, elapsed)
 	local tremble = math.sin(elapsed * 54) * 1.4
@@ -569,150 +595,188 @@ end
 function YujiStyle.GetCursedRushAttackerPose(_j: any, elapsed: number): PoseMap
 	local idle = YujiStyle.Idle(_j, elapsed)
 
-	local collarGrab: PoseMap = {
-		Root = CFrame.new(0, -0.16, -0.12) * YujiStyle.AnglesDeg(-8, -16, 0),
-		Waist = YujiStyle.AnglesDeg(-12, -16, 0),
-		Neck = YujiStyle.AnglesDeg(18, 28, 0),
-		LeftShoulder = YujiStyle.AnglesDeg(92, -14, 16),
-		LeftElbow = YujiStyle.ElbowBend(28),
-		RightShoulder = YujiStyle.AnglesDeg(-34, -8, 16),
-		RightElbow = YujiStyle.ElbowBend(104),
-		RightHip = YujiStyle.AnglesDeg(-18, 0, 6),
-		RightKnee = YujiStyle.KneeBend(28),
-		LeftHip = YujiStyle.AnglesDeg(24, 0, -6),
-		LeftKnee = YujiStyle.KneeBend(32),
+	-- Prepara soco esquerdo curto bem próximo do corpo
+	local windup1: PoseMap = {
+		Root = CFrame.new(0, -0.14, -0.22) * YujiStyle.AnglesDeg(-8, 28, 0),
+		Waist = YujiStyle.AnglesDeg(-12, 24, 0),
+		Neck = YujiStyle.AnglesDeg(12, -38, 0),
+		LeftShoulder = YujiStyle.AnglesDeg(22, -18, -32),
+		LeftElbow = YujiStyle.ElbowBend(96),
+		RightShoulder = YujiStyle.AnglesDeg(56, 12, 18),
+		RightElbow = YujiStyle.ElbowBend(94),
+		RightHip = YujiStyle.AnglesDeg(22, 0, 6),
+		RightKnee = YujiStyle.KneeBend(32),
+		LeftHip = YujiStyle.AnglesDeg(-16, 0, -6),
+		LeftKnee = YujiStyle.KneeBend(24),
 	}
 
-	local kneeStrike: PoseMap = {
-		Root = CFrame.new(0, 0.24, -0.18) * YujiStyle.AnglesDeg(12, 8, 0),
-		Waist = YujiStyle.AnglesDeg(10, -8, 0),
-		Neck = YujiStyle.AnglesDeg(-12, 0, 0),
-		LeftShoulder = YujiStyle.AnglesDeg(64, -12, 10),
+	-- Golpe 1 (0.34s): Direto/cruzado forte de esquerda encostando no queixo/peito
+	local punch1Impact: PoseMap = {
+		Root = CFrame.new(0, -0.18, -0.58) * YujiStyle.AnglesDeg(-16, -26, 0),
+		Waist = YujiStyle.AnglesDeg(-18, -32, 0),
+		Neck = YujiStyle.AnglesDeg(20, 44, 0),
+		LeftShoulder = YujiStyle.AnglesDeg(96, -14, 18),
+		LeftElbow = YujiStyle.ElbowBend(8),
+		RightShoulder = YujiStyle.AnglesDeg(-22, 8, 22),
+		RightElbow = YujiStyle.ElbowBend(98),
+		RightHip = YujiStyle.AnglesDeg(-24, 0, 7),
+		RightKnee = YujiStyle.KneeBend(32),
+		LeftHip = YujiStyle.AnglesDeg(34, 0, -7),
+		LeftKnee = YujiStyle.KneeBend(24),
+	}
+
+	-- Prepara cruzado pesado de direita
+	local windup2: PoseMap = {
+		Root = CFrame.new(0, -0.16, -0.44) * YujiStyle.AnglesDeg(-12, -36, 0),
+		Waist = YujiStyle.AnglesDeg(-14, -34, 0),
+		Neck = YujiStyle.AnglesDeg(16, 48, 0),
+		RightShoulder = YujiStyle.AnglesDeg(38, 24, 52),
+		RightElbow = YujiStyle.ElbowBend(82),
+		LeftShoulder = YujiStyle.AnglesDeg(52, -14, -18),
+		LeftElbow = YujiStyle.ElbowBend(88),
+		RightHip = YujiStyle.AnglesDeg(-14, 0, 8),
+		RightKnee = YujiStyle.KneeBend(28),
+		LeftHip = YujiStyle.AnglesDeg(28, 0, -8),
+		LeftKnee = YujiStyle.KneeBend(24),
+	}
+
+	-- Golpe 2 (0.72s): Gancho pesado de direita atravessando o tronco/costela
+	local punch2Impact: PoseMap = {
+		Root = CFrame.new(0, -0.18, -0.74) * YujiStyle.AnglesDeg(-18, 34, 0),
+		Waist = YujiStyle.AnglesDeg(-20, 38, 0),
+		Neck = YujiStyle.AnglesDeg(22, -52, 0),
+		RightShoulder = YujiStyle.AnglesDeg(94, 24, -36),
+		RightElbow = YujiStyle.ElbowBend(22),
+		LeftShoulder = YujiStyle.AnglesDeg(-32, -8, -24),
 		LeftElbow = YujiStyle.ElbowBend(84),
-		RightShoulder = YujiStyle.AnglesDeg(-18, 8, 14),
-		RightElbow = YujiStyle.ElbowBend(96),
-		RightHip = YujiStyle.AnglesDeg(104, 0, 4),
-		RightKnee = YujiStyle.KneeBend(118),
-		LeftHip = YujiStyle.AnglesDeg(-16, 0, -5),
+		RightHip = YujiStyle.AnglesDeg(36, 0, 8),
+		RightKnee = YujiStyle.KneeBend(28),
+		LeftHip = YujiStyle.AnglesDeg(-26, 0, -8),
 		LeftKnee = YujiStyle.KneeBend(26),
 	}
 
-	local heavyHook: PoseMap = {
-		Root = CFrame.new(0, -0.14, -0.18) * YujiStyle.AnglesDeg(-10, 26, 0),
-		Waist = YujiStyle.AnglesDeg(-14, 34, 0),
-		Neck = YujiStyle.AnglesDeg(16, -54, 0),
-		RightShoulder = YujiStyle.AnglesDeg(88, 30, -44),
-		RightElbow = YujiStyle.ElbowBend(54),
-		LeftShoulder = YujiStyle.AnglesDeg(24, -10, 8),
-		LeftElbow = YujiStyle.ElbowBend(88),
-		RightHip = YujiStyle.AnglesDeg(22, 0, 7),
-		RightKnee = YujiStyle.KneeBend(28),
-		LeftHip = YujiStyle.AnglesDeg(-18, 0, -7),
-		LeftKnee = YujiStyle.KneeBend(20),
+	-- Carregando o 3º soco devastador
+	local windup3: PoseMap = {
+		Root = CFrame.new(0, -0.24, -0.34) * YujiStyle.AnglesDeg(-14, -56, 0),
+		Waist = YujiStyle.AnglesDeg(-16, -42, 0),
+		Neck = YujiStyle.AnglesDeg(16, 68, 0),
+		RightShoulder = YujiStyle.AnglesDeg(-38, -24, 62),
+		RightElbow = YujiStyle.ElbowBend(78),
+		LeftShoulder = YujiStyle.AnglesDeg(78, -22, 16),
+		LeftElbow = YujiStyle.ElbowBend(44),
+		RightHip = YujiStyle.AnglesDeg(-26, 0, 8),
+		RightKnee = YujiStyle.KneeBend(44),
+		LeftHip = YujiStyle.AnglesDeg(34, 0, -8),
+		LeftKnee = YujiStyle.KneeBend(38),
 	}
 
-	local slamWindup: PoseMap = {
-		Root = CFrame.new(0, 0.48, 0.04) * YujiStyle.AnglesDeg(16, -12, 0),
-		Waist = YujiStyle.AnglesDeg(22, -14, 0),
-		Neck = YujiStyle.AnglesDeg(-14, 20, 0),
-		RightShoulder = YujiStyle.AnglesDeg(164, 10, -10),
-		RightElbow = YujiStyle.ElbowBend(38),
-		LeftShoulder = YujiStyle.AnglesDeg(134, -10, 12),
-		LeftElbow = YujiStyle.ElbowBend(42),
-		RightHip = YujiStyle.AnglesDeg(34, 0, 8),
-		RightKnee = YujiStyle.KneeBend(68),
-		LeftHip = YujiStyle.AnglesDeg(-22, 0, -8),
-		LeftKnee = YujiStyle.KneeBend(56),
-	}
-
-	local slamDown: PoseMap = {
-		Root = CFrame.new(0, -0.44, -0.34) * YujiStyle.AnglesDeg(-26, 16, 0),
-		Waist = YujiStyle.AnglesDeg(-28, 22, 0),
-		Neck = YujiStyle.AnglesDeg(38, -32, 0),
-		RightShoulder = YujiStyle.AnglesDeg(54, 14, -12),
-		RightElbow = YujiStyle.ElbowBend(12),
-		LeftShoulder = YujiStyle.AnglesDeg(-28, -8, -16),
-		LeftElbow = YujiStyle.ElbowBend(56),
-		RightHip = YujiStyle.AnglesDeg(48, 0, 8),
-		RightKnee = YujiStyle.KneeBend(68),
-		LeftHip = YujiStyle.AnglesDeg(-32, 0, -8),
-		LeftKnee = YujiStyle.KneeBend(34),
+	-- Golpe 3 (1.24s): Soco reto máximo perfurando o alvo (estilo Fulgor Negro)
+	local finisherRootRot = YujiStyle.AnglesDeg(-22, 32, 0)
+	local finisherWaistRot = YujiStyle.AnglesDeg(-22, 36, 0)
+	local straightRightShoulder = (finisherRootRot * finisherWaistRot):Inverse() * CFrame.Angles(math.rad(90), 0, 0)
+	local punch3Impact: PoseMap = {
+		Root = CFrame.new(0, -0.22, -0.96) * finisherRootRot,
+		Waist = finisherWaistRot,
+		Neck = YujiStyle.AnglesDeg(28, -54, 0),
+		RightShoulder = straightRightShoulder,
+		RightElbow = YujiStyle.ElbowBend(0),
+		RightWrist = CFrame.identity,
+		LeftShoulder = YujiStyle.AnglesDeg(-54, -12, -26),
+		LeftElbow = YujiStyle.ElbowBend(68),
+		RightHip = YujiStyle.AnglesDeg(44, 0, 9),
+		RightKnee = YujiStyle.KneeBend(38),
+		LeftHip = YujiStyle.AnglesDeg(-38, 0, -9),
+		LeftKnee = YujiStyle.KneeBend(18),
 	}
 
 	if elapsed < 0.18 then
-		return lerpPose(idle, collarGrab, YujiStyle.EaseOutCubic(elapsed / 0.18))
+		return lerpPose(idle, windup1, YujiStyle.EaseOutCubic(elapsed / 0.18))
 	elseif elapsed < 0.34 then
-		return collarGrab
-	elseif elapsed < 0.48 then
-		return lerpPose(collarGrab, kneeStrike, YujiStyle.EaseOutQuint((elapsed - 0.34) / 0.14))
-	elseif elapsed < 0.64 then
-		return lerpPose(kneeStrike, collarGrab, YujiStyle.EaseInOutSine((elapsed - 0.48) / 0.16))
-	elseif elapsed < 0.80 then
-		return lerpPose(collarGrab, heavyHook, YujiStyle.EaseOutQuint((elapsed - 0.64) / 0.16))
+		return lerpPose(windup1, punch1Impact, YujiStyle.EaseOutQuint((elapsed - 0.18) / 0.16))
+	elseif elapsed < 0.50 then
+		return lerpPose(punch1Impact, windup2, YujiStyle.EaseInOutSine((elapsed - 0.34) / 0.16))
+	elseif elapsed < 0.72 then
+		return lerpPose(windup2, punch2Impact, YujiStyle.EaseOutQuint((elapsed - 0.50) / 0.22))
+	elseif elapsed < 1.00 then
+		return lerpPose(punch2Impact, windup3, YujiStyle.EaseInOutCubic((elapsed - 0.72) / 0.28))
 	elseif elapsed < 1.24 then
-		return lerpPose(heavyHook, slamWindup, YujiStyle.EaseInOutCubic((elapsed - 0.80) / 0.44))
-	elseif elapsed < 1.54 then
-		return lerpPose(slamWindup, slamDown, YujiStyle.EaseOutQuint((elapsed - 1.24) / 0.30))
-	elseif elapsed < 1.72 then
-		return slamDown
+		return lerpPose(windup3, punch3Impact, YujiStyle.EaseOutQuint((elapsed - 1.00) / 0.24))
+	elseif elapsed < 1.46 then
+		return punch3Impact
 	else
-		return lerpPose(slamDown, idle, YujiStyle.EaseInOutSine(math.clamp((elapsed - 1.72) / 0.26, 0, 1)))
+		return lerpPose(punch3Impact, idle, YujiStyle.EaseInOutSine(math.clamp((elapsed - 1.46) / 0.24, 0, 1)))
 	end
 end
 
 function YujiStyle.GetCursedRushVictimPose(_j: any, elapsed: number): PoseMap
-	local neutralStagger: PoseMap = {
-		Root = YujiStyle.AnglesDeg(8, 0, 0),
-		Waist = YujiStyle.AnglesDeg(10, 0, 0),
-		Neck = YujiStyle.AnglesDeg(16, 0, 0),
-		RightShoulder = YujiStyle.AnglesDeg(-12, 0, 34),
+	local brace: PoseMap = {
+		Root = YujiStyle.AnglesDeg(4, 0, 0),
+		Waist = YujiStyle.AnglesDeg(-8, 0, 0),
+		Neck = YujiStyle.AnglesDeg(12, 0, 0),
+		RightShoulder = YujiStyle.AnglesDeg(28, -10, 26),
+		RightElbow = YujiStyle.ElbowBend(82),
+		LeftShoulder = YujiStyle.AnglesDeg(28, 10, -26),
+		LeftElbow = YujiStyle.ElbowBend(82),
+		RightHip = YujiStyle.AnglesDeg(16, 0, 6),
+		RightKnee = YujiStyle.KneeBend(28),
+		LeftHip = YujiStyle.AnglesDeg(-10, 0, -6),
+		LeftKnee = YujiStyle.KneeBend(22),
+	}
+
+	local hitLeftRecoil: PoseMap = {
+		Root = YujiStyle.AnglesDeg(18, 22, -8),
+		Waist = YujiStyle.AnglesDeg(18, 24, -10),
+		Neck = YujiStyle.AnglesDeg(28, 32, 0),
+		RightShoulder = YujiStyle.AnglesDeg(24, 0, 48),
 		RightElbow = YujiStyle.ElbowBend(42),
-		LeftShoulder = YujiStyle.AnglesDeg(-12, 0, -34),
-		LeftElbow = YujiStyle.ElbowBend(42),
-		RightHip = YujiStyle.AnglesDeg(14, 0, 6),
-		RightKnee = YujiStyle.KneeBend(24),
-		LeftHip = YujiStyle.AnglesDeg(-8, 0, -6),
-		LeftKnee = YujiStyle.KneeBend(18),
+		LeftShoulder = YujiStyle.AnglesDeg(-12, 0, -44),
+		LeftElbow = YujiStyle.ElbowBend(56),
+		RightHip = YujiStyle.AnglesDeg(18, 0, 8),
+		RightKnee = YujiStyle.KneeBend(34),
+		LeftHip = YujiStyle.AnglesDeg(-12, 0, -8),
+		LeftKnee = YujiStyle.KneeBend(22),
 	}
 
-	local doubledOver: PoseMap = {
-		Root = YujiStyle.AnglesDeg(-14, 0, 0),
-		Waist = YujiStyle.AnglesDeg(-34, 0, 0),
-		Neck = YujiStyle.AnglesDeg(28, 0, 0),
-		RightShoulder = YujiStyle.AnglesDeg(34, 16, -24),
-		RightElbow = YujiStyle.ElbowBend(88),
-		LeftShoulder = YujiStyle.AnglesDeg(34, -16, 24),
-		LeftElbow = YujiStyle.ElbowBend(88),
-		RightHip = YujiStyle.AnglesDeg(28, 0, 8),
-		RightKnee = YujiStyle.KneeBend(56),
-		LeftHip = YujiStyle.AnglesDeg(28, 0, -8),
-		LeftKnee = YujiStyle.KneeBend(56),
+	local hitRightRecoil: PoseMap = {
+		Root = YujiStyle.AnglesDeg(24, -26, 10),
+		Waist = YujiStyle.AnglesDeg(-22, -28, 12),
+		Neck = YujiStyle.AnglesDeg(26, -34, 0),
+		RightShoulder = YujiStyle.AnglesDeg(-14, 0, 56),
+		RightElbow = YujiStyle.ElbowBend(44),
+		LeftShoulder = YujiStyle.AnglesDeg(34, 0, -52),
+		LeftElbow = YujiStyle.ElbowBend(48),
+		RightHip = YujiStyle.AnglesDeg(26, 0, 10),
+		RightKnee = YujiStyle.KneeBend(46),
+		LeftHip = YujiStyle.AnglesDeg(-14, 0, -10),
+		LeftKnee = YujiStyle.KneeBend(28),
 	}
 
-	local flungBack: PoseMap = {
-		Root = YujiStyle.AnglesDeg(28, -18, 0),
-		Waist = YujiStyle.AnglesDeg(24, -16, 0),
-		Neck = YujiStyle.AnglesDeg(24, 20, 0),
-		RightShoulder = YujiStyle.AnglesDeg(42, 0, 56),
-		RightElbow = YujiStyle.ElbowBend(34),
-		LeftShoulder = YujiStyle.AnglesDeg(42, 0, -56),
-		LeftElbow = YujiStyle.ElbowBend(34),
-		RightHip = YujiStyle.AnglesDeg(24, 0, 10),
-		RightKnee = YujiStyle.KneeBend(42),
-		LeftHip = YujiStyle.AnglesDeg(-16, 0, -10),
-		LeftKnee = YujiStyle.KneeBend(24),
+	local smashRecoil: PoseMap = {
+		Root = YujiStyle.AnglesDeg(36, 0, 0),
+		Waist = YujiStyle.AnglesDeg(32, 0, 0),
+		Neck = YujiStyle.AnglesDeg(38, 0, 0),
+		RightShoulder = YujiStyle.AnglesDeg(54, 0, 68),
+		RightElbow = YujiStyle.ElbowBend(28),
+		LeftShoulder = YujiStyle.AnglesDeg(54, 0, -68),
+		LeftElbow = YujiStyle.ElbowBend(28),
+		RightHip = YujiStyle.AnglesDeg(24, 0, 12),
+		RightKnee = YujiStyle.KneeBend(44),
+		LeftHip = YujiStyle.AnglesDeg(-16, 0, -12),
+		LeftKnee = YujiStyle.KneeBend(32),
 	}
 
-	if elapsed < 0.44 then
-		return neutralStagger
-	elseif elapsed < 0.66 then
-		return lerpPose(neutralStagger, doubledOver, YujiStyle.EaseOutCubic((elapsed - 0.44) / 0.22))
-	elseif elapsed < 0.90 then
-		return lerpPose(doubledOver, flungBack, YujiStyle.EaseOutCubic((elapsed - 0.66) / 0.24))
-	elseif elapsed < 1.35 then
-		return flungBack
+	if elapsed < 0.34 then
+		return brace
+	elseif elapsed < 0.56 then
+		return lerpPose(brace, hitLeftRecoil, YujiStyle.EaseOutCubic((elapsed - 0.34) / 0.22))
+	elseif elapsed < 0.72 then
+		return lerpPose(hitLeftRecoil, brace, YujiStyle.EaseInOutSine((elapsed - 0.56) / 0.16))
+	elseif elapsed < 1.00 then
+		return lerpPose(brace, hitRightRecoil, YujiStyle.EaseOutCubic((elapsed - 0.72) / 0.28))
+	elseif elapsed < 1.24 then
+		return lerpPose(hitRightRecoil, brace, YujiStyle.EaseInOutSine((elapsed - 1.00) / 0.24))
 	else
-		return lerpPose(flungBack, doubledOver, YujiStyle.EaseOutCubic(math.clamp((elapsed - 1.35) / 0.25, 0, 1)))
+		return lerpPose(brace, smashRecoil, YujiStyle.EaseOutQuint(math.clamp((elapsed - 1.24) / 0.14, 0, 1)))
 	end
 end
 

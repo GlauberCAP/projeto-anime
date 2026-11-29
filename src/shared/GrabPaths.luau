@@ -5,8 +5,8 @@ local GrabPaths = {}
 GrabPaths.ExplosionTime = 2.65
 GrabPaths.TotalDuration = 3.05
 
-GrabPaths.CursedRushFinisherTime = 1.62
-GrabPaths.CursedRushTotalDuration = 1.98
+GrabPaths.CursedRushFinisherTime = 1.24
+GrabPaths.CursedRushTotalDuration = 1.68
 
 GrabPaths.BlackDividerFinisherTime = 1.48
 GrabPaths.BlackDividerTotalDuration = 1.85
@@ -324,6 +324,46 @@ function GrabPaths.GetTensaGetsugaVictimCFrame(
 		return airSuspend:Lerp(smashGround, easeOutCubic(math.clamp((elapsed - 1.26) / 0.22, 0, 1)))
 	else
 		return smashGround
+	end
+end
+
+GrabPaths.KaiokenAssaultFinisherTime = 1.48
+GrabPaths.KaiokenAssaultTotalDuration = 1.84
+
+-- Trajetória da vítima no Kaioken Assault (Skill 2 do Goku):
+-- 0.00..0.44: Soco duplo arremessa o inimigo para o alto e inclina de bruços
+-- 0.44..0.76: Goku mergulha por baixo enquanto o inimigo cai
+-- 0.76..1.28: Segurado de barriga para baixo pela mão direita estendida do Goku
+-- 1.28..1.48: Lançado violentamente para frente
+function GrabPaths.GetKaiokenAssaultVictimCFrame(originCF: CFrame, elapsed: number, victimStartCF: CFrame?): CFrame
+	local faceGokuRot = CFrame.Angles(0, math.pi, 0)
+	local startPos = if victimStartCF then victimStartCF.Position else (originCF * CFrame.new(0, 0, -4.0)).Position
+
+	local popCF = originCF * CFrame.new(0, 7.6, -2.0) * faceGokuRot * CFrame.Angles(math.rad(-72), 0, math.rad(14))
+	local catchDropCF = originCF * CFrame.new(0.45, 3.85, -2.55) * faceGokuRot * CFrame.Angles(math.rad(-88), 0, 0)
+	local holdCF = originCF * CFrame.new(0.45, 3.65, -2.55) * faceGokuRot * CFrame.Angles(math.rad(-92), 0, 0)
+	local windBackCF = originCF * CFrame.new(0.75, 4.10, -1.65) * faceGokuRot * CFrame.Angles(math.rad(-76), math.rad(-18), 0)
+	local hurlReleaseCF = originCF * CFrame.new(0.15, 2.2, -5.6) * faceGokuRot * CFrame.Angles(math.rad(-42), 0, 0)
+
+	if elapsed < 0.14 then
+		local t = easeOutCubic(elapsed / 0.14)
+		local p = startPos:Lerp((originCF * CFrame.new(0, 0.4, -3.2)).Position, t)
+		return CFrame.lookAt(p, originCF.Position + Vector3.new(0, p.Y - originCF.Position.Y, 0))
+	elseif elapsed < 0.46 then
+		local t = easeOutCubic((elapsed - 0.14) / 0.32)
+		return (originCF * CFrame.new(0, 0.4, -3.2) * faceGokuRot):Lerp(popCF, t)
+	elseif elapsed < 0.76 then
+		local t = easeInOutCubic((elapsed - 0.46) / 0.30)
+		return popCF:Lerp(catchDropCF, t)
+	elseif elapsed < 1.24 then
+		local sway = math.sin((elapsed - 0.76) * 5.0) * 0.10
+		return holdCF * CFrame.new(0, sway, 0)
+	elseif elapsed < 1.38 then
+		local t = easeInOutCubic((elapsed - 1.24) / 0.14)
+		return holdCF:Lerp(windBackCF, t)
+	else
+		local t = easeOutCubic(math.clamp((elapsed - 1.38) / 0.10, 0, 1))
+		return windBackCF:Lerp(hurlReleaseCF, t)
 	end
 end
 

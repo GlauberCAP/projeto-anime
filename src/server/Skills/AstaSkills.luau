@@ -64,11 +64,12 @@ function AstaSkills.ExecuteBlackHurricane(
 		spinBV.MaxForce = Vector3.new(1e5, if cast.IsAirborne then 1e5 else 0, 1e5)
 		spinBV.Velocity = moveDir * 32
 		spinBV.Parent = currentRoot
+		-- Failsafe contra queda infinita no void caso algo interrompa o loop
+		Debris:AddItem(spinBV, spinTime + 0.14)
 
 		local cycloneRadius = 8.8
 		local hitboxSize = Vector3.new(cycloneRadius * 2, 7.6, cycloneRadius * 2)
 		local hitboxPart = ctx.CreateAttachedHitbox(character, currentRoot, CFrame.new(0, 0.2, 0), hitboxSize, "Block", Color3.fromRGB(220, 38, 62), spinTime, "BlackHurricane", vfxRemote)
-		local exclude = ctx.ExcludeAttacker(character)
 
 		for pulse = 1, pulseCount do
 			if not ctx.IsCastAlive(player, character, cast) then
@@ -81,7 +82,7 @@ function AstaSkills.ExecuteBlackHurricane(
 			local latestRoot = getRoot(character)
 			if latestRoot then
 				local boxCF = CFrame.new(latestRoot.Position + Vector3.new(0, 0.2, 0))
-				local rawHits = ctx.CollectModelsInOrientedBox(character, boxCF, boxSize)
+				local rawHits = ctx.CollectModelsInOrientedBox(character, boxCF, hitboxSize)
 				local hits = ctx.CombatUtils.SortAndFilterDefenseBarriers(latestRoot.Position, rawHits)
 				local pulseHold = (pulseCount - pulse) * pulseInterval + 0.18
 				for _, model in hits do
@@ -94,6 +95,7 @@ function AstaSkills.ExecuteBlackHurricane(
 						if away.Magnitude > (cycloneRadius + 1.5) or math.abs(delta.Y) > 5.4 then
 							continue
 						end
+						-- Ataque em área (ciclone): ainda acerta Goku em Velocidade Máxima
 						ctx.CombatUtils.NotifyDefenseCloneHit(model, pulseHold)
 						local isFinalPulse = (pulse == pulseCount)
 						local blocked = ctx.CombatUtils.IsBlockingAttack(latestRoot, model, tRoot)
@@ -162,6 +164,7 @@ function AstaSkills.ExecuteBlackHurricane(
 end
 
 -- 2: Corte de Antimagia (onda crescente à distância que quebra defesas)
+-- 2: Corte de Antimagia (onda crescente à distância que apaga projéteis de Magia/Energia e se anula contra Físicos)
 function AstaSkills.ExecuteBlackSlash(
 	ctx: any,
 	player: Player,
@@ -207,83 +210,52 @@ function AstaSkills.ExecuteBlackSlash(
 		local travelDuration = 0.48
 		local boxSize = Vector3.new(10.0, 6.4, 6.2)
 
-		vfxRemote:FireAllClients("AntiMagicSlashWave", {
-			Attacker = character,
-			StartPos = startPos,
-			AimDir = aimDir,
-			Distance = travelDistance,
-			Duration = travelDuration,
-		})
+		local function spawnSlashWave(ownerChar: Model, origLauncher: Model?, origPos: Vector3, dirVec: Vector3, reflectCount: number)
+			local projId = ctx.ProjectileService.NextId("BlackSlash")
+			vfxRemote:FireAllClients("AntiMagicSlashWave", {
+				ProjId = projId,
+				Attacker = ownerChar,
+				StartPos = origPos,
+				AimDir = dirVec,
+				Distance = travelDistance,
+				Duration = travelDuration,
+			})
 
-		-- Varredura contínua da onda de Antimagia no servidor
-		local hitAlready: { [Model]: boolean } = {}
-		local projStart = os.clock()
+			ctx.ProjectileService.Spawn({
+				Id = projId,
+				Owner = ownerChar,
+				OriginalLauncher = origLauncher or ownerChar,
+				SkillId = "BlackSlash",
+				-- Corte de Antimagia (IsAntiMagic = true):
+				-- Apaga projéteis "MagicEnergy" e segue reto; se anula com projéteis "Physical" (ex: Shuriken/Kunai).
+				-- Somente some ao colidir com personagem/NPC ou projétil físico ou alcance máximo.
+				Category = ctx.CombatUtils.DamageCategories.MagicEnergy,
+				IsAntiMagic = true,
+				ReflectCount = reflectCount,
+				Origin = origPos,
+				Direction = dirVec,
+				Speed = travelDistance / travelDuration,
+				MaxDistance = travelDistance,
+				HitboxSize = boxSize,
+				ClashRadius = 4.2,
+				DebugColor = Color3.fromRGB(220, 38, 62),
+				Damage = skill.Damage,
+				GuardBreak = true,
+				StunDuration = 0.9,
+				Heavy = true,
+				PushHoriz = 46,
+				PushUp = 14,
+				PushDur = 0.18,
+				CheckWorld = false,
+				VfxRemote = vfxRemote,
+				ApplyPushFn = ctx.ApplyPush,
+				OnReflect = function(defender, reflectOrigin, reflectDir, nextReflect, originalLauncher)
+					spawnSlashWave(defender, originalLauncher, reflectOrigin, reflectDir, nextReflect)
+				end,
+			})
+		end
 
-		task.spawn(function()
-			while (os.clock() - projStart) < travelDuration do
-				local elapsed = os.clock() - projStart
-				local p = math.clamp(elapsed / travelDuration, 0, 1)
-				local curPos = startPos + aimDir * (travelDistance * p)
-				local boxCF = ctx.SafeLookAt(curPos, curPos + aimDir)
-				local blockOrigin = CFrame.new(curPos - aimDir * 6.0)
-
-				ctx.HitboxDebugger.EmitBox(vfxRemote, boxCF, boxSize, Color3.fromRGB(220, 38, 62), 0.05)
-
-				local targets = ctx.CombatUtils.SortAndFilterDefenseBarriers(startPos, ctx.CollectModelsInOrientedBox(character, boxCF, boxSize), hitAlready)
-				local hitDefenseBarrier = false
-				for _, target in targets do
-					if hitAlready[target] then
-						continue
-					end
-					hitAlready[target] = true
-
-					local hum = target:FindFirstChildOfClass("Humanoid")
-					local tRoot = getRoot(target)
-					if hum and hum.Health > 0 and tRoot and not target:GetAttribute("GrabLocked") then
-						if ctx.CombatUtils.GetDefenseCloneOwner(target) then
-							hitDefenseBarrier = true
-							ctx.CombatUtils.NotifyDefenseCloneHit(target, 0.18)
-						end
-						local blocked = ctx.CombatUtils.IsBlockingAttack(blockOrigin, target, tRoot)
-						local pushDir = Vector3.new(aimDir.X, 0, aimDir.Z)
-						if pushDir.Magnitude < 0.05 then
-							pushDir = Vector3.new(0, 0, -1)
-						else
-							pushDir = pushDir.Unit
-						end
-
-						if blocked then
-							local blockedDmg = ctx.CombatUtils.ApplyBlockedDamage(hum, skill.Damage, true)
-							tRoot.AssemblyLinearVelocity = Vector3.zero
-							ctx.StateManager.SetState(target, ctx.Constants.States.Stunned, 1.5)
-							vfxRemote:FireAllClients("GuardBreak", {
-								Attacker = character,
-								Target = target,
-								Damage = blockedDmg,
-								Duration = 1.5,
-							})
-						else
-							hum:TakeDamage(skill.Damage)
-							ctx.StateManager.SetState(target, ctx.Constants.States.Stunned, 0.9)
-							ctx.ApplyPush(tRoot, pushDir, 46, 14, 0.18)
-							vfxRemote:FireAllClients("SkillHit", {
-								Attacker = character,
-								Target = target,
-								SkillId = "BlackSlash",
-								Damage = skill.Damage,
-								Heavy = true,
-							})
-						end
-					end
-				end
-
-				if hitDefenseBarrier then
-					break
-				end
-
-				task.wait(0.02)
-			end
-		end)
+		spawnSlashWave(character, character, startPos, aimDir, 0)
 
 		task.delay(recoveryTime, function()
 			ctx.CleanupCast(player, character, cast)
@@ -347,6 +319,18 @@ function AstaSkills.ExecuteBlackMeteorite(
 				if hitTarget then
 					local targetHumanoid = hitTarget:FindFirstChildOfClass("Humanoid")
 					local targetRoot = getRoot(hitTarget)
+					if targetHumanoid and targetRoot and ctx.CombatUtils.TryTriggerSuperSpeedDodge(approachOrigin, hitTarget, vfxRemote, false) then
+						vfxRemote:FireAllClients("SkillStop", {
+							Character = character,
+							SkillId = "BlackMeteorite",
+							Recovery = recoveryTime,
+						})
+						ctx.StateManager.SetState(character, ctx.Constants.States.Attacking, recoveryTime)
+						task.delay(recoveryTime, function()
+							ctx.CleanupCast(player, character, cast)
+						end)
+						return
+					end
 					local blocked = targetRoot ~= nil and ctx.CombatUtils.IsBlockingAttack(approachOrigin, hitTarget, targetRoot)
 
 					vfxRemote:FireAllClients("SkillImpact", {
@@ -405,8 +389,9 @@ function AstaSkills.ExecuteBlackMeteorite(
 	end)
 end
 
--- 4: Divisor Negro (Grab cinematográfico: corte ascendente + lâmina colossal vertical, ignora/quebra defesa)
-function AstaSkills.ExecuteBlackDivider(
+-- 4: Defesa Antimagia (Segurar por até 5s: rebate projéteis "MagicEnergy" ao lançador sem dano;
+-- projéteis "Physical" funcionam apenas como block comum; golpes corpo a corpo / não-projéteis causam dano completo)
+function AstaSkills.ExecuteAntiMagicDeflect(
 	ctx: any,
 	player: Player,
 	character: Model,
@@ -420,257 +405,47 @@ function AstaSkills.ExecuteBlackDivider(
 		return
 	end
 
-	local windupTime = 0.22
-	local recoveryTime = 0.24
-	local cast = ctx.BeginCast(player, character, "BlackDivider", slotIndex, skill.Cooldown, windupTime + recoveryTime + 0.1, initialAimDir)
+	local maxHoldDur = 5.0
+	local windupTime = 0.12
+	local cast = ctx.BeginCast(player, character, "AntiMagicDeflect", slotIndex, skill.Cooldown, maxHoldDur + 0.15, initialAimDir)
+	character:SetAttribute("AstaSwordBlock", true)
+
+	local hum = character:FindFirstChildOfClass("Humanoid")
+	if hum then
+		hum.WalkSpeed = ctx.Constants.Movement.BlockWalkSpeed
+		hum.JumpPower = 0
+	end
+
 	ctx.StartCooldown(player, skill.Id, slotIndex, skill.Cooldown, vfxRemote)
 
 	vfxRemote:FireAllClients("SkillCast", {
 		Character = character,
-		SkillId = "BlackDivider",
-		Duration = windupTime + recoveryTime,
+		SkillId = "AntiMagicDeflect",
+		Duration = maxHoldDur,
 		Windup = windupTime,
 	})
 
 	task.spawn(function()
-		ctx.ReleaseAirHold(cast)
-
-		local grabDir = ctx.GetSkillAimDirection(character, cast)
-		local lungeBV = Instance.new("BodyVelocity")
-		lungeBV.Name = "BlackDividerLungeBV"
-		lungeBV.MaxForce = Vector3.new(1e5, if cast.IsAirborne then 1e5 else 0, 1e5)
-		lungeBV.Velocity = grabDir * 40
-		lungeBV.Parent = root
-
-		local hitboxPart = ctx.CreateAttachedHitbox(character, root, CFrame.new(0, 0, -3.6), Vector3.new(7.2, 6.8, 8.2), "Block", Color3.fromRGB(220, 38, 62), windupTime, "BlackDivider", vfxRemote)
-
-		local hitTarget: Model? = nil
-		local startWait = os.clock()
-		while (os.clock() - startWait) < windupTime do
+		local startClock = os.clock()
+		while (os.clock() - startClock) < maxHoldDur do
+			if cast.Released or not ctx.IsSlotHeld(player, slotIndex) then
+				break
+			end
 			if not ctx.IsCastAlive(player, character, cast) then
 				break
 			end
-			grabDir = ctx.GetSkillAimDirection(character, cast)
-			lungeBV.Velocity = grabDir * 40
-			local parts = Workspace:GetPartsInPart(hitboxPart, ctx.ExcludeAttacker(character))
-			local found = ctx.FindValidEnemyFromParts(parts, character)
-			if found then
-				hitTarget = found
-				break
-			end
-			task.wait(0.02)
+			RunService.Heartbeat:Wait()
 		end
 
-		hitboxPart:Destroy()
-		ctx.ClearAttachedHitbox(vfxRemote, root, "BlackDivider")
-		if lungeBV.Parent then
-			lungeBV:Destroy()
+		if character.Parent then
+			character:SetAttribute("AstaSwordBlock", false)
 		end
-
-		if not ctx.IsCastAlive(player, character, cast) then
-			ctx.CleanupCast(player, character, cast)
-			return
-		end
-
-		local currentRoot = getRoot(character)
-		if not currentRoot then
-			ctx.CleanupCast(player, character, cast)
-			return
-		end
-
-		if not hitTarget then
-			vfxRemote:FireAllClients("SkillStop", {
-				Character = character,
-				SkillId = "BlackDivider",
-				Recovery = recoveryTime,
-			})
-			ctx.StateManager.SetState(character, ctx.Constants.States.Attacking, recoveryTime)
-			task.delay(recoveryTime, function()
-				ctx.CleanupCast(player, character, cast)
-			end)
-			return
-		end
-
-		local targetHumanoid = hitTarget:FindFirstChildOfClass("Humanoid")
-		local targetRoot = getRoot(hitTarget)
-		if not targetHumanoid or targetHumanoid.Health <= 0 or not targetRoot then
-			ctx.CleanupCast(player, character, cast)
-			ctx.StateManager.SetState(character, ctx.Constants.States.Idle)
-			return
-		end
-
-		-- Se o alvo estava bloqueando, o Divisor Negro estilhaça a guarda e ainda executa o corte final
-		local wasBlocking = ctx.CombatUtils.IsBlockingAttack(currentRoot, hitTarget, targetRoot)
-		if wasBlocking then
-			vfxRemote:FireAllClients("GuardBreak", {
-				Attacker = character,
-				Target = hitTarget,
-				Damage = 0,
-				Duration = 1.5,
-			})
-		end
-
-		character:SetAttribute("SkillFreeAim", false)
-		character:SetAttribute("GrabLocked", true)
-		hitTarget:SetAttribute("GrabLocked", true)
-
-		local flatForward = Vector3.new(grabDir.X, 0, grabDir.Z)
-		if flatForward.Magnitude < 0.05 then
-			flatForward = Vector3.new(currentRoot.CFrame.LookVector.X, 0, currentRoot.CFrame.LookVector.Z)
-		end
-		if flatForward.Magnitude < 0.05 then
-			flatForward = Vector3.new(0, 0, -1)
-		end
-		flatForward = flatForward.Unit
-
-		local originCF = CFrame.lookAt(currentRoot.Position, currentRoot.Position + flatForward)
-		local victimStartCF = targetRoot.CFrame
-		local finisherTime = ctx.GrabPaths.BlackDividerFinisherTime
-		local totalDur = ctx.GrabPaths.BlackDividerTotalDuration
-
-		local attHum = character:FindFirstChildOfClass("Humanoid")
-		local prevAttAutoRotate = if attHum then attHum.AutoRotate else true
-		local prevTgtAutoRotate = targetHumanoid.AutoRotate
-		if attHum then
-			attHum.AutoRotate = false
-		end
-		targetHumanoid.AutoRotate = false
-
-		currentRoot.AssemblyLinearVelocity = Vector3.zero
-		targetRoot.AssemblyLinearVelocity = Vector3.zero
-		currentRoot.Anchored = true
-		targetRoot.Anchored = true
-		currentRoot.CFrame = originCF
-
-		ctx.StateManager.SetState(character, ctx.Constants.States.Attacking, totalDur + 0.1)
-		ctx.StateManager.SetState(hitTarget, ctx.Constants.States.Stunned, finisherTime + 1.1)
-
-		vfxRemote:FireAllClients("GrabCutscene", {
-			Attacker = character,
-			Target = hitTarget,
-			SkillId = "BlackDivider",
-			OriginCF = originCF,
-			VictimStartCF = victimStartCF,
-			ExplosionTime = finisherTime,
-			Duration = totalDur,
+		vfxRemote:FireAllClients("SkillStop", {
+			Character = character,
+			SkillId = "AntiMagicDeflect",
+			Recovery = 0.14,
 		})
-
-		local function unlockAttacker()
-			if character.Parent then
-				character:SetAttribute("GrabLocked", nil)
-			end
-			if attHum and attHum.Parent then
-				attHum.AutoRotate = prevAttAutoRotate
-			end
-			if currentRoot.Parent then
-				currentRoot.Anchored = false
-				currentRoot.AssemblyLinearVelocity = Vector3.zero
-			end
-		end
-
-		local function unlockVictim()
-			if hitTarget and hitTarget.Parent then
-				hitTarget:SetAttribute("GrabLocked", nil)
-			end
-			if targetHumanoid.Parent then
-				targetHumanoid.AutoRotate = prevTgtAutoRotate
-			end
-			if targetRoot.Parent then
-				targetRoot.Anchored = false
-			end
-		end
-
-		local grabStart = os.clock()
-		local launchHitDone = false
-		local slamDone = false
-		local finished = false
-		local hbConn: RBXScriptConnection? = nil
-
-		hbConn = RunService.Heartbeat:Connect(function()
-			local elapsed = os.clock() - grabStart
-			if not character.Parent or not hitTarget.Parent or (attHum and attHum.Health <= 0) then
-				if hbConn then
-					hbConn:Disconnect()
-					hbConn = nil
-				end
-				if not finished then
-					finished = true
-					unlockVictim()
-					unlockAttacker()
-					ctx.CleanupCast(player, character, cast)
-					if character.Parent then
-						ctx.StateManager.SetState(character, ctx.Constants.States.Idle)
-					end
-					if hitTarget.Parent then
-						ctx.StateManager.SetState(hitTarget, ctx.Constants.States.Idle)
-					end
-				end
-				return
-			end
-
-			if currentRoot.Parent then
-				currentRoot.CFrame = originCF
-				currentRoot.AssemblyLinearVelocity = Vector3.zero
-			end
-
-			if not launchHitDone and elapsed >= 0.24 then
-				launchHitDone = true
-				local launchDmg = 10
-				if targetHumanoid.Parent and targetHumanoid.Health > 1 then
-					targetHumanoid:TakeDamage(math.min(launchDmg, targetHumanoid.Health - 1))
-				end
-				vfxRemote:FireAllClients("SkillHit", {
-					Attacker = character,
-					Target = hitTarget,
-					SkillId = "BlackDivider",
-					Damage = launchDmg,
-					Heavy = false,
-				})
-			end
-
-			if not slamDone and elapsed >= 1.26 then
-				slamDone = true
-				local slamDmg = skill.Damage - 10
-				if targetHumanoid.Parent and targetHumanoid.Health > 0 then
-					targetHumanoid:TakeDamage(slamDmg)
-				end
-				vfxRemote:FireAllClients("SkillHit", {
-					Attacker = character,
-					Target = hitTarget,
-					SkillId = "BlackDivider",
-					Damage = slamDmg,
-					Heavy = true,
-				})
-			end
-
-			if elapsed < finisherTime and targetRoot.Parent then
-				targetRoot.CFrame = ctx.GrabPaths.GetBlackDividerVictimCFrame(originCF, elapsed, victimStartCF)
-				targetRoot.AssemblyLinearVelocity = Vector3.zero
-			end
-
-			if elapsed >= finisherTime and not finished then
-				finished = true
-				if hbConn then
-					hbConn:Disconnect()
-					hbConn = nil
-				end
-
-				unlockVictim()
-				if targetRoot.Parent then
-					local throwVel = flatForward * 50 + Vector3.new(0, 20, 0)
-					local bv = Instance.new("BodyVelocity")
-					bv.MaxForce = Vector3.new(1e5, 1e5, 1e5)
-					bv.Velocity = throwVel
-					bv.Parent = targetRoot
-					Debris:AddItem(bv, 0.22)
-				end
-
-				task.delay(math.max(0.05, totalDur - finisherTime), function()
-					unlockAttacker()
-					ctx.CleanupCast(player, character, cast)
-				end)
-			end
-		end)
+		ctx.CleanupCast(player, character, cast)
 	end)
 end
 

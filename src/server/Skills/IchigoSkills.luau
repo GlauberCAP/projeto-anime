@@ -93,6 +93,9 @@ function IchigoSkills.ExecuteShunpoStrike(
 				if not hum or hum.Health <= 0 or not tRoot or target:GetAttribute("GrabLocked") then
 					return
 				end
+				if ctx.CombatUtils.TryTriggerSuperSpeedDodge(approachOrigin, target, vfxRemote, false) then
+					return
+				end
 				if ctx.CombatUtils.IsBlockingAttack(approachOrigin, target, tRoot) then
 					wasBlockedHit = true
 					local bDmg = ctx.CombatUtils.ApplyBlockedDamage(hum, skill.Damage, false)
@@ -181,71 +184,89 @@ function IchigoSkills.ExecuteGetsugaTensho(
 		local skin = character:GetAttribute("SkinId")
 		local bankaiColors = (skin == "Bankai" or skin == "HollowMask")
 
-		vfxRemote:FireAllClients("GetsugaWave", {
-			Attacker = character,
-			StartPos = startPos,
-			AimDir = aimDir,
-			Distance = travelDistance,
-			Duration = travelDuration,
-			Bankai = bankaiColors,
-		})
+		local function spawnGetsuga(ownerChar: Model, origLauncher: Model?, origPos: Vector3, dirVec: Vector3, reflectCount: number)
+			local projId = ctx.ProjectileService.NextId("GetsugaTensho")
+			vfxRemote:FireAllClients("GetsugaWave", {
+				ProjId = projId,
+				Attacker = ownerChar,
+				StartPos = origPos,
+				AimDir = dirVec,
+				Distance = travelDistance,
+				Duration = travelDuration,
+				Bankai = bankaiColors,
+			})
 
-		local hitAlready: { [Model]: boolean } = {}
-		local projStart = os.clock()
-
-		task.spawn(function()
-			while (os.clock() - projStart) < travelDuration do
-				local p = math.clamp((os.clock() - projStart) / travelDuration, 0, 1)
-				local curPos = startPos + aimDir * (travelDistance * p)
-				local boxCF = ctx.SafeLookAt(curPos, curPos + aimDir)
-				local blockOrigin = CFrame.new(curPos - aimDir * 6.0)
-				ctx.HitboxDebugger.EmitBox(vfxRemote, boxCF, boxSize, Color3.fromRGB(65, 195, 255), 0.05)
-
-				local targets = ctx.CombatUtils.SortAndFilterDefenseBarriers(startPos, ctx.CollectModelsInOrientedBox(character, boxCF, boxSize), hitAlready)
-				local hitDefenseBarrier = false
-				for _, target in targets do
-					if hitAlready[target] then
-						continue
-					end
-					hitAlready[target] = true
-
+			ctx.ProjectileService.Spawn({
+				Id = projId,
+				Owner = ownerChar,
+				OriginalLauncher = origLauncher or ownerChar,
+				SkillId = "GetsugaTensho",
+				-- Getsuga Tensho é onda cortante de ENERGIA ESPIRITUAL ("MagicEnergy"):
+				-- pode ser apagado pelo Corte Antimagia do Asta ou refletido pela Skill 4 do Asta.
+				Category = ctx.CombatUtils.DamageCategories.MagicEnergy,
+				IsAntiMagic = false,
+				ReflectCount = reflectCount,
+				Origin = origPos,
+				Direction = dirVec,
+				Speed = travelDistance / travelDuration,
+				MaxDistance = travelDistance,
+				HitboxSize = boxSize,
+				ClashRadius = 5.4,
+				DebugColor = Color3.fromRGB(65, 195, 255),
+				Damage = skill.Damage,
+				GuardBreak = true,
+				StunDuration = 0.95,
+				Heavy = true,
+				PushHoriz = 52,
+				PushUp = 16,
+				PushDur = 0.18,
+				CheckWorld = false,
+				VfxRemote = vfxRemote,
+				ApplyPushFn = ctx.ApplyPush,
+				OnHitTarget = function(target: Model, hitPos: Vector3): boolean
 					local hum = target:FindFirstChildOfClass("Humanoid")
 					local tRoot = getRoot(target)
-					if hum and hum.Health > 0 and tRoot and not target:GetAttribute("GrabLocked") then
-						if ctx.CombatUtils.GetDefenseCloneOwner(target) then
-							hitDefenseBarrier = true
-							ctx.CombatUtils.NotifyDefenseCloneHit(target, 0.18)
-						end
-						if ctx.CombatUtils.IsBlockingAttack(blockOrigin, target, tRoot) then
-							local bDmg = ctx.CombatUtils.ApplyBlockedDamage(hum, skill.Damage, true)
-							tRoot.AssemblyLinearVelocity = Vector3.zero
-							ctx.StateManager.SetState(target, ctx.Constants.States.Stunned, 1.5)
-							vfxRemote:FireAllClients("GuardBreak", {
-								Attacker = character,
-								Target = target,
-								Damage = bDmg,
-								Duration = 1.5,
-							})
-						else
-							hum:TakeDamage(skill.Damage)
-							ctx.StateManager.SetState(target, ctx.Constants.States.Stunned, 0.95)
-							ctx.ApplyPush(tRoot, safeFlatDir(aimDir), 52, 16, 0.18)
-							vfxRemote:FireAllClients("SkillHit", {
-								Attacker = character,
-								Target = target,
-								SkillId = "GetsugaTensho",
-								Damage = skill.Damage,
-								Heavy = true,
-							})
-						end
+					if not hum or hum.Health <= 0 or not tRoot then
+						return false
 					end
-				end
-				if hitDefenseBarrier then
-					break
-				end
-				task.wait(0.02)
-			end
-		end)
+					local isDefClone = ctx.CombatUtils.GetDefenseCloneOwner(target) ~= nil
+					if isDefClone then
+						ctx.CombatUtils.NotifyDefenseCloneHit(target, 0.18)
+					end
+					local blockOrigin = CFrame.new(hitPos - dirVec * 6.0)
+					local finalDmg = skill.Damage * ctx.CombatUtils.GetDamageMultiplier(ownerChar)
+					if ctx.CombatUtils.IsBlockingAttack(blockOrigin, target, tRoot) then
+						local bDmg = ctx.CombatUtils.ApplyBlockedDamage(hum, finalDmg, true)
+						tRoot.AssemblyLinearVelocity = Vector3.zero
+						ctx.StateManager.SetState(target, ctx.Constants.States.Stunned, 1.5)
+						vfxRemote:FireAllClients("GuardBreak", {
+							Attacker = ownerChar,
+							Target = target,
+							Damage = bDmg,
+							Duration = 1.5,
+						})
+					else
+						hum:TakeDamage(finalDmg)
+						ctx.StateManager.SetState(target, ctx.Constants.States.Stunned, 0.95)
+						ctx.ApplyPush(tRoot, safeFlatDir(dirVec), 52, 16, 0.18)
+						vfxRemote:FireAllClients("SkillHit", {
+							Attacker = ownerChar,
+							Target = target,
+							SkillId = "GetsugaTensho",
+							Damage = finalDmg,
+							Heavy = true,
+						})
+					end
+					-- Permite perfurar alvos comuns, parando apenas em barreira de clone
+					return isDefClone
+				end,
+				OnReflect = function(defender, reflectOrigin, reflectDir, nextReflect, originalLauncher)
+					spawnGetsuga(defender, originalLauncher, reflectOrigin, reflectDir, nextReflect)
+				end,
+			})
+		end
+
+		spawnGetsuga(character, character, startPos, aimDir, 0)
 
 		task.delay(recoveryTime, function()
 			ctx.CleanupCast(player, character, cast)

@@ -429,6 +429,40 @@ function AstaStyle.GetSkillKeyframes(_j: any, skillId: string, _now: number): (P
 			LeftKnee = AstaStyle.KneeBend(18),
 		}
 		return prep, cleave, recovery
+	elseif skillId == "AntiMagicDeflect" then
+		-- Segura a Danma horizontalmente à frente do corpo com as duas mãos (postura de deflexão)
+		local prep: PoseMap = {
+			Root = CFrame.new(0, -0.14, 0) * AstaStyle.AnglesDeg(-6, -12, 0),
+			Waist = AstaStyle.AnglesDeg(-8, -10, 0),
+			Neck = AstaStyle.AnglesDeg(12, 12, 0),
+			RightShoulder = AstaStyle.AnglesDeg(78, 34, -26),
+			RightElbow = AstaStyle.ElbowBend(44),
+			RightWrist = AstaStyle.AnglesDeg(-18, -14, 62),
+			LeftShoulder = AstaStyle.AnglesDeg(74, -38, 28),
+			LeftElbow = AstaStyle.ElbowBend(48),
+			LeftWrist = AstaStyle.AnglesDeg(0, 12, -20),
+			RightHip = AstaStyle.AnglesDeg(22, 0, 7),
+			RightKnee = AstaStyle.KneeBend(30),
+			LeftHip = AstaStyle.AnglesDeg(-18, 0, -7),
+			LeftKnee = AstaStyle.KneeBend(24),
+		}
+		local hold: PoseMap = {
+			Root = CFrame.new(0, -0.20, -0.06) * AstaStyle.AnglesDeg(-10, -14, 0),
+			Waist = AstaStyle.AnglesDeg(-10, -10, 0),
+			Neck = AstaStyle.AnglesDeg(16, 16, 0),
+			RightShoulder = AstaStyle.AnglesDeg(86, 40, -28),
+			RightElbow = AstaStyle.ElbowBend(38),
+			RightWrist = AstaStyle.AnglesDeg(-16, -18, 72),
+			LeftShoulder = AstaStyle.AnglesDeg(82, -44, 28),
+			LeftElbow = AstaStyle.ElbowBend(42),
+			LeftWrist = AstaStyle.AnglesDeg(0, 16, -24),
+			RightHip = AstaStyle.AnglesDeg(26, 0, 8),
+			RightKnee = AstaStyle.KneeBend(36),
+			LeftHip = AstaStyle.AnglesDeg(-22, 0, -8),
+			LeftKnee = AstaStyle.KneeBend(28),
+		}
+		local idle = AstaStyle.Idle(_j, _now)
+		return prep, hold, idle
 	end
 
 	-- Fallback para preparo genérico com espada

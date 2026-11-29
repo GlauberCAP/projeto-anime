@@ -435,8 +435,18 @@ function IchigoVFX.SpawnOrbitAfterimage(character: Model, ghostCF: CFrame, targe
 	end)
 end
 
+local activeGetsugaWaves: { [string]: (Vector3?) -> () } = {}
+
+function IchigoVFX.StopGetsugaWave(projId: string, hitPos: Vector3?)
+	local fn = activeGetsugaWaves[projId]
+	if fn then
+		activeGetsugaWaves[projId] = nil
+		fn(hitPos)
+	end
+end
+
 -- Projétil Getsuga Tensho evoluído: gigante, mais espesso no dorso (+Z), gume fino cortante à frente (-Z) em formato de lua crescente
-function IchigoVFX.SpawnGetsugaWave(startPos: Vector3, aimDir: Vector3, travelDistance: number, duration: number, bankaiColors: boolean)
+function IchigoVFX.SpawnGetsugaWave(startPos: Vector3, aimDir: Vector3, travelDistance: number, duration: number, bankaiColors: boolean, projId: string?)
 	local folder = makeVFXFolder()
 	local dir = if aimDir.Magnitude > 0.01 then aimDir.Unit else Vector3.new(0, 0, -1)
 	local baseCF = CFrame.lookAt(startPos, startPos + dir)
@@ -491,13 +501,34 @@ function IchigoVFX.SpawnGetsugaWave(startPos: Vector3, aimDir: Vector3, travelDi
 
 	local startClock = os.clock()
 	local lastSpark = 0
+	local stopped = false
 	local conn: RBXScriptConnection
+
+	local function finishGetsuga(hitPos: Vector3?)
+		if stopped then
+			return
+		end
+		stopped = true
+		if projId then
+			activeGetsugaWaves[projId] = nil
+		end
+		conn:Disconnect()
+		waveModel:Destroy()
+		if hitPos then
+			AnimeVFX.SpawnCelBurst(hitPos, 2.2, 11.0, coreCol, edgeCol, 0.28, 16)
+			AnimeVFX.SpawnSparkShards(hitPos, 10, REIATSU_CORE, edgeCol, 36, 0.42, 0.10)
+		end
+	end
+
+	if projId then
+		activeGetsugaWaves[projId] = finishGetsuga
+	end
+
 	conn = RunService.RenderStepped:Connect(function()
 		local elapsed = os.clock() - startClock
 		local p = math.clamp(elapsed / duration, 0, 1)
 		if p >= 1 then
-			conn:Disconnect()
-			waveModel:Destroy()
+			finishGetsuga(nil)
 			return
 		end
 		local curOrigin = startPos + dir * (travelDistance * p)

@@ -213,8 +213,25 @@ function AstaVFX.SpawnBlackHurricane(character: Model, duration: number)
 	end)
 end
 
+local activeSlashWaves: { [string]: (Vector3?) -> () } = {}
+
+function AstaVFX.StopAntiMagicSlashWave(projId: string, hitPos: Vector3?)
+	local stopFn = activeSlashWaves[projId]
+	if stopFn then
+		activeSlashWaves[projId] = nil
+		stopFn(hitPos)
+	end
+end
+
+function AstaVFX.SpawnDeflectFlash(defender: Model, pos: Vector3, reflected: boolean)
+	AnimeVFX.FlashCharacterRim(defender, AM_CRIMSON, 0.24)
+	AnimeVFX.SpawnShockwaveRing(CFrame.new(pos) * CFrame.Angles(math.rad(90), 0, 0), 0.9, 7.2, 0.72, AM_CRIMSON, 0.22)
+	AnimeVFX.SpawnLightningArcs(pos, if reflected then 8 else 5, AM_CRIMSON, AM_BLACK, 4.2, 0.18, 0.22)
+	AnimeVFX.SpawnSparkShards(pos, 10, AM_CRIMSON, AM_BLACK, 38, 0.52, 0.08)
+end
+
 -- Onda de Corte de Antimagia à distância
-function AstaVFX.SpawnAntiMagicSlashWave(startPos: Vector3, aimDir: Vector3, travelDistance: number, duration: number)
+function AstaVFX.SpawnAntiMagicSlashWave(startPos: Vector3, aimDir: Vector3, travelDistance: number, duration: number, projId: string?)
 	local folder = makeVFXFolder()
 	local dir = if aimDir.Magnitude > 0.01 then aimDir.Unit else Vector3.new(0, 0, -1)
 	local baseCF = CFrame.lookAt(startPos, startPos + dir)
@@ -257,13 +274,34 @@ function AstaVFX.SpawnAntiMagicSlashWave(startPos: Vector3, aimDir: Vector3, tra
 
 	local startClock = os.clock()
 	local lastSpark = 0
+	local stopped = false
 	local conn: RBXScriptConnection
+
+	local function finishWave(hitPos: Vector3?)
+		if stopped then
+			return
+		end
+		stopped = true
+		if projId then
+			activeSlashWaves[projId] = nil
+		end
+		conn:Disconnect()
+		waveModel:Destroy()
+		if hitPos then
+			AnimeVFX.SpawnCelBurst(hitPos, 1.5, 7.5, AM_BLACK, AM_CRIMSON, 0.24, 12)
+			AnimeVFX.SpawnSparkShards(hitPos, 8, AM_CRIMSON, AM_BLACK, 32, 0.4, 0.08)
+		end
+	end
+
+	if projId then
+		activeSlashWaves[projId] = finishWave
+	end
+
 	conn = RunService.RenderStepped:Connect(function()
 		local elapsed = os.clock() - startClock
 		local p = math.clamp(elapsed / duration, 0, 1)
 		if p >= 1 then
-			conn:Disconnect()
-			waveModel:Destroy()
+			finishWave(nil)
 			return
 		end
 

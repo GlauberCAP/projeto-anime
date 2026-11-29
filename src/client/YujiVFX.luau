@@ -206,35 +206,39 @@ function YujiVFX.SpawnManjiKickArc(character: Model)
 end
 
 function YujiVFX.SpawnCursedRushCutscene(attacker: Model, target: Model, originCF: CFrame, finisherTime: number)
-	AnimeVFX.SpawnCrescentSlash(originCF * CFrame.new(0, 0.4, -2.2), 1.2, 4.2, 160, 0.6, CE_CORE, CE_CYAN, 0.22, -24)
-
+	local leftHand = if attacker:FindFirstChild("LeftHand") then "LeftHand" else "LeftLowerArm"
 	local rightHand = if attacker:FindFirstChild("RightHand") then "RightHand" else "RightLowerArm"
-	YujiVFX.AttachLimbEnergy(attacker, rightHand, finisherTime + 0.1, false)
+	YujiVFX.AttachLimbEnergy(attacker, leftHand, 0.52, false)
+	YujiVFX.AttachLimbEnergy(attacker, rightHand, finisherTime + 0.15, false)
 
-	task.delay(0.45, function()
+	task.delay(0.34, function()
 		if target.Parent then
+			local pPos = (originCF * CFrame.new(0, 0.4, -2.35)).Position
 			AnimeVFX.FlashCharacterRim(target, CE_CYAN, 0.18)
-			AnimeVFX.SpawnShockwaveRing(originCF * CFrame.new(0, 0.4, -2.7) * CFrame.Angles(math.rad(90), 0, 0), 1.0, 6.2, 0.7, CE_CYAN, 0.22)
-			AnimeVFX.SpawnSparkShards((originCF * CFrame.new(0, 0.4, -2.7)).Position, 8, CE_CORE, CE_CYAN, 24, 0.55, 0.1)
+			AnimeVFX.SpawnCelBurst(pPos, 1.4, 6.8, CE_CORE, CE_CYAN, 0.24, 14)
+			AnimeVFX.SpawnShockwaveRing(originCF * CFrame.new(0, 0.4, -2.35) * CFrame.Angles(math.rad(90), 0, 0), 0.9, 6.2, 0.65, CE_CYAN, 0.22)
+			AnimeVFX.SpawnSparkShards(pPos, 8, CE_CORE, CE_CYAN, 26, 0.45, 0.1)
 		end
 	end)
 
-	task.delay(0.78, function()
+	task.delay(0.72, function()
 		if target.Parent then
-			AnimeVFX.FlashCharacterRim(target, CE_CORE, 0.18)
-			AnimeVFX.SpawnCrescentSlash(originCF * CFrame.new(0, 0.8, -2.9) * CFrame.Angles(0, 0, math.rad(-16)), 1.4, 5.8, 175, 0.8, CE_CORE, CE_CYAN, 0.24, 35)
-			AnimeVFX.SpawnLightningArcs((originCF * CFrame.new(0, 0.8, -2.9)).Position, 5, CE_CORE, CE_CYAN, 3.2, 0.14, 0.18)
+			local pPos = (originCF * CFrame.new(0, 0.35, -2.65)).Position
+			AnimeVFX.FlashCharacterRim(target, CE_CORE, 0.20)
+			AnimeVFX.SpawnCrescentSlash(originCF * CFrame.new(0, 0.5, -2.65) * CFrame.Angles(0, 0, math.rad(-14)), 1.4, 5.8, 175, 0.8, CE_CORE, CE_CYAN, 0.24, 35)
+			AnimeVFX.SpawnLightningArcs(pPos, 6, CE_CORE, CE_CYAN, 3.6, 0.14, 0.20)
+			AnimeVFX.SpawnSparkShards(pPos, 10, CE_CORE, CE_CYAN, 30, 0.5, 0.12)
 		end
 	end)
 
 	task.delay(finisherTime, function()
-		local slamPos = (originCF * CFrame.new(0, -1.8, -3.95)).Position
+		local slamPos = (originCF * CFrame.new(0, 0.2, -2.85)).Position
 		AnimeVFX.PlayImpactFrame(Color3.fromRGB(115, 225, 255), 0.065, false)
-		AnimeVFX.SpawnCelBurst(slamPos + Vector3.new(0, 1.0, 0), 2.8, 14.0, CE_CORE, CE_CYAN, 0.34, 22)
-		AnimeVFX.SpawnShockwaveRing(CFrame.new(slamPos), 2.0, 15.0, 1.2, CE_CYAN, 0.36)
-		AnimeVFX.SpawnShockwaveRing(CFrame.new(slamPos + Vector3.new(0, 0.6, 0)) * CFrame.Angles(math.rad(55), math.rad(20), 0), 1.5, 11.5, 0.9, CE_CORE, 0.32)
-		AnimeVFX.SpawnLightningArcs(slamPos + Vector3.new(0, 1.0, 0), 8, CE_CORE, CE_CYAN, 5.5, 0.18, 0.28)
-		AnimeVFX.SpawnGroundCrater(slamPos, 6.2, 10)
+		AnimeVFX.SpawnCelBurst(slamPos + Vector3.new(0, 0.5, 0), 2.8, 15.0, CE_CORE, CE_CYAN, 0.34, 24)
+		AnimeVFX.SpawnShockwaveRing(CFrame.new(slamPos) * CFrame.Angles(math.rad(90), 0, 0), 1.8, 16.0, 1.2, CE_CYAN, 0.36)
+		AnimeVFX.SpawnShockwaveRing(CFrame.new(slamPos - Vector3.new(0, 1.5, 0)), 2.0, 14.0, 1.0, CE_CORE, 0.32)
+		AnimeVFX.SpawnLightningArcs(slamPos, 9, CE_CORE, CE_CYAN, 6.0, 0.18, 0.28)
+		AnimeVFX.SpawnGroundCrater(slamPos - Vector3.new(0, 1.8, 0), 6.2, 10)
 	end)
 end
 

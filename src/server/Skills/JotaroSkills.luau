@@ -448,6 +448,7 @@ function JotaroSkills.ExecuteStarInhale(
 							BlockPushHoriz = 0,
 							Heavy = false,
 							ComboHoldSec = holdTime,
+							IsAreaAttack = true,
 						})
 					elseif isFinalTick then
 						local finishDmg = math.max(1, (skill.Damage or 14) - 5)
@@ -462,6 +463,7 @@ function JotaroSkills.ExecuteStarInhale(
 							BlockPushHoriz = 0,
 							Heavy = true,
 							ComboHoldSec = holdTime,
+							IsAreaAttack = true,
 						})
 					elseif not blocked then
 						ctx.StateManager.SetState(target, ctx.Constants.States.Stunned, 0.35)

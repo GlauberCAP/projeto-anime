@@ -166,6 +166,8 @@ function NatsuVFX.SpawnIronFistDash(character: Model, duration: number, shouldCo
 	end)
 end
 
+local FIRE_WHITE = Color3.fromRGB(255, 250, 220)
+
 function NatsuVFX.SpawnEnemyFlameTrail(target: Model)
 	local targetTorso = (target:FindFirstChild("UpperTorso") or target:FindFirstChild("HumanoidRootPart")) :: BasePart?
 	if not targetTorso then
@@ -174,19 +176,20 @@ function NatsuVFX.SpawnEnemyFlameTrail(target: Model)
 
 	local pos = targetTorso.Position
 	AnimeVFX.PlayImpactFrame(Color3.fromRGB(255, 175, 95), 0.055, false)
-	AnimeVFX.FlashCharacterRim(target, FIRE_MID, 0.35)
-	AnimeVFX.SpawnCelBurst(pos, 2.2, 11.5, FIRE_CORE, FIRE_OUTER, 0.34, 18)
-	AnimeVFX.SpawnShockwaveRing(CFrame.new(pos), 1.5, 11.0, 0.9, FIRE_MID, 0.32)
-	AnimeVFX.SpawnGroundCrater(pos, 5.2, 8)
-	AnimeVFX.SpawnGroundCrack(pos, targetTorso.CFrame.LookVector, 10.0, FIRE_MID)
+	AnimeVFX.FlashCharacterRim(target, FIRE_MID, 0.42)
+	AnimeVFX.SpawnCelBurst(pos, 2.5, 13.5, FIRE_WHITE, FIRE_OUTER, 0.36, 22)
+	AnimeVFX.SpawnShockwaveRing(CFrame.new(pos), 1.6, 12.0, 1.0, FIRE_MID, 0.34)
+	AnimeVFX.SpawnShockwaveRing(CFrame.new(pos) * CFrame.Angles(math.rad(65), 0, 0), 1.2, 9.5, 0.7, FIRE_CORE, 0.28)
+	AnimeVFX.SpawnGroundCrater(pos, 5.4, 8)
+	AnimeVFX.SpawnGroundCrack(pos, targetTorso.CFrame.LookVector, 10.5, FIRE_MID)
 	AnimeVFX.SpawnDustBurst(pos - Vector3.new(0, 1.4, 0), Color3.fromRGB(185, 130, 95), 5)
 
 	task.spawn(function()
 		local start = os.clock()
-		while target.Parent and (os.clock() - start) < 0.85 do
-			AnimeVFX.SpawnFlameTongues(targetTorso.Position, 3, FIRE_CORE, FIRE_OUTER, 0.85, 6.0, 1.1)
-			AnimeVFX.SpawnSparkShards(targetTorso.Position, 3, FIRE_CORE, FIRE_MID, 18, 0.5, 0.1)
-			task.wait(0.045)
+		while target.Parent and (os.clock() - start) < 0.92 do
+			AnimeVFX.SpawnFlameTongues(targetTorso.Position, 4, FIRE_WHITE, FIRE_OUTER, 0.95, 7.2, 1.35)
+			AnimeVFX.SpawnSparkShards(targetTorso.Position, 4, FIRE_CORE, FIRE_MID, 22, 0.55, 0.1)
+			task.wait(0.04)
 		end
 	end)
 end
@@ -202,33 +205,56 @@ function NatsuVFX.SpawnRoarFlamethrower(character: Model, windup: number, durati
 		local anchor = (head or root) :: BasePart
 		local charge = Instance.new("Part")
 		charge.Shape = Enum.PartType.Ball
-		charge.Size = Vector3.new(0.5, 0.5, 0.5)
+		charge.Size = Vector3.new(0.55, 0.55, 0.55)
 		charge.Material = Enum.Material.Neon
-		charge.Color = FIRE_CORE
-		charge.Transparency = 0.2
+		charge.Color = FIRE_WHITE
+		charge.Transparency = 0.08
 		charge.CanCollide = false
 		charge.CanQuery = false
 		charge.CanTouch = false
 		charge.CastShadow = false
 		charge.Massless = true
-		charge.CFrame = anchor.CFrame * CFrame.new(0, -0.1, -0.65)
+		charge.CFrame = anchor.CFrame * CFrame.new(0, -0.1, -0.72)
 		charge.Parent = character
+
+		local outerCharge = Instance.new("Part")
+		outerCharge.Shape = Enum.PartType.Ball
+		outerCharge.Size = Vector3.new(0.85, 0.85, 0.85)
+		outerCharge.Material = Enum.Material.Neon
+		outerCharge.Color = FIRE_MID
+		outerCharge.Transparency = 0.42
+		outerCharge.CanCollide = false
+		outerCharge.CanQuery = false
+		outerCharge.CanTouch = false
+		outerCharge.CastShadow = false
+		outerCharge.Massless = true
+		outerCharge.CFrame = charge.CFrame
+		outerCharge.Parent = character
 
 		local weld = Instance.new("WeldConstraint")
 		weld.Part0 = anchor
 		weld.Part1 = charge
 		weld.Parent = charge
 
+		local weldOuter = Instance.new("WeldConstraint")
+		weldOuter.Part0 = charge
+		weldOuter.Part1 = outerCharge
+		weldOuter.Parent = outerCharge
+
 		local light = Instance.new("PointLight")
 		light.Color = FIRE_MID
-		light.Range = 16
-		light.Brightness = 3.2
+		light.Range = 20
+		light.Brightness = 4.0
 		light.Parent = charge
 
-		TweenService:Create(charge, TweenInfo.new(windup, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Size = Vector3.new(2.2, 2.2, 2.2) }):Play()
+		TweenService:Create(charge, TweenInfo.new(windup, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Size = Vector3.new(2.0, 2.0, 2.0) }):Play()
+		TweenService:Create(outerCharge, TweenInfo.new(windup, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Size = Vector3.new(3.6, 3.6, 3.6) }):Play()
 		task.wait(windup)
 		if charge.Parent then
 			charge:Destroy()
+		end
+		if outerCharge.Parent then
+			outerCharge:Destroy()
 		end
 
 		if not character.Parent or (character:GetAttribute("State") :: string?) ~= Constants.States.Attacking then
@@ -266,26 +292,35 @@ function NatsuVFX.SpawnRoarFlamethrower(character: Model, windup: number, durati
 			local origin = mouthCF.Position
 			local safeUp = if math.abs(aimDir.Y) > 0.96 then Vector3.new(0, 0, -1) else Vector3.new(0, 1, 0)
 			local aimCF = CFrame.lookAt(origin, origin + aimDir, safeUp)
-			local spreadX = (math.random() - 0.5) * 19.0
-			local spreadY = (math.random() - 0.5) * (if isFreeAim then 16.0 else 8.5)
-			local travelDist = 44 + math.random() * 6
-			local targetPos = origin + aimDir * travelDist + aimCF.RightVector * spreadX + aimCF.UpVector * spreadY
 
-			-- Lâminas de fogo em cunha usando Pool (zero Instance.new / Tween por tick)
-			local startCol = if stepIdx % 2 == 0 then FIRE_CORE else FIRE_MID
-			local life = 0.36 + math.random() * 0.08
-			local endScale = 5.4 + math.random() * 2.2
-			AnimeVFX.SpawnFlameWedgeBurst(origin, targetPos, aimDir, startCol, FIRE_OUTER, endScale, life)
+			-- Jato central branco-dourado incandescente + borda laranja/carmesim intensa
+			for jet = 1, 2 do
+				local spreadScale = if jet == 1 then 1.0 else 0.45
+				local spreadX = (math.random() - 0.5) * 19.5 * spreadScale
+				local spreadY = (math.random() - 0.5) * (if isFreeAim then 16.5 else 8.8) * spreadScale
+				local travelDist = (if jet == 1 then 46 else 40) + math.random() * 6
+				local targetPos = origin + aimDir * travelDist + aimCF.RightVector * spreadX + aimCF.UpVector * spreadY
+				local startCol = if jet == 2 then FIRE_WHITE elseif stepIdx % 2 == 0 then FIRE_CORE else FIRE_MID
+				local endCol = if jet == 2 then FIRE_MID else FIRE_OUTER
+				local endScale = (if jet == 2 then 3.8 else 6.4) + math.random() * 2.2
+				local life = (if jet == 2 then 0.28 else 0.38) + math.random() * 0.08
+				AnimeVFX.SpawnFlameWedgeBurst(origin, targetPos, aimDir, startCol, endCol, endScale, life)
+			end
 
-			-- Anéis ocos e faíscas periódicos sem sobrecarga
-			if stepIdx % 6 == 0 then
+			-- Línguas extras de fogo voando na boca e ao longo do cone
+			if stepIdx % 2 == 0 then
+				AnimeVFX.SpawnFlameTongues(origin + aimDir * 4.5, 2, FIRE_WHITE, FIRE_MID, 0.9, 12.0, 1.4)
+			end
+
+			-- Anéis de choque ígneos viajando pela rajada + faíscas brilhantes
+			if stepIdx % 4 == 0 then
 				local ringStartCF = CFrame.lookAt(origin + aimDir * 3.0, origin + aimDir * 12, safeUp) * CFrame.Angles(math.rad(90), 0, 0)
-				AnimeVFX.SpawnShockwaveRing(ringStartCF, 1.4, 11.5, 0.72, FIRE_MID, 0.34)
-				AnimeVFX.SpawnSparkShards(origin + aimDir * 4.0, 4, FIRE_CORE, FIRE_OUTER, 42, 0.72, 0)
+				AnimeVFX.SpawnShockwaveRing(ringStartCF, 1.5, 13.0, 0.88, FIRE_CORE, 0.32)
+				AnimeVFX.SpawnSparkShards(origin + aimDir * 4.5, 5, FIRE_WHITE, FIRE_OUTER, 46, 0.72, 0)
 			end
 
 			stepIdx += 1
-			task.wait(0.036)
+			task.wait(0.032)
 		end
 	end)
 end
@@ -509,17 +544,131 @@ function NatsuVFX.SpawnWingAttackWhips(character: Model, duration: number)
 					core.CFrame = segCF
 					core.Transparency = 0.16 + fadeT * 0.84
 
-					if spawnPlumes and (i % 5 == 0 or i == nodeCount) then
-						AnimeVFX.SpawnFlameTongues(midPos, 1, FIRE_CORE, FIRE_OUTER, 0.95, 7.5, 1.4)
+					if spawnPlumes and (i % 3 == 0 or i == nodeCount) then
+						AnimeVFX.SpawnFlameTongues(midPos, 2, FIRE_WHITE, FIRE_OUTER, 1.05, 8.8, 1.55)
+						if i == nodeCount then
+							AnimeVFX.SpawnSparkShards(midPos, 2, FIRE_CORE, FIRE_MID, 20, 0.45, 0.2)
+						end
 					end
 
 					prevPos = updated
 				end
 
+				col.Tip.Color = FIRE_WHITE
 				col.Tip.CFrame = CFrame.new(prevPos) * CFrame.Angles(0, elapsed * 6, 0)
-				col.Tip.Transparency = 0.25 + fadeT * 0.75
+				col.Tip.Transparency = 0.15 + fadeT * 0.85
 			end
 		end)
+	end)
+end
+
+-- Incendeia APENAS superfícies realmente tocadas pelos chicotes de fogo (chão, paredes verticais, rampas).
+-- Não gera nada se patches estiver vazio (uso no ar sem contato).
+function NatsuVFX.PlayWingWhipFirePatches(patches: { { Pos: Vector3, Normal: Vector3, Radius: number } }, duration: number)
+	if #patches == 0 then
+		return
+	end
+
+	local fireFolder = Instance.new("Folder")
+	fireFolder.Name = "WingWhipFirePatches"
+	fireFolder.Parent = Workspace
+
+	local avgPos = Vector3.zero
+	for _, p in patches do
+		avgPos += p.Pos
+	end
+	avgPos /= #patches
+	AnimeVFX.PlayImpactFrame(Color3.fromRGB(255, 165, 85), 0.05, false)
+
+	local emberParts: { BasePart } = {}
+	local lights: { PointLight } = {}
+	local lightBudget = 0
+
+	for idx, patch in patches do
+		local n = if patch.Normal.Magnitude > 0.05 then patch.Normal.Unit else Vector3.new(0, 1, 0)
+		local r = math.max(2.6, patch.Radius)
+		-- Base orientada perfeitamente pela normal da superfície (horizontal ou parede vertical)
+		local safeTangentUp = if math.abs(n.Y) > 0.95 then Vector3.new(0, 0, -1) else Vector3.new(0, 1, 0)
+		local surfCF = CFrame.lookAt(patch.Pos + n * 0.09, patch.Pos + n * 1.09, safeTangentUp)
+
+		AnimeVFX.SpawnShockwaveRing(surfCF * CFrame.Angles(math.rad(90), 0, 0), 0.8, r * 1.3, 0.55, FIRE_MID, 0.28)
+		if n.Y > 0.65 and idx % 3 == 1 then
+			AnimeVFX.SpawnGroundCrater(patch.Pos, r * 1.15, 5)
+		end
+
+		local outerGlow = Instance.new("Part")
+		outerGlow.Size = Vector3.new(r * 1.35, r * 1.35, 0.16)
+		outerGlow.Material = Enum.Material.Neon
+		outerGlow.Color = if idx % 2 == 0 then FIRE_OUTER else FIRE_MID
+		outerGlow.Transparency = 0.44
+		outerGlow.Anchored = true
+		outerGlow.CanCollide = false
+		outerGlow.CanQuery = false
+		outerGlow.CanTouch = false
+		outerGlow.CastShadow = false
+		outerGlow.CFrame = surfCF * CFrame.Angles(0, 0, math.rad(idx * 37))
+		outerGlow.Parent = fireFolder
+		table.insert(emberParts, outerGlow)
+
+		local coreGlow = Instance.new("Part")
+		coreGlow.Size = Vector3.new(r * 0.72, r * 0.72, 0.2)
+		coreGlow.Material = Enum.Material.Neon
+		coreGlow.Color = FIRE_CORE
+		coreGlow.Transparency = 0.26
+		coreGlow.Anchored = true
+		coreGlow.CanCollide = false
+		coreGlow.CanQuery = false
+		coreGlow.CanTouch = false
+		coreGlow.CastShadow = false
+		coreGlow.CFrame = surfCF * CFrame.new(0, 0, -0.04) * CFrame.Angles(0, 0, math.rad(idx * 53))
+		coreGlow.Parent = fireFolder
+		table.insert(emberParts, coreGlow)
+
+		if idx % 3 == 1 and lightBudget < 6 then
+			lightBudget += 1
+			local pl = Instance.new("PointLight")
+			pl.Color = FIRE_MID
+			pl.Range = 22
+			pl.Brightness = 2.8
+			pl.Parent = outerGlow
+			table.insert(lights, pl)
+		end
+	end
+
+	task.spawn(function()
+		local startClock = os.clock()
+		while fireFolder.Parent and (os.clock() - startClock) < duration do
+			local sampleCount = math.min(4, #patches)
+			for s = 1, sampleCount do
+				local patch = patches[math.random(1, #patches)]
+				local n = if patch.Normal.Magnitude > 0.05 then patch.Normal.Unit else Vector3.new(0, 1, 0)
+				local safeTangentUp = if math.abs(n.Y) > 0.95 then Vector3.new(0, 0, -1) else Vector3.new(0, 1, 0)
+				local surfCF = CFrame.lookAt(patch.Pos, patch.Pos + n, safeTangentUp)
+				local jitter = surfCF.RightVector * ((math.random() - 0.5) * patch.Radius * 0.9)
+					+ surfCF.UpVector * ((math.random() - 0.5) * patch.Radius * 0.9)
+				local spawnPos = patch.Pos + n * 0.35 + jitter
+
+				-- Fogo na parede sobe para cima e se projeta para fora da normal da parede
+				local plumeDir = (n * 0.72 + Vector3.new(0, 0.85, 0)).Unit
+				local targetPos = spawnPos + plumeDir * (5.5 + math.random() * 4.5)
+				local colA = if s == 1 then FIRE_WHITE else FIRE_CORE
+				local colB = if math.random() > 0.4 then FIRE_MID else FIRE_OUTER
+				AnimeVFX.SpawnFlameWedgeBurst(spawnPos, targetPos, plumeDir, colA, colB, 2.6 + math.random() * 1.4, 0.42 + math.random() * 0.16)
+				if s == 1 then
+					AnimeVFX.SpawnFlameTongues(spawnPos, 2, FIRE_WHITE, FIRE_OUTER, 1.25, 8.5, 1.0)
+					AnimeVFX.SpawnSparkShards(spawnPos, 2, FIRE_CORE, FIRE_MID, 16, 0.45, 0.25)
+				end
+			end
+			task.wait(0.055)
+		end
+
+		for _, pl in lights do
+			TweenService:Create(pl, TweenInfo.new(0.4), { Brightness = 0 }):Play()
+		end
+		for _, ep in emberParts do
+			TweenService:Create(ep, TweenInfo.new(0.4, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Transparency = 1 }):Play()
+		end
+		Debris:AddItem(fireFolder, 0.45)
 	end)
 end
 
@@ -760,12 +909,15 @@ function NatsuVFX.SpawnExplodingFlameBlade(
 				conn:Disconnect()
 
 				local blastPos = getTargetTorsoPos(explosionTime)
-				AnimeVFX.PlayImpactFrame(Color3.fromRGB(255, 195, 110), 0.07, true)
-				AnimeVFX.SpawnCelBurst(blastPos, 4.0, 26.0, FIRE_CORE, FIRE_OUTER, 0.45, 28)
-				AnimeVFX.SpawnShockwaveRing(CFrame.new(blastPos), 3.0, 24.0, 1.4, FIRE_CORE, 0.42)
-				AnimeVFX.SpawnShockwaveRing(CFrame.new(blastPos) * CFrame.Angles(math.rad(40), math.rad(25), 0), 2.5, 22.0, 1.2, FIRE_OUTER, 0.44)
-				AnimeVFX.SpawnFlameTongues(blastPos, 14, FIRE_CORE, FIRE_OUTER, 1.8, 12, 4.0)
-				AnimeVFX.SpawnGroundCrater(originCF.Position, 7.5, 10)
+				AnimeVFX.PlayImpactFrame(Color3.fromRGB(255, 225, 130), 0.08, true)
+				AnimeVFX.SpawnCelBurst(blastPos, 4.4, 29.0, FIRE_WHITE, FIRE_OUTER, 0.48, 30)
+				AnimeVFX.SpawnCelBurst(blastPos, 2.5, 19.0, FIRE_CORE, FIRE_MID, 0.36, 20)
+				AnimeVFX.SpawnShockwaveRing(CFrame.new(blastPos), 3.0, 29.0, 1.5, FIRE_CORE, 0.44)
+				AnimeVFX.SpawnShockwaveRing(CFrame.new(blastPos) * CFrame.Angles(math.rad(48), math.rad(28), 0), 2.5, 25.0, 1.3, FIRE_OUTER, 0.44)
+				AnimeVFX.SpawnShockwaveRing(CFrame.new(blastPos) * CFrame.Angles(math.rad(-52), math.rad(-22), 0), 2.2, 22.0, 1.1, FIRE_WHITE, 0.36)
+				AnimeVFX.SpawnFlameTongues(blastPos, 18, FIRE_WHITE, FIRE_OUTER, 2.1, 14, 4.5)
+				AnimeVFX.SpawnSparkShards(blastPos, 16, FIRE_WHITE, FIRE_OUTER, 62, 0.95, 0.35)
+				AnimeVFX.SpawnGroundCrater(originCF.Position, 8.8, 12)
 
 				if target.Parent then
 					NatsuVFX.SpawnEnemyFlameTrail(target)
@@ -823,17 +975,18 @@ function NatsuVFX.SpawnExplodingFlameBlade(
 				local frac = (item.Tier - 1) / (tierCount - 1)
 				local slide = (frac + (spinClock * 1.45)) % 1
 				local tierCenter = tornadoBase:Lerp(tornadoTop, slide)
-				local rad = (6.0 + slide * 7.2) * ringScale
-				local theta = ((item.Slot - 1) / segsPerTier) * math.pi * 2 + spinClock * 10.5 + item.Tier * 0.55
+				local rad = (6.4 + slide * 8.0) * ringScale
+				local theta = ((item.Slot - 1) / segsPerTier) * math.pi * 2 + spinClock * 11.5 + item.Tier * 0.55
 
 				local radial = tornadoRight * math.cos(theta) + tornadoUp * math.sin(theta)
 				local pos = tierCenter + radial * rad
-				local tangent = (-tornadoRight * math.sin(theta) + tornadoUp * math.cos(theta) + tornadoDir * 0.26).Unit
-				local arcLen = math.max(1.2, (2 * math.pi * rad / segsPerTier) * 0.72)
+				local tangent = (-tornadoRight * math.sin(theta) + tornadoUp * math.cos(theta) + tornadoDir * 0.28).Unit
+				local arcLen = math.max(1.4, (2 * math.pi * rad / segsPerTier) * 0.85)
 
 				local seg = item.Part
-				seg.Size = Vector3.new(0.55, 0.95 + slide * 0.55, arcLen)
-				seg.Transparency = 0.26 + (slide * 0.26)
+				seg.Color = if slide > 0.65 then FIRE_WHITE elseif slide > 0.35 then FIRE_CORE else FIRE_MID
+				seg.Size = Vector3.new(0.72, 1.25 + slide * 0.7, arcLen)
+				seg.Transparency = 0.16 + (slide * 0.24)
 				seg.CFrame = CFrame.lookAt(pos, pos + tangent, tornadoDir)
 			end
 
@@ -842,8 +995,8 @@ function NatsuVFX.SpawnExplodingFlameBlade(
 				local prevP: Vector3? = nil
 				for k = 0, spiralSegCount do
 					local u = k / spiralSegCount
-					local rad = (6.0 + u * 7.2) * ringScale
-					local angle = basePhase + u * (2.2 * math.pi * 2) + spinClock * 12
+					local rad = (6.4 + u * 8.0) * ringScale
+					local angle = basePhase + u * (2.4 * math.pi * 2) + spinClock * 13
 					local radial = tornadoRight * math.cos(angle) + tornadoUp * math.sin(angle)
 					local pt = tornadoBase:Lerp(tornadoTop, u) + radial * rad
 					if prevP then
@@ -851,23 +1004,30 @@ function NatsuVFX.SpawnExplodingFlameBlade(
 						local delta = pt - prevP
 						local dist = delta.Magnitude
 						if dist > 0.01 then
-							seg.Size = Vector3.new(0.6, 0.6, dist + 0.18)
+							seg.Color = if rIdx % 2 == 0 then FIRE_WHITE else FIRE_CORE
+							seg.Size = Vector3.new(0.85, 0.85, dist + 0.24)
 							seg.CFrame = CFrame.lookAt((prevP + pt) * 0.5, pt)
-							seg.Transparency = 0.22 + u * 0.22
+							seg.Transparency = 0.12 + u * 0.22
 						end
 					end
 					prevP = pt
 				end
 			end
 
-			if (elapsed - lastEmberSpawn) >= 0.035 then
+			if (elapsed - lastEmberSpawn) >= 0.025 then
 				lastEmberSpawn = elapsed
-				local sFrac = math.random() * 0.85
-				local angle = spinClock * 16 + sFrac * 8
-				local rad = (6.0 + sFrac * 7.2) * ringScale
+				local sFrac = math.random() * 0.88
+				local angle = spinClock * 18 + sFrac * 9
+				local rad = (6.4 + sFrac * 8.0) * ringScale
 				local startP = tornadoBase:Lerp(tornadoTop, sFrac)
 					+ (tornadoRight * math.cos(angle) + tornadoUp * math.sin(angle)) * rad
-				AnimeVFX.SpawnFlameTongues(startP, 2, FIRE_CORE, FIRE_OUTER, 1.0, 9.0, 1.0)
+				AnimeVFX.SpawnFlameTongues(startP, 3, FIRE_WHITE, FIRE_OUTER, 1.25, 11.5, 1.35)
+				if math.random() > 0.45 then
+					AnimeVFX.SpawnSparkShards(startP, 3, FIRE_WHITE, FIRE_CORE, 32, 0.55, 0.2)
+				end
+				if math.random() > 0.72 then
+					AnimeVFX.SpawnShockwaveRing(CFrame.lookAt(startP, startP + tornadoDir) * CFrame.Angles(math.rad(90), 0, 0), 1.4, rad * 1.45, 0.7, FIRE_MID, 0.24)
+				end
 			end
 
 			if elapsed >= dnaStartElapsed then

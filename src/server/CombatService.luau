@@ -11,6 +11,7 @@ local Constants = require(Shared:WaitForChild("Constants"))
 local GrabPaths = require(Shared:WaitForChild("GrabPaths"))
 local StateManager = require(script.Parent:WaitForChild("StateManager"))
 local CombatUtils = require(script.Parent:WaitForChild("CombatUtils"))
+local ProjectileService = require(script.Parent:WaitForChild("ProjectileService"))
 local RigBuilder = require(script.Parent:WaitForChild("RigBuilder"))
 local HitboxDebugger = require(script.Parent:WaitForChild("HitboxDebugger"))
 
@@ -113,18 +114,26 @@ function CombatService.ExecuteM1(character: Model, vfxRemote: RemoteEvent, isNpc
 		end)
 	end
 
+	local wasYujiSprinting = not isNpc
+		and character:GetAttribute("CharacterId") == "Yuji"
+		and character:GetAttribute("YujiSprinting") == true
+	if wasYujiSprinting then
+		character:SetAttribute("YujiSprinting", false)
+	end
+
 	local attackDuration = if isFinisher then Constants.Combat.M1Endlag else Constants.Combat.M1Cooldown
 	StateManager.SetState(character, Constants.States.Attacking, attackDuration)
 
-	-- Jogador avança um pouco; dummy atacante permanece no posto para testes consistentes
+	-- Jogador avança um pouco; na Arrancada do Yuji [4], dá um dash rápido para frente antes do soco
 	if not isNpc then
 		local flatLook = Vector3.new(root.CFrame.LookVector.X, 0, root.CFrame.LookVector.Z)
 		if flatLook.Magnitude > 0.05 then
 			local lunge = Instance.new("BodyVelocity")
-			lunge.MaxForce = Vector3.new(3.5e4, 0, 3.5e4)
-			lunge.Velocity = flatLook.Unit * (if isFinisher then 22 else 7)
+			lunge.MaxForce = Vector3.new(5.5e4, 0, 5.5e4)
+			local spd = if wasYujiSprinting then 64 elseif isFinisher then 22 else 7
+			lunge.Velocity = flatLook.Unit * spd
 			lunge.Parent = root
-			Debris:AddItem(lunge, 0.1)
+			Debris:AddItem(lunge, if wasYujiSprinting then 0.16 else 0.1)
 		end
 	end
 
@@ -133,8 +142,14 @@ function CombatService.ExecuteM1(character: Model, vfxRemote: RemoteEvent, isNpc
 		ComboStep = comboStep,
 		Finisher = isFinisher,
 	})
+	if wasYujiSprinting then
+		vfxRemote:FireAllClients("Dash", {
+			Character = character,
+			Direction = "Forward",
+		})
+	end
 
-	local hitDelay = if isFinisher then 0.28 else 0.10
+	local hitDelay = if isFinisher then 0.28 elseif wasYujiSprinting then 0.13 else 0.10
 	task.delay(hitDelay, function()
 		if not character.Parent or StateManager.GetState(character) ~= Constants.States.Attacking then
 			return
@@ -143,6 +158,9 @@ function CombatService.ExecuteM1(character: Model, vfxRemote: RemoteEvent, isNpc
 		if not currentRoot then
 			return
 		end
+
+		local isYuji = character:GetAttribute("CharacterId") == "Yuji"
+		local damageMult = CombatUtils.GetDamageMultiplier(character)
 
 		local hits = CombatUtils.SortAndFilterDefenseBarriers(
 			currentRoot.Position,
@@ -156,7 +174,12 @@ function CombatService.ExecuteM1(character: Model, vfxRemote: RemoteEvent, isNpc
 				continue
 			end
 
-			local damage = if isFinisher then Constants.Combat.M1FinisherDamage else Constants.Combat.M1Damage
+			if CombatUtils.TryTriggerSuperSpeedDodge(currentRoot, target, vfxRemote, false) then
+				continue
+			end
+
+			local baseDamage = if isFinisher then Constants.Combat.M1FinisherDamage else Constants.Combat.M1Damage
+			local damage = baseDamage * damageMult
 			local knockDir = currentRoot.CFrame.LookVector
 
 			if CombatUtils.IsBlockingAttack(currentRoot, target, targetRoot) then
@@ -181,22 +204,42 @@ function CombatService.ExecuteM1(character: Model, vfxRemote: RemoteEvent, isNpc
 				continue
 			end
 
-			local stun = if isFinisher then Constants.Combat.M1FinisherStun else Constants.Combat.M1StunDuration
-			targetHumanoid:TakeDamage(damage)
-			StateManager.SetState(target, Constants.States.Stunned, stun)
-
-			if isFinisher then
-				applyKnockback(targetRoot, knockDir, 55, 18)
-			else
-				applyKnockback(targetRoot, knockDir, 5, 0)
+			-- M1s do Yuji têm 5% de chance de Fulgor Negro (2x dano), ou 15% quando vindo da Corrida [4]
+			local bfTriggered = false
+			if isYuji then
+				local bfChance = if wasYujiSprinting then 0.15 else 0.05
+				if math.random() < bfChance then
+					bfTriggered = true
+					damage *= 2
+				end
 			end
 
-			vfxRemote:FireAllClients("M1Hit", {
-				Attacker = character,
-				Target = target,
-				Damage = damage,
-				Finisher = isFinisher,
-			})
+			local stun = if isFinisher then Constants.Combat.M1FinisherStun else Constants.Combat.M1StunDuration
+			targetHumanoid:TakeDamage(damage)
+			StateManager.SetState(target, Constants.States.Stunned, if bfTriggered then math.max(stun, 0.72) else stun)
+
+			if bfTriggered then
+				applyKnockback(targetRoot, knockDir, if isFinisher then 68 else 26, if isFinisher then 22 else 8)
+				vfxRemote:FireAllClients("BlackFlashHit", {
+					Attacker = character,
+					Target = target,
+					Damage = damage,
+					Critical = true,
+				})
+			else
+				if isFinisher then
+					applyKnockback(targetRoot, knockDir, 55, 18)
+				else
+					applyKnockback(targetRoot, knockDir, 5, 0)
+				end
+
+				vfxRemote:FireAllClients("M1Hit", {
+					Attacker = character,
+					Target = target,
+					Damage = damage,
+					Finisher = isFinisher,
+				})
+			end
 		end
 	end)
 end
@@ -432,83 +475,54 @@ function CombatService.SpawnTrainingDummy(position: Vector3, mode: string?, vfxR
 							local dist = 36
 							local flyDur = 0.44
 							local dmg = 6
-							vfxRemote:FireAllClients("KiShot", {
-								Attacker = dummy,
-								StartPos = startPos,
-								AimDir = aimDir,
-								Distance = dist,
-								Duration = flyDur,
-								Kaioken = false,
-							})
 
-							task.spawn(function()
-								local hitAlready: { [Model]: boolean } = {}
-								local startClock = os.clock()
-								local boxSize = Vector3.new(4.4, 4.4, 5.2)
-								while (os.clock() - startClock) < flyDur do
-									local p = math.clamp((os.clock() - startClock) / flyDur, 0, 1)
-									local curPos = startPos + aimDir * (dist * p)
-									local boxCF = CFrame.lookAt(curPos, curPos + aimDir)
-									local blockOrigin = CFrame.new(curPos - aimDir * 5.0)
-									HitboxDebugger.EmitBox(vfxRemote, boxCF, boxSize, Color3.fromRGB(255, 200, 60), 0.04)
+							local function spawnDummyKi(ownerChar: Model, origLauncher: Model?, origPos: Vector3, dirVec: Vector3, reflectCount: number)
+								local projId = ProjectileService.NextId("DummyKiShot")
+								vfxRemote:FireAllClients("KiShot", {
+									ProjId = projId,
+									Attacker = ownerChar,
+									StartPos = origPos,
+									AimDir = dirVec,
+									Distance = dist,
+									Duration = flyDur,
+									Kaioken = reflectCount > 0,
+								})
 
-									local op = OverlapParams.new()
-									op.FilterType = Enum.RaycastFilterType.Exclude
-									op.FilterDescendantsInstances = { dummy }
-									local rawTargets: { Model } = {}
-									local seen: { [Model]: boolean } = {}
-									for _, part in Workspace:GetPartBoundsInBox(boxCF, boxSize, op) do
-										local model = part:FindFirstAncestorOfClass("Model")
-										if model and not seen[model] and isPlayerOrClone(model) then
-											seen[model] = true
-											local tHum = model:FindFirstChildOfClass("Humanoid")
-											local tRoot = getRoot(model)
-											if tHum and tHum.Health > 0 and tRoot and not model:GetAttribute("GrabLocked") then
-												table.insert(rawTargets, model)
-											end
-										end
-									end
+								ProjectileService.Spawn({
+									Id = projId,
+									Owner = ownerChar,
+									OriginalLauncher = origLauncher or ownerChar,
+									SkillId = "KiBarrage",
+									-- Projétil de ENERGIA (Ki): pode ser apagado pelo Corte Antimagia ou refletido pela Skill 4 do Asta
+									Category = CombatUtils.DamageCategories.MagicEnergy,
+									IsAntiMagic = false,
+									ReflectCount = reflectCount,
+									Origin = origPos,
+									Direction = dirVec,
+									Speed = dist / flyDur,
+									MaxDistance = dist,
+									HitboxSize = Vector3.new(4.4, 4.4, 5.2),
+									ClashRadius = 2.6,
+									DebugColor = Color3.fromRGB(255, 200, 60),
+									Damage = dmg,
+									GuardBreak = false,
+									StunDuration = 0.35,
+									Heavy = false,
+									PushHoriz = 14,
+									PushUp = 0,
+									PushDur = 0.18,
+									CheckWorld = true,
+									VfxRemote = vfxRemote,
+									ApplyPushFn = function(tRoot, pDir, horiz, up)
+										applyKnockback(tRoot, pDir, horiz, up)
+									end,
+									OnReflect = function(defender, reflectOrigin, reflectDir, nextReflect, originalLauncher)
+										spawnDummyKi(defender, originalLauncher, reflectOrigin, reflectDir, nextReflect)
+									end,
+								})
+							end
 
-									local targets = CombatUtils.SortAndFilterDefenseBarriers(startPos, rawTargets, hitAlready)
-									for _, target in targets do
-										if hitAlready[target] then
-											continue
-										end
-										hitAlready[target] = true
-										CombatUtils.NotifyDefenseCloneHit(target, 0.22)
-
-										local tHum = target:FindFirstChildOfClass("Humanoid")
-										local tRoot = getRoot(target)
-										if tHum and tHum.Health > 0 and tRoot then
-											if CombatUtils.IsBlockingAttack(blockOrigin, target, tRoot) then
-												local bDmg = CombatUtils.ApplyBlockedDamage(tHum, dmg, false)
-												vfxRemote:FireAllClients("BlockedHit", {
-													Attacker = dummy,
-													Target = target,
-													Damage = bDmg,
-													Style = "Punch",
-												})
-											else
-												tHum:TakeDamage(dmg)
-												StateManager.SetState(target, Constants.States.Stunned, 0.35)
-												applyKnockback(tRoot, aimDir, 14, 0)
-												vfxRemote:FireAllClients("SkillHit", {
-													Attacker = dummy,
-													Target = target,
-													SkillId = "KiBarrage",
-													Damage = dmg,
-													Heavy = false,
-												})
-											end
-										end
-									end
-
-									if next(hitAlready) ~= nil then
-										break
-									end
-									task.wait(0.025)
-								end
-							end)
+							spawnDummyKi(dummy, dummy, startPos, aimDir, 0)
 						end
 					end
 					task.wait(1.35)

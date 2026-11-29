@@ -52,7 +52,7 @@ function GokuVFX.SpawnM1Ki(character: Model, comboStep: number)
 		elseif comboStep == 4 then (if character:FindFirstChild("LeftHand") then "LeftHand" else "LeftLowerArm")
 		else (if character:FindFirstChild("RightHand") then "RightHand" else "RightLowerArm")
 
-	local isKaioken = character:GetAttribute("SkinId") == "Kaioken"
+	local isKaioken = character:GetAttribute("GokuKaioken") == true or character:GetAttribute("SkinId") == "Kaioken"
 	local edgeCol = if isKaioken then KAI_RED else KI_GOLD
 	AnimeVFX.AttachLimbTrail(character, limbName, KI_CORE, edgeCol, if isFinisher then 0.36 else 0.22, if isFinisher then 1.0 else 0.7)
 end
@@ -62,7 +62,7 @@ function GokuVFX.SpawnM1Burst(character: Model, comboStep: number)
 	if not root then
 		return
 	end
-	local isKaioken = character:GetAttribute("SkinId") == "Kaioken"
+	local isKaioken = character:GetAttribute("GokuKaioken") == true or character:GetAttribute("SkinId") == "Kaioken"
 	local col = if isKaioken then KAI_RED else KI_GOLD
 	local cf = root.CFrame * CFrame.new(0, 0.25, -2.5)
 	if comboStep >= 5 then
@@ -73,7 +73,17 @@ function GokuVFX.SpawnM1Burst(character: Model, comboStep: number)
 	end
 end
 
-function GokuVFX.SpawnKiShot(startPos: Vector3, aimDir: Vector3, distance: number, duration: number, isKaioken: boolean)
+local activeKiShots: { [string]: (Vector3?) -> () } = {}
+
+function GokuVFX.StopKiShot(projId: string, hitPos: Vector3?)
+	local fn = activeKiShots[projId]
+	if fn then
+		activeKiShots[projId] = nil
+		fn(hitPos)
+	end
+end
+
+function GokuVFX.SpawnKiShot(startPos: Vector3, aimDir: Vector3, distance: number, duration: number, isKaioken: boolean, projId: string?)
 	local folder = makeVFXFolder()
 	local dir = if aimDir.Magnitude > 0.01 then aimDir.Unit else Vector3.new(0, 0, -1)
 	local outerCol = if isKaioken then KAI_RED else KI_GOLD
@@ -86,13 +96,34 @@ function GokuVFX.SpawnKiShot(startPos: Vector3, aimDir: Vector3, distance: numbe
 	AnimeVFX.SpawnShockwaveRing(CFrame.lookAt(startPos, startPos + dir) * CFrame.Angles(math.rad(90), 0, 0), 0.6, 2.8, 0.38, outerCol, 0.18)
 
 	local start = os.clock()
+	local stopped = false
 	local conn: RBXScriptConnection
+
+	local function finishKi(hitPos: Vector3?)
+		if stopped then
+			return
+		end
+		stopped = true
+		if projId then
+			activeKiShots[projId] = nil
+		end
+		conn:Disconnect()
+		core:Destroy()
+		shell:Destroy()
+		if hitPos then
+			AnimeVFX.SpawnCelBurst(hitPos, 1.0, 4.8, KI_CORE, outerCol, 0.22, 10)
+			AnimeVFX.SpawnSparkShards(hitPos, 6, KI_CORE, outerCol, 28, 0.36, 0.06)
+		end
+	end
+
+	if projId then
+		activeKiShots[projId] = finishKi
+	end
+
 	conn = RunService.RenderStepped:Connect(function()
 		local p = math.clamp((os.clock() - start) / duration, 0, 1)
 		if p >= 1 then
-			conn:Disconnect()
-			core:Destroy()
-			shell:Destroy()
+			finishKi(nil)
 			return
 		end
 		local pos = startPos + dir * (distance * p)
@@ -123,11 +154,61 @@ function GokuVFX.SpawnKaiokenDash(character: Model, duration: number, stillDashi
 	end)
 end
 
-function GokuVFX.SpawnKamehameha(character: Model, originPos: Vector3, aimDir: Vector3, chargeTime: number, range: number, beamDuration: number)
+function GokuVFX.SpawnKamehamehaCharge(character: Model, maxHold: number, isStopped: () -> boolean)
+	task.spawn(function()
+		local folder = makeVFXFolder()
+		local core = makePart("KameChargeCore", Vector3.new(0.8, 0.8, 0.8), KI_CORE, 0.05, Enum.PartType.Ball)
+		local shell = makePart("KameChargeShell", Vector3.new(1.3, 1.3, 1.3), KI_CYAN, 0.32, Enum.PartType.Ball)
+		local glow = Instance.new("PointLight")
+		glow.Color = KI_CYAN
+		glow.Range = 16
+		glow.Brightness = 2.6
+		glow.Parent = core
+		core.Parent = folder
+		shell.Parent = folder
+
+		local start = os.clock()
+		local lastArc = 0
+		while character.Parent and not isStopped() and (os.clock() - start) < maxHold do
+			local frac = math.clamp((os.clock() - start) / 3.0, 0, 1)
+			local rHand = character:FindFirstChild("RightHand") :: BasePart?
+			local lHand = character:FindFirstChild("LeftHand") :: BasePart?
+			local torso = (character:FindFirstChild("UpperTorso") or character:FindFirstChild("HumanoidRootPart")) :: BasePart?
+			local orbPos = if rHand and lHand
+				then (rHand.Position + lHand.Position) * 0.5
+				elseif torso then (torso.CFrame * CFrame.new(0.7, -0.35, -0.6)).Position
+				else Vector3.zero
+
+			local sz = 1.0 + frac * 3.4 + math.sin(os.clock() * 26) * 0.14
+			core.Position = orbPos
+			shell.Position = orbPos
+			core.Size = Vector3.new(sz * 0.56, sz * 0.56, sz * 0.56)
+			shell.Size = Vector3.new(sz, sz, sz)
+			glow.Range = 14 + frac * 18
+			glow.Brightness = 2.4 + frac * 2.5
+
+			if (os.clock() - lastArc) >= 0.085 then
+				lastArc = os.clock()
+				AnimeVFX.SpawnLightningArcs(orbPos, 3, KI_CORE, KI_CYAN, 1.8 + frac * 3.0, 0.10, 0.12)
+				if frac > 0.35 then
+					AnimeVFX.SpawnShockwaveRing(CFrame.new(orbPos), sz * 0.8, 0.4, 0.35, KI_CYAN, 0.18)
+				end
+			end
+			RunService.RenderStepped:Wait()
+		end
+
+		if folder.Parent then
+			folder:Destroy()
+		end
+	end)
+end
+
+function GokuVFX.SpawnKamehameha(character: Model, originPos: Vector3, aimDir: Vector3, chargeTime: number, range: number, beamDuration: number, scaleMult: number?)
+	local scale = scaleMult or 1.0
 	local rightHand = (character:FindFirstChild("RightHand") or character:FindFirstChild("HumanoidRootPart")) :: BasePart?
-	if rightHand then
-		AnimeVFX.SpawnCelBurst(rightHand.Position, 0.6, 2.6, KI_CORE, KI_CYAN, chargeTime, 6)
-		AnimeVFX.SpawnLightningArcs(rightHand.Position, 4, KI_CORE, KI_CYAN, 2.4, 0.09, chargeTime)
+	if chargeTime > 0.02 and rightHand then
+		AnimeVFX.SpawnCelBurst(rightHand.Position, 0.7, 2.8 * scale, KI_CORE, KI_CYAN, chargeTime, 6)
+		AnimeVFX.SpawnLightningArcs(rightHand.Position, 4, KI_CORE, KI_CYAN, 2.6, 0.09, chargeTime)
 	end
 
 	task.delay(chargeTime, function()
@@ -137,48 +218,199 @@ function GokuVFX.SpawnKamehameha(character: Model, originPos: Vector3, aimDir: V
 		local folder = makeVFXFolder()
 		local dir = if aimDir.Magnitude > 0.01 then aimDir.Unit else Vector3.new(0, 0, -1)
 		local root = character:FindFirstChild("HumanoidRootPart") :: BasePart?
-		local beamStart = if root then (root.Position + dir * 2.2 + Vector3.new(0, 0.2, 0)) else originPos
+		local beamStart = if root then (root.Position + dir * 2.4 + Vector3.new(0, 0.25, 0)) else originPos
 		local beamCenter = beamStart + dir * (range * 0.5)
 		local beamCF = CFrame.lookAt(beamCenter, beamCenter + dir) * CFrame.Angles(0, math.rad(90), 0)
 
-		local innerCyl = makePart("KameCore", Vector3.new(range, 2.6, 2.6), KI_CORE, 0.04, Enum.PartType.Cylinder)
-		local outerCyl = makePart("KameOuter", Vector3.new(range, 4.8, 4.8), KI_CYAN, 0.28, Enum.PartType.Cylinder)
-		local muzzle = makePart("KameMuzzle", Vector3.new(5.6, 5.6, 5.6), KI_CYAN, 0.18, Enum.PartType.Ball)
+		local innerDiam = 1.6 + 2.8 * scale
+		local midDiam = 2.8 + 4.4 * scale
+		local outerDiam = 3.9 + 6.4 * scale
+		local muzDiam = 3.8 + 5.8 * scale
+
+		local innerCyl = makePart("KameCore", Vector3.new(range, innerDiam, innerDiam), Color3.fromRGB(255, 255, 255), 0.0, Enum.PartType.Cylinder)
+		local midCyl = makePart("KameMid", Vector3.new(range, midDiam, midDiam), KI_CORE, 0.16, Enum.PartType.Cylinder)
+		local outerCyl = makePart("KameOuter", Vector3.new(range, outerDiam, outerDiam), KI_CYAN, 0.42, Enum.PartType.Cylinder)
+		local muzzle = makePart("KameMuzzle", Vector3.new(muzDiam, muzDiam, muzDiam), KI_CORE, 0.14, Enum.PartType.Ball)
+		local muzzleGlow = makePart("KameMuzzleOuter", Vector3.new(muzDiam * 1.45, muzDiam * 1.45, muzDiam * 1.45), KI_CYAN, 0.46, Enum.PartType.Ball)
+		local beamLight = Instance.new("PointLight")
+		beamLight.Color = KI_CYAN
+		beamLight.Range = 28 + 16 * scale
+		beamLight.Brightness = 4.2
+		beamLight.Parent = muzzle
+
 		innerCyl.CFrame = beamCF
+		midCyl.CFrame = beamCF
 		outerCyl.CFrame = beamCF
 		muzzle.CFrame = CFrame.new(beamStart)
+		muzzleGlow.CFrame = CFrame.new(beamStart)
 		innerCyl.Parent = folder
+		midCyl.Parent = folder
 		outerCyl.Parent = folder
 		muzzle.Parent = folder
+		muzzleGlow.Parent = folder
 
 		local lookRay = CFrame.lookAt(beamStart, beamStart + dir)
-		AnimeVFX.SpawnShockwaveRing(lookRay * CFrame.Angles(math.rad(90), 0, 0), 1.4, 9.5, 1.0, KI_CYAN, 0.34)
-		AnimeVFX.SpawnShockwaveRing(CFrame.lookAt(beamStart + dir * (range * 0.45), beamStart + dir * range) * CFrame.Angles(math.rad(90), 0, 0), 1.6, 8.2, 0.85, KI_CORE, 0.36)
-		AnimeVFX.SpawnDustBurst(beamStart - Vector3.new(0, 2.2, 0), nil, 7)
+		AnimeVFX.PlayImpactFrame(Color3.fromRGB(165, 235, 255), 0.055, false)
+		AnimeVFX.SpawnCelBurst(beamStart, 1.8 * scale, 9.5 * scale, KI_CORE, KI_CYAN, 0.34, 16)
+		AnimeVFX.SpawnShockwaveRing(lookRay * CFrame.Angles(math.rad(90), 0, 0), 1.4, 8.5 * scale + 3.0, 1.1, KI_CYAN, 0.36)
+		AnimeVFX.SpawnDustBurst(beamStart - Vector3.new(0, 2.2, 0), nil, 8)
 
 		local startClock = os.clock()
+		local lastRing = 0
 		local conn: RBXScriptConnection
 		conn = RunService.RenderStepped:Connect(function()
 			local elapsed = os.clock() - startClock
 			local p = math.clamp(elapsed / beamDuration, 0, 1)
 			if p >= 1 then
 				conn:Disconnect()
-				innerCyl:Destroy()
-				outerCyl:Destroy()
-				muzzle:Destroy()
+				folder:Destroy()
 				return
 			end
-			local pulse = 1 + math.sin(elapsed * 42) * 0.12
-			local shrink = if p > 0.72 then (1 - (p - 0.72) / 0.28) else 1
-			local rIn = 2.6 * pulse * shrink
-			local rOut = 4.8 * pulse * shrink
-			innerCyl.Size = Vector3.new(range, math.max(0.2, rIn), math.max(0.2, rIn))
-			outerCyl.Size = Vector3.new(range, math.max(0.3, rOut), math.max(0.3, rOut))
-			outerCyl.Transparency = 0.28 + 0.72 * (1 - shrink)
-			innerCyl.Transparency = 0.04 + 0.96 * (1 - shrink)
-			muzzle.Size = Vector3.new(5.6, 5.6, 5.6) * pulse * shrink
+			local pulse = 1 + math.sin(elapsed * 46) * 0.11
+			local shrink = if p > 0.80 then (1 - (p - 0.80) / 0.20) else 1
+			local rIn = innerDiam * pulse * shrink
+			local rMid = midDiam * pulse * shrink
+			local rOut = outerDiam * pulse * shrink
+			innerCyl.Size = Vector3.new(range, math.max(0.15, rIn), math.max(0.15, rIn))
+			midCyl.Size = Vector3.new(range, math.max(0.2, rMid), math.max(0.2, rMid))
+			outerCyl.Size = Vector3.new(range, math.max(0.25, rOut), math.max(0.25, rOut))
+			outerCyl.Transparency = 0.42 + 0.58 * (1 - shrink)
+			midCyl.Transparency = 0.16 + 0.84 * (1 - shrink)
+			innerCyl.Transparency = 0.0 + 1.0 * (1 - shrink)
+			muzzle.Size = Vector3.new(muzDiam, muzDiam, muzDiam) * pulse * shrink
+			muzzleGlow.Size = Vector3.new(muzDiam * 1.45, muzDiam * 1.45, muzDiam * 1.45) * pulse * shrink
+			beamLight.Brightness = 4.2 * shrink
+
+			if (elapsed - lastRing) >= 0.14 and p < 0.82 then
+				lastRing = elapsed
+				local ringPos = beamStart + dir * ((elapsed * 28) % math.max(10, range * 0.72))
+				AnimeVFX.SpawnShockwaveRing(CFrame.lookAt(ringPos, ringPos + dir) * CFrame.Angles(math.rad(90), 0, 0), rIn * 0.9, rOut * 1.55, 0.7, KI_CYAN, 0.22)
+				AnimeVFX.SpawnLightningArcs(beamStart + dir * (math.random() * range * 0.6), 2, KI_CORE, KI_CYAN, rOut * 0.65, 0.14, 0.16)
+			end
 		end)
 	end)
+end
+
+-- Aura contínua vermelha ardente do Kaioken (10s)
+function GokuVFX.StartKaiokenAura(character: Model, duration: number)
+	task.spawn(function()
+		local folder = Instance.new("Folder")
+		folder.Name = "GokuKaiokenAura"
+		folder.Parent = Workspace
+
+		local hl = Instance.new("Highlight")
+		hl.Name = "KaiokenHighlight"
+		hl.FillColor = KAI_RED
+		hl.OutlineColor = Color3.fromRGB(255, 195, 165)
+		hl.FillTransparency = 0.62
+		hl.OutlineTransparency = 0.12
+		hl.DepthMode = Enum.HighlightDepthMode.Occluded
+		hl.Adornee = character
+		hl.Parent = folder
+
+		local root = character:FindFirstChild("HumanoidRootPart") :: BasePart?
+		local light = Instance.new("PointLight")
+		light.Color = KAI_RED
+		light.Range = 20
+		light.Brightness = 2.8
+		if root then
+			light.Parent = root
+		end
+
+		local start = os.clock()
+		while character.Parent and character:GetAttribute("GokuKaioken") == true and (os.clock() - start) < (duration + 0.5) do
+			local torso = (character:FindFirstChild("UpperTorso") or character:FindFirstChild("HumanoidRootPart")) :: BasePart?
+			if torso then
+				AnimeVFX.SpawnFlameTongues(torso.Position - Vector3.new(0, 1.4, 0), 3, Color3.fromRGB(255, 225, 200), KAI_RED, 0.95, 11.5, 2.2)
+				if math.random() > 0.45 then
+					AnimeVFX.SpawnLightningArcs(torso.Position, 2, KAI_CORE, KAI_RED, 3.6, 0.12, 0.14)
+				end
+			end
+			task.wait(0.065)
+		end
+
+		if light.Parent then
+			light:Destroy()
+		end
+		if folder.Parent then
+			folder:Destroy()
+		end
+	end)
+end
+
+-- Modo Velocidade Máxima (5s): linhas pretas de velocidade + efeito piscando rápido no corpo
+function GokuVFX.StartSuperSpeedMode(character: Model, duration: number)
+	task.spawn(function()
+		local folder = Instance.new("Folder")
+		folder.Name = "GokuSuperSpeedVFX"
+		folder.Parent = Workspace
+
+		local savedTrans: { [BasePart]: number } = {}
+		local function captureParts()
+			for _, desc in character:GetDescendants() do
+				if desc:IsA("BasePart") and desc.Name ~= "HumanoidRootPart" and not desc.Name:find("Hitbox") and savedTrans[desc] == nil then
+					savedTrans[desc] = desc.Transparency
+				end
+			end
+		end
+		captureParts()
+
+		local start = os.clock()
+		local step = 0
+		while character.Parent and character:GetAttribute("GokuSuperSpeed") == true and (os.clock() - start) < (duration + 0.5) do
+			step += 1
+			local blinkAlpha = if (step % 2 == 0) then 0.52 else 0.0
+			for part, orig in savedTrans do
+				if part.Parent then
+					part.Transparency = math.max(orig, blinkAlpha)
+				end
+			end
+
+			local torso = (character:FindFirstChild("UpperTorso") or character:FindFirstChild("HumanoidRootPart")) :: BasePart?
+			if torso then
+				-- Linhas pretas finas de velocidade riscando ao redor do Goku
+				for s = 1, 2 do
+					local offset = Vector3.new((math.random() - 0.5) * 4.2, (math.random() - 0.5) * 4.0, (math.random() - 0.5) * 4.2)
+					local streak = makePart("SpeedLineBlack", Vector3.new(0.11, 0.11, 3.8 + math.random() * 2.4), Color3.fromRGB(16, 16, 20), 0.12, Enum.PartType.Block)
+					streak.Material = Enum.Material.SmoothPlastic
+					streak.CFrame = CFrame.new(torso.Position + offset) * torso.CFrame.Rotation
+					streak.Parent = folder
+					Debris:AddItem(streak, 0.12)
+				end
+			end
+			task.wait(0.055)
+		end
+
+		for part, orig in savedTrans do
+			if part.Parent then
+				part.Transparency = orig
+			end
+		end
+		if folder.Parent then
+			folder:Destroy()
+		end
+	end)
+end
+
+function GokuVFX.SpawnSuperSpeedDodge(target: Model, side: string)
+	local root = target:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if not root then
+		return
+	end
+	AnimeVFX.SpawnAfterimage(target, Color3.fromRGB(24, 24, 30), 0.20)
+	local dirVec = root.CFrame.RightVector * (if side == "Left" then -1 else 1)
+	local streak = makePart("DodgeSpeedLine", Vector3.new(0.22, 0.22, 5.5), Color3.fromRGB(16, 16, 22), 0.1, Enum.PartType.Block)
+	streak.Material = Enum.Material.SmoothPlastic
+	streak.CFrame = CFrame.lookAt(root.Position + dirVec * 1.4, root.Position + dirVec * 4.5)
+	streak.Parent = makeVFXFolder()
+	AnimeVFX.SpawnSparkShards(root.Position, 4, Color3.fromRGB(240, 240, 255), Color3.fromRGB(20, 20, 26), 24, 0.25, 0.04)
+end
+
+function GokuVFX.SpawnTeleportFlash(fromPos: Vector3, toPos: Vector3)
+	for _, pos in { fromPos, toPos } do
+		AnimeVFX.SpawnShockwaveRing(CFrame.new(pos) * CFrame.Angles(math.rad(90), 0, 0), 0.8, 7.0, 0.55, Color3.fromRGB(22, 22, 28), 0.18)
+		AnimeVFX.SpawnCelBurst(pos, 1.0, 5.0, KI_CORE, Color3.fromRGB(22, 22, 28), 0.18, 10)
+	end
 end
 
 function GokuVFX.SpawnSpiritBomb(character: Model, chargeTime: number, startPos: Vector3, impactPos: Vector3, travelTime: number)
