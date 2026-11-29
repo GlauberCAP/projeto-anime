@@ -168,7 +168,8 @@ function NarutoVFX.SpawnUzumakiApproachDash(
 	end
 	local isKyuubi = character:GetAttribute("SkinId") == "KyuubiChakra"
 	local accent = if isKyuubi then KYUUBI_RED else FOX_ORANGE
-	local burst = math.clamp(burstTime or GrabPaths.UzumakiBarrageApproachBurstTime, 0.08, duration)
+	local safeDur = math.max(0.05, duration)
+	local burst = math.min(safeDur, math.max(0.05, burstTime or GrabPaths.UzumakiBarrageApproachBurstTime))
 
 	-- Arrancada (Q): anel de ar, poeira nos pés e afterimage do impulso inicial
 	local startFeet = root.Position - Vector3.new(0, 2.2, 0)
@@ -259,13 +260,22 @@ local function lerpCloneJoints(
 	t: number
 )
 	local alpha = math.clamp(t, 0, 1)
+	local direct = (poseA == poseB) or alpha >= 0.999
 	for name, motor in joints do
 		if motor.Parent then
-			local a = poseA[name] or CFrame.identity
-			local b = poseB[name] or CFrame.identity
-			motor.Transform = a:Lerp(b, alpha)
+			if direct then
+				motor.Transform = poseB[name] or CFrame.identity
+			else
+				local a = poseA[name] or CFrame.identity
+				local b = poseB[name] or CFrame.identity
+				motor.Transform = a:Lerp(b, alpha)
+			end
 		end
 	end
+end
+
+local function applyCloneJointPose(joints: CloneJointMap, pose: { [string]: CFrame })
+	lerpCloneJoints(joints, pose, pose, 1)
 end
 
 local function easeOutCubic(t: number): number

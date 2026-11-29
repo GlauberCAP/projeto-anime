@@ -771,6 +771,7 @@ local function computeActionOffsets(rig: TrackedRig, now: number): { [string]: C
 	elseif now >= rig.ActionEnd then
 		rig.ActionName = nil
 		rig.ActionStartPose = nil
+		rig.GrabOriginCF = nil
 		return nil
 	end
 
@@ -786,29 +787,30 @@ local function computeActionOffsets(rig: TrackedRig, now: number): { [string]: C
 		elseif rig.SkillId == "BlackDivider" then
 			return pack.GetBlackDividerAttackerPose(rig.Joints, elapsed)
 		elseif rig.SkillId == "UzumakiBarrage" then
-			local targetPose = pack.GetUzumakiBarrageAttackerPose(rig.Joints, elapsed, rig.GrabTotalDuration)
+			local fn = pack.GetUzumakiBarrageAttackerPose or AnimationPacks.NarutoStyle.GetUzumakiBarrageAttackerPose
+			local targetPose = fn(rig.Joints, elapsed, rig.GrabTotalDuration)
 			if elapsed < 0.09 and rig.ActionStartPose then
 				return lerpPoseTables(rig.ActionStartPose, targetPose, pack.EaseOutCubic(elapsed / 0.09), rig.WorkPose)
 			end
 			return targetPose
 		elseif rig.SkillId == "KyuubiFury" then
-			return pack.GetKyuubiFuryAttackerPose(rig.Joints, elapsed)
+			return (pack.GetKyuubiFuryAttackerPose or AnimationPacks.NarutoStyle.GetKyuubiFuryAttackerPose)(rig.Joints, elapsed)
 		elseif rig.SkillId == "TensaGetsuga" then
-			return pack.GetTensaGetsugaAttackerPose(rig.Joints, elapsed)
+			return (pack.GetTensaGetsugaAttackerPose or AnimationPacks.IchigoStyle.GetTensaGetsugaAttackerPose)(rig.Joints, elapsed)
 		end
 	elseif rig.ActionName == "GrabVictim" then
 		if rig.SkillId == "ExplodingFlameBlade" then
-			return pack.GetExplodingFlameBladeVictimPose(rig.Joints, elapsed)
+			return (pack.GetExplodingFlameBladeVictimPose or AnimationPacks.BrawlerBase.GetExplodingFlameBladeVictimPose)(rig.Joints, elapsed)
 		elseif rig.SkillId == "CursedRush" then
-			return pack.GetCursedRushVictimPose(rig.Joints, elapsed)
+			return (pack.GetCursedRushVictimPose or AnimationPacks.YujiStyle.GetCursedRushVictimPose)(rig.Joints, elapsed)
 		elseif rig.SkillId == "BlackDivider" then
-			return pack.GetBlackDividerVictimPose(rig.Joints, elapsed)
+			return (pack.GetBlackDividerVictimPose or AnimationPacks.AstaStyle.GetBlackDividerVictimPose)(rig.Joints, elapsed)
 		elseif rig.SkillId == "UzumakiBarrage" then
-			return pack.GetUzumakiBarrageVictimPose(rig.Joints, elapsed, rig.GrabTotalDuration)
+			return (pack.GetUzumakiBarrageVictimPose or AnimationPacks.NarutoStyle.GetUzumakiBarrageVictimPose)(rig.Joints, elapsed, rig.GrabTotalDuration)
 		elseif rig.SkillId == "KyuubiFury" then
-			return pack.GetKyuubiFuryVictimPose(rig.Joints, elapsed)
+			return (pack.GetKyuubiFuryVictimPose or AnimationPacks.NarutoStyle.GetKyuubiFuryVictimPose)(rig.Joints, elapsed)
 		elseif rig.SkillId == "TensaGetsuga" then
-			return pack.GetTensaGetsugaVictimPose(rig.Joints, elapsed)
+			return (pack.GetTensaGetsugaVictimPose or AnimationPacks.IchigoStyle.GetTensaGetsugaVictimPose)(rig.Joints, elapsed)
 		end
 	end
 
@@ -857,7 +859,8 @@ local function computeActionOffsets(rig: TrackedRig, now: number): { [string]: C
 				local idlePose = pack.Idle(rig.Joints, animClock)
 				return lerpPoseTables(rig.ActionStartPose or idlePose, idlePose, pack.EaseInOutSine(p), rig.WorkPose)
 			end
-			return pack.GetUzumakiApproachPose(rig.Joints, elapsed, rig.SkillWindup, rig.ActionDuration, animClock)
+			local approachFn = pack.GetUzumakiApproachPose or AnimationPacks.NarutoStyle.GetUzumakiApproachPose
+			return approachFn(rig.Joints, elapsed, rig.SkillWindup, rig.ActionDuration, animClock)
 		elseif rig.SkillId == "BlackMeteorite" then
 			local dashPose = pack.GetBlackMeteoriteDashPose(rig.Joints, math.max(0, elapsed - rig.SkillWindup))
 			if elapsed < rig.SkillWindup then
