@@ -442,46 +442,47 @@ function AstaStyle.GetBlackHurricanePose(_j: any, elapsed: number, duration: num
 	if elapsed < 0.16 then
 		local t = AstaStyle.EaseOutCubic(elapsed / 0.16)
 		local wind: PoseMap = {
-			Root = CFrame.new(0, -0.22, 0.08) * AstaStyle.AnglesDeg(-12, -38, 0),
-			Waist = AstaStyle.AnglesDeg(-16, -24, 0),
-			Neck = AstaStyle.AnglesDeg(22, 42, 0),
-			RightShoulder = AstaStyle.AnglesDeg(86, -42, 44),
-			RightElbow = AstaStyle.ElbowBend(18),
-			RightWrist = AstaStyle.AnglesDeg(0, 0, -84),
-			LeftShoulder = AstaStyle.AnglesDeg(54, 28, -22),
-			LeftElbow = AstaStyle.ElbowBend(62),
-			RightHip = AstaStyle.AnglesDeg(-16, 0, 8),
-			RightKnee = AstaStyle.KneeBend(28),
-			LeftHip = AstaStyle.AnglesDeg(20, 0, -8),
-			LeftKnee = AstaStyle.KneeBend(28),
+			Root = CFrame.new(0, -0.18, 0.06) * AstaStyle.AnglesDeg(-6, -34, 0),
+			Waist = AstaStyle.AnglesDeg(-6, -24, 0),
+			Neck = AstaStyle.AnglesDeg(10, 36, 0),
+			RightShoulder = AstaStyle.AnglesDeg(0, -26, 84),
+			RightElbow = AstaStyle.ElbowBend(10),
+			RightWrist = AstaStyle.AnglesDeg(-86, 0, 0),
+			LeftShoulder = AstaStyle.AnglesDeg(44, 24, -40),
+			LeftElbow = AstaStyle.ElbowBend(68),
+			RightHip = AstaStyle.AnglesDeg(-14, 0, 8),
+			RightKnee = AstaStyle.KneeBend(24),
+			LeftHip = AstaStyle.AnglesDeg(18, 0, -8),
+			LeftKnee = AstaStyle.KneeBend(24),
 		}
 		return lerpPose(idle, wind, t)
 	elseif elapsed < spinEnd then
 		local spinTime = elapsed - 0.16
-		local yawDeg = -spinTime * 1160
+		local yawDeg = spinTime * 1360
 		return {
-			Root = CFrame.new(0, -0.18, -0.06) * AstaStyle.AnglesDeg(-14, yawDeg, 8),
-			Waist = AstaStyle.AnglesDeg(-14, 0, 0),
-			Neck = AstaStyle.AnglesDeg(18, 0, 0),
-			RightShoulder = AstaStyle.AnglesDeg(88, 12, -62),
-			RightElbow = AstaStyle.ElbowBend(10),
-			RightWrist = AstaStyle.AnglesDeg(0, 0, -88),
-			LeftShoulder = AstaStyle.AnglesDeg(64, -18, 54),
-			LeftElbow = AstaStyle.ElbowBend(56),
+			-- Braço estendido a ~90° para a direita + punho alinhando a Danma (-Z) ao eixo do braço: espada 100% na horizontal
+			Root = CFrame.new(0, -0.14, 0) * AstaStyle.AnglesDeg(-4, yawDeg, 0),
+			Waist = AstaStyle.AnglesDeg(-4, 10, 0),
+			Neck = AstaStyle.AnglesDeg(6, 0, 0),
+			RightShoulder = AstaStyle.AnglesDeg(0, 6, 88),
+			RightElbow = AstaStyle.ElbowBend(4),
+			RightWrist = AstaStyle.AnglesDeg(-88, 0, 0),
+			LeftShoulder = AstaStyle.AnglesDeg(34, 24, -44),
+			LeftElbow = AstaStyle.ElbowBend(70),
 			RightHip = AstaStyle.AnglesDeg(14, 0, 12),
-			RightKnee = AstaStyle.KneeBend(28),
+			RightKnee = AstaStyle.KneeBend(26),
 			LeftHip = AstaStyle.AnglesDeg(-14, 0, -12),
-			LeftKnee = AstaStyle.KneeBend(28),
+			LeftKnee = AstaStyle.KneeBend(26),
 		}
 	else
 		local u = math.clamp((elapsed - spinEnd) / math.max(0.01, duration - spinEnd), 0, 1)
 		local exitPose: PoseMap = {
-			Root = CFrame.new(0, -0.16, -0.12) * AstaStyle.AnglesDeg(-10, 26, 0),
-			Waist = AstaStyle.AnglesDeg(-10, 22, 0),
-			Neck = AstaStyle.AnglesDeg(14, -30, 0),
-			RightShoulder = AstaStyle.AnglesDeg(62, 34, -22),
-			RightElbow = AstaStyle.ElbowBend(28),
-			RightWrist = AstaStyle.AnglesDeg(-8, 0, -52),
+			Root = CFrame.new(0, -0.14, -0.10) * AstaStyle.AnglesDeg(-8, 28, 0),
+			Waist = AstaStyle.AnglesDeg(-8, 22, 0),
+			Neck = AstaStyle.AnglesDeg(12, -30, 0),
+			RightShoulder = AstaStyle.AnglesDeg(42, 34, 42),
+			RightElbow = AstaStyle.ElbowBend(22),
+			RightWrist = AstaStyle.AnglesDeg(-64, 0, -18),
 			LeftShoulder = AstaStyle.AnglesDeg(18, -14, -16),
 			LeftElbow = AstaStyle.ElbowBend(44),
 			RightHip = AstaStyle.AnglesDeg(22, 0, 6),

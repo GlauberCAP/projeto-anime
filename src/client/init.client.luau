@@ -16,6 +16,7 @@ local CharacterRegistry = require(Shared:WaitForChild("Characters"))
 local R15Animator = require(script:WaitForChild("R15Animator"))
 local AnimeVFX = require(script:WaitForChild("AnimeVFX"))
 local YujiVFX = require(script:WaitForChild("YujiVFX"))
+local AstaVFX = require(script:WaitForChild("AstaVFX"))
 local CombatSFX = require(script:WaitForChild("CombatSFX"))
 local BattlegroundsHUD = require(script:WaitForChild("BattlegroundsHUD"))
 
@@ -502,6 +503,9 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 		if isFinisher and (data.Attacker == localPlayer.Character or data.Target == localPlayer.Character) then
 			AnimeVFX.PlayImpactFrame(color, 0.045, false)
 		end
+		if isFinisher and tgtRoot then
+			AnimeVFX.SpawnDustBurst(tgtRoot.Position - Vector3.new(0, 2.0, 0), nil, 5)
+		end
 		if data.Attacker == localPlayer.Character and typeof(data.Damage) == "number" then
 			local dmg = data.Damage :: number
 			local dmgCol = if isAntiMagic
@@ -614,11 +618,20 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 			elseif isAntiMagic then Color3.fromRGB(255, 75, 100)
 			else Color3.fromRGB(255, 150, 40)
 		spawnHitEffect(data.Target, sparkColor, isHeavy)
+		if skillId == "BlackSlash" or (skillId == "BlackHurricane" and isHeavy) then
+			AstaVFX.SpawnBlackSlashImpact(data.Target)
+		end
 		local tgtRoot = data.Target:FindFirstChild("HumanoidRootPart") :: BasePart?
 		if tgtRoot then
 			CombatSFX.PlayHit(tgtRoot.Position, isHeavy, isAntiMagic)
+			if isHeavy and (skillId == "BlackHurricane" or skillId == "ManjiKick" or skillId == "BlackSlash") then
+				AnimeVFX.SpawnDustBurst(tgtRoot.Position - Vector3.new(0, 2.0, 0), nil, 5)
+			end
 		end
 		if data.Attacker == localPlayer.Character then
+			if isHeavy and (skillId == "BlackSlash" or skillId == "BlackHurricane" or skillId == "ManjiKick") then
+				AnimeVFX.PlayImpactFrame(sparkColor, 0.05, false)
+			end
 			if typeof(data.Damage) == "number" then
 				local dmg = data.Damage :: number
 				spawnDamageNumber(data.Target, dmg, dmgColor, isHeavy)

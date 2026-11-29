@@ -174,6 +174,7 @@ function YujiVFX.SpawnDivergentEchoBurst(target: Model)
 	AnimeVFX.SpawnShockwaveRing(CFrame.new(pos) * CFrame.Angles(math.rad(35), math.rad(25), 0), 1.2, 10.5, 0.85, CE_CORE, 0.28)
 	AnimeVFX.SpawnLightningArcs(pos, 8, CE_CORE, CE_CYAN, 5.2, 0.18, 0.26)
 	AnimeVFX.SpawnGroundCrater(pos, 5.0, 8)
+	AnimeVFX.SpawnGroundCrack(pos, torso.CFrame.LookVector, 10.5, CE_CYAN)
 end
 
 function YujiVFX.SpawnManjiKickArc(character: Model)
@@ -276,6 +277,8 @@ function YujiVFX.SpawnBlackFlashBurst(target: Model, isCrit: boolean)
 	-- Raios negros e carmesim rasgando o espaço
 	AnimeVFX.SpawnLightningArcs(pos, if isCrit then 18 else 12, BF_CRIMSON, BF_BLACK, 10.5 * scale, 0.30 * scale, 0.42)
 	AnimeVFX.SpawnGroundCrater(pos, 7.0 * scale, if isCrit then 12 else 8)
+	AnimeVFX.SpawnGroundCrack(pos, torso.CFrame.LookVector, 14.0 * scale, BF_CRIMSON)
+	AnimeVFX.SpawnDustBurst(pos - Vector3.new(0, 1.5, 0), Color3.fromRGB(45, 20, 26), if isCrit then 8 else 5)
 end
 
 return YujiVFX

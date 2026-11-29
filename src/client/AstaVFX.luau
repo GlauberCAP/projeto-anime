@@ -169,35 +169,46 @@ function AstaVFX.SpawnBlackHurricane(character: Model, duration: number)
 	end
 
 	AstaVFX.AttachSwordTrail(character, duration, true)
+	AnimeVFX.SpawnDustBurst(root.Position - Vector3.new(0, 2.2, 0), Color3.fromRGB(35, 22, 30), 6)
 
 	task.spawn(function()
 		local start = os.clock()
 		local stepIdx = 0
-		while (os.clock() - start) < (duration - 0.14) and character.Parent and root.Parent do
+		while (os.clock() - start) < (duration - 0.16) and character.Parent and root.Parent do
 			stepIdx += 1
-			local tilt = CFrame.Angles(math.rad((stepIdx % 2 == 0) and 8 or -8), math.rad(stepIdx * 95), math.rad((stepIdx % 3 - 1) * 12))
+			local rotY = math.rad(stepIdx * 108)
+			local tilt = CFrame.Angles(math.rad((stepIdx % 2 == 0) and 4 or -4), rotY, math.rad((stepIdx % 3 - 1) * 6))
+			-- Cortes horizontais amplos acompanhando a hitbox real de ~8.6 studs de raio
 			AnimeVFX.SpawnCrescentSlash(
-				CFrame.new(root.Position) * tilt,
-				2.2,
-				7.6,
-				235,
-				0.92,
+				CFrame.new(root.Position + Vector3.new(0, 0.25, 0)) * tilt,
+				2.8,
+				8.6,
+				255,
+				1.18,
 				AM_BLACK,
 				AM_CRIMSON,
-				0.24,
-				130
+				0.22,
+				155
 			)
 			AnimeVFX.SpawnShockwaveRing(
 				CFrame.new(root.Position - Vector3.new(0, 2.0, 0)),
-				1.6,
-				6.8,
-				0.55,
+				2.2,
+				8.4,
+				0.65,
 				if stepIdx % 2 == 0 then AM_CRIMSON else AM_BLACK,
-				0.24
+				0.22
 			)
-			AnimeVFX.SpawnLightningArcs(root.Position, 2, AM_CRIMSON, AM_BLACK, 3.8, 0.12, 0.15)
-			AnimeVFX.SpawnSparkShards(root.Position, 5, AM_CRIMSON, AM_BLACK, 26, 0.62, 0.12)
-			task.wait(0.11)
+			AnimeVFX.SpawnLightningArcs(root.Position, 2, AM_CRIMSON, AM_BLACK, 5.8, 0.14, 0.15)
+			AnimeVFX.SpawnSparkShards(root.Position, 6, AM_CRIMSON, AM_BLACK, 34, 0.68, 0.10)
+			if stepIdx % 2 == 1 then
+				AnimeVFX.SpawnDustBurst(root.Position - Vector3.new(0, 2.2, 0), Color3.fromRGB(48, 32, 40), 4)
+			end
+			task.wait(0.10)
+		end
+
+		if character.Parent and root.Parent then
+			AnimeVFX.SpawnShockwaveRing(CFrame.new(root.Position - Vector3.new(0, 1.8, 0)), 2.5, 10.2, 1.0, AM_CRIMSON, 0.30)
+			AnimeVFX.SpawnGroundCrater(root.Position, 6.4, 8)
 		end
 	end)
 end
@@ -212,30 +223,37 @@ function AstaVFX.SpawnAntiMagicSlashWave(startPos: Vector3, aimDir: Vector3, tra
 	waveModel.Name = "BlackSlashWaveVFX"
 	waveModel.Parent = folder
 
-	local segCount = 7
-	local arcRad = math.rad(115)
-	local radius = 3.8
+	local segCount = 9
+	local arcRad = math.rad(122)
+	local radius = 4.6
 	local segParts: { { Part: Part, LocalOffset: CFrame } } = {}
 
 	for i = 1, segCount do
 		local u = (i - 1) / (segCount - 1) - 0.5
 		local angle = u * arcRad
-		local taper = math.sin(((i - 0.5) / segCount) * math.pi) ^ 0.7
+		local taper = math.sin(((i - 0.5) / segCount) * math.pi) ^ 0.68
 
-		local localPos = Vector3.new(math.sin(angle) * radius, 0, -math.cos(angle) * radius + radius * 0.6)
+		local localPos = Vector3.new(math.sin(angle) * radius, 0, -math.cos(angle) * radius + radius * 0.58)
 		local segRot = CFrame.Angles(0, -angle, 0)
 
-		local outer = makePart("WaveEdge", Vector3.new(1.15 * taper, 0.34 * taper + 0.08, 2.1 * taper + 0.5), AM_CRIMSON, Enum.Material.Neon, 0.08)
+		local outer = makePart("WaveEdge", Vector3.new(1.25 * taper, 0.38 * taper + 0.08, 2.4 * taper + 0.6), AM_CRIMSON, Enum.Material.Neon, 0.06)
 		outer.Parent = waveModel
 		table.insert(segParts, { Part = outer, LocalOffset = CFrame.new(localPos) * segRot })
 
-		local core = makePart("WaveCore", Vector3.new(0.95 * taper, 0.44 * taper + 0.12, 1.55 * taper + 0.35), AM_BLACK, Enum.Material.SmoothPlastic, 0)
+		local core = makePart("WaveCore", Vector3.new(1.02 * taper, 0.50 * taper + 0.14, 1.75 * taper + 0.4), AM_BLACK, Enum.Material.SmoothPlastic, 0)
 		core.Parent = waveModel
-		table.insert(segParts, { Part = core, LocalOffset = CFrame.new(localPos + Vector3.new(0, 0.02, 0.15)) * segRot })
+		table.insert(segParts, { Part = core, LocalOffset = CFrame.new(localPos + Vector3.new(0, 0.02, 0.18)) * segRot })
+
+		if i % 2 == 1 then
+			local wake = makePart("WaveWake", Vector3.new(0.45 * taper + 0.12, 0.20, 3.6 * taper + 1.0), AM_CRIMSON, Enum.Material.Neon, 0.34)
+			wake.Parent = waveModel
+			table.insert(segParts, { Part = wake, LocalOffset = CFrame.new(localPos + Vector3.new(0, 0, 2.1)) * segRot })
+		end
 	end
 
-	AnimeVFX.SpawnShockwaveRing(baseCF * CFrame.Angles(math.rad(90), 0, 0), 1.0, 5.2, 0.65, AM_CRIMSON, 0.24)
-	AnimeVFX.SpawnLightningArcs(startPos, 4, AM_CRIMSON, AM_BLACK, 3.2, 0.12, 0.18)
+	AnimeVFX.SpawnCrescentSlash(baseCF * CFrame.Angles(0, 0, math.rad(12)), 1.6, 6.0, 145, 0.9, AM_BLACK, AM_CRIMSON, 0.24, 24)
+	AnimeVFX.SpawnShockwaveRing(baseCF * CFrame.Angles(math.rad(90), 0, 0), 1.2, 6.2, 0.72, AM_CRIMSON, 0.24)
+	AnimeVFX.SpawnLightningArcs(startPos, 5, AM_CRIMSON, AM_BLACK, 3.8, 0.14, 0.18)
 
 	local startClock = os.clock()
 	local lastSpark = 0
@@ -250,7 +268,7 @@ function AstaVFX.SpawnAntiMagicSlashWave(startPos: Vector3, aimDir: Vector3, tra
 		end
 
 		local curOrigin = startPos + dir * (travelDistance * p)
-		local curCF = CFrame.lookAt(curOrigin, curOrigin + dir) * CFrame.Angles(0, 0, math.rad(16))
+		local curCF = CFrame.lookAt(curOrigin, curOrigin + dir) * CFrame.Angles(0, 0, math.rad(12))
 		local alphaFade = if p > 0.78 then ((p - 0.78) / 0.22) else 0
 
 		for _, entry in segParts do
@@ -258,12 +276,27 @@ function AstaVFX.SpawnAntiMagicSlashWave(startPos: Vector3, aimDir: Vector3, tra
 			entry.Part.Transparency = math.clamp(alphaFade, 0, 1)
 		end
 
-		if os.clock() - lastSpark >= 0.065 then
+		if os.clock() - lastSpark >= 0.055 then
 			lastSpark = os.clock()
-			AnimeVFX.SpawnLightningArcs(curOrigin, 1, AM_CRIMSON, AM_BLACK, 2.8, 0.09, 0.14)
-			AnimeVFX.SpawnSparkShards(curOrigin, 3, AM_CRIMSON, AM_BLACK, 18, 0.48, 0.06)
+			AnimeVFX.SpawnLightningArcs(curOrigin, 2, AM_CRIMSON, AM_BLACK, 3.4, 0.10, 0.14)
+			AnimeVFX.SpawnSparkShards(curOrigin, 3, AM_CRIMSON, AM_BLACK, 22, 0.52, 0.06)
+			if curOrigin.Y < 7.5 then
+				AnimeVFX.SpawnDustBurst(Vector3.new(curOrigin.X, 0.2, curOrigin.Z), Color3.fromRGB(48, 32, 42), 2)
+			end
 		end
 	end)
+end
+
+function AstaVFX.SpawnBlackSlashImpact(target: Model)
+	local root = (target:FindFirstChild("UpperTorso") or target:FindFirstChild("HumanoidRootPart")) :: BasePart?
+	if not root then
+		return
+	end
+	local pos = root.Position
+	AnimeVFX.FlashCharacterRim(target, AM_CRIMSON, 0.26)
+	AnimeVFX.SpawnCrescentSlash(CFrame.new(pos) * CFrame.Angles(0, 0, math.rad(28)), 1.4, 6.2, 195, 0.85, AM_BLACK, AM_CRIMSON, 0.26, 36)
+	AnimeVFX.SpawnShockwaveRing(CFrame.new(pos) * CFrame.Angles(math.rad(90), 0, 0), 1.0, 7.2, 0.85, AM_CRIMSON, 0.26)
+	AnimeVFX.SpawnLightningArcs(pos, 5, AM_CRIMSON, AM_BLACK, 4.0, 0.14, 0.20)
 end
 
 -- Asa única de Antimagia e aura durante o avanço Meteoro Negro

@@ -71,16 +71,44 @@ function ArenaBuilder.Build()
 		"MainDojoFloor",
 		Vector3.new(0.18, 136, 136),
 		CFrame.new(0, 0.02, 0) * CFrame.Angles(0, 0, math.rad(90)),
-		Color3.fromRGB(48, 52, 64),
+		Color3.fromRGB(44, 48, 60),
 		Enum.Material.Slate,
 		false,
 		false
 	)
 	arenaFloor.Shape = Enum.PartType.Cylinder
 
-	-- Anéis geométricos limpos no chão da arena
-	makeRing(arena, "InnerDuelRing", Vector3.new(0, 0.12, 0), 26, 24, 0.55, Color3.fromRGB(94, 102, 126), Enum.Material.SmoothPlastic)
-	makeRing(arena, "OuterArenaBorder", Vector3.new(0, 0.12, 0), 66, 32, 1.35, Color3.fromRGB(76, 82, 102), Enum.Material.Concrete)
+	-- Medalhão central + linhas cruzadas de duelo estilo arena anime
+	local centerCore = makeStaticPart(
+		arena,
+		"CenterArenaCore",
+		Vector3.new(0.08, 18, 18),
+		CFrame.new(0, 0.09, 0) * CFrame.Angles(0, 0, math.rad(90)),
+		Color3.fromRGB(34, 38, 48),
+		Enum.Material.SmoothPlastic,
+		false,
+		false
+	)
+	centerCore.Shape = Enum.PartType.Cylinder
+	makeRing(arena, "CenterCrestRing", Vector3.new(0, 0.12, 0), 9.2, 20, 0.28, Color3.fromRGB(115, 126, 158), Enum.Material.SmoothPlastic)
+	makeStaticPart(arena, "ArenaAxisNS", Vector3.new(0.32, 0.06, 128), CFrame.new(0, 0.10, 0), Color3.fromRGB(68, 74, 94), Enum.Material.SmoothPlastic, false, false)
+	makeStaticPart(arena, "ArenaAxisEW", Vector3.new(128, 0.06, 0.32), CFrame.new(0, 0.10, 0), Color3.fromRGB(68, 74, 94), Enum.Material.SmoothPlastic, false, false)
+
+	-- Anéis geométricos limpos e muro baixo chanfrado ao redor do perímetro (sem bloquear visão)
+	makeRing(arena, "InnerDuelRing", Vector3.new(0, 0.12, 0), 26, 28, 0.55, Color3.fromRGB(98, 108, 134), Enum.Material.SmoothPlastic)
+	makeRing(arena, "OuterArenaBorder", Vector3.new(0, 0.12, 0), 66, 36, 1.45, Color3.fromRGB(76, 82, 104), Enum.Material.Concrete)
+
+	local wallSegs = 28
+	local wallRadius = 68.2
+	for i = 1, wallSegs do
+		local a0 = ((i - 1) / wallSegs) * math.pi * 2
+		local a1 = (i / wallSegs) * math.pi * 2
+		local p0 = Vector3.new(math.cos(a0) * wallRadius, 1.1, math.sin(a0) * wallRadius)
+		local p1 = Vector3.new(math.cos(a1) * wallRadius, 1.1, math.sin(a1) * wallRadius)
+		local chord = (p1 - p0).Magnitude
+		local mid = (p0 + p1) * 0.5
+		makeStaticPart(arena, "PerimeterCurb_" .. tostring(i), Vector3.new(1.6, 2.2, chord + 0.35), CFrame.lookAt(mid, p1), Color3.fromRGB(32, 35, 44), Enum.Material.Slate, true, false)
+	end
 
 	-- Marcações discretas nas estações dos 3 Dummies de treino
 	local dummyPads = {
@@ -94,23 +122,23 @@ function ArenaBuilder.Build()
 			"DummyPad_" .. tostring(idx),
 			Vector3.new(0.08, 6.2, 6.2),
 			CFrame.new(pad.Pos) * CFrame.Angles(0, 0, math.rad(90)),
-			Color3.fromRGB(36, 40, 50),
+			Color3.fromRGB(34, 38, 48),
 			Enum.Material.SmoothPlastic,
 			false,
 			false
 		)
 		plate.Shape = Enum.PartType.Cylinder
-		makeRing(arena, "DummyPadRing_" .. tostring(idx), pad.Pos + Vector3.new(0, 0.03, 0), 3.1, 12, 0.22, pad.Color, Enum.Material.Neon)
+		makeRing(arena, "DummyPadRing_" .. tostring(idx), pad.Pos + Vector3.new(0, 0.03, 0), 3.1, 12, 0.24, pad.Color, Enum.Material.Neon)
 	end
 
-	-- 8 Pilares perimetrais estilo Anime Dojo ao redor da arena (bem afastados para nunca bloquear câmera ou lutas)
+	-- 8 Portais/Pilares estilo Anime Dojo ao redor da arena (bem afastados para nunca bloquear câmera ou lutas)
 	local themeColors = {
 		Color3.fromRGB(255, 130, 40),  -- Natsu
 		Color3.fromRGB(55, 195, 255),  -- Yuji
 		Color3.fromRGB(220, 38, 62),   -- Asta
 	}
 	local pillarCount = 8
-	local pillarRadius = 74
+	local pillarRadius = 75
 	for i = 1, pillarCount do
 		local angle = ((i - 1) / pillarCount) * math.pi * 2 + (math.pi / pillarCount)
 		local px = math.cos(angle) * pillarRadius
@@ -118,10 +146,12 @@ function ArenaBuilder.Build()
 		local lookCenter = CFrame.lookAt(Vector3.new(px, 0, pz), Vector3.new(0, 0, 0))
 		local accentCol = themeColors[((i - 1) % #themeColors) + 1]
 
-		makeStaticPart(arena, "PillarBase_" .. tostring(i), Vector3.new(6.5, 1.8, 6.5), lookCenter * CFrame.new(0, 0.9, 0), Color3.fromRGB(34, 37, 46), Enum.Material.Slate, true, true)
-		makeStaticPart(arena, "PillarShaft_" .. tostring(i), Vector3.new(3.8, 20, 3.8), lookCenter * CFrame.new(0, 11.8, 0), Color3.fromRGB(26, 28, 36), Enum.Material.SmoothPlastic, true, true)
-		makeStaticPart(arena, "PillarCap_" .. tostring(i), Vector3.new(5.8, 1.6, 5.2), lookCenter * CFrame.new(0, 22.4, 0), Color3.fromRGB(38, 42, 54), Enum.Material.Slate, true, false)
-		makeStaticPart(arena, "PillarTrim_" .. tostring(i), Vector3.new(2.2, 16, 0.22), lookCenter * CFrame.new(0, 11.8, -1.94), accentCol, Enum.Material.Neon, false, false)
+		makeStaticPart(arena, "PillarBase_" .. tostring(i), Vector3.new(7.2, 2.0, 6.6), lookCenter * CFrame.new(0, 1.0, 0), Color3.fromRGB(30, 33, 42), Enum.Material.Slate, true, false)
+		makeStaticPart(arena, "PillarShaft_" .. tostring(i), Vector3.new(4.2, 22, 4.0), lookCenter * CFrame.new(0, 13.0, 0), Color3.fromRGB(24, 27, 35), Enum.Material.SmoothPlastic, true, true)
+		makeStaticPart(arena, "PillarCrossbar_" .. tostring(i), Vector3.new(11.4, 1.4, 2.2), lookCenter * CFrame.new(0, 19.6, 0), Color3.fromRGB(36, 40, 52), Enum.Material.Slate, true, false)
+		makeStaticPart(arena, "PillarRoof_" .. tostring(i), Vector3.new(13.6, 1.8, 5.4), lookCenter * CFrame.new(0, 24.6, 0), Color3.fromRGB(22, 24, 32), Enum.Material.Slate, true, false)
+		makeStaticPart(arena, "PillarRoofAccent_" .. tostring(i), Vector3.new(14.0, 0.35, 5.8), lookCenter * CFrame.new(0, 23.6, 0), accentCol, Enum.Material.Neon, false, false)
+		makeStaticPart(arena, "PillarTrim_" .. tostring(i), Vector3.new(1.8, 17, 0.22), lookCenter * CFrame.new(0, 12.2, -2.04), accentCol, Enum.Material.Neon, false, false)
 	end
 end
 

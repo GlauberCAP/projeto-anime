@@ -178,6 +178,8 @@ function NatsuVFX.SpawnEnemyFlameTrail(target: Model)
 	AnimeVFX.SpawnCelBurst(pos, 2.2, 11.5, FIRE_CORE, FIRE_OUTER, 0.34, 18)
 	AnimeVFX.SpawnShockwaveRing(CFrame.new(pos), 1.5, 11.0, 0.9, FIRE_MID, 0.32)
 	AnimeVFX.SpawnGroundCrater(pos, 5.2, 8)
+	AnimeVFX.SpawnGroundCrack(pos, targetTorso.CFrame.LookVector, 10.0, FIRE_MID)
+	AnimeVFX.SpawnDustBurst(pos - Vector3.new(0, 1.4, 0), Color3.fromRGB(185, 130, 95), 5)
 
 	task.spawn(function()
 		local start = os.clock()

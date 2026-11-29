@@ -5,6 +5,7 @@
 
 local Debris = game:GetService("Debris")
 local Lighting = game:GetService("Lighting")
+local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
@@ -14,6 +15,7 @@ local AnimeVFX = {}
 local POOL_HIDE_CF = CFrame.new(0, -5000, 0)
 local MAX_POOL_PER_KIND = 96
 local MAX_ACTIVE_EFFECTS = 220
+local MAX_ACTIVE_HIGHLIGHTS = 22
 
 local DEFAULT_OUTLINE_COLOR = Color3.fromRGB(14, 12, 20)
 local DEFAULT_OUTLINE_TRANS = 0.35
@@ -183,6 +185,8 @@ type ActiveTask = {
 }
 
 local activeTasks: { ActiveTask } = {}
+local trackedOutlines: { [Highlight]: Model } = {}
+local lastOutlineBudgetAt = 0
 local activeRimFlashes: {
 	[Highlight]: {
 		Start: number,
@@ -194,6 +198,48 @@ local activeRimFlashes: {
 } = {}
 local schedulerStarted = false
 
+local function refreshOutlineBudget(now: number)
+	if (now - lastOutlineBudgetAt) < 0.25 then
+		return
+	end
+	lastOutlineBudgetAt = now
+
+	local cam = Workspace.CurrentCamera
+	local camPos = if cam then cam.CFrame.Position else Vector3.zero
+	local localChar = Players.LocalPlayer and Players.LocalPlayer.Character
+
+	local list: { { Hl: Highlight, Score: number } } = {}
+	for hl, char in trackedOutlines do
+		if not hl.Parent or not char.Parent then
+			trackedOutlines[hl] = nil
+			continue
+		end
+		if char == localChar or activeRimFlashes[hl] ~= nil then
+			table.insert(list, { Hl = hl, Score = -1 })
+		else
+			local root = char:FindFirstChild("HumanoidRootPart") :: BasePart?
+			local d = if root then (root.Position - camPos).Magnitude else 9999
+			table.insert(list, { Hl = hl, Score = d })
+		end
+	end
+
+	if #list <= MAX_ACTIVE_HIGHLIGHTS then
+		for _, entry in list do
+			if not entry.Hl.Enabled then
+				entry.Hl.Enabled = true
+			end
+		end
+		return
+	end
+
+	table.sort(list, function(a, b)
+		return a.Score < b.Score
+	end)
+	for i, entry in list do
+		entry.Hl.Enabled = (i <= MAX_ACTIVE_HIGHLIGHTS)
+	end
+end
+
 local function startScheduler()
 	if schedulerStarted then
 		return
@@ -202,6 +248,7 @@ local function startScheduler()
 
 	RunService.RenderStepped:Connect(function()
 		local now = os.clock()
+		refreshOutlineBudget(now)
 
 		-- 1) Atualiza tasks de VFX ativas (swap-remove para O(1))
 		local idx = 1
@@ -290,14 +337,14 @@ function AnimeVFX.SetupLighting()
 	AnimeVFX.PrewarmPool()
 
 	pcall(function()
-		Lighting.Brightness = 2.4
-		Lighting.ClockTime = 15.5
-		Lighting.Ambient = Color3.fromRGB(62, 66, 86)
-		Lighting.OutdoorAmbient = Color3.fromRGB(92, 96, 122)
-		Lighting.ColorShift_Top = Color3.fromRGB(255, 244, 228)
-		Lighting.ColorShift_Bottom = Color3.fromRGB(58, 66, 94)
-		Lighting.EnvironmentDiffuseScale = 0.65
-		Lighting.EnvironmentSpecularScale = 0.45
+		Lighting.Brightness = 2.65
+		Lighting.ClockTime = 16.0
+		Lighting.Ambient = Color3.fromRGB(64, 68, 90)
+		Lighting.OutdoorAmbient = Color3.fromRGB(98, 102, 130)
+		Lighting.ColorShift_Top = Color3.fromRGB(255, 240, 218)
+		Lighting.ColorShift_Bottom = Color3.fromRGB(56, 64, 96)
+		Lighting.EnvironmentDiffuseScale = 0.72
+		Lighting.EnvironmentSpecularScale = 0.50
 	end)
 
 	local atmo = Lighting:FindFirstChildOfClass("Atmosphere")
@@ -305,12 +352,21 @@ function AnimeVFX.SetupLighting()
 		atmo = Instance.new("Atmosphere")
 		atmo.Parent = Lighting
 	end
-	atmo.Density = 0.24
-	atmo.Offset = 0.15
-	atmo.Color = Color3.fromRGB(190, 210, 245)
-	atmo.Decay = Color3.fromRGB(110, 130, 165)
-	atmo.Glare = 0.12
-	atmo.Haze = 1.4
+	atmo.Density = 0.20
+	atmo.Offset = 0.14
+	atmo.Color = Color3.fromRGB(192, 212, 248)
+	atmo.Decay = Color3.fromRGB(115, 134, 172)
+	atmo.Glare = 0.14
+	atmo.Haze = 1.15
+
+	local rays = Lighting:FindFirstChild("AnimeSunRays") :: SunRaysEffect?
+	if not rays then
+		rays = Instance.new("SunRaysEffect")
+		rays.Name = "AnimeSunRays"
+		rays.Parent = Lighting
+	end
+	rays.Intensity = 0.08
+	rays.Spread = 0.65
 
 	local bloom = Lighting:FindFirstChild("AnimeBloom") :: BloomEffect?
 	if not bloom then
@@ -318,7 +374,7 @@ function AnimeVFX.SetupLighting()
 		bloom.Name = "AnimeBloom"
 		bloom.Parent = Lighting
 	end
-	bloom.Intensity = 0.45
+	bloom.Intensity = 0.44
 	bloom.Size = 18
 	bloom.Threshold = 1.05
 	bloomEffect = bloom
@@ -330,8 +386,8 @@ function AnimeVFX.SetupLighting()
 		cc.Parent = Lighting
 	end
 	cc.Brightness = 0.02
-	cc.Contrast = 0.14
-	cc.Saturation = 0.18
+	cc.Contrast = 0.16
+	cc.Saturation = 0.20
 	cc.TintColor = Color3.fromRGB(255, 255, 255)
 	colorCorrection = cc
 end
@@ -445,6 +501,7 @@ function AnimeVFX.AttachCelOutline(character: Model, outlineColor: Color3?, tran
 	if existing and existing:IsA("Highlight") then
 		existing.OutlineColor = outlineColor or DEFAULT_OUTLINE_COLOR
 		existing.OutlineTransparency = transparency or DEFAULT_OUTLINE_TRANS
+		trackedOutlines[existing] = character
 		return existing
 	end
 
@@ -456,6 +513,7 @@ function AnimeVFX.AttachCelOutline(character: Model, outlineColor: Color3?, tran
 	hl.OutlineTransparency = transparency or DEFAULT_OUTLINE_TRANS
 	hl.Adornee = character
 	hl.Parent = character
+	trackedOutlines[hl] = character
 	return hl
 end
 

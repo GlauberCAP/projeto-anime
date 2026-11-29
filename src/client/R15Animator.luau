@@ -452,6 +452,14 @@ function R15Animator.PlaySkill(character: Model, skillId: string, duration: numb
 	rig.ActionDuration = duration
 	rig.ActionEnd = os.clock() + duration
 
+	local cfg = getCharacterConfig(character)
+	if skillId ~= "Roar" then
+		local footPos = rig.RootPart.Position - Vector3.new(0, 2.2, 0)
+		local accent = if cfg and cfg.AccentColor then cfg.AccentColor else Color3.fromRGB(255, 160, 70)
+		AnimeVFX.SpawnDustBurst(footPos, nil, 5)
+		AnimeVFX.SpawnShockwaveRing(CFrame.new(footPos), 0.7, 4.4, 0.42, accent, 0.22)
+	end
+
 	if skillId == "Roar" then
 		NatsuVFX.SpawnRoarFlamethrower(character, windup, duration, function()
 			return rig.SkillStopped
@@ -872,13 +880,27 @@ function R15Animator.Start()
 		s:Destroy()
 	end)
 
+	local lodTick = 0
 	RunService.PreSimulation:Connect(function(dt: number)
 		local now = os.clock()
+		lodTick += 1
 		local stateAlpha = math.clamp(dt * 12, 0, 1)
+		local cam = Workspace.CurrentCamera
+		local camPos = if cam then cam.CFrame.Position else nil
 
 		for character, rig in rigs do
 			if not character.Parent or rig.Humanoid.Health <= 0 then
 				continue
+			end
+
+			-- LOD leve para dezenas de personagens distantes fora de combate ativo
+			if camPos and not rig.ActionName then
+				local distSq = (rig.RootPart.Position - camPos)
+				if (distSq.X * distSq.X + distSq.Y * distSq.Y + distSq.Z * distSq.Z) > 18225 then
+					if lodTick % 3 ~= 0 then
+						continue
+					end
+				end
 			end
 
 			if rig.JointCount < #JOINT_SPECS then

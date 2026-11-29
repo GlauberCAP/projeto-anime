@@ -8,7 +8,7 @@ local StateManager = require(script.Parent:WaitForChild("StateManager"))
 
 local CombatUtils = {}
 
-function CombatUtils.IsBlockingAttack(attackerRoot: BasePart, targetCharacter: Model, targetRoot: BasePart): boolean
+function CombatUtils.IsBlockingAttack(attackerRoot: BasePart | CFrame, targetCharacter: Model, targetRoot: BasePart): boolean
 	if StateManager.GetState(targetCharacter) ~= Constants.States.Blocking then
 		return false
 	end

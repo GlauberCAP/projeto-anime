@@ -152,14 +152,17 @@ function RigBuilder.ApplySkinColors(character: Model, characterId: string, skinI
 		end
 	end
 
-	-- Se a skin usa rosto 3D do catálogo (FaceAccessory), remove o decal ':)' padrão para não vazar por trás
+	-- Se a skin usa rosto 3D completo do catálogo (FaceAccessory), remove o decal padrão e oculta a Head interna
+	-- para que bochechas/testa da Head R15 não atravessem o rosto anime (sem encolher acessórios externos e sem custo de FPS)
 	if skin and skin.Accessories and skin.Accessories.Face and skin.Accessories.Face ~= "" then
 		local head = character:FindFirstChild("Head")
-		if head then
+		if head and head:IsA("BasePart") then
 			local faceDecal = head:FindFirstChild("face")
 			if faceDecal and faceDecal:IsA("Decal") then
 				faceDecal:Destroy()
 			end
+			head.Transparency = 1
+			head.CastShadow = false
 		end
 	end
 
