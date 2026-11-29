@@ -31,7 +31,7 @@ local Goku: CharacterConfig = {
 			PantsId = 16304309783,
 			Accessories = {
 				Hair = "14144052869",
-				Face = "13674256702",
+				Face = "17513495506",
 			},
 		},
 		BattleDamaged = {
