@@ -83,7 +83,9 @@ combatActionRemote.OnServerEvent:Connect(function(player: Player, action: string
 	elseif action == "Block" then
 		CombatService.SetBlocking(player, payload == true)
 	elseif action == "Dash" and typeof(payload) == "Vector3" then
-		CombatService.HandleDash(player, payload, combatVfxRemote)
+		if not SkillService.TryConsumeOrbitDash(player, payload, combatVfxRemote) then
+			CombatService.HandleDash(player, payload, combatVfxRemote)
+		end
 	elseif action == "DoubleJump" and player.Character then
 		local flipDir = if payload == "Back" then "Back" else "Forward"
 		combatVfxRemote:FireAllClients("DoubleJump", { Character = player.Character, Direction = flipDir })
@@ -127,12 +129,13 @@ combatActionRemote.OnServerEvent:Connect(function(player: Player, action: string
 	end
 end)
 
-useSkillRemote.OnServerEvent:Connect(function(player: Player, slotIndex: number, isPressed: boolean?, aimDir: Vector3?)
+useSkillRemote.OnServerEvent:Connect(function(player: Player, slotIndex: number, isPressed: boolean?, aimDir: Vector3?, targetHint: Model?)
 	if typeof(slotIndex) ~= "number" then
 		return
 	end
 	local safeAim = if typeof(aimDir) == "Vector3" then aimDir else nil
-	SkillService.HandleUseSkill(player, slotIndex, isPressed ~= false, safeAim, combatVfxRemote)
+	local safeTarget = if typeof(targetHint) == "Instance" and targetHint:IsA("Model") then targetHint else nil
+	SkillService.HandleUseSkill(player, slotIndex, isPressed ~= false, safeAim, combatVfxRemote, safeTarget)
 end)
 
 local function onPlayerAdded(player: Player)

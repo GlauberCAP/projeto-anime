@@ -42,10 +42,93 @@ local isBlockHeld = false
 local isWindowFocused = true
 local lastBlockSyncAt = 0
 local blackFlashWindowUntil = 0
+local isOrbitingLocal = false
+local orbitFollowTarget: Model? = nil
+local orbitFollowUntil = 0
 local canDoubleJump = false
 local hasDoubleJumped = false
 local airToken = 0
 local tryDoubleJump: () -> ()
+
+local function findMouseAimTarget(): (Model?, Vector3?)
+	local cam = Workspace.CurrentCamera
+	local char = localPlayer.Character
+	local myRoot = if char then (char:FindFirstChild("HumanoidRootPart") :: BasePart?) else nil
+	if not cam then
+		return nil, nil
+	end
+
+	local mouseLoc = UserInputService:GetMouseLocation()
+	local ray = cam:ViewportPointToRay(mouseLoc.X, mouseLoc.Y)
+	local rayDir = ray.Direction.Unit
+
+	-- 1. Tentativa direta pelo raio do mouse
+	local rayParams = RaycastParams.new()
+	rayParams.FilterType = Enum.RaycastFilterType.Exclude
+	rayParams.FilterDescendantsInstances = if char then { char } else {}
+	local rayHit = Workspace:Raycast(ray.Origin, rayDir * 140, rayParams)
+	if rayHit and rayHit.Instance then
+		local hitModel = rayHit.Instance:FindFirstAncestorOfClass("Model")
+		if hitModel and hitModel ~= char then
+			local hum = hitModel:FindFirstChildOfClass("Humanoid")
+			local tRoot = hitModel:FindFirstChild("HumanoidRootPart") :: BasePart?
+			if hum and hum.Health > 0 and tRoot and myRoot then
+				local toT = tRoot.Position - myRoot.Position
+				return hitModel, if toT.Magnitude > 0.05 then toT.Unit else cam.CFrame.LookVector
+			end
+		end
+	end
+
+	-- 2. Proximidade ao raio do cursor (seleção responsiva mesmo na beira do corpo/silhueta)
+	local bestModel: Model? = nil
+	local bestPerp = 15.0
+	for _, child in Workspace:GetChildren() do
+		if child:IsA("Model") and child ~= char then
+			local hum = child:FindFirstChildOfClass("Humanoid")
+			local tRoot = child:FindFirstChild("HumanoidRootPart") :: BasePart?
+			if hum and hum.Health > 0 and tRoot then
+				local fromCam = tRoot.Position - ray.Origin
+				local along = fromCam:Dot(rayDir)
+				if along > 0 and along <= 140 then
+					local perp = (fromCam - rayDir * along).Magnitude
+					local withinRange = not myRoot or (tRoot.Position - myRoot.Position).Magnitude <= 95
+					if withinRange and perp < bestPerp then
+						bestPerp = perp
+						bestModel = child
+					end
+				end
+			end
+		end
+	end
+
+	if bestModel and myRoot then
+		local tRoot = bestModel:FindFirstChild("HumanoidRootPart") :: BasePart
+		local toT = tRoot.Position - myRoot.Position
+		return bestModel, if toT.Magnitude > 0.05 then toT.Unit else cam.CFrame.LookVector
+	end
+	return nil, cam.CFrame.LookVector
+end
+
+local function triggerSkillSlot(slotIndex: number, isPressed: boolean)
+	if slotIndex == 4 and isPressed and os.clock() <= blackFlashWindowUntil then
+		blackFlashWindowUntil = 0
+		combatActionRemote:FireServer("BlackFlashTrigger")
+		return
+	end
+
+	local cam = Workspace.CurrentCamera
+	local aimVec: Vector3? = if isPressed and cam then cam.CFrame.LookVector else nil
+	local targetHint: Model? = nil
+	if isPressed and slotIndex == 4 then
+		local foundTarget, mouseAim = findMouseAimTarget()
+		targetHint = foundTarget
+		if mouseAim then
+			aimVec = mouseAim
+		end
+	end
+
+	useSkillRemote:FireServer(slotIndex, isPressed, aimVec, targetHint)
+end
 
 local hudController: BattlegroundsHUD.HUDController? = nil
 local refreshHUDForCharacter: () -> ()
@@ -168,17 +251,7 @@ local function createBasicHUD()
 			})
 		end,
 		UseSkill = function(slotIndex: number, isPressed: boolean)
-			if slotIndex == 4 and isPressed and os.clock() <= blackFlashWindowUntil then
-				blackFlashWindowUntil = 0
-				combatActionRemote:FireServer("BlackFlashTrigger")
-				return
-			end
-			local cam = Workspace.CurrentCamera
-			useSkillRemote:FireServer(
-				slotIndex,
-				isPressed,
-				if isPressed and cam then cam.CFrame.LookVector else nil
-			)
+			triggerSkillSlot(slotIndex, isPressed)
 		end,
 		ToggleSprintMode = function(): boolean
 			sprintToggleMode = not sprintToggleMode
@@ -514,8 +587,8 @@ local SKILL_VISUALS: { [string]: SkillVisualSpec } = {
 	-- Ichigo
 	ShunpoStrike = { Spark = Color3.fromRGB(65, 195, 255), Damage = Color3.fromRGB(125, 225, 255), HeavyImpactFrame = true },
 	GetsugaTensho = { Spark = Color3.fromRGB(65, 195, 255), Damage = Color3.fromRGB(125, 225, 255), HeavyImpactFrame = true, HeavyDust = true },
-	CrescentFlurry = { Spark = Color3.fromRGB(80, 205, 255), Damage = Color3.fromRGB(135, 230, 255), HeavyImpactFrame = true },
-	TensaGetsuga = { Spark = Color3.fromRGB(230, 28, 58), Damage = Color3.fromRGB(255, 75, 105), HeavyImpactFrame = true, HeavyDust = true },
+	GetsugaGround = { Spark = Color3.fromRGB(65, 195, 255), Damage = Color3.fromRGB(125, 225, 255), HeavyImpactFrame = true, HeavyDust = true },
+	ShunpoOrbit = { Spark = Color3.fromRGB(65, 195, 255), Damage = Color3.fromRGB(125, 225, 255) },
 }
 
 local SKILL_AUDIO: { [string]: SkillAudioRule } = {
@@ -543,11 +616,11 @@ local SKILL_AUDIO: { [string]: SkillAudioRule } = {
 	CloneRush = { Style = "Punch", Element = "None" },
 	Rasengan = { Style = "Punch", Element = "Wind", ExplosionOnHeavy = true },
 	KyuubiFury = { Style = "Slash", Element = "Fire", ExplosionOnHeavy = true },
-	-- Ichigo: cortes de espada de anime + Reiatsu; explosão apenas no corte final da TensaGetsuga
+	-- Ichigo: cortes de espada de anime + Reiatsu; explosão única disparada no clímax do GetsugaGround (3)
 	ShunpoStrike = { Style = "Slash", Element = "Energy" },
 	GetsugaTensho = { Style = "Slash", Element = "Energy" },
-	CrescentFlurry = { Style = "Slash", Element = "Energy" },
-	TensaGetsuga = { Style = "Slash", Element = "Energy", ExplosionOnHeavy = true },
+	GetsugaGround = { Style = "Slash", Element = "Energy" },
+	ShunpoOrbit = { Style = "Slash", Element = "Energy" },
 }
 
 local function getM1Palette(attCfg: CharacterRegistry.CharacterConfig, attacker: Model?, isFinisher: boolean): (Color3, Color3)
@@ -820,20 +893,21 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 				playAt(windup * 0.78, function(p)
 					CombatSFX.PlaySwing(p, true, true, "Energy")
 				end)
-			elseif skillId == "CrescentFlurry" then
-				CombatSFX.PlaySwordDraw(castRoot.Position, "Energy")
-				for idx, delayT in { 0.10, 0.28, 0.50 } do
-					playAt(delayT, function(p)
-						CombatSFX.PlaySwing(p, true, idx == 3, "Energy")
-					end)
-				end
-			elseif skillId == "TensaGetsuga" then
+			elseif skillId == "GetsugaGround" then
 				CombatSFX.PlaySwordDraw(castRoot.Position, "Energy")
 				CombatSFX.PlayCharge(castRoot.Position, "Energy")
+				playAt(0.28, function(p)
+					CombatSFX.PlayImpact(p, { Style = "Slash", Heavy = false, Element = "Energy" })
+				end)
+				playAt(windup, function(p)
+					CombatSFX.PlayExplosion(p, true, "Energy")
+				end)
+			elseif skillId == "ShunpoOrbit" then
+				CombatSFX.PlaySwordDraw(castRoot.Position, "Energy")
 			end
 		end
 		if data.Character == localPlayer.Character then
-			if skillId == "Roar" or skillId == "BlackHurricane" or skillId == "CrescentFlurry" then
+			if skillId == "Roar" or skillId == "BlackHurricane" then
 				task.delay(windup, function()
 					shakeCamera(0.45)
 					kickFOV(5, 0.42)
@@ -843,12 +917,23 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 					shakeCamera(0.6)
 					kickFOV(6, 0.25)
 				end)
+			elseif skillId == "GetsugaGround" then
+				task.delay(0.28, function()
+					shakeCamera(0.42)
+				end)
+				task.delay(windup, function()
+					shakeCamera(1.35)
+					kickFOV(10, 0.32)
+				end)
 			end
 		end
 	elseif eventType == "SkillStop" and typeof(data.Character) == "Instance" and data.Character:IsA("Model") then
 		local skillId = (data.SkillId :: string?) or ""
 		local recovery = (data.Recovery :: number?) or 0.22
 		R15Animator.StopSkill(data.Character, skillId, recovery)
+		if data.Character == localPlayer.Character and skillId == "ShunpoOrbit" then
+			isOrbitingLocal = false
+		end
 		-- Encerra qualquer loop contínuo do personagem se a skill terminar ou for interrompida
 		CombatSFX.StopLoop(data.Character, nil, 0.14)
 	elseif eventType == "SkillDashStart" and typeof(data.Character) == "Instance" and data.Character:IsA("Model") then
@@ -1055,10 +1140,34 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 		local vanishPos = data.VanishPos :: Vector3
 		local vanishDur = (data.VanishDuration :: number?) or 0.14
 		CombatSFX.PlayDash(vanishPos, nil)
-		R15Animator.PlayShunpoBlink(data.Character, vanishPos, data.AimDir :: Vector3, vanishDur)
+		R15Animator.PlayShunpoBlink(data.Character, vanishPos, data.AimDir :: Vector3, vanishDur, data.NoSlash == true)
 		if data.Character == localPlayer.Character then
 			kickFOV(9, 0.20)
 		end
+	elseif eventType == "ShunpoOrbitStep"
+		and typeof(data.Character) == "Instance" and data.Character:IsA("Model")
+		and typeof(data.VanishPos) == "Vector3"
+		and typeof(data.TargetPos) == "Vector3"
+		and typeof(data.AimDir) == "Vector3"
+	then
+		local vanishPos = data.VanishPos :: Vector3
+		local blinkDur = (data.BlinkDuration :: number?) or 0.065
+		local ghostDur = (data.AfterimageDuration :: number?) or 0.68
+		local ghostCF = if typeof(data.VanishCF) == "CFrame" then (data.VanishCF :: CFrame) else CFrame.new(vanishPos)
+		if data.Character == localPlayer.Character then
+			isOrbitingLocal = true
+		end
+		CombatSFX.PlayDash(vanishPos, nil)
+		R15Animator.PlayOrbitAfterimage(data.Character, ghostCF, data.TargetPos :: Vector3, ghostDur)
+		R15Animator.PlayShunpoBlink(data.Character, vanishPos, data.AimDir :: Vector3, blinkDur, true)
+	elseif eventType == "ShunpoOrbitEnd" and typeof(data.Character) == "Instance" and data.Character:IsA("Model") then
+		R15Animator.EndShunpoOrbit(data.Character)
+		if data.Character == localPlayer.Character then
+			isOrbitingLocal = false
+		end
+	elseif eventType == "OrbitFollowUpAim" and typeof(data.Target) == "Instance" and data.Target:IsA("Model") then
+		orbitFollowTarget = data.Target
+		orbitFollowUntil = os.clock() + ((data.Duration :: number?) or 0.36)
 	elseif eventType == "GetsugaWave"
 		and typeof(data.StartPos) == "Vector3"
 		and typeof(data.AimDir) == "Vector3"
@@ -1334,31 +1443,22 @@ UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessed: 
 		if hudController then
 			hudController.PulseSkill(1)
 		end
-		local cam = Workspace.CurrentCamera
-		useSkillRemote:FireServer(1, true, if cam then cam.CFrame.LookVector else nil)
+		triggerSkillSlot(1, true)
 	elseif input.KeyCode == Enum.KeyCode.Two then
 		if hudController then
 			hudController.PulseSkill(2)
 		end
-		local cam = Workspace.CurrentCamera
-		useSkillRemote:FireServer(2, true, if cam then cam.CFrame.LookVector else nil)
+		triggerSkillSlot(2, true)
 	elseif input.KeyCode == Enum.KeyCode.Three then
 		if hudController then
 			hudController.PulseSkill(3)
 		end
-		local cam = Workspace.CurrentCamera
-		useSkillRemote:FireServer(3, true, if cam then cam.CFrame.LookVector else nil)
+		triggerSkillSlot(3, true)
 	elseif input.KeyCode == Enum.KeyCode.Four then
 		if hudController then
 			hudController.PulseSkill(4)
 		end
-		if os.clock() <= blackFlashWindowUntil then
-			blackFlashWindowUntil = 0
-			combatActionRemote:FireServer("BlackFlashTrigger")
-			return
-		end
-		local cam = Workspace.CurrentCamera
-		useSkillRemote:FireServer(4, true, if cam then cam.CFrame.LookVector else nil)
+		triggerSkillSlot(4, true)
 	end
 end)
 
@@ -1402,6 +1502,27 @@ RunService.RenderStepped:Connect(function()
 	end
 
 	local state = (character:GetAttribute("State") :: string?) or Constants.States.Idle
+	if state == Constants.States.Stunned or state == Constants.States.Ragdolled then
+		isOrbitingLocal = false
+	end
+
+	-- Mira automática no alvo cercado ao encadear skill 1/2 da Órbita Shunpo (sobrepõe câmera/ShiftLock brevemente)
+	if os.clock() <= orbitFollowUntil and orbitFollowTarget and orbitFollowTarget.Parent then
+		local tRoot = orbitFollowTarget:FindFirstChild("HumanoidRootPart") :: BasePart?
+		local tHum = orbitFollowTarget:FindFirstChildOfClass("Humanoid")
+		if tRoot and tHum and tHum.Health > 0 then
+			local lookTarget = Vector3.new(tRoot.Position.X, root.Position.Y, tRoot.Position.Z)
+			if (lookTarget - root.Position).Magnitude > 0.05 then
+				root.CFrame = CFrame.lookAt(root.Position, lookTarget)
+			end
+			return
+		end
+	end
+
+	if isOrbitingLocal and state == Constants.States.Attacking then
+		return
+	end
+
 	local isFreeAim = (character:GetAttribute("SkillFreeAim") == true)
 		and state == Constants.States.Attacking
 
@@ -1526,6 +1647,9 @@ local function bindCharacter(character: Model)
 	canDoubleJump = false
 	hasDoubleJumped = false
 	blackFlashWindowUntil = 0
+	isOrbitingLocal = false
+	orbitFollowTarget = nil
+	orbitFollowUntil = 0
 	isBlockHeld = isWindowFocused and not UserInputService:GetFocusedTextBox() and UserInputService:IsKeyDown(Enum.KeyCode.F)
 	airToken += 1
 	character:GetAttributeChangedSignal("State"):Connect(onStateChanged)

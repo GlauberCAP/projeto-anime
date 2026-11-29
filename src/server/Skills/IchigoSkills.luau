@@ -198,10 +198,10 @@ function IchigoSkills.ExecuteGetsugaTensho(
 		end
 
 		local aimDir = ctx.GetSkillAimDirection(character, cast)
-		local startPos = curRoot.Position + aimDir * 2.4 + Vector3.new(0, 0.4, 0)
-		local travelDistance = 54
-		local travelDuration = 0.46
-		local boxSize = Vector3.new(9.6, 8.2, 6.4)
+		local startPos = curRoot.Position + aimDir * 2.6 + Vector3.new(0, 0.5, 0)
+		local travelDistance = 56
+		local travelDuration = 0.48
+		local boxSize = Vector3.new(13.6, 11.2, 7.6)
 		local skin = character:GetAttribute("SkinId")
 		local bankaiColors = (skin == "Bankai" or skin == "HollowMask")
 
@@ -269,8 +269,8 @@ function IchigoSkills.ExecuteGetsugaTensho(
 	end)
 end
 
--- 3: Dança da Lua Cortante (4 cortes fulminantes em avanço)
-function IchigoSkills.ExecuteCrescentFlurry(
+-- 3: Getsuga: Impacto Terrestre (crava a Zangetsu no chão à frente, brilha em azul e explode tudo em área ao redor)
+function IchigoSkills.ExecuteGetsugaGround(
 	ctx: any,
 	player: Player,
 	character: Model,
@@ -284,25 +284,22 @@ function IchigoSkills.ExecuteCrescentFlurry(
 		return
 	end
 
-	local windupTime = 0.14
-	local flurryTime = 0.72
-	local recoveryTime = 0.20
-	local pulseCount = 4
-	local pulseInterval = flurryTime / pulseCount
-	local perDmg = 7
-
-	local cast = ctx.BeginCast(player, character, "CrescentFlurry", slotIndex, skill.Cooldown, windupTime + flurryTime + recoveryTime, initialAimDir)
+	local blastDelay = 0.44
+	local recoveryTime = 0.30
+	local totalDuration = blastDelay + recoveryTime
+	local blastRadius = 18.5
+	local cast = ctx.BeginCast(player, character, "GetsugaGround", slotIndex, skill.Cooldown, totalDuration, initialAimDir)
 	ctx.StartCooldown(player, skill.Id, slotIndex, skill.Cooldown, vfxRemote)
 
 	vfxRemote:FireAllClients("SkillCast", {
 		Character = character,
-		SkillId = "CrescentFlurry",
-		Duration = windupTime + flurryTime + recoveryTime,
-		Windup = windupTime,
+		SkillId = "GetsugaGround",
+		Duration = totalDuration,
+		Windup = blastDelay,
 	})
 
 	task.spawn(function()
-		task.wait(windupTime)
+		task.wait(blastDelay)
 		if not ctx.IsCastAlive(player, character, cast) then
 			ctx.CleanupCast(player, character, cast)
 			return
@@ -312,68 +309,48 @@ function IchigoSkills.ExecuteCrescentFlurry(
 			ctx.CleanupCast(player, character, cast)
 			return
 		end
-		ctx.ReleaseAirHold(cast)
 
-		local aimDir = ctx.GetSkillAimDirection(character, cast)
-		local bv = Instance.new("BodyVelocity")
-		bv.Name = "FlurryBV"
-		bv.MaxForce = Vector3.new(1e5, if cast.IsAirborne then 1e5 else 0, 1e5)
-		bv.Velocity = aimDir * 24
-		bv.Parent = curRoot
+		local center = curRoot.Position
+		local boxSize = Vector3.new(blastRadius * 2, 20, blastRadius * 2)
+		local boxCF = CFrame.new(center)
+		ctx.HitboxDebugger.EmitBox(vfxRemote, boxCF, boxSize, Color3.fromRGB(65, 195, 255), 0.28)
 
-		local boxSize = Vector3.new(10.5, 7.2, 10.5)
-		for pulse = 1, pulseCount do
-			if not ctx.IsCastAlive(player, character, cast) then
-				break
+		local candidates = ctx.CollectModelsInOrientedBox(character, boxCF, boxSize)
+		for _, target in candidates do
+			local hum = target:FindFirstChildOfClass("Humanoid")
+			local tRoot = getRoot(target)
+			if not hum or hum.Health <= 0 or not tRoot or target:GetAttribute("GrabLocked") then
+				continue
 			end
-			aimDir = ctx.GetSkillAimDirection(character, cast)
-			bv.Velocity = aimDir * 24
-			local latestRoot = getRoot(character)
-			if latestRoot then
-				local boxCF = ctx.SafeLookAt(latestRoot.Position + aimDir * 3.8, latestRoot.Position + aimDir * 12)
-				ctx.HitboxDebugger.EmitBox(vfxRemote, boxCF, boxSize, Color3.fromRGB(65, 195, 255), 0.14)
-				local hits = ctx.CollectModelsInOrientedBox(character, boxCF, boxSize)
-				for _, target in hits do
-					local hum = target:FindFirstChildOfClass("Humanoid")
-					local tRoot = getRoot(target)
-					if hum and hum.Health > 0 and tRoot and not target:GetAttribute("GrabLocked") then
-						local isLast = (pulse == pulseCount)
-						if ctx.CombatUtils.IsBlockingAttack(latestRoot, target, tRoot) then
-							local bDmg = ctx.CombatUtils.ApplyBlockedDamage(hum, perDmg, false)
-							vfxRemote:FireAllClients("BlockedHit", {
-								Attacker = character,
-								Target = target,
-								Damage = bDmg,
-								Style = "Slash",
-							})
-						else
-							hum:TakeDamage(perDmg)
-							ctx.StateManager.SetState(target, ctx.Constants.States.Stunned, if isLast then 0.85 else 0.42)
-							ctx.ApplyPush(tRoot, safeFlatDir(aimDir), if isLast then 42 else 10, if isLast then 16 else 0, 0.14)
-							vfxRemote:FireAllClients("SkillHit", {
-								Attacker = character,
-								Target = target,
-								SkillId = "CrescentFlurry",
-								Damage = perDmg,
-								Heavy = isLast,
-							})
-						end
-					end
-				end
-			end
-			if pulse < pulseCount then
-				task.wait(pulseInterval)
-			end
-		end
 
-		if bv.Parent then
-			bv:Destroy()
-		end
-		local endRoot = getRoot(character)
-		if endRoot then
-			endRoot.AssemblyLinearVelocity = Vector3.zero
-			if cast.IsAirborne then
-				ctx.ReattachAirHold(character, endRoot, cast)
+			local delta = tRoot.Position - center
+			local flatDelta = Vector3.new(delta.X, 0, delta.Z)
+			if flatDelta.Magnitude > blastRadius + 1.5 or math.abs(delta.Y) > 12 then
+				continue
+			end
+
+			if ctx.CombatUtils.IsBlockingAttack(curRoot, target, tRoot) then
+				local bDmg = ctx.CombatUtils.ApplyBlockedDamage(hum, skill.Damage, true)
+				tRoot.AssemblyLinearVelocity = Vector3.zero
+				ctx.StateManager.SetState(target, ctx.Constants.States.Stunned, 1.5)
+				vfxRemote:FireAllClients("GuardBreak", {
+					Attacker = character,
+					Target = target,
+					Damage = bDmg,
+					Duration = 1.5,
+				})
+			else
+				local away = if flatDelta.Magnitude > 0.05 then flatDelta.Unit else safeFlatDir(curRoot.CFrame.LookVector)
+				hum:TakeDamage(skill.Damage)
+				ctx.StateManager.SetState(target, ctx.Constants.States.Stunned, 1.10)
+				ctx.ApplyPush(tRoot, away, 54, 22, 0.24)
+				vfxRemote:FireAllClients("SkillHit", {
+					Attacker = character,
+					Target = target,
+					SkillId = "GetsugaGround",
+					Damage = skill.Damage,
+					Heavy = true,
+				})
 			end
 		end
 
@@ -383,14 +360,302 @@ function IchigoSkills.ExecuteCrescentFlurry(
 	end)
 end
 
--- 4: Libertação Tensa Getsuga (Grab Soul Society com cortes no ar + Getsuga final)
-function IchigoSkills.ExecuteTensaGetsuga(
+local function isValidOrbitEnemy(attacker: Model, model: Model): boolean
+	if model == attacker or model:GetAttribute("GrabLocked") then
+		return false
+	end
+	local hum = model:FindFirstChildOfClass("Humanoid")
+	local root = getRoot(model)
+	return hum ~= nil and hum.Health > 0 and root ~= nil
+end
+
+local function resolveOrbitTarget(character: Model, root: BasePart, aimDir: Vector3, targetHint: Model?): Model?
+	if targetHint and isValidOrbitEnemy(character, targetHint) then
+		local tRoot = getRoot(targetHint)
+		if tRoot and (tRoot.Position - root.Position).Magnitude <= 95 then
+			return targetHint
+		end
+	end
+
+	local dir = if aimDir.Magnitude > 0.05 then aimDir.Unit else root.CFrame.LookVector.Unit
+	local bestTarget: Model? = nil
+	local bestScore = -math.huge
+
+	for _, child in Workspace:GetChildren() do
+		if child:IsA("Model") and isValidOrbitEnemy(character, child) then
+			local tRoot = getRoot(child) :: BasePart
+			local toTarget = tRoot.Position - root.Position
+			local dist = toTarget.Magnitude
+			if dist > 0.1 and dist <= 82 then
+				local dot = toTarget.Unit:Dot(dir)
+				if dot >= 0.45 then
+					local score = dot * 100 - dist * 0.45
+					if score > bestScore then
+						bestScore = score
+						bestTarget = child
+					end
+				end
+			end
+		end
+	end
+
+	return bestTarget
+end
+
+local function buildArenaOnlyRayParams(): RaycastParams
+	local op = RaycastParams.new()
+	op.FilterType = Enum.RaycastFilterType.Exclude
+	local chars: { Instance } = {}
+	for _, child in Workspace:GetChildren() do
+		if child:IsA("Model") and child:FindFirstChildOfClass("Humanoid") then
+			table.insert(chars, child)
+		end
+	end
+	op.FilterDescendantsInstances = chars
+	return op
+end
+
+-- 4: Cerco Relâmpago (Shunpo contínuo ao redor do alvo livre com pós-imagens por 1,5s, cancelável por hit, 1 skill ou Q-Shunpo)
+function IchigoSkills.ExecuteShunpoOrbit(
 	ctx: any,
 	player: Player,
 	character: Model,
 	skill: any,
 	slotIndex: number,
 	initialAimDir: Vector3?,
+	targetHint: Model?,
+	vfxRemote: RemoteEvent
+): boolean
+	local root = getRoot(character)
+	local hum = character:FindFirstChildOfClass("Humanoid")
+	if not root or not hum then
+		return false
+	end
+
+	local aimDir = if initialAimDir and initialAimDir.Magnitude > 0.05 then initialAimDir.Unit else root.CFrame.LookVector
+	local orbitTarget = resolveOrbitTarget(character, root, aimDir, targetHint)
+	if not orbitTarget then
+		return false
+	end
+	local targetHum = orbitTarget:FindFirstChildOfClass("Humanoid")
+	local targetRoot = getRoot(orbitTarget)
+	if not targetHum or not targetRoot then
+		return false
+	end
+
+	local orbitDuration = 1.50
+	local recoveryTime = 0.14
+	local hopCount = 10
+	local hopDuration = orbitDuration / hopCount -- 0.15s por Shunpo
+	local blinkDuration = 0.065
+	local orbitRadius = 11.0
+
+	local cast = ctx.BeginCast(player, character, "ShunpoOrbit", slotIndex, skill.Cooldown, orbitDuration + recoveryTime, initialAimDir)
+	cast.OrbitTarget = orbitTarget
+	cast.OrbitConsumed = false
+	ctx.StartCooldown(player, skill.Id, slotIndex, skill.Cooldown, vfxRemote)
+
+	local prevAutoRotate = hum.AutoRotate
+	hum.AutoRotate = false
+	local startHp = hum.Health
+
+	local orbitBV = Instance.new("BodyVelocity")
+	orbitBV.Name = "ShunpoOrbitBV"
+	orbitBV.MaxForce = Vector3.new(1e5, 1e5, 1e5)
+	orbitBV.Velocity = Vector3.zero
+	orbitBV.Parent = root
+
+	local hpConn: RBXScriptConnection? = nil
+	local stateConn: RBXScriptConnection? = nil
+	local orbitEnded = false
+
+	local function endOrbit(wasInterrupted: boolean, restoreToIdle: boolean)
+		if orbitEnded then
+			return
+		end
+		orbitEnded = true
+		if hpConn then
+			hpConn:Disconnect()
+			hpConn = nil
+		end
+		if stateConn then
+			stateConn:Disconnect()
+			stateConn = nil
+		end
+		if orbitBV.Parent then
+			orbitBV:Destroy()
+		end
+		if root.Parent then
+			root.AssemblyLinearVelocity = Vector3.zero
+		end
+		if hum.Parent then
+			hum.AutoRotate = prevAutoRotate
+		end
+		vfxRemote:FireAllClients("ShunpoOrbitEnd", {
+			Character = character,
+			Interrupted = wasInterrupted,
+		})
+		if restoreToIdle and character.Parent then
+			if ctx.StateManager.GetState(character) == ctx.Constants.States.Attacking then
+				ctx.StateManager.SetState(character, ctx.Constants.States.Idle)
+			end
+			ctx.CleanupCast(player, character, cast)
+		end
+	end
+
+	cast.EndOrbitFn = endOrbit
+
+	-- Cancelamento imediato se qualquer ataque ou AoE acertar o Ichigo no ponto em que ele estiver
+	hpConn = hum.HealthChanged:Connect(function(newHp: number)
+		if newHp < startHp - 0.01 then
+			endOrbit(true, false)
+			if character.Parent and ctx.StateManager.GetState(character) == ctx.Constants.States.Attacking then
+				ctx.CleanupCast(player, character, cast)
+			end
+		else
+			startHp = math.max(startHp, newHp)
+		end
+	end)
+
+	stateConn = character:GetAttributeChangedSignal("State"):Connect(function()
+		if orbitEnded then
+			return
+		end
+		if ctx.StateManager.GetState(character) ~= ctx.Constants.States.Attacking then
+			endOrbit(true, false)
+			ctx.CleanupCast(player, character, cast)
+		end
+	end)
+
+	vfxRemote:FireAllClients("SkillCast", {
+		Character = character,
+		SkillId = "ShunpoOrbit",
+		Duration = orbitDuration + recoveryTime,
+		Windup = 0.06,
+	})
+
+	local wallParams = buildArenaOnlyRayParams()
+	local fromTargetStart = Vector3.new(root.Position.X - targetRoot.Position.X, 0, root.Position.Z - targetRoot.Position.Z)
+	local startAngle = if fromTargetStart.Magnitude > 0.1 then math.atan2(fromTargetStart.Z, fromTargetStart.X) else 0
+	local angleStep = math.rad(70)
+
+	task.spawn(function()
+		for hop = 1, hopCount do
+			if orbitEnded or not ctx.IsCastAlive(player, character, cast) then
+				break
+			end
+			if not orbitTarget.Parent or targetHum.Health <= 0 or not targetRoot.Parent then
+				break
+			end
+			local curRoot = getRoot(character)
+			if not curRoot then
+				break
+			end
+
+			local theta = startAngle + hop * angleStep
+			local vanishPos = curRoot.Position
+			local liveTPos = targetRoot.Position
+
+			local function computeOrbitPoint(centerPos: Vector3): Vector3
+				local radialDir = Vector3.new(math.cos(theta), 0, math.sin(theta))
+				local distR = orbitRadius
+				local wallHit = Workspace:Raycast(centerPos, radialDir * orbitRadius, wallParams)
+				if wallHit then
+					distR = math.max(4.5, wallHit.Distance - 2.2)
+				end
+				local nodePos = centerPos + radialDir * distR
+				local floorRay = Workspace:Raycast(nodePos + Vector3.new(0, 6, 0), Vector3.new(0, -16, 0), wallParams)
+				if floorRay then
+					-- Mantém nos pés quando ambos perto do chão, ou acompanha elevação aérea do alvo
+					if math.abs(centerPos.Y - (floorRay.Position.Y + 3.0)) <= 4.5 then
+						nodePos = Vector3.new(nodePos.X, floorRay.Position.Y + 3.0, nodePos.Z)
+					else
+						nodePos = Vector3.new(nodePos.X, centerPos.Y, nodePos.Z)
+					end
+				end
+				return nodePos
+			end
+
+			local initialNextPos = computeOrbitPoint(liveTPos)
+			vfxRemote:FireAllClients("ShunpoOrbitStep", {
+				Character = character,
+				VanishPos = vanishPos,
+				VanishCF = curRoot.CFrame,
+				TargetPos = liveTPos,
+				BlinkDuration = blinkDuration,
+				AfterimageDuration = 0.68,
+				AimDir = if (initialNextPos - vanishPos).Magnitude > 0.05 then (initialNextPos - vanishPos).Unit else curRoot.CFrame.LookVector,
+			})
+
+			local hopStart = os.clock()
+			local blinkPhase = true
+			while (os.clock() - hopStart) < hopDuration do
+				if orbitEnded or not ctx.IsCastAlive(player, character, cast) then
+					break
+				end
+				if not orbitTarget.Parent or targetHum.Health <= 0 or not targetRoot.Parent then
+					break
+				end
+				local stepRoot = getRoot(character)
+				if not stepRoot then
+					break
+				end
+
+				local elapsedHop = os.clock() - hopStart
+				local tNow = targetRoot.Position
+				local destPos = computeOrbitPoint(tNow)
+				local delta = destPos - stepRoot.Position
+
+				if elapsedHop < blinkDuration then
+					orbitBV.Velocity = delta / math.max(0.02, blinkDuration - elapsedHop)
+				else
+					if blinkPhase then
+						blinkPhase = false
+						-- Posiciona exatamente no ponto da órbita ao reaparecer para manter fluidez idêntica ao Shunpo 1
+						local faceLook = Vector3.new(tNow.X, destPos.Y, tNow.Z)
+						stepRoot.CFrame = CFrame.lookAt(destPos, if (faceLook - destPos).Magnitude > 0.05 then faceLook else (destPos + stepRoot.CFrame.LookVector))
+					end
+					-- Segue o deslocamento ao vivo do inimigo durante a breve pose
+					orbitBV.Velocity = delta * 14
+					local curP = stepRoot.Position
+					local flatFocus = Vector3.new(tNow.X, curP.Y, tNow.Z)
+					if (flatFocus - curP).Magnitude > 0.05 then
+						stepRoot.CFrame = CFrame.lookAt(curP, flatFocus)
+					end
+				end
+				task.wait(0.015)
+			end
+		end
+
+		if not orbitEnded then
+			local finishedCleanly = ctx.IsCastAlive(player, character, cast)
+			endOrbit(not finishedCleanly, false)
+			if finishedCleanly and character.Parent then
+				vfxRemote:FireAllClients("SkillStop", {
+					Character = character,
+					SkillId = "ShunpoOrbit",
+					Recovery = recoveryTime,
+				})
+				ctx.StateManager.SetState(character, ctx.Constants.States.Attacking, recoveryTime)
+				task.delay(recoveryTime, function()
+					ctx.CleanupCast(player, character, cast)
+				end)
+			else
+				ctx.CleanupCast(player, character, cast)
+			end
+		end
+	end)
+
+	return true
+end
+
+-- Consome o Q (Dash) durante a órbita convertendo em um Shunpo de recuo idêntico ao 1, porém sem dano/corte
+function IchigoSkills.ExecuteOrbitEscapeDash(
+	ctx: any,
+	player: Player,
+	character: Model,
+	orbitCast: any,
+	moveDirection: Vector3,
 	vfxRemote: RemoteEvent
 )
 	local root = getRoot(character)
@@ -398,219 +663,42 @@ function IchigoSkills.ExecuteTensaGetsuga(
 		return
 	end
 
-	local windupTime = 0.20
-	local recoveryTime = 0.24
-	local cast = ctx.BeginCast(player, character, "TensaGetsuga", slotIndex, skill.Cooldown, windupTime + recoveryTime + 0.1, initialAimDir)
-	ctx.StartCooldown(player, skill.Id, slotIndex, skill.Cooldown, vfxRemote)
+	local orbitTarget = orbitCast.OrbitTarget :: Model?
+	local targetRoot = if orbitTarget then getRoot(orbitTarget) else nil
+	if orbitCast.EndOrbitFn then
+		orbitCast.EndOrbitFn(false, true)
+	end
 
-	vfxRemote:FireAllClients("SkillCast", {
+	local flatMove = Vector3.new(moveDirection.X, 0, moveDirection.Z)
+	local escapeDir: Vector3
+	if flatMove.Magnitude >= 0.05 then
+		escapeDir = flatMove.Unit
+	elseif targetRoot then
+		escapeDir = safeFlatDir(root.Position - targetRoot.Position)
+	else
+		escapeDir = -safeFlatDir(root.CFrame.LookVector)
+	end
+
+	local shunpoDur = 0.14
+	local vanishPos = root.Position
+	ctx.StateManager.SetState(character, ctx.Constants.States.Dashing, shunpoDur)
+	character:SetAttribute("DashDirection", "Back")
+	root.CFrame = CFrame.lookAt(vanishPos, vanishPos + escapeDir)
+
+	local bv = Instance.new("BodyVelocity")
+	bv.Name = "OrbitShunpoDashBV"
+	bv.MaxForce = Vector3.new(1e5, 0, 1e5)
+	bv.Velocity = escapeDir * 175
+	bv.Parent = root
+	Debris:AddItem(bv, shunpoDur)
+
+	vfxRemote:FireAllClients("ShunpoBlink", {
 		Character = character,
-		SkillId = "TensaGetsuga",
-		Duration = windupTime + recoveryTime,
-		Windup = windupTime,
+		VanishPos = vanishPos,
+		AimDir = escapeDir,
+		VanishDuration = shunpoDur,
+		NoSlash = true,
 	})
-
-	task.spawn(function()
-		ctx.ReleaseAirHold(cast)
-		local grabDir = ctx.GetSkillAimDirection(character, cast)
-		local lungeBV = Instance.new("BodyVelocity")
-		lungeBV.Name = "TensaLungeBV"
-		lungeBV.MaxForce = Vector3.new(1e5, if cast.IsAirborne then 1e5 else 0, 1e5)
-		lungeBV.Velocity = grabDir * 44
-		lungeBV.Parent = root
-
-		local hitboxPart = ctx.CreateAttachedHitbox(character, root, CFrame.new(0, 0, -3.5), Vector3.new(7.4, 6.8, 8.2), "Block", Color3.fromRGB(65, 195, 255), windupTime, "TensaGetsuga", vfxRemote)
-		local hitTarget: Model? = nil
-		local t0 = os.clock()
-		while (os.clock() - t0) < windupTime do
-			if not ctx.IsCastAlive(player, character, cast) then
-				break
-			end
-			grabDir = ctx.GetSkillAimDirection(character, cast)
-			lungeBV.Velocity = grabDir * 44
-			local parts = Workspace:GetPartsInPart(hitboxPart, ctx.ExcludeAttacker(character))
-			local found = ctx.FindValidEnemyFromParts(parts)
-			if found then
-				hitTarget = found
-				break
-			end
-			task.wait(0.02)
-		end
-
-		hitboxPart:Destroy()
-		ctx.ClearAttachedHitbox(vfxRemote, root, "TensaGetsuga")
-		if lungeBV.Parent then
-			lungeBV:Destroy()
-		end
-
-		if not ctx.IsCastAlive(player, character, cast) then
-			ctx.CleanupCast(player, character, cast)
-			return
-		end
-		local curRoot = getRoot(character)
-		if not curRoot then
-			ctx.CleanupCast(player, character, cast)
-			return
-		end
-
-		if not hitTarget then
-			vfxRemote:FireAllClients("SkillStop", { Character = character, SkillId = "TensaGetsuga", Recovery = recoveryTime })
-			ctx.StateManager.SetState(character, ctx.Constants.States.Attacking, recoveryTime)
-			task.delay(recoveryTime, function()
-				ctx.CleanupCast(player, character, cast)
-			end)
-			return
-		end
-
-		local targetHumanoid = hitTarget:FindFirstChildOfClass("Humanoid")
-		local targetRoot = getRoot(hitTarget)
-		if not targetHumanoid or targetHumanoid.Health <= 0 or not targetRoot then
-			ctx.CleanupCast(player, character, cast)
-			return
-		end
-
-		if ctx.CombatUtils.IsBlockingAttack(curRoot, hitTarget, targetRoot) then
-			vfxRemote:FireAllClients("GuardBreak", {
-				Attacker = character,
-				Target = hitTarget,
-				Damage = 0,
-				Duration = 1.5,
-			})
-		end
-
-		character:SetAttribute("SkillFreeAim", false)
-		character:SetAttribute("GrabLocked", true)
-		hitTarget:SetAttribute("GrabLocked", true)
-
-		local flatFwd = safeFlatDir(grabDir)
-		local originCF = CFrame.lookAt(curRoot.Position, curRoot.Position + flatFwd)
-		local victimStartCF = targetRoot.CFrame
-		local finisherTime = ctx.GrabPaths.TensaGetsugaFinisherTime
-		local totalDur = ctx.GrabPaths.TensaGetsugaTotalDuration
-
-		local attHum = character:FindFirstChildOfClass("Humanoid")
-		local prevAttAR = if attHum then attHum.AutoRotate else true
-		local prevTgtAR = targetHumanoid.AutoRotate
-		if attHum then
-			attHum.AutoRotate = false
-		end
-		targetHumanoid.AutoRotate = false
-
-		curRoot.AssemblyLinearVelocity = Vector3.zero
-		targetRoot.AssemblyLinearVelocity = Vector3.zero
-		curRoot.Anchored = true
-		targetRoot.Anchored = true
-		curRoot.CFrame = originCF
-
-		ctx.StateManager.SetState(character, ctx.Constants.States.Attacking, totalDur + 0.1)
-		ctx.StateManager.SetState(hitTarget, ctx.Constants.States.Stunned, finisherTime + 1.1)
-
-		vfxRemote:FireAllClients("GrabCutscene", {
-			Attacker = character,
-			Target = hitTarget,
-			SkillId = "TensaGetsuga",
-			OriginCF = originCF,
-			VictimStartCF = victimStartCF,
-			ExplosionTime = finisherTime,
-			Duration = totalDur,
-		})
-
-		local function unlockAtt()
-			if character.Parent then
-				character:SetAttribute("GrabLocked", nil)
-			end
-			if attHum and attHum.Parent then
-				attHum.AutoRotate = prevAttAR
-			end
-			if curRoot.Parent then
-				curRoot.Anchored = false
-				curRoot.AssemblyLinearVelocity = Vector3.zero
-			end
-		end
-		local function unlockTgt()
-			if hitTarget and hitTarget.Parent then
-				hitTarget:SetAttribute("GrabLocked", nil)
-			end
-			if targetHumanoid.Parent then
-				targetHumanoid.AutoRotate = prevTgtAR
-			end
-			if targetRoot.Parent then
-				targetRoot.Anchored = false
-			end
-		end
-
-		local grabStart = os.clock()
-		local hitMask = { false, false, false, false }
-		local finished = false
-		local hbConn: RBXScriptConnection? = nil
-
-		hbConn = RunService.Heartbeat:Connect(function()
-			local elapsed = os.clock() - grabStart
-			if not character.Parent or not hitTarget.Parent or (attHum and attHum.Health <= 0) then
-				if hbConn then
-					hbConn:Disconnect()
-					hbConn = nil
-				end
-				if not finished then
-					finished = true
-					unlockTgt()
-					unlockAtt()
-					ctx.CleanupCast(player, character, cast)
-				end
-				return
-			end
-
-			if curRoot.Parent then
-				curRoot.CFrame = originCF
-				curRoot.AssemblyLinearVelocity = Vector3.zero
-			end
-
-			local beats = {
-				{ T = 0.24, Dmg = 7, Heavy = false },
-				{ T = 0.56, Dmg = 7, Heavy = false },
-				{ T = 0.88, Dmg = 7, Heavy = false },
-				{ T = 1.48, Dmg = skill.Damage - 21, Heavy = true },
-			}
-			for i, b in beats do
-				if not hitMask[i] and elapsed >= b.T then
-					hitMask[i] = true
-					if targetHumanoid.Parent and targetHumanoid.Health > 0 then
-						if not b.Heavy and targetHumanoid.Health > 1 then
-							targetHumanoid:TakeDamage(math.min(b.Dmg, targetHumanoid.Health - 1))
-						elseif b.Heavy then
-							targetHumanoid:TakeDamage(b.Dmg)
-						end
-					end
-					vfxRemote:FireAllClients("SkillHit", {
-						Attacker = character,
-						Target = hitTarget,
-						SkillId = "TensaGetsuga",
-						Damage = b.Dmg,
-						Heavy = b.Heavy,
-					})
-				end
-			end
-
-			if elapsed < finisherTime and targetRoot.Parent then
-				targetRoot.CFrame = ctx.GrabPaths.GetTensaGetsugaVictimCFrame(originCF, elapsed, victimStartCF)
-				targetRoot.AssemblyLinearVelocity = Vector3.zero
-			elseif not finished then
-				finished = true
-				if hbConn then
-					hbConn:Disconnect()
-					hbConn = nil
-				end
-				unlockTgt()
-				if targetRoot.Parent then
-					ctx.ApplyPush(targetRoot, flatFwd, 62, 22, 0.24)
-				end
-				task.delay(math.max(0.05, totalDur - finisherTime), function()
-					unlockAtt()
-					ctx.CleanupCast(player, character, cast)
-				end)
-			end
-		end)
-	end)
 end
 
 return IchigoSkills

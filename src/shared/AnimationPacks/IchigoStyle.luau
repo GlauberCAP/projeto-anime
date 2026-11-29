@@ -50,6 +50,68 @@ function IchigoStyle.GetM1Keyframes(j: any, step: number): (PoseMap, PoseMap, Po
 	return AstaStyle.GetM1Keyframes(j, step)
 end
 
+function IchigoStyle.GetGetsugaGroundPose(j: any, elapsed: number, windup: number): PoseMap
+	local overhead: PoseMap = {
+		Root = CFrame.new(0, -0.10, 0.08) * IchigoStyle.AnglesDeg(12, -14, 0),
+		Waist = IchigoStyle.AnglesDeg(14, -10, 0),
+		Neck = IchigoStyle.AnglesDeg(-12, 12, 0),
+		RightShoulder = IchigoStyle.AnglesDeg(148, -14, 18),
+		RightElbow = IchigoStyle.ElbowBend(28),
+		RightWrist = IchigoStyle.AnglesDeg(-20, 0, -10),
+		LeftShoulder = IchigoStyle.AnglesDeg(132, 18, -16),
+		LeftElbow = IchigoStyle.ElbowBend(34),
+		RightHip = IchigoStyle.AnglesDeg(-18, 0, 6),
+		RightKnee = IchigoStyle.KneeBend(22),
+		LeftHip = IchigoStyle.AnglesDeg(22, 0, -6),
+		LeftKnee = IchigoStyle.KneeBend(24),
+	}
+	local planted: PoseMap = {
+		Root = CFrame.new(0, -0.44, -0.22) * IchigoStyle.AnglesDeg(-16, 12, 0),
+		Waist = IchigoStyle.AnglesDeg(-28, 14, 0),
+		Neck = IchigoStyle.AnglesDeg(26, -12, 0),
+		RightShoulder = IchigoStyle.AnglesDeg(52, 8, 12),
+		RightElbow = IchigoStyle.ElbowBend(12),
+		RightWrist = IchigoStyle.AnglesDeg(-78, 0, -6),
+		LeftShoulder = IchigoStyle.AnglesDeg(46, 28, -20),
+		LeftElbow = IchigoStyle.ElbowBend(42),
+		RightHip = IchigoStyle.AnglesDeg(54, 0, 8),
+		RightKnee = IchigoStyle.KneeBend(58),
+		LeftHip = IchigoStyle.AnglesDeg(-48, 0, -8),
+		LeftKnee = IchigoStyle.KneeBend(46),
+	}
+	local raiseT = 0.14
+	local slamEnd = 0.28
+	local holdEnd = math.max(slamEnd + 0.16, windup + 0.18)
+
+	local idle = IchigoStyle.Idle(j, os.clock())
+	local out: PoseMap = {}
+	local function blendMap(a: PoseMap, b: PoseMap, alpha: number)
+		for k, cfA in a do
+			local cfB = b[k] or CFrame.identity
+			out[k] = cfA:Lerp(cfB, alpha)
+		end
+		for k, cfB in b do
+			if not out[k] then
+				out[k] = CFrame.identity:Lerp(cfB, alpha)
+			end
+		end
+	end
+
+	if elapsed < raiseT then
+		blendMap(idle, overhead, IchigoStyle.EaseOutCubic(elapsed / raiseT))
+		return out
+	elseif elapsed < slamEnd then
+		blendMap(overhead, planted, IchigoStyle.EaseOutQuint((elapsed - raiseT) / (slamEnd - raiseT)))
+		return out
+	elseif elapsed < holdEnd then
+		return planted
+	else
+		local recAlpha = math.clamp((elapsed - holdEnd) / 0.26, 0, 1)
+		blendMap(planted, idle, IchigoStyle.EaseInOutSine(recAlpha))
+		return out
+	end
+end
+
 function IchigoStyle.GetSkillKeyframes(_j: any, skillId: string, _now: number): (PoseMap, PoseMap, PoseMap)
 	if skillId == "GetsugaTensho" then
 		return AstaStyle.GetSkillKeyframes(_j, "BlackSlash", _now)
@@ -69,18 +131,22 @@ function IchigoStyle.GetSkillKeyframes(_j: any, skillId: string, _now: number): 
 			RightWrist = IchigoStyle.AnglesDeg(-82, 0, 0),
 		}
 		return prep, cut, IchigoStyle.Idle(_j, os.clock())
-	elseif skillId == "CrescentFlurry" then
-		local spinAngle = math.sin(_now * 28)
-		local pA: PoseMap = {
-			Root = CFrame.new(0, -0.16, -0.12) * IchigoStyle.AnglesDeg(-10, spinAngle * 36, 0),
-			Waist = IchigoStyle.AnglesDeg(-12, spinAngle * 30, 0),
-			RightShoulder = IchigoStyle.AnglesDeg(28, spinAngle * 56, 76),
-			RightElbow = IchigoStyle.ElbowBend(10),
-			RightWrist = IchigoStyle.AnglesDeg(-82, 0, 0),
-			LeftShoulder = IchigoStyle.AnglesDeg(34, -20, -18),
-			LeftElbow = IchigoStyle.ElbowBend(56),
+	elseif skillId == "ShunpoOrbit" then
+		local crouch: PoseMap = {
+			Root = CFrame.new(0, -0.32, -0.14) * IchigoStyle.AnglesDeg(-22, -20, 0),
+			Waist = IchigoStyle.AnglesDeg(-18, -18, 0),
+			Neck = IchigoStyle.AnglesDeg(24, 20, 0),
+			RightShoulder = IchigoStyle.AnglesDeg(-28, -34, 24),
+			RightElbow = IchigoStyle.ElbowBend(22),
+			RightWrist = IchigoStyle.AnglesDeg(-48, 0, -14),
+			LeftShoulder = IchigoStyle.AnglesDeg(42, 22, -18),
+			LeftElbow = IchigoStyle.ElbowBend(64),
+			RightHip = IchigoStyle.AnglesDeg(46, 0, 8),
+			RightKnee = IchigoStyle.KneeBend(48),
+			LeftHip = IchigoStyle.AnglesDeg(-42, 0, -8),
+			LeftKnee = IchigoStyle.KneeBend(34),
 		}
-		return pA, pA, IchigoStyle.Idle(_j, _now)
+		return crouch, crouch, IchigoStyle.Idle(_j, os.clock())
 	end
 
 	local idle = IchigoStyle.Idle(_j, _now)

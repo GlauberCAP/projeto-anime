@@ -511,8 +511,12 @@ function R15Animator.PlaySkill(character: Model, skillId: string, duration: numb
 		AnimeVFX.AttachLimbTrail(character, handName, Color3.fromRGB(255, 220, 190), Color3.fromRGB(255, 42, 55), duration, 0.95)
 	elseif skillId == "CloneRush" then
 		NarutoVFX.SpawnSmokePoof(rig.RootPart.Position, 1.35)
-	elseif skillId == "ShunpoStrike" or skillId == "GetsugaTensho" or skillId == "CrescentFlurry" then
+	elseif skillId == "ShunpoStrike" or skillId == "GetsugaTensho" then
 		IchigoVFX.AttachSwordTrail(character, duration, skillId ~= "ShunpoStrike")
+	elseif skillId == "GetsugaGround" then
+		IchigoVFX.SpawnGetsugaGround(character, 0.28, windup, duration)
+	elseif skillId == "ShunpoOrbit" then
+		IchigoVFX.AttachSwordTrail(character, duration, false)
 	end
 end
 
@@ -600,8 +604,16 @@ function R15Animator.PlayGetsugaWave(startPos: Vector3, aimDir: Vector3, travelD
 	IchigoVFX.SpawnGetsugaWave(startPos, aimDir, travelDistance, duration, bankaiColors)
 end
 
-function R15Animator.PlayShunpoBlink(character: Model, vanishPos: Vector3, aimDir: Vector3, vanishDuration: number)
-	IchigoVFX.SpawnShunpoBlink(character, vanishPos, aimDir, vanishDuration)
+function R15Animator.PlayShunpoBlink(character: Model, vanishPos: Vector3, aimDir: Vector3, vanishDuration: number, noSlash: boolean?)
+	IchigoVFX.SpawnShunpoBlink(character, vanishPos, aimDir, vanishDuration, noSlash)
+end
+
+function R15Animator.PlayOrbitAfterimage(character: Model, ghostCF: CFrame, targetPos: Vector3, duration: number)
+	IchigoVFX.SpawnOrbitAfterimage(character, ghostCF, targetPos, duration)
+end
+
+function R15Animator.EndShunpoOrbit(character: Model)
+	IchigoVFX.RestoreVisibility(character)
 end
 
 function R15Animator.PlayWingGroundFire(
@@ -629,6 +641,9 @@ function R15Animator.PlayGuardBreak(character: Model, duration: number)
 end
 
 function R15Animator.StopSkill(character: Model, skillId: string, recovery: number)
+	if skillId == "ShunpoOrbit" then
+		IchigoVFX.RestoreVisibility(character)
+	end
 	local rig = rigs[character]
 	if not rig or rig.ActionName ~= "Skill" or rig.SkillId ~= skillId then
 		return
@@ -802,6 +817,8 @@ local function computeActionOffsets(rig: TrackedRig, now: number): { [string]: C
 			return pack.GetBlackFlashPose(rig.Joints, elapsed, rig.SkillWindup)
 		elseif rig.SkillId == "BlackHurricane" then
 			return pack.GetBlackHurricanePose(rig.Joints, elapsed, rig.ActionDuration)
+		elseif rig.SkillId == "GetsugaGround" then
+			return pack.GetGetsugaGroundPose(rig.Joints, elapsed, rig.SkillWindup)
 		elseif rig.SkillId == "BlackMeteorite" then
 			local dashPose = pack.GetBlackMeteoriteDashPose(rig.Joints, math.max(0, elapsed - rig.SkillWindup))
 			if elapsed < rig.SkillWindup then

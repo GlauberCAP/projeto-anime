@@ -11,6 +11,8 @@ local AnimeVFX = require(script.Parent:WaitForChild("AnimeVFX"))
 
 local IchigoVFX = {}
 
+local activeVisibilityRestores: { [Model]: () -> () } = {}
+
 local REIATSU_CORE = Color3.fromRGB(235, 250, 255)
 local REIATSU_BLUE = Color3.fromRGB(65, 195, 255)
 local BANKAI_BLACK = Color3.fromRGB(12, 8, 14)
@@ -116,7 +118,17 @@ function IchigoVFX.SpawnShunpoDash(character: Model, duration: number)
 end
 
 -- Shunpo autêntico de Bleach: o personagem some momentaneamente e deixa apenas "riscos pretos" finos no lugar de origem
-function IchigoVFX.SpawnShunpoBlink(character: Model, vanishPos: Vector3, aimDir: Vector3, vanishDuration: number)
+function IchigoVFX.RestoreVisibility(character: Model)
+	local restore = activeVisibilityRestores[character]
+	if restore then
+		activeVisibilityRestores[character] = nil
+		restore()
+	end
+end
+
+function IchigoVFX.SpawnShunpoBlink(character: Model, vanishPos: Vector3, aimDir: Vector3, vanishDuration: number, noSlash: boolean?)
+	IchigoVFX.RestoreVisibility(character)
+
 	local dir = if aimDir.Magnitude > 0.01 then aimDir.Unit else Vector3.new(0, 0, -1)
 	local folder = makeVFXFolder()
 
@@ -143,7 +155,15 @@ function IchigoVFX.SpawnShunpoBlink(character: Model, vanishPos: Vector3, aimDir
 		outline.Enabled = false
 	end
 
-	task.delay(vanishDuration, function()
+	local restored = false
+	local function restoreNow()
+		if restored then
+			return
+		end
+		restored = true
+		if activeVisibilityRestores[character] == restoreNow then
+			activeVisibilityRestores[character] = nil
+		end
 		for part, origT in savedPartT do
 			if part.Parent then
 				part.Transparency = origT
@@ -157,8 +177,16 @@ function IchigoVFX.SpawnShunpoBlink(character: Model, vanishPos: Vector3, aimDir
 		if outline and outline:IsA("Highlight") and outline.Parent then
 			outline.Enabled = outlineWasEnabled
 		end
+	end
+	activeVisibilityRestores[character] = restoreNow
+
+	task.delay(vanishDuration, function()
+		if restored then
+			return
+		end
+		restoreNow()
 		local reappearRoot = character:FindFirstChild("HumanoidRootPart") :: BasePart?
-		if reappearRoot then
+		if reappearRoot and not noSlash then
 			local bankai = isBankaiSkin(character)
 			local edgeCol = if bankai then BANKAI_RED else REIATSU_BLUE
 			local coreCol = if bankai then BANKAI_BLACK else REIATSU_CORE
@@ -263,6 +291,103 @@ function IchigoVFX.SpawnShunpoBlink(character: Model, vanishPos: Vector3, aimDir
 	end)
 end
 
+-- Pós-imagem rápida do cerco Shunpo (estilo luta Ichigo vs Byakuya: silhueta atrasada + Zangetsu apontada para o alvo)
+local ORBIT_LIMBS: { [string]: boolean } = {
+	UpperTorso = true,
+	LowerTorso = true,
+	RightUpperArm = true,
+	RightLowerArm = true,
+	RightHand = true,
+	LeftUpperArm = true,
+	LeftLowerArm = true,
+	LeftHand = true,
+	RightUpperLeg = true,
+	RightLowerLeg = true,
+	LeftUpperLeg = true,
+	LeftLowerLeg = true,
+}
+
+function IchigoVFX.SpawnOrbitAfterimage(character: Model, ghostCF: CFrame, targetPos: Vector3, duration: number)
+	local curRoot = character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if not curRoot then
+		return
+	end
+	local folder = makeVFXFolder()
+	local ghostModel = Instance.new("Model")
+	ghostModel.Name = "IchigoSpeedAfterimage"
+	ghostModel.Parent = folder
+
+	local bankai = isBankaiSkin(character)
+	local ghostBodyCol = if bankai then Color3.fromRGB(22, 14, 24) else Color3.fromRGB(16, 22, 34)
+	local ghostRimCol = if bankai then BANKAI_RED else REIATSU_BLUE
+	local ghostHairCol = Color3.fromRGB(215, 112, 38)
+
+	local flatLook = Vector3.new(targetPos.X - ghostCF.Position.X, 0, targetPos.Z - ghostCF.Position.Z)
+	local aimDir = if flatLook.Magnitude > 0.05 then flatLook.Unit else ghostCF.LookVector
+	local posedCF = CFrame.lookAt(ghostCF.Position, ghostCF.Position + aimDir) * CFrame.new(0, -0.22, 0) * CFrame.Angles(math.rad(-14), math.rad(-12), 0)
+	local rootInv = curRoot.CFrame:Inverse()
+
+	local ghostParts: { { Part: BasePart, BaseT: number } } = {}
+	local function addGhostBox(name: string, size: Vector3, cf: CFrame, col: Color3, mat: Enum.Material, baseT: number)
+		local p = Instance.new("Part")
+		p.Name = name
+		p.Size = size
+		p.CFrame = cf
+		p.Color = col
+		p.Material = mat
+		p.Transparency = baseT
+		p.Anchored = true
+		p.CanCollide = false
+		p.CanQuery = false
+		p.CanTouch = false
+		p.CastShadow = false
+		p.Parent = ghostModel
+		table.insert(ghostParts, { Part = p, BaseT = baseT })
+	end
+
+	for _, child in character:GetChildren() do
+		if child:IsA("BasePart") and ORBIT_LIMBS[child.Name] then
+			local relCF = rootInv * child.CFrame
+			addGhostBox(child.Name, child.Size * 0.96, posedCF * relCF, ghostBodyCol, Enum.Material.SmoothPlastic, 0.34)
+		end
+	end
+
+	addGhostBox("GhostHead", Vector3.new(1.06, 1.08, 1.06), posedCF * CFrame.new(0, 1.52, -0.05), ghostBodyCol, Enum.Material.SmoothPlastic, 0.38)
+	addGhostBox("GhostHair", Vector3.new(1.28, 0.72, 1.30), posedCF * CFrame.new(0, 1.92, -0.02), ghostHairCol, Enum.Material.SmoothPlastic, 0.44)
+
+	local swordWedge = Instance.new("WedgePart")
+	swordWedge.Name = "GhostZangetsu"
+	swordWedge.Size = Vector3.new(0.10, 0.84, 5.10)
+	swordWedge.CFrame = posedCF * CFrame.new(1.18, 0.25, -2.55) * CFrame.Angles(math.rad(-10), math.rad(14), math.pi)
+	swordWedge.Color = ghostRimCol
+	swordWedge.Material = Enum.Material.Neon
+	swordWedge.Transparency = 0.42
+	swordWedge.Anchored = true
+	swordWedge.CanCollide = false
+	swordWedge.CanQuery = false
+	swordWedge.CanTouch = false
+	swordWedge.CastShadow = false
+	swordWedge.Parent = ghostModel
+	table.insert(ghostParts, { Part = swordWedge, BaseT = 0.42 })
+
+	local startClock = os.clock()
+	local life = math.max(0.25, duration)
+	local conn: RBXScriptConnection
+	conn = RunService.RenderStepped:Connect(function()
+		local p = math.clamp((os.clock() - startClock) / life, 0, 1)
+		if p >= 1 then
+			conn:Disconnect()
+			ghostModel:Destroy()
+			return
+		end
+		local fadeEase = p ^ 1.45
+		for _, item in ghostParts do
+			item.Part.Transparency = math.clamp(item.BaseT + (1 - item.BaseT) * fadeEase, 0, 1)
+		end
+	end)
+end
+
+-- Projétil Getsuga Tensho evoluído: gigante, mais espesso no dorso (+Z), gume fino cortante à frente (-Z) em formato de lua crescente
 function IchigoVFX.SpawnGetsugaWave(startPos: Vector3, aimDir: Vector3, travelDistance: number, duration: number, bankaiColors: boolean)
 	local folder = makeVFXFolder()
 	local dir = if aimDir.Magnitude > 0.01 then aimDir.Unit else Vector3.new(0, 0, -1)
@@ -274,47 +399,47 @@ function IchigoVFX.SpawnGetsugaWave(startPos: Vector3, aimDir: Vector3, travelDi
 	waveModel.Name = "GetsugaWaveVFX"
 	waveModel.Parent = folder
 
-	local segCount = 9
-	local arcRad = math.rad(124)
-	local radius = 5.0
-	local segParts: { { Part: Part, LocalOffset: CFrame } } = {}
+	local segCount = 11
+	local arcRad = math.rad(134)
+	local radius = 8.4
+	local segParts: { { Part: BasePart, LocalOffset: CFrame, BaseT: number } } = {}
+
+	local function addMirroredBevelPair(localPos: Vector3, segRot: CFrame, wingW: number, halfThick: number, depth: number, zOff: number, col: Color3, mat: Enum.Material, trans: number)
+		for _, isBottom in { false, true } do
+			local w = Instance.new("WedgePart")
+			w.Size = Vector3.new(wingW, halfThick, depth)
+			w.Color = col
+			w.Material = mat
+			w.Transparency = trans
+			w.Anchored = true
+			w.CanCollide = false
+			w.CanQuery = false
+			w.CanTouch = false
+			w.CastShadow = false
+			w.Parent = waveModel
+
+			local ySign = if isBottom then -1 else 1
+			local rotFlip = if isBottom then CFrame.Angles(0, 0, math.pi) else CFrame.identity
+			local localCF = CFrame.new(localPos) * segRot * CFrame.new(0, ySign * halfThick * 0.5, zOff) * rotFlip
+			table.insert(segParts, { Part = w, LocalOffset = localCF, BaseT = trans })
+		end
+	end
 
 	for i = 1, segCount do
 		local u = (i - 1) / (segCount - 1) - 0.5
 		local angle = u * arcRad
-		local taper = math.sin(((i - 0.5) / segCount) * math.pi) ^ 0.65
-		local localPos = Vector3.new(math.sin(angle) * radius, 0, -math.cos(angle) * radius + radius * 0.6)
+		local taper = math.sin(((i - 0.5) / segCount) * math.pi) ^ 0.72
+		local localPos = Vector3.new(math.sin(angle) * radius, 0, -math.cos(angle) * radius + radius * 0.52)
 		local segRot = CFrame.Angles(0, -angle, 0)
 
-		local outer = Instance.new("Part")
-		outer.Size = Vector3.new(1.35 * taper, 0.42 * taper + 0.10, 2.5 * taper + 0.6)
-		outer.Color = edgeCol
-		outer.Material = Enum.Material.Neon
-		outer.Transparency = 0.06
-		outer.Anchored = true
-		outer.CanCollide = false
-		outer.CanQuery = false
-		outer.CanTouch = false
-		outer.CastShadow = false
-		outer.Parent = waveModel
-		table.insert(segParts, { Part = outer, LocalOffset = CFrame.new(localPos) * segRot })
-
-		local core = Instance.new("Part")
-		core.Size = Vector3.new(1.0 * taper, 0.52 * taper + 0.14, 1.75 * taper + 0.4)
-		core.Color = coreCol
-		core.Material = if bankaiColors then Enum.Material.SmoothPlastic else Enum.Material.Neon
-		core.Transparency = 0
-		core.Anchored = true
-		core.CanCollide = false
-		core.CanQuery = false
-		core.CanTouch = false
-		core.CastShadow = false
-		core.Parent = waveModel
-		table.insert(segParts, { Part = core, LocalOffset = CFrame.new(localPos + Vector3.new(0, 0.02, 0.18)) * segRot })
+		local wingW = 2.68 * taper + 0.55
+		addMirroredBevelPair(localPos, segRot, wingW, 1.05 * taper + 0.16, 5.4 * taper + 1.1, 0.25, edgeCol, Enum.Material.Neon, 0.10)
+		local coreMat = if bankaiColors then Enum.Material.SmoothPlastic else Enum.Material.Neon
+		addMirroredBevelPair(localPos, segRot, wingW * 0.88, 0.62 * taper + 0.10, 4.6 * taper + 0.9, -0.10, coreCol, coreMat, 0.0)
 	end
 
-	AnimeVFX.SpawnCrescentSlash(baseCF * CFrame.Angles(0, 0, math.rad(68)), 1.6, 6.4, 160, 0.95, coreCol, edgeCol, 0.24, 28)
-	AnimeVFX.SpawnShockwaveRing(baseCF * CFrame.Angles(math.rad(90), 0, 0), 1.4, 6.6, 0.72, edgeCol, 0.24)
+	AnimeVFX.SpawnCrescentSlash(baseCF * CFrame.Angles(0, 0, math.rad(70)), 2.2, 10.4, 165, 1.25, coreCol, edgeCol, 0.26, 30)
+	AnimeVFX.SpawnShockwaveRing(baseCF * CFrame.Angles(math.rad(90), 0, 0), 1.8, 9.8, 0.95, edgeCol, 0.26)
 
 	local startClock = os.clock()
 	local lastSpark = 0
@@ -328,20 +453,149 @@ function IchigoVFX.SpawnGetsugaWave(startPos: Vector3, aimDir: Vector3, travelDi
 			return
 		end
 		local curOrigin = startPos + dir * (travelDistance * p)
-		-- Inclinação diagonal característica do Getsuga Tensho (72°)
-		local curCF = CFrame.lookAt(curOrigin, curOrigin + dir) * CFrame.Angles(0, 0, math.rad(72))
+		local curCF = CFrame.lookAt(curOrigin, curOrigin + dir) * CFrame.Angles(0, 0, math.rad(70))
 		local fade = if p > 0.78 then ((p - 0.78) / 0.22) else 0
 		for _, entry in segParts do
 			entry.Part.CFrame = curCF * entry.LocalOffset
-			entry.Part.Transparency = math.clamp(fade, 0, 1)
+			entry.Part.Transparency = math.clamp(entry.BaseT + (1 - entry.BaseT) * fade, 0, 1)
 		end
-		if os.clock() - lastSpark >= 0.055 then
+		if os.clock() - lastSpark >= 0.048 then
 			lastSpark = os.clock()
-			AnimeVFX.SpawnLightningArcs(curOrigin, 2, REIATSU_CORE, edgeCol, 3.6, 0.10, 0.14)
-			if curOrigin.Y < 7.5 then
-				AnimeVFX.SpawnDustBurst(Vector3.new(curOrigin.X, 0.2, curOrigin.Z), nil, 2)
+			AnimeVFX.SpawnSparkShards(curOrigin, 3, REIATSU_CORE, edgeCol, 22, 0.34, 0.18)
+			if curOrigin.Y < 9.5 then
+				AnimeVFX.SpawnDustBurst(Vector3.new(curOrigin.X, 0.2, curOrigin.Z), nil, 3)
 			end
 		end
+	end)
+end
+
+-- Skill 3: Crava a Zangetsu no chão à frente, a espada brilha em azul e detona um Getsuga circular em área
+function IchigoVFX.SpawnGetsugaGround(character: Model, slamTime: number, blastTime: number, totalDuration: number)
+	local folder = makeVFXFolder()
+	IchigoVFX.AttachSwordTrail(character, slamTime + 0.12, true)
+
+	task.delay(math.max(0.02, slamTime - 0.06), function()
+		if not character.Parent then
+			return
+		end
+		local swordModel = character:FindFirstChild("ZangetsuSword")
+		if swordModel and swordModel:IsA("Model") then
+			local glow = Instance.new("Highlight")
+			glow.Name = "GetsugaGroundSwordGlow"
+			glow.Adornee = swordModel
+			glow.FillColor = REIATSU_BLUE
+			glow.OutlineColor = REIATSU_CORE
+			glow.FillTransparency = 0.08
+			glow.OutlineTransparency = 0
+			glow.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+			glow.Parent = swordModel
+			Debris:AddItem(glow, math.max(0.25, totalDuration - slamTime + 0.1))
+
+			local bladeBody = swordModel:FindFirstChild("BladeBody") :: BasePart?
+			if bladeBody then
+				local pLight = Instance.new("PointLight")
+				pLight.Color = REIATSU_BLUE
+				pLight.Range = 22
+				pLight.Brightness = 5.5
+				pLight.Parent = bladeBody
+				Debris:AddItem(pLight, math.max(0.25, totalDuration - slamTime + 0.1))
+			end
+		end
+
+		local curRoot = character:FindFirstChild("HumanoidRootPart") :: BasePart?
+		if curRoot then
+			local strikePos = (curRoot.CFrame * CFrame.new(0.4, -2.3, -2.6)).Position
+			AnimeVFX.SpawnShockwaveRing(CFrame.new(strikePos), 0.6, 8.5, 0.65, REIATSU_BLUE, 0.22)
+			AnimeVFX.SpawnGroundCrack(strikePos, curRoot.CFrame.LookVector, 9.0, REIATSU_BLUE)
+			AnimeVFX.SpawnSparkShards(strikePos + Vector3.new(0, 0.5, 0), 10, REIATSU_CORE, REIATSU_BLUE, 26, 0.45, 0.16)
+		end
+	end)
+
+	task.delay(blastTime, function()
+		if not character.Parent then
+			return
+		end
+		local curRoot = character:FindFirstChild("HumanoidRootPart") :: BasePart?
+		if not curRoot then
+			return
+		end
+
+		local blastOrigin = (curRoot.CFrame * CFrame.new(0, -1.8, -1.2)).Position
+		AnimeVFX.PlayImpactFrame(REIATSU_BLUE, 0.085, false)
+		AnimeVFX.FlashSpeedLines(REIATSU_BLUE, 0.34, 0.78)
+		AnimeVFX.FlashCharacterRim(character, REIATSU_BLUE, 0.45)
+
+		AnimeVFX.SpawnCelBurst(blastOrigin + Vector3.new(0, 2.2, 0), 3.0, 21.0, REIATSU_CORE, REIATSU_BLUE, 0.46, 26)
+		AnimeVFX.SpawnShockwaveRing(CFrame.new(blastOrigin), 2.2, 22.0, 1.5, REIATSU_BLUE, 0.40)
+		AnimeVFX.SpawnShockwaveRing(CFrame.new(blastOrigin + Vector3.new(0, 1.4, 0)), 1.6, 17.5, 1.2, REIATSU_CORE, 0.34)
+		AnimeVFX.SpawnGroundCrater(blastOrigin - Vector3.new(0, 0.4, 0), 11.5, 14)
+
+		local spikeModel = Instance.new("Model")
+		spikeModel.Name = "GetsugaGroundPillar"
+		spikeModel.Parent = folder
+
+		local pillar = Instance.new("Part")
+		pillar.Shape = Enum.PartType.Cylinder
+		pillar.Size = Vector3.new(28, 7.5, 7.5)
+		pillar.CFrame = CFrame.new(blastOrigin + Vector3.new(0, 12, 0)) * CFrame.Angles(0, 0, math.rad(90))
+		pillar.Color = REIATSU_BLUE
+		pillar.Material = Enum.Material.Neon
+		pillar.Transparency = 0.22
+		pillar.Anchored = true
+		pillar.CanCollide = false
+		pillar.CanQuery = false
+		pillar.CanTouch = false
+		pillar.CastShadow = false
+		pillar.Parent = spikeModel
+
+		local corePillar = Instance.new("Part")
+		corePillar.Shape = Enum.PartType.Cylinder
+		corePillar.Size = Vector3.new(30, 3.8, 3.8)
+		corePillar.CFrame = pillar.CFrame
+		corePillar.Color = REIATSU_CORE
+		corePillar.Material = Enum.Material.Neon
+		corePillar.Transparency = 0.08
+		corePillar.Anchored = true
+		corePillar.CanCollide = false
+		corePillar.CanQuery = false
+		corePillar.CanTouch = false
+		corePillar.CastShadow = false
+		corePillar.Parent = spikeModel
+
+		for r = 1, 8 do
+			local ang = (r / 8) * math.pi * 2
+			local rDir = Vector3.new(math.cos(ang), 0, math.sin(ang))
+			AnimeVFX.SpawnGroundCrack(blastOrigin, rDir, 16.5, REIATSU_BLUE)
+			AnimeVFX.SpawnCrescentSlash(
+				CFrame.lookAt(blastOrigin + Vector3.new(0, 1.5, 0), blastOrigin + Vector3.new(0, 1.5, 0) + rDir) * CFrame.Angles(0, 0, math.rad(82)),
+				2.0,
+				15.0,
+				135,
+				1.1,
+				REIATSU_CORE,
+				REIATSU_BLUE,
+				0.34,
+				22
+			)
+		end
+		AnimeVFX.SpawnSparkShards(blastOrigin + Vector3.new(0, 2.5, 0), 18, REIATSU_CORE, REIATSU_BLUE, 44, 0.72, 0.24)
+		AnimeVFX.SpawnDustBurst(blastOrigin, Color3.fromRGB(165, 200, 230), 8)
+
+		local p0 = os.clock()
+		local pConn: RBXScriptConnection
+		pConn = RunService.RenderStepped:Connect(function()
+			local u = math.clamp((os.clock() - p0) / 0.42, 0, 1)
+			if u >= 1 then
+				pConn:Disconnect()
+				spikeModel:Destroy()
+				return
+			end
+			local widen = 1 + math.sin(u * math.pi * 0.65) * 1.45
+			pillar.Size = Vector3.new(28 * (1 + u * 0.45), 7.5 * widen, 7.5 * widen)
+			pillar.Transparency = math.clamp(0.22 + (u ^ 1.3) * 0.78, 0, 1)
+			corePillar.Size = Vector3.new(30 * (1 + u * 0.45), 3.8 * widen * 0.85, 3.8 * widen * 0.85)
+			corePillar.Transparency = math.clamp(0.08 + (u ^ 1.2) * 0.92, 0, 1)
+		end)
 	end)
 end
 

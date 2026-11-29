@@ -28,6 +28,10 @@ type ActiveCast = {
 	Released: boolean,
 	IsAirborne: boolean,
 	AimDirection: Vector3?,
+	LockedTarget: Model?,
+	OrbitTarget: Model?,
+	OrbitConsumed: boolean?,
+	EndOrbitFn: ((boolean, boolean) -> ())?,
 	AirHold: BodyVelocity?,
 	StateConn: RBXScriptConnection?,
 	TimingWindowOpen: boolean?,
@@ -37,6 +41,7 @@ type ActiveCast = {
 local lastUsed: { [Player]: { [string]: number } } = {}
 local noCooldowns: { [Player]: boolean } = {}
 local activeCasts: { [Player]: ActiveCast } = {}
+local pendingLockedTarget: { [Player]: Model? } = {}
 local castTokenCounter = 0
 
 local function getCharacterConfig(character: Model): any
@@ -134,6 +139,23 @@ end
 
 local function getSkillAimDirection(character: Model, cast: ActiveCast): Vector3
 	local root = character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	-- Se a habilidade foi encadeada da Órbita Shunpo, mira automaticamente no alvo cercado mesmo em movimento
+	if cast.LockedTarget and cast.LockedTarget.Parent and root then
+		local tHum = cast.LockedTarget:FindFirstChildOfClass("Humanoid")
+		local tRoot = cast.LockedTarget:FindFirstChild("HumanoidRootPart") :: BasePart?
+		if tHum and tHum.Health > 0 and tRoot then
+			local delta = tRoot.Position - root.Position
+			if delta.Magnitude > 0.05 then
+				local unit = delta.Unit
+				local flatT = Vector3.new(tRoot.Position.X, root.Position.Y, tRoot.Position.Z)
+				if (flatT - root.Position).Magnitude > 0.05 then
+					root.CFrame = CFrame.lookAt(root.Position, flatT)
+				end
+				return unit
+			end
+		end
+	end
+
 	if cast.IsAirborne then
 		if cast.AimDirection and cast.AimDirection.Magnitude > 0.05 then
 			return cast.AimDirection.Unit
@@ -1342,9 +1364,11 @@ local skillCtx = {
 			Released = false,
 			IsAirborne = false,
 			AimDirection = nil,
+			LockedTarget = pendingLockedTarget[player],
 			AirHold = nil,
 			StateConn = nil,
 		}
+		pendingLockedTarget[player] = nil
 		activeCasts[player] = cast
 		StateManager.SetState(character, Constants.States.Attacking, totalDuration)
 		setupAirSkillControl(character, cast, initialAimDir)
@@ -1419,12 +1443,27 @@ local skillCtx = {
 	end,
 }
 
+function SkillService.TryConsumeOrbitDash(player: Player, moveDirection: Vector3, vfxRemote: RemoteEvent): boolean
+	local character = player.Character
+	local cast = activeCasts[player]
+	if not character or not cast or cast.SkillId ~= "ShunpoOrbit" or cast.OrbitConsumed then
+		return false
+	end
+	if character:GetAttribute("GrabLocked") then
+		return false
+	end
+	cast.OrbitConsumed = true
+	IchigoSkills.ExecuteOrbitEscapeDash(skillCtx, player, character, cast, moveDirection, vfxRemote)
+	return true
+end
+
 function SkillService.HandleUseSkill(
 	player: Player,
 	slotIndex: number,
 	isPressed: boolean,
 	aimDir: Vector3?,
-	vfxRemote: RemoteEvent
+	vfxRemote: RemoteEvent,
+	targetHint: Model?
 )
 	if not isPressed then
 		local active = activeCasts[player]
@@ -1435,7 +1474,18 @@ function SkillService.HandleUseSkill(
 	end
 
 	local character = player.Character
-	if not character or not StateManager.CanAct(character) or character:GetAttribute("GrabLocked") then
+	if not character or character:GetAttribute("GrabLocked") then
+		return
+	end
+
+	local active = activeCasts[player]
+	local isOrbitFollowUp = (active ~= nil)
+		and active.SkillId == "ShunpoOrbit"
+		and not active.OrbitConsumed
+		and slotIndex >= 1
+		and slotIndex <= 3
+
+	if not isOrbitFollowUp and not StateManager.CanAct(character) then
 		return
 	end
 
@@ -1450,6 +1500,35 @@ function SkillService.HandleUseSkill(
 		local prev = if playerCooldowns then playerCooldowns[skill.Id] else nil
 		if prev and (os.clock() - prev) < skill.Cooldown then
 			return
+		end
+	end
+
+	local resolvedAimDir = aimDir
+	if isOrbitFollowUp and active then
+		active.OrbitConsumed = true
+		local orbitTarget = active.OrbitTarget
+		local root = character:FindFirstChild("HumanoidRootPart") :: BasePart?
+		if active.EndOrbitFn then
+			active.EndOrbitFn(false, true)
+		end
+		if orbitTarget and orbitTarget.Parent and root then
+			local tRoot = orbitTarget:FindFirstChild("HumanoidRootPart") :: BasePart?
+			local tHum = orbitTarget:FindFirstChildOfClass("Humanoid")
+			if tRoot and tHum and tHum.Health > 0 then
+				local toTarget = tRoot.Position - root.Position
+				if toTarget.Magnitude > 0.05 then
+					resolvedAimDir = toTarget.Unit
+				end
+				local flatLook = Vector3.new(tRoot.Position.X, root.Position.Y, tRoot.Position.Z)
+				if (flatLook - root.Position).Magnitude > 0.05 then
+					root.CFrame = CFrame.lookAt(root.Position, flatLook)
+				end
+				pendingLockedTarget[player] = orbitTarget
+				vfxRemote:FireClient(player, "OrbitFollowUpAim", {
+					Target = orbitTarget,
+					Duration = 0.36,
+				})
+			end
 		end
 	end
 
@@ -1494,21 +1573,25 @@ function SkillService.HandleUseSkill(
 	elseif skill.Id == "KyuubiFury" then
 		NarutoSkills.ExecuteKyuubiFury(skillCtx, player, character, skill, slotIndex, aimDir, vfxRemote)
 	elseif skill.Id == "ShunpoStrike" then
-		IchigoSkills.ExecuteShunpoStrike(skillCtx, player, character, skill, slotIndex, aimDir, vfxRemote)
+		IchigoSkills.ExecuteShunpoStrike(skillCtx, player, character, skill, slotIndex, resolvedAimDir, vfxRemote)
 	elseif skill.Id == "GetsugaTensho" then
-		IchigoSkills.ExecuteGetsugaTensho(skillCtx, player, character, skill, slotIndex, aimDir, vfxRemote)
-	elseif skill.Id == "CrescentFlurry" then
-		IchigoSkills.ExecuteCrescentFlurry(skillCtx, player, character, skill, slotIndex, aimDir, vfxRemote)
-	elseif skill.Id == "TensaGetsuga" then
-		IchigoSkills.ExecuteTensaGetsuga(skillCtx, player, character, skill, slotIndex, aimDir, vfxRemote)
+		IchigoSkills.ExecuteGetsugaTensho(skillCtx, player, character, skill, slotIndex, resolvedAimDir, vfxRemote)
+	elseif skill.Id == "GetsugaGround" then
+		IchigoSkills.ExecuteGetsugaGround(skillCtx, player, character, skill, slotIndex, resolvedAimDir, vfxRemote)
+	elseif skill.Id == "ShunpoOrbit" then
+		IchigoSkills.ExecuteShunpoOrbit(skillCtx, player, character, skill, slotIndex, resolvedAimDir, targetHint, vfxRemote)
 	else
 		print(("[%s] Skill %d (%s) ainda será implementada."):format(config.DisplayName, slotIndex, skill.Name))
 	end
 end
 
 function SkillService.ClearCastAndCooldowns(player: Player)
+	pendingLockedTarget[player] = nil
 	local active = activeCasts[player]
 	if active then
+		if active.EndOrbitFn then
+			active.EndOrbitFn(true, false)
+		end
 		cleanupCast(player, player.Character, active)
 	end
 	lastUsed[player] = nil
