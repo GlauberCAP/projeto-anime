@@ -29,13 +29,13 @@ local Ichigo: CharacterConfig = {
 			},
 			ShirtId = 4783721611,
 			PantsId = 4783732008,
-			HairOffset = Vector3.new(0, -0.18, -0.02),
+			HairOffset = Vector3.new(0, -0.17, -0.02),
 			Layered = {
 				{ Id = 136649152321240, Type = "Pants", Order = 1, Puffiness = 0.35 },
 				{ Id = 11642622831, Type = "Jacket", Order = 2, Puffiness = 0.42 },
 			},
 			Accessories = {
-				Hair = "126394990935189",
+				Hair = "138003129985820",
 				Face = "18641219275",
 				Back = "101199925732103",
 			},
@@ -51,12 +51,12 @@ local Ichigo: CharacterConfig = {
 			},
 			ShirtId = 10762429214,
 			PantsId = 4783732008,
-			HairOffset = Vector3.new(0, -0.18, -0.02),
+			HairOffset = Vector3.new(0, -0.17, -0.02),
 			Layered = {
 				{ Id = 136649152321240, Type = "Pants", Order = 1, Puffiness = 0.35 },
 			},
 			Accessories = {
-				Hair = "126394990935189",
+				Hair = "138003129985820",
 				Face = "18641219275",
 				Back = "101199925732103",
 			},
@@ -72,12 +72,12 @@ local Ichigo: CharacterConfig = {
 			},
 			ShirtId = 15798340808,
 			PantsId = 121353820196064,
-			HairOffset = Vector3.new(0, -0.18, -0.02),
+			HairOffset = Vector3.new(0, -0.17, -0.02),
 			Layered = {
 				{ Id = 136649152321240, Type = "Pants", Order = 1, Puffiness = 0.35 },
 			},
 			Accessories = {
-				Hair = "126394990935189",
+				Hair = "138003129985820",
 				Face = "18641219275",
 				Back = "95508587919689",
 			},

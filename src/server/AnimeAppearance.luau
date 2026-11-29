@@ -245,53 +245,120 @@ local function applyIchigoWeapon(character: Model, skinId: string?)
 		addPart(hand, character, "BladeEdge", Vector3.new(0.06, 0.08, 4.45), gripOffset * CFrame.new(0, -0.16, -2.72), darkEdge, Enum.Material.Metal, nil, swordModel)
 		addWedge(hand, swordModel, "BladeTip", Vector3.new(0.09, 0.36, 0.72), gripOffset * CFrame.new(0, -0.02, -5.30) * CFrame.Angles(0, 0, math.pi), blackMetal, Enum.Material.Metal)
 	else
-		-- Zangetsu clássica (Shikai início do anime): silhueta em cutelo gigante triangular,
-		-- cabo enfaixado alinhado ao dorso negro, recorte diagonal (choil) e fio prateado contínuo até a ponta
-		local spineDark = Color3.fromRGB(14, 14, 20)
-		local spineRim = Color3.fromRGB(28, 30, 38)
-		local silverEdge = Color3.fromRGB(228, 236, 248)
-		local clothWhite = Color3.fromRGB(236, 236, 230)
-		local bandageSeam = Color3.fromRGB(182, 182, 174)
+		-- Zangetsu Shikai fiel ao modelo do catálogo (96956157887189):
+		-- lâmina longa curva em arco suave com 5 estágios trapezoidais contínuos + ponta pontiaguda,
+		-- dorso preto fosco (~56%), bisel metálico aço-prateado sem brilho estourado, garganta U (choil)
+		-- com espora traseira afiada e cabo enfaixado cinza-linho com amarrações cruzadas escuras.
+		local spineDark = Color3.fromRGB(13, 13, 18)
+		local steelEdge = Color3.fromRGB(168, 176, 186)
+		local steelBright = Color3.fromRGB(210, 218, 228)
+		local wrapCloth = Color3.fromRGB(168, 166, 158)
+		local wrapDark = Color3.fromRGB(27, 27, 32)
 
-		-- Cabo enfaixado alinhado ao dorso superior (+Y = 0.06) com sulcos de atadura e faixa ondulada esguia
-		addPart(hand, character, "Handle", Vector3.new(0.145, 0.19, 1.26), gripOffset * CFrame.new(0, 0.055, 0.08), clothWhite, Enum.Material.Fabric, nil, swordModel)
-		for idx = 1, 5 do
+		-- Cabo enfaixado alinhado ao dorso (+Y = 0.03) com amarrações em X cruzadas
+		addPart(hand, character, "Handle", Vector3.new(0.135, 0.165, 1.28), gripOffset * CFrame.new(0, 0.03, 0.08), wrapCloth, Enum.Material.Fabric, nil, swordModel)
+		addPart(hand, character, "PommelCap", Vector3.new(0.142, 0.175, 0.05), gripOffset * CFrame.new(0, 0.03, 0.72), wrapDark, Enum.Material.Metal, nil, swordModel)
+		for idx = 1, 7 do
+			local zWrap = -0.44 + (idx - 1) * 0.18
 			addPart(
 				hand,
 				character,
-				"BandSeam_" .. tostring(idx),
-				Vector3.new(0.155, 0.20, 0.032),
-				gripOffset * CFrame.new(0, 0.055, -0.46 + idx * 0.21) * CFrame.Angles(0, 0, math.rad(if idx % 2 == 0 then 5 else -5)),
-				bandageSeam,
+				"WrapX_" .. tostring(idx) .. "A",
+				Vector3.new(0.141, 0.170, 0.024),
+				gripOffset * CFrame.new(0, 0.03, zWrap) * CFrame.Angles(math.rad(26), 0, 0),
+				wrapDark,
+				Enum.Material.Fabric,
+				nil,
+				swordModel
+			)
+			addPart(
+				hand,
+				character,
+				"WrapX_" .. tostring(idx) .. "B",
+				Vector3.new(0.141, 0.170, 0.024),
+				gripOffset * CFrame.new(0, 0.03, zWrap) * CFrame.Angles(math.rad(-26), 0, 0),
+				wrapDark,
 				Enum.Material.Fabric,
 				nil,
 				swordModel
 			)
 		end
-		addPart(hand, character, "ClothRibbon1", Vector3.new(0.04, 0.11, 0.62), gripOffset * CFrame.new(0, -0.02, 0.98) * CFrame.Angles(math.rad(14), 0, math.rad(6)), clothWhite, Enum.Material.Fabric, nil, swordModel)
-		addPart(hand, character, "ClothRibbon2", Vector3.new(0.036, 0.10, 0.60), gripOffset * CFrame.new(0.03, -0.17, 1.54) * CFrame.Angles(math.rad(25), 0, math.rad(-9)), clothWhite, Enum.Material.Fabric, nil, swordModel)
-		addPart(hand, character, "ClothRibbon3", Vector3.new(0.03, 0.085, 0.48), gripOffset * CFrame.new(0.01, -0.37, 2.00) * CFrame.Angles(math.rad(34), 0, math.rad(10)), clothWhite, Enum.Material.Fabric, nil, swordModel)
 
-		-- Pescoço da espiga e rampa diagonal do calcanhar (choil) ligando ao corpo triangular da Zangetsu
-		addPart(hand, character, "TangNeck", Vector3.new(0.145, 0.24, 0.44), gripOffset * CFrame.new(0, 0.04, -0.76), spineDark, Enum.Material.Metal, nil, swordModel)
-		addWedge(hand, swordModel, "HeelSpineSlope", Vector3.new(0.145, 0.38, 0.34), gripOffset * CFrame.new(0, -0.27, -0.81) * CFrame.Angles(math.pi, 0, 0), spineDark, Enum.Material.Metal)
-		addWedge(hand, swordModel, "HeelSilverSlope", Vector3.new(0.082, 0.74, 0.34), gripOffset * CFrame.new(0, -0.45, -0.81) * CFrame.Angles(math.pi, 0, 0), silverEdge, Enum.Material.Metal)
+		-- Alargamento da espiga (tang) e recorte côncavo em U (choil) terminando na espora traseira
+		addPart(hand, character, "TangNeck", Vector3.new(0.135, 0.22, 0.64), gripOffset * CFrame.new(0, -0.01, -0.84), spineDark, Enum.Material.Metal, nil, swordModel)
+		addPart(hand, character, "TangFlare", Vector3.new(0.138, 0.16, 0.26), gripOffset * CFrame.new(0, 0.03, -0.62) * CFrame.Angles(math.rad(-14), 0, 0), wrapCloth, Enum.Material.Fabric, nil, swordModel)
+		addWedge(hand, swordModel, "HeelSteelTalon", Vector3.new(0.068, 0.82, 0.34), gripOffset * CFrame.new(0, -0.55, -1.00) * CFrame.Angles(0, math.pi, 0), steelEdge, Enum.Material.Metal)
+		addWedge(hand, swordModel, "HeelBlackCore", Vector3.new(0.135, 0.36, 0.26), gripOffset * CFrame.new(0, -0.31, -1.04) * CFrame.Angles(0, math.pi, 0), spineDark, Enum.Material.Metal)
 
-		-- Lâmina principal sem guarda (~5.55 studs): dorso negro mais espesso e fio prateado afiado contínuo
-		addPart(hand, character, "SpineRim", Vector3.new(0.152, 0.07, 5.42), gripOffset * CFrame.new(0, 0.125, -3.69), spineRim, Enum.Material.Metal, nil, swordModel)
-		bladeMain = addWedge(hand, swordModel, "BladeBody", Vector3.new(0.145, 0.62, 5.44), gripOffset * CFrame.new(0, -0.15, -3.70) * CFrame.Angles(0, 0, math.pi), spineDark, Enum.Material.Metal)
-		addWedge(hand, swordModel, "BladeSilverEdge", Vector3.new(0.082, 0.98, 5.58), gripOffset * CFrame.new(0, -0.33, -3.77) * CFrame.Angles(0, 0, math.pi), silverEdge, Enum.Material.Metal)
+		-- Pontos da curva da lâmina (do calcanhar -1.16 até a ponta -6.36)
+		local nodes = {
+			{ z = -1.16, top = 0.10, bot = -0.96 },
+			{ z = -2.18, top = 0.14, bot = -0.85 },
+			{ z = -3.22, top = 0.21, bot = -0.66 },
+			{ z = -4.26, top = 0.30, bot = -0.40 },
+			{ z = -5.24, top = 0.41, bot = -0.05 },
+		}
+
+		for i = 1, #nodes - 1 do
+			local a = nodes[i]
+			local b = nodes[i + 1]
+			local dz = a.z - b.z
+			local dySpine = b.top - a.top
+			local spineAngle = math.atan2(dySpine, dz)
+			local segLen = math.sqrt(dz * dz + dySpine * dySpine) + 0.03
+			local segCF = gripOffset * CFrame.new(0, (a.top + b.top) * 0.5, (a.z + b.z) * 0.5) * CFrame.Angles(spineAngle, 0, 0)
+
+			local cosA = math.cos(spineAngle)
+			local w0 = (a.top - a.bot) * cosA
+			local w1 = (b.top - b.bot) * cosA
+			local dw = math.max(0.02, w0 - w1)
+
+			-- Metade do dorso preto (56% da largura, mais espessa X=0.135)
+			local sp0 = w0 * 0.56
+			local sp1 = w1 * 0.56
+			local dsp = math.max(0.015, sp0 - sp1)
+			addPart(hand, character, "SpineRect_" .. tostring(i), Vector3.new(0.135, sp1, segLen), segCF * CFrame.new(0, -sp1 * 0.5, 0), spineDark, Enum.Material.Metal, nil, swordModel)
+			addWedge(hand, swordModel, "SpineTaper_" .. tostring(i), Vector3.new(0.135, dsp, segLen), segCF * CFrame.new(0, -(sp1 + dsp * 0.5), 0) * CFrame.Angles(0, 0, math.pi), spineDark, Enum.Material.Metal)
+
+			-- Bisel cortante em aço escovado (100% da largura, X=0.068 sem z-fighting sob o dorso preto)
+			addPart(hand, character, "SteelRect_" .. tostring(i), Vector3.new(0.068, w1, segLen), segCF * CFrame.new(0, -w1 * 0.5, 0), steelEdge, Enum.Material.Metal, nil, swordModel)
+			addWedge(hand, swordModel, "SteelTaper_" .. tostring(i), Vector3.new(0.068, dw, segLen), segCF * CFrame.new(0, -(w1 + dw * 0.5), 0) * CFrame.Angles(0, 0, math.pi), steelEdge, Enum.Material.Metal)
+
+			-- Fio brilhante fino acompanhando exatamente a borda curva externa
+			local dyEdge = b.bot - a.bot
+			local edgeAngle = math.atan2(dyEdge, dz)
+			local edgeLen = math.sqrt(dz * dz + dyEdge * dyEdge) + 0.03
+			local edgeCF = gripOffset * CFrame.new(0, (a.bot + b.bot) * 0.5 + 0.02, (a.z + b.z) * 0.5) * CFrame.Angles(edgeAngle, 0, 0)
+			addPart(hand, character, "EdgeGleam_" .. tostring(i), Vector3.new(0.028, 0.055, edgeLen), edgeCF, steelBright, Enum.Material.Metal, nil, swordModel)
+		end
+
+		-- Estágio final até a ponta curva pontiaguda (z = -5.24 .. -6.36, top = +0.55)
+		local lastNode = nodes[#nodes]
+		local tipZ = -6.36
+		local tipTop = 0.55
+		local dzTip = lastNode.z - tipZ
+		local dyTipSpine = tipTop - lastNode.top
+		local tipAngle = math.atan2(dyTipSpine, dzTip)
+		local tipLen = math.sqrt(dzTip * dzTip + dyTipSpine * dyTipSpine) + 0.03
+		local tipW = (lastNode.top - lastNode.bot) * math.cos(tipAngle)
+		local tipCF = gripOffset * CFrame.new(0, (lastNode.top + tipTop) * 0.5, (lastNode.z + tipZ) * 0.5) * CFrame.Angles(tipAngle, 0, 0)
+		addWedge(hand, swordModel, "TipSteelWedge", Vector3.new(0.068, tipW, tipLen), tipCF * CFrame.new(0, -tipW * 0.5, 0) * CFrame.Angles(0, 0, math.pi), steelEdge, Enum.Material.Metal)
+		addWedge(hand, swordModel, "TipSpineWedge", Vector3.new(0.135, tipW * 0.56, tipLen * 0.94), tipCF * CFrame.new(0, -(tipW * 0.28), 0.03) * CFrame.Angles(0, 0, math.pi), spineDark, Enum.Material.Metal)
+
+		-- Carrier invisível `BladeBody` para os rastros `SwordBase`/`SwordTip` em `IchigoVFX`
+		bladeMain = addPart(hand, character, "BladeBody", Vector3.new(0.05, 0.05, 5.20), gripOffset * CFrame.new(0, -0.05, -3.76), spineDark, Enum.Material.Metal, 1, swordModel)
+		bladeMain.CastShadow = false
 	end
 
 	local halfLen = bladeMain.Size.Z * 0.48
 	local baseAtt = Instance.new("Attachment")
 	baseAtt.Name = "SwordBase"
-	baseAtt.Position = Vector3.new(0, 0, halfLen)
+	baseAtt.Position = if skinId == "Bankai" then Vector3.new(0, 0, halfLen) else Vector3.new(0, -0.35, halfLen)
 	baseAtt.Parent = bladeMain
 
 	local tipAtt = Instance.new("Attachment")
 	tipAtt.Name = "SwordTip"
-	tipAtt.Position = Vector3.new(0, 0, -halfLen)
+	tipAtt.Position = if skinId == "Bankai" then Vector3.new(0, 0, -halfLen) else Vector3.new(0, 0.52, -halfLen)
 	tipAtt.Parent = bladeMain
 end
 

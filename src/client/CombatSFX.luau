@@ -35,6 +35,7 @@ type SoundDef = {
 	Polyphony: number,
 	StartAt: number?,
 	MaxDuration: number?,
+	FadeOutTail: boolean?,
 	Looped: boolean?,
 }
 
@@ -54,10 +55,10 @@ local SOUND_DEFS: { [string]: SoundDef } = {
 	SwordSliceHit = { Id = "rbxassetid://9114485291", Polyphony = 4, StartAt = 0.01, MaxDuration = 0.55 },
 	SwordMetalHit = { Id = "rbxassetid://9113449585", Polyphony = 4, StartAt = 0.01, MaxDuration = 0.78 },
 
-	-- Quebra de defesa (vidro grosso / janela estilhaçando com ataque instantâneo e sem cup fininho)
-	WindowGlassCrash = { Id = "rbxassetid://176703985", Polyphony = 3, StartAt = 0.0, MaxDuration = 1.65 },
-	GlassBreak1 = { Id = "rbxassetid://9116938122", Polyphony = 3, StartAt = 0.14, MaxDuration = 1.25 },
-	GlassBreak2 = { Id = "rbxassetid://9114590269", Polyphony = 2, StartAt = 0.16, MaxDuration = 1.60 },
+	-- Quebra de defesa (vidro grosso / janela estilhaçando com ataque instantâneo e duração reduzida pela metade)
+	WindowGlassCrash = { Id = "rbxassetid://176703985", Polyphony = 3, StartAt = 0.0, MaxDuration = 0.80, FadeOutTail = true },
+	GlassBreak1 = { Id = "rbxassetid://9116938122", Polyphony = 3, StartAt = 0.14, MaxDuration = 0.60, FadeOutTail = true },
+	GlassBreak2 = { Id = "rbxassetid://9114590269", Polyphony = 2, StartAt = 0.16, MaxDuration = 0.78, FadeOutTail = true },
 
 	-- Eletricidade / raios (uso exclusivo em golpes elétricos como Fulgor Negro)
 	ElectricBurst = { Id = "rbxassetid://9114246999", Polyphony = 3, StartAt = 0.0, MaxDuration = 0.55 },
@@ -97,6 +98,7 @@ type ChannelSlot = {
 	MuffleEq: EqualizerSoundEffect,
 	Token: number,
 	MaxDuration: number?,
+	FadeOutTail: boolean?,
 	StartAt: number,
 	TargetAnchor: BasePart?,
 	IsLoopBusy: boolean,
@@ -224,6 +226,7 @@ function CombatSFX.Init()
 				MuffleEq = eq,
 				Token = 0,
 				MaxDuration = def.MaxDuration,
+				FadeOutTail = def.FadeOutTail,
 				StartAt = def.StartAt or 0,
 				TargetAnchor = nil,
 				IsLoopBusy = false,
@@ -266,8 +269,16 @@ local function playKey(key: string, pos: Vector3, volume: number, speed: number,
 	end
 
 	if slot.MaxDuration then
-		local dur = slot.MaxDuration
-		task.delay(dur / math.max(0.5, s.PlaybackSpeed), function()
+		local dur = slot.MaxDuration / math.max(0.5, s.PlaybackSpeed)
+		if slot.FadeOutTail and dur > 0.16 then
+			local fadeDur = 0.14
+			task.delay(dur - fadeDur, function()
+				if slot.Token == myToken and s.IsPlaying then
+					TweenService:Create(s, TweenInfo.new(fadeDur, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { Volume = 0 }):Play()
+				end
+			end)
+		end
+		task.delay(dur, function()
 			if slot.Token == myToken and s.IsPlaying then
 				s:Stop()
 			end
