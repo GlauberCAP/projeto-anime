@@ -727,12 +727,12 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 				end)
 			end
 
-			-- Natsu: volumes suaves/limpos só para ele — tocha/fogueira ao incendiar mãos e lança-chamas no 2 (zero explosões)
+			-- Natsu: volumes suaves/limpos só para ele — tocha/fogueira ao incendiar mãos e lança-chamas no 2 (sai junto/antes do fogo)
 			if skillId == "Roar" then
-				CombatSFX.PlayNatsuHandIgnite(castRoot.Position)
-				task.delay(windup * 0.80, function()
+				CombatSFX.PlayNatsuFlamethrowerIgnite(castRoot.Position)
+				task.delay(math.max(0.05, windup - 0.15), function()
 					if castRoot.Parent and not isCharInterrupted() then
-						CombatSFX.StartNatsuFlamethrower(data.Character, "RoarFlamethrower", castRoot, math.max(0.45, dur - windup + 0.10), isCharInterrupted)
+						CombatSFX.StartNatsuFlamethrower(data.Character, "RoarFlamethrower", castRoot, math.max(0.45, dur - windup + 0.22), isCharInterrupted)
 					end
 				end)
 			elseif skillId == "WingAttack" then

@@ -54,9 +54,10 @@ local SOUND_DEFS: { [string]: SoundDef } = {
 	SwordSliceHit = { Id = "rbxassetid://9114485291", Polyphony = 4, StartAt = 0.01, MaxDuration = 0.55 },
 	SwordMetalHit = { Id = "rbxassetid://9113449585", Polyphony = 4, StartAt = 0.01, MaxDuration = 0.78 },
 
-	-- Quebra de defesa (vidro quebrando)
-	GlassBreak1 = { Id = "rbxassetid://9114591515", Polyphony = 2, StartAt = 0.01, MaxDuration = 1.45 },
-	GlassBreak2 = { Id = "rbxassetid://9114590297", Polyphony = 2, StartAt = 0.01, MaxDuration = 1.45 },
+	-- Quebra de defesa (vidro grosso / janela estilhaçando com ataque instantâneo e sem cup fininho)
+	WindowGlassCrash = { Id = "rbxassetid://176703985", Polyphony = 3, StartAt = 0.0, MaxDuration = 1.65 },
+	GlassBreak1 = { Id = "rbxassetid://9116938122", Polyphony = 3, StartAt = 0.14, MaxDuration = 1.25 },
+	GlassBreak2 = { Id = "rbxassetid://9114590269", Polyphony = 2, StartAt = 0.16, MaxDuration = 1.60 },
 
 	-- Eletricidade / raios (uso exclusivo em golpes elétricos como Fulgor Negro)
 	ElectricBurst = { Id = "rbxassetid://9114246999", Polyphony = 3, StartAt = 0.0, MaxDuration = 0.55 },
@@ -66,8 +67,8 @@ local SOUND_DEFS: { [string]: SoundDef } = {
 	FireCampfireLoop = { Id = "rbxassetid://9112780462", Polyphony = 4, StartAt = 0.15, Looped = true },
 	FireTorchHand = { Id = "rbxassetid://9120192302", Polyphony = 3, StartAt = 0.62, MaxDuration = 1.45 },
 	FireTorchWave = { Id = "rbxassetid://9114463016", Polyphony = 4, StartAt = 0.04, MaxDuration = 0.85 },
-	FlamethrowerStart = { Id = "rbxassetid://9114446277", Polyphony = 3, StartAt = 0.04, MaxDuration = 1.05 },
-	FlamethrowerLoop = { Id = "rbxassetid://9114439212", Polyphony = 3, StartAt = 0.22, Looped = true },
+	FlamethrowerStart = { Id = "rbxassetid://9114446277", Polyphony = 3, StartAt = 0.14, MaxDuration = 0.90 },
+	FlamethrowerLoop = { Id = "rbxassetid://9114439212", Polyphony = 3, StartAt = 0.65, Looped = true },
 	FireStreamLoop = { Id = "rbxassetid://9125934760", Polyphony = 3, StartAt = 0.05, Looped = true },
 
 	-- Movimento, Pulo, Defesa, Clones, Vento & Energia Ki/Reiatsu (zero momentos de silêncio)
@@ -259,8 +260,10 @@ local function playKey(key: string, pos: Vector3, volume: number, speed: number,
 	s:Stop()
 	s.Volume = volume
 	s.PlaybackSpeed = speed * (0.96 + math.random() * 0.08)
-	s.TimePosition = slot.StartAt
 	s:Play()
+	if slot.StartAt > 0 then
+		s.TimePosition = slot.StartAt
+	end
 
 	if slot.MaxDuration then
 		local dur = slot.MaxDuration
@@ -321,10 +324,12 @@ function CombatSFX.StartLoop(
 	s:Stop()
 	s.Looped = true
 	s.PlaybackSpeed = pitch or 1.0
-	s.TimePosition = chosen.StartAt
-	s.Volume = 0.04
+	s.Volume = volume * 0.55
 	s:Play()
-	TweenService:Create(s, TweenInfo.new(0.06, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Volume = volume }):Play()
+	if chosen.StartAt > 0 then
+		s.TimePosition = chosen.StartAt
+	end
+	TweenService:Create(s, TweenInfo.new(0.025, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Volume = volume }):Play()
 
 	activeLoops[idKey] = {
 		Key = idKey,
@@ -495,10 +500,11 @@ function CombatSFX.PlayBlock(pos: Vector3, isGuardBreak: boolean, blockedSword: 
 	end
 end
 
--- Quebra de defesa: som nítido de vidro quebrando
+-- Quebra de defesa: vidro espesso / janela estilhaçando de imediato no frame do impacto
 function CombatSFX.PlayGuardBreak(pos: Vector3)
-	playKey("GlassBreak1", pos, 0.90, 1.02)
-	playKey("GlassBreak2", pos, 0.66, 0.95)
+	playKey("WindowGlassCrash", pos, 0.78, 0.96)
+	playKey("GlassBreak1", pos, 0.72, 0.86)
+	playKey("GlassBreak2", pos, 0.56, 0.88)
 end
 
 -- Dash / Shunpo / Avanço rápido (corte seco no ar)
@@ -592,7 +598,11 @@ function CombatSFX.StartNatsuCampfire(
 	CombatSFX.StartLoop(tag, owner, "FireCampfireLoop", anchorOrPos, duration, 0.24 * scale, 1.02, isStopped)
 end
 
--- Natsu Skill 2 (Rugido de Fogo): som contínuo único de lança-chamas limpo (sem explosão)
+-- Natsu Skill 2 (Rugido de Fogo): ignição imediata + jato contínuo de lança-chamas antes/junto do fogo
+function CombatSFX.PlayNatsuFlamethrowerIgnite(pos: Vector3)
+	playKey("FlamethrowerStart", pos, 0.28, 1.06)
+end
+
 function CombatSFX.StartNatsuFlamethrower(
 	owner: Instance,
 	tag: string,
@@ -600,11 +610,7 @@ function CombatSFX.StartNatsuFlamethrower(
 	duration: number,
 	isStopped: (() -> boolean)?
 )
-	local pos = if typeof(anchorOrPos) == "Instance" and anchorOrPos:IsA("BasePart")
-		then anchorOrPos.Position
-		else (anchorOrPos :: Vector3)
-	playKey("FlamethrowerStart", pos, 0.26, 1.02)
-	CombatSFX.StartLoop(tag, owner, "FlamethrowerLoop", anchorOrPos, duration, 0.34, 1.0, isStopped)
+	CombatSFX.StartLoop(tag, owner, "FlamethrowerLoop", anchorOrPos, duration, 0.34, 1.02, isStopped)
 end
 
 -- Explosão real (volume reduzido e limpo quando Natsu aciona 3/4, intenso para demais)
