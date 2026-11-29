@@ -1187,9 +1187,9 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 				local localCaster = data.Character :: Model
 				localOrbit = {
 					Target = targetModel,
-					Radius = (data.OrbitRadius :: number?) or 11.0,
+					Radius = (data.OrbitRadius :: number?) or 16.5,
 					Theta = (data.StartTheta :: number?) or 0,
-					AngularSpeed = (data.AngularSpeed :: number?) or math.rad(460),
+					AngularSpeed = (data.AngularSpeed :: number?) or (175 / 16.5),
 					LastClock = os.clock(),
 					WallParams = buildOrbitWallParams(localCaster, targetModel),
 				}
@@ -1618,7 +1618,7 @@ RunService.RenderStepped:Connect(function()
 
 				local curPos = root.Position
 				local toDest = destPos - curPos
-				local maxStep = 195 * math.max(dt, 1 / 240)
+				local maxStep = 235 * math.max(dt, 1 / 240)
 				local nextPos = if toDest.Magnitude <= maxStep then destPos else (curPos + toDest.Unit * maxStep)
 				local tangentDir = Vector3.new(-math.sin(theta), 0, math.cos(theta)).Unit
 

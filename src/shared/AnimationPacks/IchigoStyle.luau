@@ -51,30 +51,33 @@ function IchigoStyle.GetM1Keyframes(j: any, step: number): (PoseMap, PoseMap, Po
 end
 
 function IchigoStyle.GetGetsugaGroundPose(j: any, elapsed: number, windup: number): PoseMap
-	local overhead: PoseMap = {
-		Root = CFrame.new(0, 0.14, -0.06) * IchigoStyle.AnglesDeg(-4, 0, 0),
-		Waist = IchigoStyle.AnglesDeg(8, 0, 0),
-		Neck = IchigoStyle.AnglesDeg(-8, 0, 0),
-		RightShoulder = IchigoStyle.AnglesDeg(144, 0, 0),
-		RightElbow = IchigoStyle.ElbowBend(16),
-		RightWrist = IchigoStyle.AnglesDeg(-106, 0, 0),
-		LeftShoulder = IchigoStyle.AnglesDeg(-18, 12, -16),
-		LeftElbow = IchigoStyle.ElbowBend(34),
-		RightHip = IchigoStyle.AnglesDeg(-14, 0, 6),
-		RightKnee = IchigoStyle.KneeBend(18),
-		LeftHip = IchigoStyle.AnglesDeg(18, 0, -6),
-		LeftKnee = IchigoStyle.KneeBend(20),
+	-- Passo 1: traz a Zangetsu ao centro horizontal do torso à frente, segurando o cabo com as DUAS mãos juntas
+	local centerReady: PoseMap = {
+		Root = CFrame.new(0, 0.08, -0.04) * IchigoStyle.AnglesDeg(2, 0, 0),
+		Waist = IchigoStyle.AnglesDeg(2, 0, 0),
+		Neck = IchigoStyle.AnglesDeg(-4, 0, 0),
+		RightShoulder = IchigoStyle.AnglesDeg(96, 95, 8),
+		RightElbow = IchigoStyle.ElbowBend(62),
+		RightWrist = IchigoStyle.AnglesDeg(18, 155, 18),
+		LeftShoulder = IchigoStyle.AnglesDeg(108, -102, -10),
+		LeftElbow = IchigoStyle.ElbowBend(78),
+		LeftWrist = IchigoStyle.AnglesDeg(18, -155, -18),
+		RightHip = IchigoStyle.AnglesDeg(-12, 0, 6),
+		RightKnee = IchigoStyle.KneeBend(16),
+		LeftHip = IchigoStyle.AnglesDeg(16, 0, -6),
+		LeftKnee = IchigoStyle.KneeBend(18),
 	}
-	-- Crava a ponta da Zangetsu 100% verticalmente (-90° exatos em X, zero torção lateral) no chão à frente
+	-- Passo 2: os dois braços descem e giram em conjunto à frente do peito, cravando a ponta na vertical (0, -1, 0) pelo movimento natural do corpo/braços
 	local planted: PoseMap = {
-		Root = CFrame.new(0, -0.06, -0.14) * IchigoStyle.AnglesDeg(-4, 0, 0),
-		Waist = IchigoStyle.AnglesDeg(-4, 0, 0),
+		Root = CFrame.new(0, -0.06, -0.14) * IchigoStyle.AnglesDeg(-5, 0, 0),
+		Waist = IchigoStyle.AnglesDeg(-7, 0, 0),
 		Neck = IchigoStyle.AnglesDeg(14, 0, 0),
-		RightShoulder = IchigoStyle.AnglesDeg(128, 0, 0),
-		RightElbow = IchigoStyle.ElbowBend(16),
-		RightWrist = IchigoStyle.AnglesDeg(-226, 0, 0),
-		LeftShoulder = IchigoStyle.AnglesDeg(-22, 10, -18),
-		LeftElbow = IchigoStyle.ElbowBend(38),
+		RightShoulder = IchigoStyle.AnglesDeg(108, 91, -1),
+		RightElbow = IchigoStyle.ElbowBend(74),
+		RightWrist = IchigoStyle.AnglesDeg(2, 86, 4),
+		LeftShoulder = IchigoStyle.AnglesDeg(124, -95, -5),
+		LeftElbow = IchigoStyle.ElbowBend(58),
+		LeftWrist = IchigoStyle.AnglesDeg(4, -84, -4),
 		RightHip = IchigoStyle.AnglesDeg(26, 0, 6),
 		RightKnee = IchigoStyle.KneeBend(28),
 		LeftHip = IchigoStyle.AnglesDeg(-24, 0, -6),
@@ -99,10 +102,10 @@ function IchigoStyle.GetGetsugaGroundPose(j: any, elapsed: number, windup: numbe
 	end
 
 	if elapsed < raiseT then
-		blendMap(idle, overhead, IchigoStyle.EaseOutCubic(elapsed / raiseT))
+		blendMap(idle, centerReady, IchigoStyle.EaseOutCubic(elapsed / raiseT))
 		return out
 	elseif elapsed < slamEnd then
-		blendMap(overhead, planted, IchigoStyle.EaseOutQuint((elapsed - raiseT) / (slamEnd - raiseT)))
+		blendMap(centerReady, planted, IchigoStyle.EaseOutQuint((elapsed - raiseT) / (slamEnd - raiseT)))
 		return out
 	elseif elapsed < holdEnd then
 		return planted

@@ -444,12 +444,13 @@ function IchigoSkills.ExecuteShunpoOrbit(
 		return false
 	end
 
-	local orbitDuration = 1.50
+	local orbitDuration = 2.50
 	local recoveryTime = 0.14
-	local angularSpeed = math.rad(460) -- movimento contínuo circular (~7.6 rad/s, quase 2 voltas completas em 1,5s sem teleporte)
-	local flashTimes = { 0.16, 0.35, 0.54, 0.73, 0.92, 1.11, 1.30 }
+	local orbitRadius = 16.5 -- 50% mais longe que os 11.0 anteriores
+	local shunpoSpeed = 175 -- mesma velocidade linear do Shunpo da Skill 1
+	local angularSpeed = shunpoSpeed / orbitRadius
+	local flashTimes = { 0.15, 0.33, 0.51, 0.69, 0.87, 1.05, 1.23, 1.41, 1.59, 1.77, 1.95, 2.13, 2.31 }
 	local flashVisibleDuration = 0.065
-	local orbitRadius = 11.0
 
 	local cast = ctx.BeginCast(player, character, "ShunpoOrbit", slotIndex, skill.Cooldown, orbitDuration + recoveryTime, initialAimDir)
 	cast.OrbitTarget = orbitTarget
@@ -641,11 +642,10 @@ function IchigoSkills.ExecuteShunpoOrbit(
 			local toDest = destPos - curRoot.Position
 
 			-- Fallback para NPCs cuja física pertence ao servidor
-			local tangentSpeed = angularSpeed * orbitRadius
-			local radialSpring = if toDest.Magnitude > 0.01 then toDest.Unit * math.min(toDest.Magnitude * 18, 165) else Vector3.zero
-			local desiredVel = tangentDir * tangentSpeed + radialSpring
-			if desiredVel.Magnitude > 185 then
-				desiredVel = desiredVel.Unit * 185
+			local radialSpring = if toDest.Magnitude > 0.01 then toDest.Unit * math.min(toDest.Magnitude * 18, 195) else Vector3.zero
+			local desiredVel = tangentDir * (angularSpeed * orbitRadius) + radialSpring
+			if desiredVel.Magnitude > 235 then
+				desiredVel = desiredVel.Unit * 235
 			end
 			orbitBV.Velocity = desiredVel
 
