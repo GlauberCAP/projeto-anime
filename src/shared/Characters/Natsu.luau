@@ -12,6 +12,7 @@ export type SkillInfo = {
 }
 
 export type SkinAccessories = {
+	Hat: string?,
 	Hair: string?,
 	Face: string?,
 	Neck: string?,

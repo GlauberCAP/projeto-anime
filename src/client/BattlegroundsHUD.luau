@@ -692,7 +692,7 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 	charMenu.Name = "CharacterSelectMenu"
 	charMenu.AnchorPoint = Vector2.new(0, 0)
 	charMenu.Position = UDim2.fromOffset(14, 102)
-	charMenu.Size = UDim2.fromOffset(296, 0)
+	charMenu.Size = UDim2.fromOffset(338, 0)
 	charMenu.AutomaticSize = Enum.AutomaticSize.Y
 	charMenu.BackgroundColor3 = PALETTE.PanelBg
 	charMenu.BackgroundTransparency = 0.06
@@ -768,7 +768,7 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 		tabLayout.Parent = tabsRow
 
 		local countChars = math.max(1, #CharacterRegistry.Order)
-		local tabWidth = math.floor((276 - (countChars - 1) * 6) / countChars)
+		local tabWidth = math.floor((318 - (countChars - 1) * 6) / countChars)
 
 		for _, charId in CharacterRegistry.Order do
 			local cfg = CharacterRegistry.Get(charId)
@@ -797,8 +797,14 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 			cTitle.TextColor3 = PALETTE.TextMain
 			cTitle.Font = Enum.Font.GothamBold
 			cTitle.TextSize = 11
+			cTitle.TextScaled = true
 			cTitle.TextXAlignment = Enum.TextXAlignment.Left
 			cTitle.Parent = tabBtn
+
+			local cTitleConstraint = Instance.new("UITextSizeConstraint")
+			cTitleConstraint.MinTextSize = 8
+			cTitleConstraint.MaxTextSize = 11
+			cTitleConstraint.Parent = cTitle
 
 			local cSub = Instance.new("TextLabel")
 			cSub.Position = UDim2.fromOffset(6, 21)

@@ -408,16 +408,20 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 			then CharacterRegistry.Get(data.Attacker:GetAttribute("CharacterId") :: string?)
 			else getActiveConfig()
 		local isCursed = attCfg.VFXStyle == "CursedEnergy"
+		local isAntiMagic = attCfg.VFXStyle == "AntiMagic"
 		local color = if isFinisher
-			then (if isCursed then Color3.fromRGB(45, 200, 255) else Color3.fromRGB(255, 85, 25))
-			else (if isCursed then Color3.fromRGB(115, 230, 255) else Color3.fromRGB(255, 205, 105))
+			then (if isCursed then Color3.fromRGB(45, 200, 255) elseif isAntiMagic then Color3.fromRGB(235, 30, 58) else Color3.fromRGB(255, 85, 25))
+			else (if isCursed then Color3.fromRGB(115, 230, 255) elseif isAntiMagic then Color3.fromRGB(255, 75, 98) else Color3.fromRGB(255, 205, 105))
 		spawnHitEffect(data.Target, color, isFinisher)
 		if isFinisher and (data.Attacker == localPlayer.Character or data.Target == localPlayer.Character) then
 			AnimeVFX.PlayImpactFrame(color, 0.045, false)
 		end
 		if data.Attacker == localPlayer.Character and typeof(data.Damage) == "number" then
 			local dmg = data.Damage :: number
-			spawnDamageNumber(data.Target, dmg, if isFinisher then Color3.fromRGB(255, 95, 45) else Color3.fromRGB(255, 235, 130), isFinisher)
+			local dmgCol = if isAntiMagic
+				then (if isFinisher then Color3.fromRGB(255, 50, 78) else Color3.fromRGB(255, 125, 145))
+				else (if isFinisher then Color3.fromRGB(255, 95, 45) else Color3.fromRGB(255, 235, 130))
+			spawnDamageNumber(data.Target, dmg, dmgCol, isFinisher)
 			if hudController then
 				hudController.RegisterComboHit(dmg, color)
 			end
@@ -460,6 +464,16 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 				shakeCamera(0.65)
 				kickFOV(6, 0.25)
 			end)
+		elseif data.Character == localPlayer.Character and skillId == "BlackSlash" then
+			task.delay(windup, function()
+				shakeCamera(0.55)
+				kickFOV(6, 0.24)
+			end)
+		elseif data.Character == localPlayer.Character and skillId == "BlackHurricane" then
+			task.delay(windup, function()
+				shakeCamera(0.45)
+				kickFOV(5, 0.45)
+			end)
 		end
 	elseif eventType == "SkillStop" and typeof(data.Character) == "Instance" and data.Character:IsA("Model") then
 		local skillId = (data.SkillId :: string?) or ""
@@ -491,8 +505,15 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 		local isHeavy = data.Heavy == true
 		local skillId = (data.SkillId :: string?) or ""
 		local isCursed = skillId == "DivergentFist" or skillId == "ManjiKick" or skillId == "CursedRush"
-		local sparkColor = if isCursed then Color3.fromRGB(55, 205, 255) else Color3.fromRGB(255, 110, 25)
-		local dmgColor = if isCursed then Color3.fromRGB(85, 220, 255) else Color3.fromRGB(255, 150, 40)
+		local isAntiMagic = skillId == "BlackHurricane" or skillId == "BlackSlash" or skillId == "BlackMeteorite" or skillId == "BlackDivider"
+		local sparkColor = if isCursed
+			then Color3.fromRGB(55, 205, 255)
+			elseif isAntiMagic then Color3.fromRGB(235, 28, 56)
+			else Color3.fromRGB(255, 110, 25)
+		local dmgColor = if isCursed
+			then Color3.fromRGB(85, 220, 255)
+			elseif isAntiMagic then Color3.fromRGB(255, 75, 100)
+			else Color3.fromRGB(255, 150, 40)
 		spawnHitEffect(data.Target, sparkColor, isHeavy)
 		if data.Attacker == localPlayer.Character then
 			if typeof(data.Damage) == "number" then
@@ -545,6 +566,13 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 		if data.Target == localPlayer.Character then
 			shakeCamera(1.3)
 		end
+	elseif eventType == "AntiMagicSlashWave"
+		and typeof(data.StartPos) == "Vector3"
+		and typeof(data.AimDir) == "Vector3"
+	then
+		local dist = (data.Distance :: number?) or 46
+		local dur = (data.Duration :: number?) or 0.56
+		R15Animator.PlayAntiMagicSlashWave(data.StartPos :: Vector3, data.AimDir :: Vector3, dist, dur)
 	elseif eventType == "WingGroundFire"
 		and typeof(data.StartPos) == "Vector3"
 		and typeof(data.AimDir) == "Vector3"
@@ -598,6 +626,16 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 				task.delay(explosionTime, function()
 					shakeCamera(1.35)
 					kickFOV(9, 0.32)
+				end)
+			elseif skillId == "BlackDivider" then
+				shakeCamera(0.5)
+				task.delay(0.24, function()
+					shakeCamera(0.75)
+					kickFOV(6, 0.22)
+				end)
+				task.delay(1.26, function()
+					shakeCamera(1.55)
+					kickFOV(11, 0.34)
 				end)
 			else
 				shakeCamera(0.45)

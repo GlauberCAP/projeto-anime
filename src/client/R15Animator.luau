@@ -14,6 +14,7 @@ local CharacterRegistry = require(Shared:WaitForChild("Characters"))
 local AnimeVFX = require(script.Parent:WaitForChild("AnimeVFX"))
 local NatsuVFX = require(script.Parent:WaitForChild("NatsuVFX"))
 local YujiVFX = require(script.Parent:WaitForChild("YujiVFX"))
+local AstaVFX = require(script.Parent:WaitForChild("AstaVFX"))
 
 local R15Animator = {}
 
@@ -318,6 +319,8 @@ function R15Animator.PlayM1(character: Model, comboStep: number)
 	local isFinisher = comboStep >= Constants.Combat.MaxCombo
 	if config.VFXStyle == "CursedEnergy" then
 		YujiVFX.SpawnM1Energy(character, comboStep)
+	elseif config.VFXStyle == "AntiMagic" then
+		AstaVFX.SpawnM1AntiMagic(character, comboStep)
 	else
 		NatsuVFX.SpawnM1Fire(character, comboStep)
 	end
@@ -327,6 +330,8 @@ function R15Animator.PlayM1(character: Model, comboStep: number)
 		if character.Parent then
 			if config.VFXStyle == "CursedEnergy" then
 				YujiVFX.SpawnSlashVFX(character, comboStep)
+			elseif config.VFXStyle == "AntiMagic" then
+				AstaVFX.SpawnM1Slash(character, comboStep)
 			else
 				NatsuVFX.SpawnM1Slash(character, comboStep)
 			end
@@ -432,6 +437,10 @@ function R15Animator.PlaySkill(character: Model, skillId: string, duration: numb
 	elseif skillId == "BlackFlash" then
 		local handName = if character:FindFirstChild("RightHand") then "RightHand" else "RightLowerArm"
 		YujiVFX.AttachLimbEnergy(character, handName, duration, true)
+	elseif skillId == "BlackHurricane" then
+		AstaVFX.SpawnBlackHurricane(character, duration)
+	elseif skillId == "BlackSlash" or skillId == "BlackMeteorite" or skillId == "BlackDivider" then
+		AstaVFX.AttachSwordTrail(character, duration, skillId ~= "BlackSlash")
 	end
 end
 
@@ -445,6 +454,10 @@ function R15Animator.PlaySkillDashStart(character: Model, skillId: string, durat
 		YujiVFX.SpawnDashTrail(character, duration, false)
 	elseif skillId == "BlackFlash" then
 		YujiVFX.SpawnDashTrail(character, duration, true)
+	elseif skillId == "BlackMeteorite" then
+		AstaVFX.SpawnBlackMeteoriteDash(character, duration, function()
+			return rig == nil or rig.ActionName ~= "SkillImpact"
+		end)
 	end
 end
 
@@ -470,8 +483,14 @@ function R15Animator.PlaySkillImpact(character: Model, target: Model?, skillId: 
 			YujiVFX.SpawnDivergentChargeOnTarget(target, 0.38)
 		elseif skillId == "BlackFlash" then
 			YujiVFX.SpawnBlackFlashBurst(target, critical == true)
+		elseif skillId == "BlackMeteorite" and not blocked then
+			AstaVFX.SpawnBlackMeteoriteImpact(target)
 		end
 	end
+end
+
+function R15Animator.PlayAntiMagicSlashWave(startPos: Vector3, aimDir: Vector3, distance: number, duration: number)
+	AstaVFX.SpawnAntiMagicSlashWave(startPos, aimDir, distance, duration)
 end
 
 function R15Animator.PlayWingGroundFire(
@@ -553,6 +572,8 @@ function R15Animator.PlayGrabCutscene(
 		NatsuVFX.SpawnExplodingFlameBlade(attacker, target, originCF, victimStartCF, explosionTime)
 	elseif skillId == "CursedRush" then
 		YujiVFX.SpawnCursedRushCutscene(attacker, target, originCF, explosionTime)
+	elseif skillId == "BlackDivider" then
+		AstaVFX.SpawnBlackDividerCutscene(attacker, target, originCF, explosionTime)
 	end
 end
 
@@ -603,12 +624,16 @@ local function computeActionOffsets(rig: TrackedRig, now: number): { [string]: C
 			return pack.GetExplodingFlameBladeAttackerPose(rig.Joints, elapsed)
 		elseif rig.SkillId == "CursedRush" then
 			return pack.GetCursedRushAttackerPose(rig.Joints, elapsed)
+		elseif rig.SkillId == "BlackDivider" then
+			return pack.GetBlackDividerAttackerPose(rig.Joints, elapsed)
 		end
 	elseif rig.ActionName == "GrabVictim" then
 		if rig.SkillId == "ExplodingFlameBlade" then
 			return pack.GetExplodingFlameBladeVictimPose(rig.Joints, elapsed)
 		elseif rig.SkillId == "CursedRush" then
 			return pack.GetCursedRushVictimPose(rig.Joints, elapsed)
+		elseif rig.SkillId == "BlackDivider" then
+			return pack.GetBlackDividerVictimPose(rig.Joints, elapsed)
 		end
 	end
 
@@ -646,6 +671,16 @@ local function computeActionOffsets(rig: TrackedRig, now: number): { [string]: C
 			return pack.GetManjiKickPose(rig.Joints, elapsed)
 		elseif rig.SkillId == "BlackFlash" then
 			return pack.GetBlackFlashPose(rig.Joints, elapsed, rig.SkillWindup)
+		elseif rig.SkillId == "BlackHurricane" then
+			return pack.GetBlackHurricanePose(rig.Joints, elapsed, rig.ActionDuration)
+		elseif rig.SkillId == "BlackMeteorite" then
+			local dashPose = pack.GetBlackMeteoriteDashPose(rig.Joints, math.max(0, elapsed - rig.SkillWindup))
+			if elapsed < rig.SkillWindup then
+				local idlePose = pack.Idle(rig.Joints, animClock)
+				local startPose = rig.ActionStartPose or idlePose
+				return lerpPoseTables(startPose, dashPose, pack.EaseOutCubic(math.clamp(elapsed / math.max(0.01, rig.SkillWindup), 0, 1)))
+			end
+			return dashPose
 		end
 
 		local prepPose, channelPose, recoveryPose = pack.GetSkillKeyframes(rig.Joints, rig.SkillId, animClock)
@@ -840,6 +875,8 @@ function R15Animator.Start()
 				local elapsed = math.max(0, rig.ActionDuration - (rig.ActionEnd - now))
 				if rig.SkillId == "CursedRush" then
 					rig.RootPart.CFrame = GrabPaths.GetCursedRushVictimCFrame(rig.GrabOriginCF, elapsed, rig.VictimStartCF)
+				elseif rig.SkillId == "BlackDivider" then
+					rig.RootPart.CFrame = GrabPaths.GetBlackDividerVictimCFrame(rig.GrabOriginCF, elapsed, rig.VictimStartCF)
 				else
 					rig.RootPart.CFrame = GrabPaths.GetExplodingFlameBladeVictimCFrame(rig.GrabOriginCF, elapsed, rig.VictimStartCF)
 				end

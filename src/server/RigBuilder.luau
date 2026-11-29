@@ -22,6 +22,7 @@ type SkinPreset = {
 	ShirtId: number?,
 	PantsId: number?,
 	Accessories: {
+		Hat: string?,
 		Hair: string?,
 		Face: string?,
 		Neck: string?,
@@ -74,6 +75,9 @@ local function buildR15Description(_player: Player?, characterId: string, skinId
 
 		local acc = skin.Accessories
 		if acc then
+			if acc.Hat and acc.Hat ~= "" then
+				desc.HatAccessory = acc.Hat
+			end
 			if acc.Hair and acc.Hair ~= "" then
 				desc.HairAccessory = acc.Hair
 			end

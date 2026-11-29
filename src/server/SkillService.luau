@@ -13,6 +13,7 @@ local StateManager = require(script.Parent:WaitForChild("StateManager"))
 local CombatUtils = require(script.Parent:WaitForChild("CombatUtils"))
 local HitboxDebugger = require(script.Parent:WaitForChild("HitboxDebugger"))
 local YujiSkills = require(script.Parent:WaitForChild("Skills"):WaitForChild("YujiSkills"))
+local AstaSkills = require(script.Parent:WaitForChild("Skills"):WaitForChild("AstaSkills"))
 
 local SkillService = {}
 
@@ -1465,6 +1466,14 @@ function SkillService.HandleUseSkill(
 		YujiSkills.ExecuteCursedRush(skillCtx, player, character, skill, slotIndex, aimDir, vfxRemote)
 	elseif skill.Id == "BlackFlash" then
 		YujiSkills.ExecuteBlackFlash(skillCtx, player, character, skill, slotIndex, aimDir, vfxRemote)
+	elseif skill.Id == "BlackHurricane" then
+		AstaSkills.ExecuteBlackHurricane(skillCtx, player, character, skill, slotIndex, aimDir, vfxRemote)
+	elseif skill.Id == "BlackSlash" then
+		AstaSkills.ExecuteBlackSlash(skillCtx, player, character, skill, slotIndex, aimDir, vfxRemote)
+	elseif skill.Id == "BlackMeteorite" then
+		AstaSkills.ExecuteBlackMeteorite(skillCtx, player, character, skill, slotIndex, aimDir, vfxRemote)
+	elseif skill.Id == "BlackDivider" then
+		AstaSkills.ExecuteBlackDivider(skillCtx, player, character, skill, slotIndex, aimDir, vfxRemote)
 	else
 		print(("[%s] Skill %d (%s) ainda será implementada."):format(config.DisplayName, slotIndex, skill.Name))
 	end

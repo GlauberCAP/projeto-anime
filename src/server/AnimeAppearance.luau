@@ -1,7 +1,9 @@
 --!strict
 
--- Complementos de aparência: mantém os acessórios/roupas oficiais do catálogo para Natsu e Yuji
--- (adicionando apenas detalhes sutis como escamas neon no Dragon Force) e estiliza os Dummies de treino.
+-- Complementos de aparência:
+-- • Dummies estilizados de treino
+-- • Escamas neon no antebraço para Natsu (Dragon Force)
+-- • Espada Matadora de Demônios (Danma) do Asta acoplada na mão direita com attachments para VFX
 
 local AnimeAppearance = {}
 
@@ -13,7 +15,8 @@ local function addPart(
 	localCF: CFrame,
 	color: Color3,
 	material: Enum.Material?,
-	shape: Enum.PartType?
+	shape: Enum.PartType?,
+	parentTarget: Instance?
 ): Part
 	local part = Instance.new("Part")
 	part.Name = name
@@ -31,7 +34,7 @@ local function addPart(
 	part.Massless = true
 	part.CastShadow = false
 	part.CFrame = parentPart.CFrame * localCF
-	part.Parent = character
+	part.Parent = parentTarget or character
 
 	local weld = Instance.new("WeldConstraint")
 	weld.Part0 = parentPart
@@ -39,6 +42,38 @@ local function addPart(
 	weld.Parent = part
 
 	return part
+end
+
+local function addWedge(
+	parentPart: BasePart,
+	parentTarget: Instance,
+	name: string,
+	size: Vector3,
+	localCF: CFrame,
+	color: Color3,
+	material: Enum.Material?
+): WedgePart
+	local wedge = Instance.new("WedgePart")
+	wedge.Name = name
+	wedge.Size = size
+	wedge.Color = color
+	wedge.Material = material or Enum.Material.Metal
+	wedge.TopSurface = Enum.SurfaceType.Smooth
+	wedge.BottomSurface = Enum.SurfaceType.Smooth
+	wedge.CanCollide = false
+	wedge.CanQuery = false
+	wedge.CanTouch = false
+	wedge.Massless = true
+	wedge.CastShadow = false
+	wedge.CFrame = parentPart.CFrame * localCF
+	wedge.Parent = parentTarget
+
+	local weld = Instance.new("WeldConstraint")
+	weld.Part0 = parentPart
+	weld.Part1 = wedge
+	weld.Parent = wedge
+
+	return wedge
 end
 
 local function applyDummyAppearance(character: Model)
@@ -112,11 +147,75 @@ local function applyDragonForceScales(character: Model)
 	end
 end
 
+-- Constrói a Espada Matadora de Demônios (Danma) na mão direita do Asta
+local function applyAstaWeapon(character: Model, skinId: string?)
+	local existingSword = character:FindFirstChild("DanmaSword")
+	if existingSword then
+		existingSword:Destroy()
+	end
+
+	local hand = (character:FindFirstChild("RightHand") or character:FindFirstChild("RightLowerArm")) :: BasePart?
+	if not hand then
+		return
+	end
+
+	local isDevilUnion = skinId == "DevilUnion"
+	local bladeDark = if isDevilUnion then Color3.fromRGB(16, 14, 20) else Color3.fromRGB(26, 26, 32)
+	local bladeBevel = if isDevilUnion then Color3.fromRGB(38, 22, 28) else Color3.fromRGB(48, 48, 56)
+	local guardMetal = Color3.fromRGB(20, 20, 25)
+	local wrapColor = Color3.fromRGB(28, 24, 24)
+	local veinColor = Color3.fromRGB(225, 28, 56)
+
+	local swordModel = Instance.new("Model")
+	swordModel.Name = "DanmaSword"
+	swordModel.Parent = character
+
+	local gripOffset = CFrame.new(0, -0.22, 0)
+
+	-- Empunhadura enfaixada e pomo com argola
+	addPart(hand, character, "Handle", Vector3.new(1.15, 0.20, 0.20), gripOffset * CFrame.new(0, 0, 0.08) * CFrame.Angles(0, math.rad(90), 0), wrapColor, Enum.Material.Fabric, Enum.PartType.Cylinder, swordModel)
+
+	addPart(hand, character, "Pommel", Vector3.new(0.28, 0.34, 0.26), gripOffset * CFrame.new(0, 0, 0.72), guardMetal, Enum.Material.Metal, nil, swordModel)
+
+	-- Guarda larga angular típica da Danma
+	addPart(hand, character, "GuardCore", Vector3.new(0.32, 1.32, 0.28), gripOffset * CFrame.new(0, 0, -0.58), guardMetal, Enum.Material.Metal, nil, swordModel)
+	addPart(hand, character, "GuardWingTop", Vector3.new(0.26, 0.34, 0.42), gripOffset * CFrame.new(0, 0.56, -0.68) * CFrame.Angles(math.rad(-25), 0, 0), guardMetal, Enum.Material.Metal, nil, swordModel)
+	addPart(hand, character, "GuardWingBot", Vector3.new(0.26, 0.34, 0.42), gripOffset * CFrame.new(0, -0.56, -0.68) * CFrame.Angles(math.rad(25), 0, 0), guardMetal, Enum.Material.Metal, nil, swordModel)
+
+	-- Lâmina colossal desgastada (corpo central + chanfro afiado + veios na União Demoníaca)
+	local bladeMain = addPart(hand, character, "BladeBody", Vector3.new(0.14, 0.96, 3.85), gripOffset * CFrame.new(0, 0, -2.62), bladeDark, Enum.Material.Metal, nil, swordModel)
+	addPart(hand, character, "BladeSpine", Vector3.new(0.18, 0.24, 3.95), gripOffset * CFrame.new(0, 0, -2.64), bladeBevel, Enum.Material.Metal, nil, swordModel)
+	addPart(hand, character, "BladeEdgeTop", Vector3.new(0.07, 0.14, 3.85), gripOffset * CFrame.new(0, 0.52, -2.62), bladeBevel, Enum.Material.Metal, nil, swordModel)
+	addPart(hand, character, "BladeEdgeBot", Vector3.new(0.07, 0.14, 3.85), gripOffset * CFrame.new(0, -0.52, -2.62), bladeBevel, Enum.Material.Metal, nil, swordModel)
+
+	-- Ponta pontiaguda simétrica de espadão (-Z é a ponta, +Z é a base na lâmina)
+	addWedge(hand, swordModel, "TipTop", Vector3.new(0.13, 0.55, 0.92), gripOffset * CFrame.new(0, 0.275, -5.00), bladeDark, Enum.Material.Metal)
+	addWedge(hand, swordModel, "TipBot", Vector3.new(0.13, 0.55, 0.92), gripOffset * CFrame.new(0, -0.275, -5.00) * CFrame.Angles(0, 0, math.pi), bladeDark, Enum.Material.Metal)
+
+	if isDevilUnion then
+		addPart(hand, character, "AntiMagicCore", Vector3.new(0.17, 0.10, 3.70), gripOffset * CFrame.new(0, 0, -2.65), veinColor, Enum.Material.Neon, nil, swordModel)
+		addPart(hand, character, "GuardCoreGlow", Vector3.new(0.35, 0.24, 0.18), gripOffset * CFrame.new(0, 0, -0.58), veinColor, Enum.Material.Neon, nil, swordModel)
+	end
+
+	-- Attachments na lâmina para o motor de VFX desenhar rastros reais da espada
+	local baseAtt = Instance.new("Attachment")
+	baseAtt.Name = "SwordBase"
+	baseAtt.Position = Vector3.new(0, 0, 1.55)
+	baseAtt.Parent = bladeMain
+
+	local tipAtt = Instance.new("Attachment")
+	tipAtt.Name = "SwordTip"
+	tipAtt.Position = Vector3.new(0, 0, -2.45)
+	tipAtt.Parent = bladeMain
+end
+
 function AnimeAppearance.Apply(character: Model, characterId: string, skinId: string?)
 	if characterId == "Dummy" then
 		applyDummyAppearance(character)
 	elseif characterId == "Natsu" and skinId == "DragonForce" then
 		applyDragonForceScales(character)
+	elseif characterId == "Asta" then
+		applyAstaWeapon(character, skinId)
 	end
 end
 

@@ -8,6 +8,9 @@ GrabPaths.TotalDuration = 3.05
 GrabPaths.CursedRushFinisherTime = 1.62
 GrabPaths.CursedRushTotalDuration = 1.98
 
+GrabPaths.BlackDividerFinisherTime = 1.48
+GrabPaths.BlackDividerTotalDuration = 1.85
+
 local function easeOutCubic(t: number): number
 	local inv = 1 - t
 	return 1 - inv * inv * inv
@@ -103,6 +106,38 @@ function GrabPaths.GetCursedRushVictimCFrame(
 		return slamAir:Lerp(slamImpact, t)
 	else
 		return slamImpact
+	end
+end
+
+-- Trajetória determinística da vítima no Divisor Negro (Asta):
+-- 0.00..0.16: puxão para o alcance do corte inicial
+-- 0.16..0.48: lançado ao alto pelo corte ascendente
+-- 0.48..1.08: suspenso no ar enquanto o Divisor Negro expande acima da cabeça
+-- 1.08..1.48: esmagado verticalmente no chão pelo corte colossal de Antimagia
+function GrabPaths.GetBlackDividerVictimCFrame(
+	originCF: CFrame,
+	elapsed: number,
+	victimStartCF: CFrame?
+): CFrame
+	local catchHold = originCF * CFrame.new(0, 0.15, -3.4) * CFrame.Angles(0, math.pi, 0)
+	local airSuspend = originCF * CFrame.new(0, 4.4, -3.95) * CFrame.Angles(math.rad(-20), math.pi, 0)
+	local groundCrush = originCF * CFrame.new(0, -0.45, -4.55) * CFrame.Angles(math.rad(68), math.pi, 0)
+
+	if elapsed < 0.16 then
+		local t = easeOutCubic(math.clamp(elapsed / 0.16, 0, 1))
+		local startCF = victimStartCF or (originCF * CFrame.new(0, 0, -4.5) * CFrame.Angles(0, math.pi, 0))
+		return startCF:Lerp(catchHold, t)
+	elseif elapsed < 0.48 then
+		local t = easeOutCubic(math.clamp((elapsed - 0.16) / 0.32, 0, 1))
+		return catchHold:Lerp(airSuspend, t)
+	elseif elapsed < 1.10 then
+		local hover = math.sin((elapsed - 0.48) * 6.5) * 0.16
+		return airSuspend + Vector3.new(0, hover, 0)
+	elseif elapsed < 1.32 then
+		local t = easeOutCubic(math.clamp((elapsed - 1.10) / 0.22, 0, 1))
+		return airSuspend:Lerp(groundCrush, t)
+	else
+		return groundCrush
 	end
 end
 
