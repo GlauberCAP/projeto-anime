@@ -6,6 +6,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Constants = require(Shared:WaitForChild("Constants"))
 local CharactersFolder = Shared:WaitForChild("Characters")
+local AnimeAppearance = require(script.Parent:WaitForChild("AnimeAppearance"))
 
 local RigBuilder = {}
 
@@ -35,19 +36,8 @@ local function getCharacterSkin(characterId: string, skinId: string?): SkinPrese
 	return config.Skins[targetId] or config.Skins.Default
 end
 
-local function buildR15Description(player: Player?, characterId: string, skinId: string?): HumanoidDescription
+local function buildR15Description(_player: Player?, characterId: string, skinId: string?): HumanoidDescription
 	local desc = Instance.new("HumanoidDescription")
-
-	-- Copia apenas rosto/cabelo/acessórios se vier de um jogador real (mantendo proporções uniformes de combate)
-	if player then
-		local ok, userDesc = pcall(function()
-			return Players:GetHumanoidDescriptionFromUserId(player.UserId)
-		end)
-		if ok and userDesc then
-			desc.Face = userDesc.Face
-			desc.HairAccessory = userDesc.HairAccessory
-		end
-	end
 
 	-- Proporções consistentes estilo Battlegrounds R15 (permite hitboxes e animações uniformes em todas as skins)
 	desc.BodyTypeScale = 0
@@ -238,6 +228,7 @@ function RigBuilder.CreateCharacterRig(player: Player?, characterId: string, ski
 	end
 
 	RigBuilder.ApplySkinColors(character, characterId, skinId)
+	AnimeAppearance.Apply(character, characterId, skinId)
 	return character
 end
 

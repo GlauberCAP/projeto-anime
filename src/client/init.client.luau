@@ -13,6 +13,7 @@ local Constants = require(Shared:WaitForChild("Constants"))
 local CharacterRegistry = require(Shared:WaitForChild("Characters"))
 
 local R15Animator = require(script:WaitForChild("R15Animator"))
+local AnimeVFX = require(script:WaitForChild("AnimeVFX"))
 local YujiVFX = require(script:WaitForChild("YujiVFX"))
 
 local Remotes = ReplicatedStorage:WaitForChild("Remotes")
@@ -45,11 +46,16 @@ local charMenuButton: TextButton? = nil
 local characterMenuFrame: Frame? = nil
 local hudHeaderLabel: TextLabel? = nil
 local blackFlashBanner: TextLabel? = nil
+local hpFillBar: Frame? = nil
+local hpTrailBar: Frame? = nil
+local hpValueLabel: TextLabel? = nil
+local hpHeaderAccent: UIStroke? = nil
 local crosshairFrame: Frame? = nil
 local skillSlots: { [number]: TextLabel } = {}
 local skillCooldownEnd: { [number]: number } = {}
 local refreshHUDForCharacter: () -> ()
 local rebuildCharacterMenu: () -> ()
+local updateHealthBar: (Humanoid) -> ()
 
 local function getActiveCharacterId(): string
 	local char = localPlayer.Character
@@ -216,6 +222,68 @@ local function createBasicHUD()
 	screenGui.ResetOnSpawn = false
 	screenGui.IgnoreGuiInset = true
 	screenGui.Parent = playerGui
+	AnimeVFX.RegisterScreenGui(screenGui)
+
+	-- Barra de Vida estilo Anime / Fighting Game com trilha branca de dano atrasado
+	local hpContainer = Instance.new("Frame")
+	hpContainer.Name = "AnimeHealthBar"
+	hpContainer.Size = UDim2.fromOffset(440, 22)
+	hpContainer.Position = UDim2.new(0.5, -220, 1, -138)
+	hpContainer.BackgroundColor3 = Color3.fromRGB(16, 16, 22)
+	hpContainer.BackgroundTransparency = 0.1
+	hpContainer.Parent = screenGui
+
+	local hpCorner = Instance.new("UICorner")
+	hpCorner.CornerRadius = UDim.new(0, 6)
+	hpCorner.Parent = hpContainer
+
+	local hpStroke = Instance.new("UIStroke")
+	hpStroke.Color = Color3.fromRGB(70, 75, 95)
+	hpStroke.Thickness = 1.5
+	hpStroke.Parent = hpContainer
+	hpHeaderAccent = hpStroke
+
+	local hpTrail = Instance.new("Frame")
+	hpTrail.Name = "DamageTrail"
+	hpTrail.Size = UDim2.fromScale(1, 1)
+	hpTrail.BackgroundColor3 = Color3.fromRGB(255, 245, 210)
+	hpTrail.BorderSizePixel = 0
+	hpTrail.Parent = hpContainer
+	local hpTrailCorner = Instance.new("UICorner")
+	hpTrailCorner.CornerRadius = UDim.new(0, 5)
+	hpTrailCorner.Parent = hpTrail
+	hpTrailBar = hpTrail
+
+	local hpFill = Instance.new("Frame")
+	hpFill.Name = "Fill"
+	hpFill.Size = UDim2.fromScale(1, 1)
+	hpFill.BackgroundColor3 = Color3.fromRGB(55, 210, 115)
+	hpFill.BorderSizePixel = 0
+	hpFill.Parent = hpContainer
+	local hpFillCorner = Instance.new("UICorner")
+	hpFillCorner.CornerRadius = UDim.new(0, 5)
+	hpFillCorner.Parent = hpFill
+	local hpGrad = Instance.new("UIGradient")
+	hpGrad.Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 255, 255)),
+		ColorSequenceKeypoint.new(1, Color3.fromRGB(190, 200, 215)),
+	})
+	hpGrad.Rotation = 90
+	hpGrad.Parent = hpFill
+	hpFillBar = hpFill
+
+	local hpText = Instance.new("TextLabel")
+	hpText.Size = UDim2.fromScale(1, 1)
+	hpText.BackgroundTransparency = 1
+	hpText.TextColor3 = Color3.fromRGB(255, 255, 255)
+	hpText.TextStrokeColor3 = Color3.fromRGB(0, 0, 0)
+	hpText.TextStrokeTransparency = 0.2
+	hpText.Font = Enum.Font.GothamBlack
+	hpText.TextSize = 12
+	hpText.Text = "100 / 100"
+	hpText.ZIndex = 3
+	hpText.Parent = hpContainer
+	hpValueLabel = hpText
 
 	-- Mira central para o ShiftLock nativo (tecla C)
 	local crosshair = Instance.new("Frame")
@@ -256,7 +324,7 @@ local function createBasicHUD()
 
 	local bfBanner = Instance.new("TextLabel")
 	bfBanner.Size = UDim2.fromOffset(360, 32)
-	bfBanner.Position = UDim2.new(0.5, -180, 1, -150)
+	bfBanner.Position = UDim2.new(0.5, -180, 1, -176)
 	bfBanner.BackgroundColor3 = Color3.fromRGB(16, 12, 20)
 	bfBanner.BackgroundTransparency = 0.15
 	bfBanner.TextColor3 = Color3.fromRGB(255, 45, 75)
@@ -423,11 +491,36 @@ local function createBasicHUD()
 		end
 	end
 
+	function updateHealthBar(humanoid: Humanoid)
+		local maxH = math.max(1, humanoid.MaxHealth)
+		local ratio = math.clamp(humanoid.Health / maxH, 0, 1)
+		if hpFillBar then
+			hpFillBar.Size = UDim2.fromScale(ratio, 1)
+			hpFillBar.BackgroundColor3 = if ratio > 0.5
+				then Color3.fromRGB(55, 210, 115)
+				elseif ratio > 0.25 then Color3.fromRGB(240, 180, 45)
+				else Color3.fromRGB(225, 50, 65)
+		end
+		if hpTrailBar then
+			TweenService:Create(
+				hpTrailBar,
+				TweenInfo.new(0.45, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+				{ Size = UDim2.fromScale(ratio, 1) }
+			):Play()
+		end
+		if hpValueLabel then
+			hpValueLabel.Text = ("%d / %d"):format(math.ceil(math.max(0, humanoid.Health)), math.round(maxH))
+		end
+	end
+
 	function refreshHUDForCharacter()
 		local cfg = getActiveConfig()
 		if hudHeaderLabel then
 			hudHeaderLabel.Text = ("%s | M1: Golpe | F: Block | Q: Dash | Shift: Correr | C: Câmera | M: Personagens"):format(cfg.DisplayName)
 			hudHeaderLabel.TextColor3 = cfg.AccentColor
+		end
+		if hpHeaderAccent then
+			hpHeaderAccent.Color = cfg.AccentColor
 		end
 		for i = 1, 4 do
 			skillCooldownEnd[i] = 0
@@ -610,22 +703,33 @@ local function shakeCamera(intensity: number)
 end
 
 local function spawnHitEffect(target: Model, color: Color3, isFinisher: boolean)
-	local root = target:FindFirstChild("HumanoidRootPart") :: BasePart?
+	local root = (target:FindFirstChild("UpperTorso") or target:FindFirstChild("HumanoidRootPart")) :: BasePart?
 	if not root then
 		return
 	end
 
-	local spark = Instance.new("Part")
-	spark.Shape = Enum.PartType.Ball
-	spark.Size = if isFinisher then Vector3.new(3.6, 3.6, 3.6) else Vector3.new(2.2, 2.2, 2.2)
-	spark.Anchored = true
-	spark.CanCollide = false
-	spark.Material = Enum.Material.Neon
-	spark.Color = color
-	spark.Transparency = 0.3
-	spark.CFrame = root.CFrame
-	spark.Parent = Workspace
-	Debris:AddItem(spark, 0.15)
+	local pos = root.Position
+	AnimeVFX.FlashCharacterRim(target, color, if isFinisher then 0.26 else 0.14)
+	AnimeVFX.SpawnCelBurst(
+		pos,
+		if isFinisher then 1.6 else 0.9,
+		if isFinisher then 6.2 else 3.4,
+		Color3.fromRGB(255, 255, 255),
+		color,
+		if isFinisher then 0.22 else 0.16,
+		if isFinisher then 12 else 6
+	)
+	AnimeVFX.SpawnCrescentSlash(
+		root.CFrame * CFrame.Angles(math.rad((math.random() - 0.5) * 70), math.rad((math.random() - 0.5) * 60), math.rad((math.random() - 0.5) * 90)),
+		0.7,
+		if isFinisher then 4.5 else 2.6,
+		150,
+		if isFinisher then 0.65 else 0.4,
+		Color3.fromRGB(255, 255, 255),
+		color,
+		0.18,
+		24
+	)
 end
 
 local function spawnDamageNumber(target: Model, damage: number, color: Color3, isHeavy: boolean)
@@ -760,8 +864,17 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 		end
 		R15Animator.TriggerHitstop(data.Target, hitstop)
 
-		local color = if isFinisher then Color3.fromRGB(255, 90, 30) else Color3.fromRGB(255, 210, 120)
+		local attCfg = if typeof(data.Attacker) == "Instance" and data.Attacker:IsA("Model")
+			then CharacterRegistry.Get(data.Attacker:GetAttribute("CharacterId") :: string?)
+			else getActiveConfig()
+		local isCursed = attCfg.VFXStyle == "CursedEnergy"
+		local color = if isFinisher
+			then (if isCursed then Color3.fromRGB(45, 200, 255) else Color3.fromRGB(255, 85, 25))
+			else (if isCursed then Color3.fromRGB(115, 230, 255) else Color3.fromRGB(255, 205, 105))
 		spawnHitEffect(data.Target, color, isFinisher)
+		if isFinisher and (data.Attacker == localPlayer.Character or data.Target == localPlayer.Character) then
+			AnimeVFX.PlayImpactFrame(color, 0.045, false)
+		end
 		if data.Attacker == localPlayer.Character and typeof(data.Damage) == "number" then
 			spawnDamageNumber(data.Target, data.Damage :: number, if isFinisher then Color3.fromRGB(255, 95, 45) else Color3.fromRGB(255, 235, 130), isFinisher)
 		end
@@ -778,6 +891,7 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 		R15Animator.PlayDash(data.Character, (data.Direction :: string?) or "Forward")
 		if data.Character == localPlayer.Character then
 			kickFOV(6, 0.26)
+			AnimeVFX.FlashSpeedLines(getActiveConfig().AccentColor, 0.22, 0.45)
 		end
 	elseif eventType == "DoubleJump" and typeof(data.Character) == "Instance" and data.Character:IsA("Model") then
 		if data.Character ~= localPlayer.Character then
@@ -1218,6 +1332,10 @@ local function bindCharacter(character: Model)
 		attachCameraToHumanoid(humanoid)
 		R15Animator.BindCharacter(character)
 		updateSprintSpeed()
+		updateHealthBar(humanoid)
+		humanoid.HealthChanged:Connect(function()
+			updateHealthBar(humanoid)
+		end)
 
 		humanoid.StateChanged:Connect(function(_oldState, newState)
 			if newState == Enum.HumanoidStateType.Jumping or newState == Enum.HumanoidStateType.Freefall then
@@ -1278,6 +1396,13 @@ if localPlayer.Character then
 end
 localPlayer.CharacterAdded:Connect(bindCharacter)
 
+AnimeVFX.SetupLighting()
 R15Animator.Start()
 createBasicHUD()
 refreshHUDForCharacter()
+if localPlayer.Character then
+	local hum = localPlayer.Character:FindFirstChildOfClass("Humanoid")
+	if hum then
+		updateHealthBar(hum)
+	end
+end

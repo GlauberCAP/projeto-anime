@@ -34,8 +34,9 @@
         "$className": "Part",
         "$properties": {
           "Anchored": true,
-          "Color": [0.38823, 0.37254, 0.38823],
+          "Color": [0.24, 0.25, 0.30],
           "Locked": true,
+          "Material": "SmoothPlastic",
           "Position": [0, -10, 0],
           "Size": [512, 20, 512]
         }
@@ -44,6 +45,8 @@
         "$className": "SpawnLocation",
         "$properties": {
           "Anchored": true,
+          "Color": [0.16, 0.17, 0.22],
+          "Material": "SmoothPlastic",
           "Position": [0, 0.5, 0],
           "Size": [12, 1, 12],
           "Duration": 0
@@ -53,11 +56,18 @@
 
     "Lighting": {
       "$properties": {
-        "Ambient": [0, 0, 0],
-        "Brightness": 2,
+        "Ambient": [0.24, 0.26, 0.34],
+        "OutdoorAmbient": [0.36, 0.38, 0.48],
+        "ColorShift_Top": [1.0, 0.96, 0.90],
+        "ColorShift_Bottom": [0.22, 0.25, 0.36],
+        "Brightness": 2.4,
+        "ClockTime": 15.5,
+        "GeographicLatitude": 32,
         "GlobalShadows": true,
+        "EnvironmentDiffuseScale": 0.65,
+        "EnvironmentSpecularScale": 0.45,
         "Outlines": false,
-        "Technology": "Voxel"
+        "Technology": "Future"
       }
     },
 
