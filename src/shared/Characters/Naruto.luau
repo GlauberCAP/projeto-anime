@@ -63,7 +63,7 @@ local Naruto: CharacterConfig = {
 			Cooldown = 8,
 			Damage = 24,
 			GuardBreak = false,
-			Description = "Lança o inimigo ao ar e executa o clássico Uzumaki Naruto Rendan com clones e golpe de calcanhar.",
+			Description = "Invoca 4 clones cercando o alvo, soca-o para trás rumo a 3 clones, usa o 4º como impulso ao ar e finaliza esmagando o inimigo no chão.",
 		},
 		{
 			Id = "CloneRush",

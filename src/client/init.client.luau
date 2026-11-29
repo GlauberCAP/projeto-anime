@@ -11,6 +11,7 @@ local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Constants = require(Shared:WaitForChild("Constants"))
+local GrabPaths = require(Shared:WaitForChild("GrabPaths"))
 local CharacterRegistry = require(Shared:WaitForChild("Characters"))
 
 local R15Animator = require(script:WaitForChild("R15Animator"))
@@ -1316,6 +1317,7 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 		local originCF = data.OriginCF :: CFrame
 		local explosionTime = (data.ExplosionTime :: number?) or 2.65
 		local dur = (data.Duration :: number?) or 3.05
+		local dropY = (data.GroundDropY :: number?) or 0
 		R15Animator.PlayGrabCutscene(
 			data.Attacker,
 			data.Target,
@@ -1323,7 +1325,8 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 			originCF,
 			data.VictimStartCF :: CFrame,
 			explosionTime,
-			dur
+			dur,
+			dropY
 		)
 		local sfxPos = originCF.Position
 		if skillId == "BlackDivider" or skillId == "TensaGetsuga" then
@@ -1332,6 +1335,54 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 			task.delay(0.24, function()
 				CombatSFX.PlaySwing(sfxPos, true, true, elem)
 			end)
+		elseif skillId == "UzumakiBarrage" then
+			local F = GrabPaths.UzumakiBarrageFractions
+			local punchPos = (originCF * CFrame.new(0, 0.8, -4.4)).Position
+			local vaultPos = (originCF * CFrame.new(0, 1.4, -5.8)).Position
+			local kickPos = (originCF * CFrame.new(0, 3.2, -12.0)).Position
+			local slamPos = (originCF * CFrame.new(0, dropY - 2.65, -11.0)).Position
+
+			task.delay(dur * F.PunchHit, function()
+				CombatSFX.PlaySwing(punchPos, false, true, "None")
+				CombatSFX.PlayImpact(punchPos, { Style = "Punch", Heavy = true, Element = "None" })
+			end)
+			task.delay(dur * F.VaultPush, function()
+				CombatSFX.PlayJump(vaultPos, true)
+			end)
+			task.delay(dur * F.CloneKick1, function()
+				CombatSFX.PlaySwing(kickPos, false, false, "Wind")
+				CombatSFX.PlayImpact(kickPos, { Style = "Punch", Heavy = false, Element = "Wind" })
+			end)
+			task.delay(dur * F.CloneKick2, function()
+				CombatSFX.PlaySwing(kickPos, false, true, "Wind")
+				CombatSFX.PlayImpact(kickPos, { Style = "Punch", Heavy = true, Element = "Wind" })
+			end)
+			task.delay(dur * F.SlamStart, function()
+				CombatSFX.PlayDash((originCF * CFrame.new(0, 12.0, -9.8)).Position, "Wind")
+			end)
+			task.delay(dur * F.FinisherImpact, function()
+				CombatSFX.PlayImpact(slamPos, { Style = "Punch", Heavy = true, Element = "Wind", HasExplosion = true, ExplosionScale = 0.78 })
+				CombatSFX.PlayLand(slamPos, true)
+			end)
+
+			if data.Attacker == localPlayer.Character or data.Target == localPlayer.Character then
+				shakeCamera(0.45)
+				task.delay(dur * F.PunchHit, function()
+					shakeCamera(0.75)
+					kickFOV(5, 0.18)
+				end)
+				task.delay(dur * F.CloneKick1, function()
+					shakeCamera(0.65)
+				end)
+				task.delay(dur * F.CloneKick2, function()
+					shakeCamera(0.9)
+					kickFOV(7, 0.24)
+				end)
+				task.delay(dur * F.FinisherImpact, function()
+					shakeCamera(1.55)
+					kickFOV(11, 0.36)
+				end)
+			end
 		elseif skillId == "ExplodingFlameBlade" then
 			CombatSFX.StopLoop(data.Attacker, nil, 0.06)
 			CombatSFX.PlayImpact(sfxPos, { Style = "Punch", Heavy = true, Element = "None" })
@@ -1348,7 +1399,6 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 		else
 			local beatElement: CombatSFX.ElementType = if skillId == "KyuubiFury"
 				then "Fire"
-				elseif skillId == "UzumakiBarrage" then "Wind"
 				else "None"
 			local isSlashGrab = (skillId == "KyuubiFury")
 			CombatSFX.PlayImpact(sfxPos, { Style = if isSlashGrab then "Slash" else "Punch", Heavy = false, Element = beatElement })
@@ -1359,7 +1409,7 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 			end
 		end
 		if data.Attacker == localPlayer.Character or data.Target == localPlayer.Character then
-			if skillId == "CursedRush" or skillId == "UzumakiBarrage" or skillId == "KyuubiFury" then
+			if skillId == "CursedRush" or skillId == "KyuubiFury" then
 				shakeCamera(0.45)
 				task.delay(0.45, function()
 					shakeCamera(0.65)

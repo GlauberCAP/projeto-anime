@@ -128,8 +128,25 @@ function NarutoSkills.ExecuteUzumakiBarrage(
 		local flatFwd = safeFlatDir(grabDir)
 		local originCF = CFrame.lookAt(currentRoot.Position, currentRoot.Position + flatFwd)
 		local victimStartCF = targetRoot.CFrame
-		local finisherTime = ctx.GrabPaths.UzumakiBarrageFinisherTime
 		local totalDur = ctx.GrabPaths.UzumakiBarrageTotalDuration
+		local F = ctx.GrabPaths.UzumakiBarrageFractions
+		local finisherTime = totalDur * F.FinisherImpact
+
+		-- Calcula a altura exata do solo onde o inimigo cai para o impacto quebrar o chão mesmo se começar no ar
+		local rayExclude: { Instance } = { character, hitTarget }
+		for _, child in Workspace:GetChildren() do
+			if child:IsA("Model") and child:FindFirstChildOfClass("Humanoid") then
+				table.insert(rayExclude, child)
+			end
+		end
+		local slamProbe = (originCF * CFrame.new(0, 4, -11.0)).Position
+		local floorOp = RaycastParams.new()
+		floorOp.FilterType = Enum.RaycastFilterType.Exclude
+		floorOp.FilterDescendantsInstances = rayExclude
+		local floorHit = Workspace:Raycast(slamProbe, Vector3.new(0, -44, 0), floorOp)
+		local groundDropY = if floorHit
+			then math.clamp((floorHit.Position.Y + 3.0) - originCF.Position.Y, -24, 2)
+			else 0
 
 		local attHum = character:FindFirstChildOfClass("Humanoid")
 		local prevAttAR = if attHum then attHum.AutoRotate else true
@@ -146,7 +163,7 @@ function NarutoSkills.ExecuteUzumakiBarrage(
 		currentRoot.CFrame = originCF
 
 		ctx.StateManager.SetState(character, ctx.Constants.States.Attacking, totalDur + 0.1)
-		ctx.StateManager.SetState(hitTarget, ctx.Constants.States.Stunned, finisherTime + 1.0)
+		ctx.StateManager.SetState(hitTarget, ctx.Constants.States.Stunned, finisherTime + 1.15)
 
 		vfxRemote:FireAllClients("GrabCutscene", {
 			Attacker = character,
@@ -156,6 +173,7 @@ function NarutoSkills.ExecuteUzumakiBarrage(
 			VictimStartCF = victimStartCF,
 			ExplosionTime = finisherTime,
 			Duration = totalDur,
+			GroundDropY = groundDropY,
 		})
 
 		local function unlockAtt()
@@ -184,7 +202,14 @@ function NarutoSkills.ExecuteUzumakiBarrage(
 
 		local grabStart = os.clock()
 		local hitMask = { false, false, false, false }
-		local finished = false
+		local beats = {
+			totalDur * F.PunchHit,
+			totalDur * F.CloneKick1,
+			totalDur * F.CloneKick2,
+			finisherTime,
+		}
+		local victimReleased = false
+		local cutsceneEnded = false
 		local hbConn: RBXScriptConnection? = nil
 
 		hbConn = RunService.Heartbeat:Connect(function()
@@ -194,8 +219,8 @@ function NarutoSkills.ExecuteUzumakiBarrage(
 					hbConn:Disconnect()
 					hbConn = nil
 				end
-				if not finished then
-					finished = true
+				if not cutsceneEnded then
+					cutsceneEnded = true
 					unlockTgt()
 					unlockAtt()
 					ctx.CleanupCast(player, character, cast)
@@ -204,11 +229,10 @@ function NarutoSkills.ExecuteUzumakiBarrage(
 			end
 
 			if currentRoot.Parent then
-				currentRoot.CFrame = originCF
+				currentRoot.CFrame = ctx.GrabPaths.GetUzumakiBarrageAttackerCFrame(originCF, elapsed, totalDur, groundDropY)
 				currentRoot.AssemblyLinearVelocity = Vector3.zero
 			end
 
-			local beats = { 0.48, 0.72, 0.94, 1.28 }
 			for bIdx, tBeat in beats do
 				if not hitMask[bIdx] and elapsed >= tBeat then
 					hitMask[bIdx] = true
@@ -232,22 +256,24 @@ function NarutoSkills.ExecuteUzumakiBarrage(
 			end
 
 			if elapsed < finisherTime and targetRoot.Parent then
-				targetRoot.CFrame = ctx.GrabPaths.GetUzumakiBarrageVictimCFrame(originCF, elapsed, victimStartCF)
+				targetRoot.CFrame = ctx.GrabPaths.GetUzumakiBarrageVictimCFrame(originCF, elapsed, victimStartCF, totalDur, groundDropY)
 				targetRoot.AssemblyLinearVelocity = Vector3.zero
-			elseif not finished then
-				finished = true
-				if hbConn then
-					hbConn:Disconnect()
-					hbConn = nil
-				end
+			elseif not victimReleased then
+				victimReleased = true
 				unlockTgt()
 				if targetRoot.Parent then
 					ctx.ApplyPush(targetRoot, flatFwd, 48, 16, 0.2)
 				end
-				task.delay(math.max(0.05, totalDur - finisherTime), function()
-					unlockAtt()
-					ctx.CleanupCast(player, character, cast)
-				end)
+			end
+
+			if elapsed >= totalDur and not cutsceneEnded then
+				cutsceneEnded = true
+				if hbConn then
+					hbConn:Disconnect()
+					hbConn = nil
+				end
+				unlockAtt()
+				ctx.CleanupCast(player, character, cast)
 			end
 		end)
 	end)

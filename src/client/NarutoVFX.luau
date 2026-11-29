@@ -2,11 +2,15 @@
 
 -- VFX próprios do Naruto Clássico (fumaça de clones Kage Bunshin, Rasengan espiral azul e Manto da Kyuubi) - 100% em pool/geometria 3D.
 
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Debris = game:GetService("Debris")
 local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
 
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local GrabPaths = require(Shared:WaitForChild("GrabPaths"))
 local AnimeVFX = require(script.Parent:WaitForChild("AnimeVFX"))
+local CombatSFX = require(script.Parent:WaitForChild("CombatSFX"))
 
 local NarutoVFX = {}
 
@@ -151,29 +155,351 @@ function NarutoVFX.SpawnRasenganImpact(target: Model, isRedKyuubi: boolean?)
 	AnimeVFX.SpawnGroundCrack(pos, torso.CFrame.LookVector, 12.0, mainCol)
 end
 
-function NarutoVFX.SpawnUzumakiCutscene(attacker: Model, target: Model, originCF: CFrame, finisherTime: number)
-	NarutoVFX.SpawnSmokePoof(originCF.Position, 1.2)
-	task.delay(0.18, function()
-		if attacker.Parent then
-			NarutoVFX.SpawnSmokePoof((originCF * CFrame.new(-1.8, 3.8, -2.5)).Position, 0.9)
-			NarutoVFX.SpawnSmokePoof((originCF * CFrame.new(1.8, 3.8, -2.5)).Position, 0.9)
+type CloneJointMap = { [string]: Motor6D }
+
+local function clonePuppetFromAttacker(attacker: Model, startCF: CFrame): (Model?, BasePart?, CloneJointMap)
+	local joints: CloneJointMap = {}
+	if not attacker.Parent then
+		return nil, nil, joints
+	end
+	local prevArch = attacker.Archivable
+	attacker.Archivable = true
+	local ok, cloneOrErr = pcall(function()
+		return attacker:Clone()
+	end)
+	attacker.Archivable = prevArch
+	if not ok or typeof(cloneOrErr) ~= "Instance" or not cloneOrErr:IsA("Model") then
+		return nil, nil, joints
+	end
+
+	local clone = cloneOrErr :: Model
+	clone.Name = "UzumakiCutsceneClone"
+	for _, d in clone:GetDescendants() do
+		if d:IsA("Script") or d:IsA("LocalScript") or d:IsA("Sound") or d:IsA("BodyMover") or d:IsA("Animator") then
+			d:Destroy()
+		elseif d:IsA("Folder") or d:IsA("Highlight") then
+			if d.Name:sub(1, 7) == "DebugHB" or d.Name == "CelOutline" then
+				d:Destroy()
+			end
+		elseif d:IsA("BasePart") then
+			d.CanCollide = false
+			d.CanQuery = false
+			d.CanTouch = false
+			d.Massless = true
+			d.CastShadow = false
+		elseif d:IsA("Motor6D") then
+			joints[d.Name] = d
+		elseif d:IsA("Humanoid") then
+			d.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
+			d.AutoRotate = false
+		end
+	end
+
+	local cRoot = clone:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if not cRoot then
+		clone:Destroy()
+		return nil, nil, joints
+	end
+	cRoot.Anchored = true
+	cRoot.Transparency = 1
+	cRoot.CFrame = startCF
+	clone.Parent = makeVFXFolder()
+	return clone, cRoot, joints
+end
+
+local function degAngles(rx: number, ry: number, rz: number): CFrame
+	return CFrame.Angles(math.rad(rx), math.rad(ry), math.rad(rz))
+end
+
+local function applyCloneJointPose(joints: CloneJointMap, pose: { [string]: CFrame })
+	for name, motor in joints do
+		if motor.Parent then
+			motor.Transform = pose[name] or CFrame.identity
+		end
+	end
+end
+
+local CLONE_POSE_GUARD: { [string]: CFrame } = {
+	Root = CFrame.new(0, -0.14, 0) * degAngles(-6, 14, 0),
+	Waist = degAngles(-6, -12, 0),
+	RightShoulder = degAngles(44, -12, 16),
+	RightElbow = degAngles(82, 0, 0),
+	LeftShoulder = degAngles(52, 14, -16),
+	LeftElbow = degAngles(78, 0, 0),
+	RightHip = degAngles(-16, 0, 6),
+	RightKnee = degAngles(-28, 0, 0),
+	LeftHip = degAngles(18, 0, -6),
+	LeftKnee = degAngles(-22, 0, 0),
+}
+
+local CLONE_POSE_VAULT_STEP: { [string]: CFrame } = {
+	Root = CFrame.new(0, -0.58, 0) * degAngles(-26, 0, 0),
+	Waist = degAngles(-22, 0, 0),
+	Neck = degAngles(28, 0, 0),
+	RightShoulder = degAngles(68, 22, -26),
+	RightElbow = degAngles(58, 0, 0),
+	LeftShoulder = degAngles(68, -22, 26),
+	LeftElbow = degAngles(58, 0, 0),
+	RightHip = degAngles(52, 0, 12),
+	RightKnee = degAngles(-84, 0, 0),
+	LeftHip = degAngles(52, 0, -12),
+	LeftKnee = degAngles(-84, 0, 0),
+}
+
+local function makeRunPose(tSec: number): { [string]: CFrame }
+	local s = math.sin(tSec * 22)
+	return {
+		Root = CFrame.new(0, -0.22 + math.abs(s) * 0.08, 0) * degAngles(-26, s * 6, 0),
+		Waist = degAngles(-28, 0, 0),
+		Neck = degAngles(44, 0, 0),
+		RightShoulder = degAngles(-58, -14, 16),
+		RightElbow = degAngles(14, 0, 0),
+		LeftShoulder = degAngles(-58, 14, -16),
+		LeftElbow = degAngles(14, 0, 0),
+		RightHip = degAngles(s * 54 + 12, 0, 4),
+		RightKnee = degAngles(-(22 + math.max(0, -s) * 52), 0, 0),
+		LeftHip = degAngles(-s * 54 + 12, 0, -4),
+		LeftKnee = degAngles(-(22 + math.max(0, s) * 52), 0, 0),
+	}
+end
+
+local CLONE_POSE_UPKICK: { [string]: CFrame } = {
+	Root = CFrame.new(0, 0.1, -0.1) * degAngles(28, -20, 0),
+	Waist = degAngles(22, -16, 0),
+	Neck = degAngles(12, 16, 0),
+	RightShoulder = degAngles(-34, 0, 34),
+	RightElbow = degAngles(24, 0, 0),
+	LeftShoulder = degAngles(48, 0, -28),
+	LeftElbow = degAngles(42, 0, 0),
+	RightHip = degAngles(102, 0, 6),
+	RightKnee = degAngles(-12, 0, 0),
+	LeftHip = degAngles(-26, 0, -6),
+	LeftKnee = degAngles(-48, 0, 0),
+}
+
+-- Cutscene completa Naruto Rendan (vs Kiba 6:45):
+-- Invoca 4 clones ao redor -> soco envia alvo atrás na direção de 3 clones -> usa o 4º clone de impulso para o ar ->
+-- os 3 clones chutam o alvo ao alto na direção do Naruto original -> chute de calcanhar até o chão com fumaça e piso rachando.
+function NarutoVFX.SpawnUzumakiCutscene(
+	attacker: Model,
+	target: Model,
+	originCF: CFrame,
+	totalDuration: number,
+	groundDropY: number?
+)
+	local total = math.max(0.4, totalDuration or GrabPaths.UzumakiBarrageTotalDuration)
+	local F = GrabPaths.UzumakiBarrageFractions
+	local dropY = groundDropY or 0
+	local isKyuubi = attacker:GetAttribute("SkinId") == "KyuubiChakra"
+	local accentCol = if isKyuubi then KYUUBI_RED else FOX_ORANGE
+
+	-- Geometria local dos 4 clones relativa a originCF
+	local backSlots = {
+		{
+			Spawn = originCF * CFrame.new(-4.4, 0, -14.2) * CFrame.Angles(0, math.rad(-24), 0),
+			Kick1 = originCF * CFrame.new(-2.1, 0.85, -11.6) * CFrame.Angles(0, math.rad(-20), 0),
+			Kick2 = originCF * CFrame.new(-1.5, 3.6, -11.4) * CFrame.Angles(0, math.rad(-16), 0),
+		},
+		{
+			Spawn = originCF * CFrame.new(0.0, 0, -15.6),
+			Kick1 = originCF * CFrame.new(0.0, 0.45, -13.2),
+			Kick2 = originCF * CFrame.new(0.0, 3.2, -12.6),
+		},
+		{
+			Spawn = originCF * CFrame.new(4.4, 0, -14.2) * CFrame.Angles(0, math.rad(24), 0),
+			Kick1 = originCF * CFrame.new(2.1, 0.85, -11.6) * CFrame.Angles(0, math.rad(20), 0),
+			Kick2 = originCF * CFrame.new(1.5, 3.6, -11.4) * CFrame.Angles(0, math.rad(16), 0),
+		},
+	}
+	local vaultSpawnCF = originCF * CFrame.new(-2.8, 0, -4.8)
+	local vaultReadyCF = originCF * CFrame.new(0, 0, -5.8)
+
+	NarutoVFX.SpawnSmokePoof(originCF.Position, 1.15)
+
+	type PuppetEntry = {
+		Model: Model,
+		Root: BasePart,
+		Joints: CloneJointMap,
+		Kind: string,
+		Index: number,
+		Vanished: boolean,
+	}
+	local puppets: { PuppetEntry } = {}
+
+	local function destroyPuppetWithSmoke(entry: PuppetEntry)
+		if entry.Vanished then
+			return
+		end
+		entry.Vanished = true
+		local pos = if entry.Root.Parent then entry.Root.Position else originCF.Position
+		NarutoVFX.SpawnSmokePoof(pos, 1.05)
+		CombatSFX.PlaySmokePoof(pos)
+		if entry.Model.Parent then
+			entry.Model:Destroy()
+		end
+	end
+
+	-- 0.05 * total: os 4 clones surgem em fumaça cercando a luta
+	task.delay(total * 0.05, function()
+		if not attacker.Parent then
+			return
+		end
+		for idx, slot in backSlots do
+			local targetLook = (originCF * CFrame.new(0, 0, -5.5)).Position
+			local startLookCF = CFrame.lookAt(slot.Spawn.Position, Vector3.new(targetLook.X, slot.Spawn.Position.Y, targetLook.Z))
+			slot.Spawn = startLookCF
+			NarutoVFX.SpawnSmokePoof(startLookCF.Position, 1.05)
+			CombatSFX.PlaySmokePoof(startLookCF.Position)
+			local cm, cr, cj = clonePuppetFromAttacker(attacker, startLookCF)
+			if cm and cr then
+				applyCloneJointPose(cj, CLONE_POSE_GUARD)
+				table.insert(puppets, {
+					Model = cm,
+					Root = cr,
+					Joints = cj,
+					Kind = "BackKicker",
+					Index = idx,
+					Vanished = false,
+				})
+			end
+		end
+
+		NarutoVFX.SpawnSmokePoof(vaultSpawnCF.Position, 1.0)
+		local vm, vr, vj = clonePuppetFromAttacker(attacker, vaultSpawnCF)
+		if vm and vr then
+			applyCloneJointPose(vj, CLONE_POSE_GUARD)
+			table.insert(puppets, {
+				Model = vm,
+				Root = vr,
+				Joints = vj,
+				Kind = "VaultClone",
+				Index = 4,
+				Vanished = false,
+			})
 		end
 	end)
-	for _, tHit in { 0.48, 0.72, 0.94 } do
-		task.delay(tHit, function()
-			if target.Parent then
-				AnimeVFX.FlashCharacterRim(target, FOX_ORANGE, 0.16)
-				AnimeVFX.SpawnSparkShards((originCF * CFrame.new(0, 4.8, -3.4)).Position, 8, CHAKRA_CORE, FOX_ORANGE, 24, 0.5, 0.1)
+
+	-- Animação contínua por RenderStepped sincronizada às frações `F`
+	local cutStart = os.clock()
+	local punchFxFired = false
+	local vaultFxFired = false
+	local kick1FxFired = false
+	local kick2FxFired = false
+	local slamFxFired = false
+	local renderConn: RBXScriptConnection
+
+	renderConn = RunService.RenderStepped:Connect(function()
+		local elapsed = os.clock() - cutStart
+		local u = math.clamp(elapsed / total, 0, 1)
+
+		for _, p in puppets do
+			if p.Vanished or not p.Model.Parent or not p.Root.Parent then
+				continue
 			end
-		end)
-	end
-	task.delay(finisherTime, function()
-		local slamPos = (originCF * CFrame.new(0, -1.6, -4.1)).Position
-		AnimeVFX.PlayImpactFrame(FOX_ORANGE, 0.065, false)
-		AnimeVFX.SpawnCelBurst(slamPos + Vector3.new(0, 1.0, 0), 2.4, 12.0, SMOKE_WHITE, FOX_ORANGE, 0.34, 16)
-		AnimeVFX.SpawnShockwaveRing(CFrame.new(slamPos), 1.6, 12.0, 1.0, FOX_ORANGE, 0.32)
-		AnimeVFX.SpawnGroundCrater(slamPos, 6.4, 10)
-		AnimeVFX.SpawnGroundCrack(originCF.Position, originCF.LookVector, 12.5, FOX_ORANGE)
+			if p.Kind == "VaultClone" then
+				if u >= F.VaultPush then
+					destroyPuppetWithSmoke(p)
+				elseif u < 0.24 then
+					local t = math.clamp((u - 0.05) / 0.19, 0, 1)
+					p.Root.CFrame = vaultSpawnCF:Lerp(vaultReadyCF, t)
+					applyCloneJointPose(p.Joints, makeRunPose(elapsed))
+				else
+					p.Root.CFrame = vaultReadyCF
+					applyCloneJointPose(p.Joints, CLONE_POSE_VAULT_STEP)
+				end
+			elseif p.Kind == "BackKicker" then
+				local slot = backSlots[p.Index]
+				if u >= F.CloneKick2 + 0.07 then
+					destroyPuppetWithSmoke(p)
+				elseif u < 0.34 then
+					p.Root.CFrame = slot.Spawn
+					applyCloneJointPose(p.Joints, CLONE_POSE_GUARD)
+				elseif u < F.CloneKick1 then
+					local t = math.clamp((u - 0.34) / math.max(0.01, F.CloneKick1 - 0.34), 0, 1)
+					p.Root.CFrame = slot.Spawn:Lerp(slot.Kick1, t)
+					if t > 0.72 then
+						applyCloneJointPose(p.Joints, CLONE_POSE_UPKICK)
+					else
+						applyCloneJointPose(p.Joints, makeRunPose(elapsed))
+					end
+				elseif u < F.CloneKick2 then
+					local t = math.clamp((u - F.CloneKick1) / math.max(0.01, F.CloneKick2 - F.CloneKick1), 0, 1)
+					p.Root.CFrame = slot.Kick1:Lerp(slot.Kick2, t)
+					applyCloneJointPose(p.Joints, CLONE_POSE_UPKICK)
+				else
+					p.Root.CFrame = slot.Kick2
+					applyCloneJointPose(p.Joints, CLONE_POSE_UPKICK)
+				end
+			end
+		end
+
+		if not punchFxFired and u >= F.PunchHit then
+			punchFxFired = true
+			local hitPos = (originCF * CFrame.new(0, 0.8, -4.4)).Position
+			AnimeVFX.SpawnShockwaveRing(originCF * CFrame.new(0, 0.8, -4.4) * CFrame.Angles(math.rad(90), 0, 0), 0.8, 4.6, 0.45, accentCol, 0.20)
+			AnimeVFX.SpawnSparkShards(hitPos, 8, CHAKRA_CORE, accentCol, 24, 0.45, 0.12)
+			if target.Parent then
+				AnimeVFX.FlashCharacterRim(target, accentCol, 0.16)
+			end
+		end
+
+		if not vaultFxFired and u >= F.VaultPush then
+			vaultFxFired = true
+			local vPos = (originCF * CFrame.new(0, 1.4, -5.8)).Position
+			AnimeVFX.SpawnShockwaveRing(CFrame.new(vPos), 0.7, 5.2, 0.45, SMOKE_WHITE, 0.22)
+		end
+
+		if not kick1FxFired and u >= F.CloneKick1 then
+			kick1FxFired = true
+			local kPos = (originCF * CFrame.new(0, 1.8, -12.0)).Position
+			AnimeVFX.SpawnCrescentSlash(originCF * CFrame.new(0, 1.8, -12.0) * CFrame.Angles(0, 0, math.rad(72)), 1.2, 4.8, 155, 0.55, CHAKRA_CORE, accentCol, 0.20, 26)
+			AnimeVFX.SpawnSparkShards(kPos, 8, CHAKRA_CORE, accentCol, 24, 0.45, 0.12)
+			if target.Parent then
+				AnimeVFX.FlashCharacterRim(target, accentCol, 0.16)
+			end
+		end
+
+		if not kick2FxFired and u >= F.CloneKick2 then
+			kick2FxFired = true
+			local kPos2 = (originCF * CFrame.new(0, 4.6, -12.0)).Position
+			AnimeVFX.SpawnShockwaveRing(CFrame.new(kPos2), 1.0, 6.4, 0.65, accentCol, 0.22)
+			AnimeVFX.SpawnCrescentSlash(originCF * CFrame.new(0, 4.6, -11.8) * CFrame.Angles(0, 0, math.rad(88)), 1.4, 5.4, 175, 0.65, CHAKRA_CORE, accentCol, 0.22, 32)
+			AnimeVFX.SpawnSparkShards(kPos2, 10, CHAKRA_CORE, accentCol, 28, 0.52, 0.14)
+		end
+
+		if not slamFxFired and u >= F.FinisherImpact then
+			slamFxFired = true
+			local slamPos = (originCF * CFrame.new(0, dropY - 2.65, -11.0)).Position
+			AnimeVFX.PlayImpactFrame(accentCol, 0.085, true)
+			AnimeVFX.FlashSpeedLines(accentCol, 0.38, 0.88)
+			if target.Parent then
+				AnimeVFX.FlashCharacterRim(target, accentCol, 0.45)
+			end
+
+			AnimeVFX.SpawnCelBurst(slamPos + Vector3.new(0, 1.4, 0), 2.4, 14.0, CHAKRA_CORE, accentCol, 0.42, 20)
+			AnimeVFX.SpawnShockwaveRing(CFrame.new(slamPos), 1.8, 16.5, 1.35, accentCol, 0.38)
+			AnimeVFX.SpawnShockwaveRing(CFrame.new(slamPos + Vector3.new(0, 0.8, 0)), 1.4, 13.0, 1.05, SMOKE_WHITE, 0.34)
+
+			-- Fumaça/poeira se espalhando e chão quebrando (padrão BlackDivider / GetsugaGround)
+			AnimeVFX.SpawnDustBurst(slamPos, SMOKE_WHITE, 12)
+			AnimeVFX.SpawnDustBurst(slamPos + Vector3.new(0, 0.4, 0), Color3.fromRGB(205, 198, 188), 10)
+			AnimeVFX.SpawnGroundCrater(slamPos - Vector3.new(0, 0.35, 0), 10.5, 14)
+			for r = 1, 8 do
+				local ang = (r / 8) * math.pi * 2
+				local rDir = Vector3.new(math.cos(ang), 0, math.sin(ang))
+				AnimeVFX.SpawnGroundCrack(slamPos + Vector3.new(0, 0.1, 0), rDir, 15.5, accentCol)
+			end
+			AnimeVFX.SpawnSparkShards(slamPos + Vector3.new(0, 1.2, 0), 12, CHAKRA_CORE, accentCol, 34, 0.65, 0.18)
+		end
+
+		if u >= 1 then
+			renderConn:Disconnect()
+			for _, p in puppets do
+				if not p.Vanished and p.Model.Parent then
+					p.Model:Destroy()
+				end
+			end
+		end
 	end)
 end
 

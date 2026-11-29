@@ -11,8 +11,17 @@ GrabPaths.CursedRushTotalDuration = 1.98
 GrabPaths.BlackDividerFinisherTime = 1.48
 GrabPaths.BlackDividerTotalDuration = 1.85
 
-GrabPaths.UzumakiBarrageFinisherTime = 1.32
-GrabPaths.UzumakiBarrageTotalDuration = 1.66
+GrabPaths.UzumakiBarrageTotalDuration = 2.65
+GrabPaths.UzumakiBarrageFractions = {
+	Surround = 0.14,
+	PunchHit = 0.21,
+	VaultPush = 0.37,
+	CloneKick1 = 0.45,
+	CloneKick2 = 0.56,
+	SlamStart = 0.68,
+	FinisherImpact = 0.85,
+}
+GrabPaths.UzumakiBarrageFinisherTime = GrabPaths.UzumakiBarrageTotalDuration * GrabPaths.UzumakiBarrageFractions.FinisherImpact
 
 GrabPaths.KyuubiFuryFinisherTime = 1.56
 GrabPaths.KyuubiFuryTotalDuration = 1.94
@@ -150,28 +159,91 @@ function GrabPaths.GetBlackDividerVictimCFrame(
 	end
 end
 
--- Combo Uzumaki (Naruto Clássico): chute ascendente -> surra aérea -> golpe de calcanhar até o solo
+-- Combo Uzumaki (Naruto Clássico vs Kiba):
+-- Toda a trajetória é guiada pelas frações normalizadas `UzumakiBarrageFractions` sobre `totalDuration` (padrão `UzumakiBarrageTotalDuration`).
+local function lerpSegment(tStart: number, tEnd: number, u: number): number
+	return math.clamp((u - tStart) / math.max(0.001, tEnd - tStart), 0, 1)
+end
+
+function GrabPaths.GetUzumakiBarrageAttackerCFrame(
+	originCF: CFrame,
+	elapsed: number,
+	totalDuration: number?,
+	groundDropY: number?
+): CFrame
+	local total = totalDuration or GrabPaths.UzumakiBarrageTotalDuration
+	local u = math.clamp(elapsed / math.max(0.05, total), 0, 1)
+	local F = GrabPaths.UzumakiBarrageFractions
+	local dropY = groundDropY or 0
+
+	local startCF = originCF
+	local punchCF = originCF * CFrame.new(0, 0, -2.8)
+	local vaultCF = originCF * CFrame.new(0, 1.85, -5.8)
+	local skyApexCF = originCF * CFrame.new(0, math.max(12.8, dropY + 12.8), -9.6) * CFrame.Angles(math.rad(-14), 0, 0)
+	local slamCF = originCF * CFrame.new(0, dropY + 0.55, -9.6) * CFrame.Angles(math.rad(-12), 0, 0)
+	local landCF = originCF * CFrame.new(0, dropY, -7.8)
+
+	if u < F.Surround then
+		return startCF
+	elseif u < F.PunchHit then
+		return startCF:Lerp(punchCF, easeOutCubic(lerpSegment(F.Surround, F.PunchHit, u)))
+	elseif u < F.VaultPush then
+		local t = easeInOutCubic(lerpSegment(F.PunchHit, F.VaultPush, u))
+		local hopArc = math.sin(t * math.pi) * 1.1
+		return punchCF:Lerp(vaultCF, t) + Vector3.new(0, hopArc, 0)
+	elseif u < F.SlamStart then
+		local t = easeOutCubic(lerpSegment(F.VaultPush, F.SlamStart, u))
+		local riseBias = math.sin(t * math.pi * 0.5)
+		return vaultCF:Lerp(skyApexCF, riseBias)
+	elseif u < F.FinisherImpact then
+		local t = easeInOutCubic(lerpSegment(F.SlamStart, F.FinisherImpact, u))
+		-- Acelera na descida final de calcanhar
+		return skyApexCF:Lerp(slamCF, t * t)
+	else
+		local t = easeInOutCubic(lerpSegment(F.FinisherImpact, 1.0, u))
+		return slamCF:Lerp(landCF, t)
+	end
+end
+
 function GrabPaths.GetUzumakiBarrageVictimCFrame(
 	originCF: CFrame,
 	elapsed: number,
-	victimStartCF: CFrame?
+	victimStartCF: CFrame?,
+	totalDuration: number?,
+	groundDropY: number?
 ): CFrame
-	local launchHold = originCF * CFrame.new(0, 0.4, -3.0) * CFrame.Angles(0, math.pi, 0)
-	local airPeak = originCF * CFrame.new(0, 5.2, -3.5) * CFrame.Angles(math.rad(-28), math.pi, 0)
-	local slamDown = originCF * CFrame.new(0, -0.4, -4.1) * CFrame.Angles(math.rad(72), math.pi, 0)
+	local total = totalDuration or GrabPaths.UzumakiBarrageTotalDuration
+	local u = math.clamp(elapsed / math.max(0.05, total), 0, 1)
+	local F = GrabPaths.UzumakiBarrageFractions
+	local dropY = groundDropY or 0
 
-	if elapsed < 0.16 then
-		local startCF = victimStartCF or (originCF * CFrame.new(0, 0, -4.0) * CFrame.Angles(0, math.pi, 0))
-		return startCF:Lerp(launchHold, easeOutCubic(math.clamp(elapsed / 0.16, 0, 1)))
-	elseif elapsed < 0.45 then
-		return launchHold:Lerp(airPeak, easeOutCubic(math.clamp((elapsed - 0.16) / 0.29, 0, 1)))
-	elseif elapsed < 1.06 then
-		local shake = math.sin((elapsed - 0.45) * 34) * 0.24
-		return airPeak * CFrame.new(shake, math.cos((elapsed - 0.45) * 28) * 0.16, 0)
-	elseif elapsed < 1.28 then
-		return airPeak:Lerp(slamDown, easeOutCubic(math.clamp((elapsed - 1.06) / 0.22, 0, 1)))
+	local startHoldCF = originCF * CFrame.new(0, 0.1, -4.5) * CFrame.Angles(0, math.pi, 0)
+	local flyToClonesCF = originCF * CFrame.new(0, 1.65, -12.0) * CFrame.Angles(math.rad(-34), math.pi, 0)
+	local juggleMidCF = originCF * CFrame.new(0, 4.4, -12.2) * CFrame.Angles(math.rad(-52), math.pi + math.rad(14), math.rad(10))
+	local airTargetCF = originCF * CFrame.new(0, math.max(10.8, dropY + 10.8), -10.8) * CFrame.Angles(math.rad(-68), math.pi, 0)
+	local groundCrushCF = originCF * CFrame.new(0, dropY - 0.55, -11.0) * CFrame.Angles(math.rad(76), math.pi, 0)
+
+	if u < F.Surround then
+		local sCF = victimStartCF or (originCF * CFrame.new(0, 0, -4.4) * CFrame.Angles(0, math.pi, 0))
+		return sCF:Lerp(startHoldCF, easeOutCubic(lerpSegment(0, F.Surround, u)))
+	elseif u < F.PunchHit then
+		return startHoldCF
+	elseif u < F.CloneKick1 then
+		local t = easeOutCubic(lerpSegment(F.PunchHit, F.CloneKick1, u))
+		local arc = math.sin(t * math.pi) * 1.4
+		return startHoldCF:Lerp(flyToClonesCF, t) + Vector3.new(0, arc, 0)
+	elseif u < F.CloneKick2 then
+		local t = easeOutCubic(lerpSegment(F.CloneKick1, F.CloneKick2, u))
+		local hitShake = math.sin(t * math.pi * 3) * 0.22
+		return flyToClonesCF:Lerp(juggleMidCF, t) + Vector3.new(hitShake, 0, 0)
+	elseif u < F.SlamStart then
+		local t = easeOutCubic(lerpSegment(F.CloneKick2, F.SlamStart, u))
+		return juggleMidCF:Lerp(airTargetCF, t)
+	elseif u < F.FinisherImpact then
+		local t = easeInOutCubic(lerpSegment(F.SlamStart, F.FinisherImpact, u))
+		return airTargetCF:Lerp(groundCrushCF, t * t)
 	else
-		return slamDown
+		return groundCrushCF
 	end
 end
 

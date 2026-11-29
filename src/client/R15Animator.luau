@@ -68,6 +68,8 @@ type TrackedRig = {
 	GuardBrokenEnd: number,
 	GrabOriginCF: CFrame?,
 	VictimStartCF: CFrame?,
+	GrabTotalDuration: number?,
+	GrabDropY: number?,
 	RunningSound: Sound?,
 	DefaultRunningVolume: number,
 	LoggedCount: boolean,
@@ -302,6 +304,8 @@ function R15Animator.BindCharacter(character: Model)
 		GuardBrokenEnd = 0,
 		GrabOriginCF = nil,
 		VictimStartCF = nil,
+		GrabTotalDuration = nil,
+		GrabDropY = nil,
 		RunningSound = nil,
 		DefaultRunningVolume = 0.65,
 		LoggedCount = false,
@@ -672,7 +676,8 @@ function R15Animator.PlayGrabCutscene(
 	originCF: CFrame,
 	victimStartCF: CFrame,
 	explosionTime: number,
-	duration: number
+	duration: number,
+	groundDropY: number?
 )
 	R15Animator.BindCharacter(attacker)
 	R15Animator.BindCharacter(target)
@@ -685,6 +690,8 @@ function R15Animator.PlayGrabCutscene(
 		attRig.ActionName = "GrabAttacker"
 		attRig.SkillId = skillId
 		attRig.GrabOriginCF = originCF
+		attRig.GrabTotalDuration = duration
+		attRig.GrabDropY = groundDropY
 		attRig.ActionDuration = duration
 		attRig.ActionEnd = now + duration
 	end
@@ -698,6 +705,8 @@ function R15Animator.PlayGrabCutscene(
 		tgtRig.SkillId = skillId
 		tgtRig.GrabOriginCF = originCF
 		tgtRig.VictimStartCF = victimStartCF
+		tgtRig.GrabTotalDuration = duration
+		tgtRig.GrabDropY = groundDropY
 		tgtRig.ActionDuration = explosionTime
 		tgtRig.ActionEnd = now + explosionTime
 	end
@@ -709,7 +718,7 @@ function R15Animator.PlayGrabCutscene(
 	elseif skillId == "BlackDivider" then
 		AstaVFX.SpawnBlackDividerCutscene(attacker, target, originCF, explosionTime)
 	elseif skillId == "UzumakiBarrage" then
-		NarutoVFX.SpawnUzumakiCutscene(attacker, target, originCF, explosionTime)
+		NarutoVFX.SpawnUzumakiCutscene(attacker, target, originCF, duration, groundDropY)
 	elseif skillId == "KyuubiFury" then
 		NarutoVFX.SpawnKyuubiFuryCutscene(attacker, target, originCF, explosionTime)
 	elseif skillId == "TensaGetsuga" then
@@ -767,7 +776,7 @@ local function computeActionOffsets(rig: TrackedRig, now: number): { [string]: C
 		elseif rig.SkillId == "BlackDivider" then
 			return pack.GetBlackDividerAttackerPose(rig.Joints, elapsed)
 		elseif rig.SkillId == "UzumakiBarrage" then
-			return pack.GetUzumakiBarrageAttackerPose(rig.Joints, elapsed)
+			return pack.GetUzumakiBarrageAttackerPose(rig.Joints, elapsed, rig.GrabTotalDuration)
 		elseif rig.SkillId == "KyuubiFury" then
 			return pack.GetKyuubiFuryAttackerPose(rig.Joints, elapsed)
 		elseif rig.SkillId == "TensaGetsuga" then
@@ -781,7 +790,7 @@ local function computeActionOffsets(rig: TrackedRig, now: number): { [string]: C
 		elseif rig.SkillId == "BlackDivider" then
 			return pack.GetBlackDividerVictimPose(rig.Joints, elapsed)
 		elseif rig.SkillId == "UzumakiBarrage" then
-			return pack.GetUzumakiBarrageVictimPose(rig.Joints, elapsed)
+			return pack.GetUzumakiBarrageVictimPose(rig.Joints, elapsed, rig.GrabTotalDuration)
 		elseif rig.SkillId == "KyuubiFury" then
 			return pack.GetKyuubiFuryVictimPose(rig.Joints, elapsed)
 		elseif rig.SkillId == "TensaGetsuga" then
@@ -1038,23 +1047,26 @@ function R15Animator.Start()
 		for character, rig in rigs do
 			if character.Parent
 				and rig.Humanoid.Health > 0
-				and rig.ActionName == "GrabVictim"
 				and rig.GrabOriginCF
 				and now < rig.ActionEnd
 			then
 				local elapsed = math.max(0, rig.ActionDuration - (rig.ActionEnd - now))
-				if rig.SkillId == "CursedRush" then
-					rig.RootPart.CFrame = GrabPaths.GetCursedRushVictimCFrame(rig.GrabOriginCF, elapsed, rig.VictimStartCF)
-				elseif rig.SkillId == "BlackDivider" then
-					rig.RootPart.CFrame = GrabPaths.GetBlackDividerVictimCFrame(rig.GrabOriginCF, elapsed, rig.VictimStartCF)
-				elseif rig.SkillId == "UzumakiBarrage" then
-					rig.RootPart.CFrame = GrabPaths.GetUzumakiBarrageVictimCFrame(rig.GrabOriginCF, elapsed, rig.VictimStartCF)
-				elseif rig.SkillId == "KyuubiFury" then
-					rig.RootPart.CFrame = GrabPaths.GetKyuubiFuryVictimCFrame(rig.GrabOriginCF, elapsed, rig.VictimStartCF)
-				elseif rig.SkillId == "TensaGetsuga" then
-					rig.RootPart.CFrame = GrabPaths.GetTensaGetsugaVictimCFrame(rig.GrabOriginCF, elapsed, rig.VictimStartCF)
-				else
-					rig.RootPart.CFrame = GrabPaths.GetExplodingFlameBladeVictimCFrame(rig.GrabOriginCF, elapsed, rig.VictimStartCF)
+				if rig.ActionName == "GrabAttacker" and rig.SkillId == "UzumakiBarrage" then
+					rig.RootPart.CFrame = GrabPaths.GetUzumakiBarrageAttackerCFrame(rig.GrabOriginCF, elapsed, rig.GrabTotalDuration, rig.GrabDropY)
+				elseif rig.ActionName == "GrabVictim" then
+					if rig.SkillId == "CursedRush" then
+						rig.RootPart.CFrame = GrabPaths.GetCursedRushVictimCFrame(rig.GrabOriginCF, elapsed, rig.VictimStartCF)
+					elseif rig.SkillId == "BlackDivider" then
+						rig.RootPart.CFrame = GrabPaths.GetBlackDividerVictimCFrame(rig.GrabOriginCF, elapsed, rig.VictimStartCF)
+					elseif rig.SkillId == "UzumakiBarrage" then
+						rig.RootPart.CFrame = GrabPaths.GetUzumakiBarrageVictimCFrame(rig.GrabOriginCF, elapsed, rig.VictimStartCF, rig.GrabTotalDuration, rig.GrabDropY)
+					elseif rig.SkillId == "KyuubiFury" then
+						rig.RootPart.CFrame = GrabPaths.GetKyuubiFuryVictimCFrame(rig.GrabOriginCF, elapsed, rig.VictimStartCF)
+					elseif rig.SkillId == "TensaGetsuga" then
+						rig.RootPart.CFrame = GrabPaths.GetTensaGetsugaVictimCFrame(rig.GrabOriginCF, elapsed, rig.VictimStartCF)
+					else
+						rig.RootPart.CFrame = GrabPaths.GetExplodingFlameBladeVictimCFrame(rig.GrabOriginCF, elapsed, rig.VictimStartCF)
+					end
 				end
 			end
 		end
