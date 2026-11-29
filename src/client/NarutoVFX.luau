@@ -1348,13 +1348,10 @@ local activeFuumaTransforms: {
 		Model: Model,
 		Hub: Part,
 		Conn: RBXScriptConnection?,
-		SteppedConn: RBXScriptConnection?,
-		SavedParts: { { Part: BasePart, Trans: number, Collide: boolean } },
+		SavedParts: { { Part: BasePart, Trans: number } },
 		SavedDecals: { { Decal: Decal, Trans: number } },
 		Outline: Highlight?,
 		OutlineWasEnabled: boolean,
-		Hum: Humanoid?,
-		SavedPlatformStand: boolean,
 	},
 } = {}
 local activeKunaiProjs: { [string]: { Model: Model, Core: Part, Conn: RBXScriptConnection?, Done: boolean, IsRed: boolean } } = {}
@@ -1432,6 +1429,64 @@ function NarutoVFX.SpawnFuumaProjectile(projId: string, startPos: Vector3, aimDi
 	end)
 end
 
+-- Cola a Fūma Shuriken normal girando no torso do inimigo durante 0.5s aplicando cortes contínuos
+function NarutoVFX.StickFuumaProjectile(projId: string, target: Model, aimDir: Vector3, duration: number, isRedKyuubi: boolean?)
+	local st = activeFuumaProjs[projId]
+	if st then
+		if st.Conn then
+			st.Conn:Disconnect()
+			st.Conn = nil
+		end
+	else
+		local model, hub = createFuumaShurikenRig(makeVFXFolder(), 1.0, isRedKyuubi)
+		hub.Anchored = true
+		st = {
+			Model = model,
+			Hub = hub,
+			Conn = nil,
+			Done = false,
+			IsRed = isRedKyuubi == true,
+		}
+		activeFuumaProjs[projId] = st
+	end
+
+	local s = st :: { Model: Model, Hub: Part, Conn: RBXScriptConnection?, Done: boolean, IsRed: boolean }
+	s.Done = false
+	local dir = if aimDir.Magnitude > 0.05 then aimDir.Unit else Vector3.new(0, 0, -1)
+	local baseRot = CFrame.lookAt(Vector3.zero, dir).Rotation
+	local startClock = os.clock()
+
+	s.Conn = RunService.RenderStepped:Connect(function()
+		if s.Done then
+			return
+		end
+		local elapsed = os.clock() - startClock
+		local tRoot = target:FindFirstChild("HumanoidRootPart") :: BasePart?
+		if elapsed >= duration or not target.Parent or not tRoot or not s.Hub.Parent then
+			NarutoVFX.StopFuumaProjectile(projId, if tRoot then tRoot.Position else nil)
+			return
+		end
+		local spinAngle = elapsed * math.rad(2200)
+		local stickPos = tRoot.Position - dir * 1.15 + Vector3.new(0, 0.35, 0)
+		s.Hub.CFrame = CFrame.new(stickPos) * baseRot * CFrame.Angles(0, 0, math.rad(14)) * CFrame.Angles(0, spinAngle, math.rad(90))
+	end)
+end
+
+function NarutoVFX.SpawnFuumaGrindBurst(target: Model, aimDir: Vector3, isRedKyuubi: boolean?)
+	local torso = (target:FindFirstChild("UpperTorso") or target:FindFirstChild("HumanoidRootPart")) :: BasePart?
+	if not torso then
+		return
+	end
+	local dir = if aimDir.Magnitude > 0.05 then aimDir.Unit else torso.CFrame.LookVector
+	local pos = torso.Position - dir * 0.75
+	local red = isRedKyuubi == true
+	local mainCol = if red then KYUUBI_RED else CHAKRA_BLUE
+	local coreCol = if red then KYUUBI_CORE else SMOKE_WHITE
+	local tiltRot = CFrame.Angles((math.random() - 0.5) * 1.1, math.random() * math.pi * 2, (math.random() - 0.5) * 1.1)
+	AnimeVFX.SpawnCrescentSlash(CFrame.new(pos) * tiltRot, 1.3, 4.1, 190, 0.45, coreCol, mainCol, 0.14, 38)
+	AnimeVFX.SpawnSparkShards(pos, 5, coreCol, Color3.fromRGB(220, 232, 245), 22, 0.28, 0)
+end
+
 -- Esconde o corpo do Naruto enquanto transformado em Fūma Shuriken gigante giratória e revela com fumaça ao voltar
 function NarutoVFX.SetFuumaTransformed(character: Model, active: boolean, isRedKyuubi: boolean?, playSmoke: boolean?)
 	local existing = activeFuumaTransforms[character]
@@ -1442,21 +1497,13 @@ function NarutoVFX.SetFuumaTransformed(character: Model, active: boolean, isRedK
 				existing.Conn:Disconnect()
 				existing.Conn = nil
 			end
-			if existing.SteppedConn then
-				existing.SteppedConn:Disconnect()
-				existing.SteppedConn = nil
-			end
 			if existing.Model.Parent then
 				existing.Model:Destroy()
 			end
 			for _, rec in existing.SavedParts do
 				if rec.Part.Parent then
 					rec.Part.Transparency = rec.Trans
-					rec.Part.CanCollide = rec.Collide
 				end
-			end
-			if existing.Hum and existing.Hum.Parent then
-				existing.Hum.PlatformStand = existing.SavedPlatformStand
 			end
 			for _, rec in existing.SavedDecals do
 				if rec.Decal.Parent then
@@ -1484,21 +1531,14 @@ function NarutoVFX.SetFuumaTransformed(character: Model, active: boolean, isRedK
 		return
 	end
 
-	local hum = character:FindFirstChildOfClass("Humanoid")
-	local savedPlatformStand = if hum then hum.PlatformStand else false
-	if hum then
-		hum.PlatformStand = true
-	end
-
-	local savedParts: { { Part: BasePart, Trans: number, Collide: boolean } } = {}
+	local savedParts: { { Part: BasePart, Trans: number } } = {}
 	local savedDecals = {}
 	local outline: Highlight? = nil
 	local outlineWasEnabled = true
 	for _, d in character:GetDescendants() do
 		if d:IsA("BasePart") then
-			table.insert(savedParts, { Part = d, Trans = d.Transparency, Collide = d.CanCollide })
+			table.insert(savedParts, { Part = d, Trans = d.Transparency })
 			d.Transparency = 1
-			d.CanCollide = false
 		elseif d:IsA("Decal") then
 			table.insert(savedDecals, { Decal = d, Trans = d.Transparency })
 			d.Transparency = 1
@@ -1517,30 +1557,12 @@ function NarutoVFX.SetFuumaTransformed(character: Model, active: boolean, isRedK
 		Model = model,
 		Hub = hub,
 		Conn = nil :: RBXScriptConnection?,
-		SteppedConn = nil :: RBXScriptConnection?,
 		SavedParts = savedParts,
 		SavedDecals = savedDecals,
 		Outline = outline,
 		OutlineWasEnabled = outlineWasEnabled,
-		Hum = hum,
-		SavedPlatformStand = savedPlatformStand,
 	}
 	activeFuumaTransforms[character] = state
-
-	state.SteppedConn = RunService.Stepped:Connect(function()
-		if not character.Parent or activeFuumaTransforms[character] ~= state then
-			if state.SteppedConn then
-				state.SteppedConn:Disconnect()
-				state.SteppedConn = nil
-			end
-			return
-		end
-		for _, rec in savedParts do
-			if rec.Part.Parent and rec.Part.CanCollide then
-				rec.Part.CanCollide = false
-			end
-		end
-	end)
 
 	local startClock = os.clock()
 	local lastTrail = 0

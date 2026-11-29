@@ -1277,6 +1277,26 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 		)
 	elseif eventType == "FuumaProjEnd" and typeof(data.ProjId) == "string" then
 		R15Animator.StopFuumaProjectile(data.ProjId :: string, if typeof(data.HitPos) == "Vector3" then data.HitPos else nil)
+	elseif eventType == "FuumaProjStick"
+		and typeof(data.ProjId) == "string"
+		and typeof(data.Target) == "Instance" and data.Target:IsA("Model")
+		and typeof(data.AimDir) == "Vector3"
+	then
+		R15Animator.StickFuumaProjectile(
+			data.ProjId :: string,
+			data.Target :: Model,
+			data.AimDir :: Vector3,
+			(data.Duration :: number?) or 0.50,
+			data.IsRed == true
+		)
+	elseif eventType == "FuumaGrindTick" and typeof(data.Target) == "Instance" and data.Target:IsA("Model") then
+		local tModel = data.Target :: Model
+		local aimDir = if typeof(data.AimDir) == "Vector3" then data.AimDir :: Vector3 else Vector3.new(0, 0, -1)
+		R15Animator.SpawnFuumaGrindBurst(tModel, aimDir, data.IsRed == true)
+		local tRoot = tModel:FindFirstChild("HumanoidRootPart") :: BasePart?
+		if tRoot then
+			CombatSFX.PlayImpact(tRoot.Position, { Style = "Slash", Heavy = false, Element = "Wind" })
+		end
 	elseif eventType == "FuumaTransformStart" and typeof(data.Character) == "Instance" and data.Character:IsA("Model") then
 		local rRoot = data.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
 		if rRoot then

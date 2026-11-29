@@ -449,15 +449,20 @@ local function spawnCloneFromTemplate(
 	cHum.BreakJointsOnDeath = false
 	cHum.DisplayName = if casterHum and casterHum.DisplayName ~= "" then casterHum.DisplayName else character.Name
 
-	for _, partName in { "HumanoidRootPart", "LowerTorso", "UpperTorso", "Head" } do
-		local cPart = clone:FindFirstChild(partName)
-		local pPart = character:FindFirstChild(partName)
-		if cPart and cPart:IsA("BasePart") and pPart and pPart:IsA("BasePart") then
-			local noCollideCaster = Instance.new("NoCollisionConstraint")
-			noCollideCaster.Name = "CloneOwnerNoCollide_" .. partName
-			noCollideCaster.Part0 = cPart
-			noCollideCaster.Part1 = pPart
-			noCollideCaster.Parent = cRoot
+	local colliderNames = { "HumanoidRootPart", "LowerTorso", "UpperTorso", "Head" }
+	for _, cName in colliderNames do
+		local cPart = clone:FindFirstChild(cName)
+		if cPart and cPart:IsA("BasePart") then
+			for _, pName in colliderNames do
+				local pPart = character:FindFirstChild(pName)
+				if pPart and pPart:IsA("BasePart") then
+					local noCollideCaster = Instance.new("NoCollisionConstraint")
+					noCollideCaster.Name = "CloneOwnerNoCollide"
+					noCollideCaster.Part0 = cPart
+					noCollideCaster.Part1 = pPart
+					noCollideCaster.Parent = cRoot
+				end
+			end
 		end
 	end
 
@@ -1414,6 +1419,87 @@ function NarutoSkills.ExecuteKyuubiFury(
 	end)
 end
 
+-- Mantém a shuriken colada no inimigo por 0,5s aplicando 5 tics bloqueáveis de dano de corte a cada 0,10s
+local function runFuumaGrindTicks(
+	ctx: any,
+	attacker: Model,
+	target: Model,
+	aimDir: Vector3,
+	totalDamage: number,
+	isRed: boolean,
+	vfxRemote: RemoteEvent,
+	onFrame: ((tRoot: BasePart) -> ())?
+): boolean
+	local tHum = target:FindFirstChildOfClass("Humanoid")
+	local tRoot = getRoot(target)
+	if not tHum or tHum.Health <= 0 or not tRoot then
+		return false
+	end
+
+	local tickCount = 5
+	local tickInterval = 0.10
+	local perTickDmg = math.max(1, math.round(totalDamage / tickCount))
+	local pushDir = safeFlatDir(aimDir)
+	local anyUnblocked = false
+
+	for tick = 1, tickCount do
+		if not attacker.Parent or not target.Parent or not tRoot.Parent or tHum.Health <= 0 then
+			break
+		end
+		if onFrame then
+			onFrame(tRoot)
+		end
+
+		local blockOrigin = CFrame.new(tRoot.Position - pushDir * 6.0)
+		local blocked = ctx.CombatUtils.IsBlockingAttack(blockOrigin, target, tRoot)
+		if blocked then
+			local bDmg = ctx.CombatUtils.ApplyBlockedDamage(tHum, perTickDmg, false)
+			vfxRemote:FireAllClients("BlockedHit", {
+				Attacker = attacker,
+				Target = target,
+				Damage = bDmg,
+			})
+			vfxRemote:FireAllClients("SkillImpact", {
+				Attacker = attacker,
+				Target = target,
+				SkillId = "FuumaShuriken",
+				Duration = 0.12,
+				Blocked = true,
+			})
+		else
+			anyUnblocked = true
+			tHum:TakeDamage(perTickDmg)
+			ctx.StateManager.SetState(target, ctx.Constants.States.Stunned, 0.70)
+			tRoot.AssemblyLinearVelocity = Vector3.zero
+			vfxRemote:FireAllClients("SkillHit", {
+				Attacker = attacker,
+				Target = target,
+				SkillId = "FuumaShuriken",
+				Damage = perTickDmg,
+				Heavy = (tick == tickCount),
+			})
+			vfxRemote:FireAllClients("FuumaGrindTick", {
+				Target = target,
+				AimDir = pushDir,
+				IsRed = isRed,
+			})
+		end
+
+		local waitUntil = os.clock() + tickInterval
+		while os.clock() < waitUntil do
+			RunService.Heartbeat:Wait()
+			if not attacker.Parent or not target.Parent or not tRoot.Parent or tHum.Health <= 0 then
+				break
+			end
+			if onFrame then
+				onFrame(tRoot)
+			end
+		end
+	end
+
+	return anyUnblocked
+end
+
 local function runBlockableProjectile(
 	ctx: any,
 	attacker: Model,
@@ -1432,6 +1518,9 @@ local function runBlockableProjectile(
 		PushUp: number,
 		EndEvent: string,
 		HeavyHit: boolean,
+		StickEvent: string?,
+		StickDuration: number?,
+		IsRed: boolean?,
 	},
 	vfxRemote: RemoteEvent
 )
@@ -1480,7 +1569,7 @@ local function runBlockableProjectile(
 				if tHum and tHum.Health > 0 and tRoot and not target:GetAttribute("GrabLocked") then
 					local isDefClone = ctx.CombatUtils.GetDefenseCloneOwner(target) ~= nil
 					if isDefClone then
-						ctx.CombatUtils.NotifyDefenseCloneHit(target, 0.22)
+						ctx.CombatUtils.NotifyDefenseCloneHit(target, if opts.StickDuration then opts.StickDuration else 0.22)
 						tHum:TakeDamage(opts.Damage)
 						vfxRemote:FireAllClients(opts.EndEvent, {
 							ProjId = opts.ProjId,
@@ -1491,8 +1580,29 @@ local function runBlockableProjectile(
 						return
 					end
 
-					local blocked = ctx.CombatUtils.IsBlockingAttack(blockOrigin, target, tRoot)
 					local pushDir = safeFlatDir(dir)
+					if opts.StickEvent and opts.StickDuration and opts.StickDuration > 0 then
+						vfxRemote:FireAllClients(opts.StickEvent, {
+							ProjId = opts.ProjId,
+							Target = target,
+							AimDir = dir,
+							Duration = opts.StickDuration,
+							IsRed = opts.IsRed == true,
+						})
+						local anyUnblocked = runFuumaGrindTicks(ctx, attacker, target, dir, opts.Damage, opts.IsRed == true, vfxRemote, nil)
+						if anyUnblocked and target.Parent and tRoot.Parent and tHum.Health > 0 then
+							ctx.ApplyPush(tRoot, pushDir, opts.PushHoriz, opts.PushUp, 0.18)
+						end
+						vfxRemote:FireAllClients(opts.EndEvent, {
+							ProjId = opts.ProjId,
+							HitPos = if tRoot.Parent then tRoot.Position else curPos,
+							Target = target,
+							Blocked = not anyUnblocked,
+						})
+						return
+					end
+
+					local blocked = ctx.CombatUtils.IsBlockingAttack(blockOrigin, target, tRoot)
 					if blocked then
 						local bDmg = ctx.CombatUtils.ApplyBlockedDamage(tHum, opts.Damage, false)
 						ctx.ApplyPush(tRoot, pushDir, 16, 0, 0.12)
@@ -1730,10 +1840,13 @@ function NarutoSkills.ExecuteFuumaShuriken(
 				BoxSize = Vector3.new(5.6, 3.2, 5.6),
 				DebugColor = Color3.fromRGB(200, 220, 255),
 				StunDuration = 0.85,
-				PushHoriz = 42,
+				PushHoriz = 40,
 				PushUp = 14,
 				EndEvent = "FuumaProjEnd",
 				HeavyHit = true,
+				StickEvent = "FuumaProjStick",
+				StickDuration = 0.50,
+				IsRed = isRed,
 			}, vfxRemote)
 
 			task.delay(throwRec, function()
@@ -1847,45 +1960,6 @@ function NarutoSkills.ExecuteFuumaShuriken(
 		character:SetAttribute("SkillFreeAim", false)
 		character:SetAttribute("FuumaTransformed", true)
 
-		-- Remove todas as colisões físicas do Naruto enquanto na forma de Fūma Shuriken (mantendo CanQuery e a hitbox de dano)
-		local prevPlatformStand = attHum.PlatformStand
-		attHum.PlatformStand = true
-		local savedCollides: { { Part: BasePart, Collide: boolean } } = {}
-		for _, d in character:GetDescendants() do
-			if d:IsA("BasePart") then
-				table.insert(savedCollides, { Part = d, Collide = d.CanCollide })
-				d.CanCollide = false
-			end
-		end
-		local noCollideStepped = RunService.Stepped:Connect(function()
-			if not character.Parent then
-				return
-			end
-			for _, rec in savedCollides do
-				if rec.Part.Parent and rec.Part.CanCollide then
-					rec.Part.CanCollide = false
-				end
-			end
-		end)
-
-		local tempNoCollides: { NoCollisionConstraint } = {}
-		for _, child in Workspace:GetChildren() do
-			if child:IsA("Model") and child ~= character and child:FindFirstChildOfClass("Humanoid") then
-				for _, pName in { "HumanoidRootPart", "LowerTorso", "UpperTorso", "Head" } do
-					local mP = launchRoot
-					local oP = child:FindFirstChild(pName)
-					if oP and oP:IsA("BasePart") then
-						local nc = Instance.new("NoCollisionConstraint")
-						nc.Name = "FuumaTransformNoCollide"
-						nc.Part0 = mP
-						nc.Part1 = oP
-						nc.Parent = launchRoot
-						table.insert(tempNoCollides, nc)
-					end
-				end
-			end
-		end
-
 		local flySpeed = 84
 		local maxRange = 76
 		local maxFlyDur = maxRange / flySpeed
@@ -1928,9 +2002,6 @@ function NarutoSkills.ExecuteFuumaShuriken(
 				return
 			end
 			cleanedTransform = true
-			if noCollideStepped.Connected then
-				noCollideStepped:Disconnect()
-			end
 			if flightGyro.Parent then
 				flightGyro:Destroy()
 			end
@@ -1943,19 +2014,6 @@ function NarutoSkills.ExecuteFuumaShuriken(
 			if launchRoot.Parent then
 				ctx.ClearAttachedHitbox(vfxRemote, launchRoot, "FuumaTransformed")
 				launchRoot.AssemblyLinearVelocity = Vector3.zero
-			end
-			for _, rec in savedCollides do
-				if rec.Part.Parent then
-					rec.Part.CanCollide = rec.Collide
-				end
-			end
-			if attHum.Parent then
-				attHum.PlatformStand = prevPlatformStand
-			end
-			for _, nc in tempNoCollides do
-				if nc.Parent then
-					nc:Destroy()
-				end
 			end
 			character:SetAttribute("FuumaTransformed", nil)
 			vfxRemote:FireAllClients("FuumaTransformEnd", {
@@ -2103,43 +2161,38 @@ function NarutoSkills.ExecuteFuumaShuriken(
 					return
 				end
 
-				local slashBlocked = ctx.CombatUtils.IsBlockingAttack(CFrame.new(launchRoot.Position - flyDir * 6.0), hitTarget, tRoot)
-				if slashBlocked then
-					local bDmg = ctx.CombatUtils.ApplyBlockedDamage(tHum, skill.Damage, false)
-					vfxRemote:FireAllClients("BlockedHit", {
-						Attacker = character,
-						Target = hitTarget,
-						Damage = bDmg,
-					})
-					vfxRemote:FireAllClients("SkillImpact", {
-						Attacker = character,
-						Target = hitTarget,
-						SkillId = "FuumaShuriken",
-						Duration = 0.20,
-						Blocked = true,
-					})
-				else
-					tHum:TakeDamage(skill.Damage)
-					ctx.StateManager.SetState(hitTarget, ctx.Constants.States.Stunned, 0.85)
-					vfxRemote:FireAllClients("SkillHit", {
-						Attacker = character,
-						Target = hitTarget,
-						SkillId = "FuumaShuriken",
-						Damage = skill.Damage,
-						Heavy = false,
-					})
-					vfxRemote:FireAllClients("SkillImpact", {
-						Attacker = character,
-						Target = hitTarget,
-						SkillId = "FuumaShuriken",
-						Duration = 0.20,
-						Blocked = false,
-					})
+				-- Fica 0,5s colado girando no inimigo dando tics múltiplos de corte antes de destransformar e chutar
+				if flightBV.Parent then
+					flightBV:Destroy()
+				end
+				if flightGyro.Parent then
+					flightGyro:Destroy()
+				end
+				local prevAnchored = launchRoot.Anchored
+				launchRoot.Anchored = true
+				launchRoot.AssemblyLinearVelocity = Vector3.zero
+
+				runFuumaGrindTicks(ctx, character, hitTarget, flyDir, skill.Damage, isRed, vfxRemote, function(liveRoot: BasePart)
+					if launchRoot.Parent and liveRoot.Parent then
+						local stickPos = liveRoot.Position - flatFlyDir * 2.1
+						launchRoot.CFrame = CFrame.lookAt(Vector3.new(stickPos.X, liveRoot.Position.Y + 0.35, stickPos.Z), liveRoot.Position)
+					end
+				end)
+
+				if launchRoot.Parent then
+					launchRoot.Anchored = prevAnchored
+				end
+				if not character.Parent or not launchRoot.Parent or attHum.Health <= 0 then
+					untransformNaruto(true)
+					ctx.CleanupCast(player, character, cast)
+					return
 				end
 
-				-- Revela o Naruto diante do inimigo para executar o chute pesado
-				local revealPos = tRoot.Position - flatFlyDir * 3.4
-				launchRoot.CFrame = CFrame.lookAt(Vector3.new(revealPos.X, math.max(tRoot.Position.Y, revealPos.Y), revealPos.Z), tRoot.Position)
+				-- Após os 0,5s colado cortando, destransforma diante do inimigo e executa o chute GuardBreak estilo 5º M1
+				if tRoot.Parent then
+					local revealPos = tRoot.Position - flatFlyDir * 3.4
+					launchRoot.CFrame = CFrame.lookAt(Vector3.new(revealPos.X, math.max(tRoot.Position.Y, revealPos.Y), revealPos.Z), tRoot.Position)
+				end
 				untransformNaruto(true)
 				if cast.IsAirborne then
 					ctx.ReattachAirHold(character, launchRoot, cast)

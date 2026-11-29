@@ -685,6 +685,20 @@ function R15Animator.StopFuumaProjectile(projId: string, hitPos: Vector3?)
 	NarutoVFX.StopFuumaProjectile(projId, hitPos)
 end
 
+function R15Animator.StickFuumaProjectile(
+	projId: string,
+	target: Model,
+	aimDir: Vector3,
+	duration: number,
+	isRedKyuubi: boolean?
+)
+	NarutoVFX.StickFuumaProjectile(projId, target, aimDir, duration, isRedKyuubi)
+end
+
+function R15Animator.SpawnFuumaGrindBurst(target: Model, aimDir: Vector3, isRedKyuubi: boolean?)
+	NarutoVFX.SpawnFuumaGrindBurst(target, aimDir, isRedKyuubi)
+end
+
 function R15Animator.PlayFuumaTransform(character: Model, active: boolean, isRedKyuubi: boolean?, playSmoke: boolean?)
 	NarutoVFX.SetFuumaTransformed(character, active, isRedKyuubi, playSmoke)
 end
