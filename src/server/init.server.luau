@@ -17,6 +17,7 @@ local ArenaBuilder = require(script:WaitForChild("ArenaBuilder"))
 
 -- Constrói arena de combate estática e otimizada (sem obstáculos no centro)
 ArenaBuilder.Build()
+task.spawn(RigBuilder.PrewarmStandTemplates)
 
 -- Garante que todos os jogadores usem nosso Rig R15 padronizado (pronto para seleção de personagens e skins)
 Players.CharacterAutoLoads = false

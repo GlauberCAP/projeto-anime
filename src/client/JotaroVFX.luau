@@ -1,12 +1,16 @@
 --!strict
 
 -- VFX próprios do Jotaro Kujo & Star Platinum (JoJo Parte 3):
--- Manifestação 3D do Stand Star Platinum, Star Finger, Star Breaker, Ora Ora Ora e Inalar (vácuo).
+-- Clona o Stand R15 pré-montado com peças do catálogo do Roblox, anima suas juntas
+-- e gera efeitos 3D para Star Finger, Star Breaker, Ora Ora Ora e Inalar.
 
 local Debris = game:GetService("Debris")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
 
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local BrawlerBase = require(Shared:WaitForChild("AnimationPacks"):WaitForChild("BrawlerBase"))
 local AnimeVFX = require(script.Parent:WaitForChild("AnimeVFX"))
 
 local JotaroVFX = {}
@@ -15,8 +19,22 @@ local STAND_PURPLE = Color3.fromRGB(134, 88, 232)
 local STAND_AURA = Color3.fromRGB(186, 108, 255)
 local STAND_CORE = Color3.fromRGB(235, 210, 255)
 local STAND_GOLD = Color3.fromRGB(242, 198, 72)
-local STAND_HAIR = Color3.fromRGB(48, 32, 88)
 local WIND_CYAN = Color3.fromRGB(205, 240, 255)
+
+type StandJointEntry = {
+	Motor: Motor6D,
+	BaseC0: CFrame,
+}
+
+type StandRig = {
+	Model: Model,
+	Root: BasePart,
+	Head: BasePart?,
+	RightHand: BasePart?,
+	Highlight: Highlight?,
+	Joints: { [string]: StandJointEntry },
+	PartBaseTrans: { [BasePart]: number },
+}
 
 local function makeVFXFolder(): Folder
 	local existing = Workspace:FindFirstChild("AnimeVFXFolder")
@@ -29,28 +47,18 @@ local function makeVFXFolder(): Folder
 	return folder
 end
 
-type StandRig = {
-	Model: Model,
-	Root: Part,
-	Torso: Part,
-	RightArm: Part,
-	LeftArm: Part,
-}
-
--- Constrói o Stand Star Platinum estilizado em geometria 3D translúcida
-local function createStarPlatinumRig(originCF: CFrame, alpha: number?): StandRig
-	local tr = alpha or 0.22
+local function createFallbackStandModel(originCF: CFrame): StandRig
 	local model = Instance.new("Model")
 	model.Name = "StarPlatinumStand"
 
-	local function part(name: string, size: Vector3, cf: CFrame, col: Color3, mat: Enum.Material, pTrans: number?): Part
+	local function makePart(name: string, size: Vector3, cf: CFrame, col: Color3, mat: Enum.Material, tr: number): Part
 		local p = Instance.new("Part")
 		p.Name = name
 		p.Size = size
 		p.Color = col
 		p.Material = mat
-		p.Transparency = pTrans or tr
-		p.Anchored = true
+		p.Transparency = tr
+		p.Anchored = name == "HumanoidRootPart"
 		p.CanCollide = false
 		p.CanQuery = false
 		p.CanTouch = false
@@ -60,54 +68,126 @@ local function createStarPlatinumRig(originCF: CFrame, alpha: number?): StandRig
 		return p
 	end
 
-	local root = part("StandRoot", Vector3.new(1, 1, 1), originCF, STAND_PURPLE, Enum.Material.Neon, 1)
-	local torso = part("StandTorso", Vector3.new(2.25, 2.3, 1.25), originCF * CFrame.new(0, 0.6, 0), STAND_PURPLE, Enum.Material.SmoothPlastic, tr)
-	-- Peitoral, ombreiras douradas, cachecol roxo e cabeça com cabelo espetado
-	part("StandChest", Vector3.new(2.35, 0.9, 1.32), torso.CFrame * CFrame.new(0, 0.45, 0), STAND_AURA, Enum.Material.Neon, tr + 0.16)
-	part("StandScarf", Vector3.new(2.15, 0.46, 1.44), torso.CFrame * CFrame.new(0, 1.15, 0), Color3.fromRGB(92, 48, 178), Enum.Material.Fabric, tr)
-	part("StandPauldronL", Vector3.new(0.85, 0.56, 1.24), torso.CFrame * CFrame.new(-1.55, 0.96, 0), STAND_GOLD, Enum.Material.Metal, tr)
-	part("StandPauldronR", Vector3.new(0.85, 0.56, 1.24), torso.CFrame * CFrame.new(1.55, 0.96, 0), STAND_GOLD, Enum.Material.Metal, tr)
+	local root = makePart("HumanoidRootPart", Vector3.new(2, 2, 1), originCF, STAND_PURPLE, Enum.Material.Neon, 1)
+	local torso = makePart("UpperTorso", Vector3.new(2.2, 2.2, 1.2), originCF * CFrame.new(0, 0.6, 0), STAND_PURPLE, Enum.Material.SmoothPlastic, 0.14)
+	local head = makePart("Head", Vector3.new(1.18, 1.2, 1.18), torso.CFrame * CFrame.new(0, 1.75, 0), STAND_PURPLE, Enum.Material.SmoothPlastic, 0.14)
+	local rHand = makePart("RightHand", Vector3.new(0.88, 2.1, 0.88), torso.CFrame * CFrame.new(1.5, 0.15, -0.5), STAND_PURPLE, Enum.Material.Neon, 0.18)
+	local lHand = makePart("LeftHand", Vector3.new(0.88, 2.1, 0.88), torso.CFrame * CFrame.new(-1.5, 0.15, -0.5), STAND_PURPLE, Enum.Material.Neon, 0.18)
 
-	local head = part("StandHead", Vector3.new(1.18, 1.22, 1.18), torso.CFrame * CFrame.new(0, 1.82, 0), STAND_PURPLE, Enum.Material.SmoothPlastic, tr)
-	for _, x in { -0.24, 0.24 } do
-		part("StandEye", Vector3.new(0.20, 0.12, 0.10), head.CFrame * CFrame.new(x, 0.08, -0.58), Color3.fromRGB(115, 255, 195), Enum.Material.Neon, 0.05)
+	local joints: { [string]: StandJointEntry } = {}
+	local function link(name: string, p0: BasePart, p1: BasePart, c0: CFrame, c1: CFrame)
+		local m = Instance.new("Motor6D")
+		m.Name = name
+		m.Part0 = p0
+		m.Part1 = p1
+		m.C0 = c0
+		m.C1 = c1
+		m.Parent = p1
+		joints[name] = { Motor = m, BaseC0 = c0 }
 	end
-	for k = -2, 2 do
-		part("StandSpike" .. k, Vector3.new(0.32, 0.96, 0.44), head.CFrame * CFrame.new(k * 0.24, 0.92, 0.12) * CFrame.Angles(math.rad(-14), 0, math.rad(k * 10)), STAND_HAIR, Enum.Material.SmoothPlastic, tr)
-	end
 
-	local rArm = part("StandArmR", Vector3.new(0.88, 2.2, 0.88), torso.CFrame * CFrame.new(1.62, 0.2, -0.4) * CFrame.Angles(math.rad(72), 0, 0), STAND_PURPLE, Enum.Material.Neon, tr + 0.08)
-	local lArm = part("StandArmL", Vector3.new(0.88, 2.2, 0.88), torso.CFrame * CFrame.new(-1.62, 0.2, -0.4) * CFrame.Angles(math.rad(72), 0, 0), STAND_PURPLE, Enum.Material.Neon, tr + 0.08)
+	link("Waist", root, torso, CFrame.new(0, 0.6, 0), CFrame.identity)
+	link("Neck", torso, head, CFrame.new(0, 1.15, 0), CFrame.new(0, -0.6, 0))
+	link("RightShoulder", torso, rHand, CFrame.new(1.5, 0.6, 0), CFrame.new(0, 0.45, 0))
+	link("LeftShoulder", torso, lHand, CFrame.new(-1.5, 0.6, 0), CFrame.new(0, 0.45, 0))
 
+	model.PrimaryPart = root
 	model.Parent = makeVFXFolder()
 	return {
 		Model = model,
 		Root = root,
-		Torso = torso,
-		RightArm = rArm,
-		LeftArm = lArm,
+		Head = head,
+		RightHand = rHand,
+		Highlight = nil,
+		Joints = joints,
+		PartBaseTrans = {
+			[torso] = 0.14,
+			[head] = 0.14,
+			[rHand] = 0.18,
+			[lHand] = 0.18,
+		},
 	}
 end
 
-local function positionStandRelative(stand: StandRig, baseCF: CFrame, armROffset: CFrame, armLOffset: CFrame)
-	stand.Root.CFrame = baseCF
-	stand.Torso.CFrame = baseCF * CFrame.new(0, 0.6, 0)
-	stand.RightArm.CFrame = stand.Torso.CFrame * armROffset
-	stand.LeftArm.CFrame = stand.Torso.CFrame * armLOffset
-	for _, child in stand.Model:GetChildren() do
-		if child:IsA("BasePart") then
-			if child.Name == "StandChest" then
-				child.CFrame = stand.Torso.CFrame * CFrame.new(0, 0.45, 0)
-			elseif child.Name == "StandScarf" then
-				child.CFrame = stand.Torso.CFrame * CFrame.new(0, 1.15, 0)
-			elseif child.Name == "StandPauldronL" then
-				child.CFrame = stand.Torso.CFrame * CFrame.new(-1.55, 0.96, 0)
-			elseif child.Name == "StandPauldronR" then
-				child.CFrame = stand.Torso.CFrame * CFrame.new(1.55, 0.96, 0)
-			elseif child.Name == "StandHead" then
-				child.CFrame = stand.Torso.CFrame * CFrame.new(0, 1.82, 0)
+-- Instancia o Star Platinum R15 completo pré-construído pelo servidor a partir do catálogo
+local function spawnStarPlatinumStand(originCF: CFrame): StandRig
+	local folder = ReplicatedStorage:FindFirstChild("StandTemplates")
+	local template = if folder then folder:FindFirstChild("StarPlatinum") else nil
+	if not template or not template:IsA("Model") then
+		return createFallbackStandModel(originCF)
+	end
+
+	local clone = template:Clone()
+	local root = clone:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if not root then
+		clone:Destroy()
+		return createFallbackStandModel(originCF)
+	end
+
+	local joints: { [string]: StandJointEntry } = {}
+	local partBaseTrans: { [BasePart]: number } = {}
+
+	for _, desc in clone:GetDescendants() do
+		if desc:IsA("BasePart") then
+			desc.CanCollide = false
+			desc.CanQuery = false
+			desc.CanTouch = false
+			desc.Massless = true
+			desc.CastShadow = false
+			if desc == root then
+				desc.Anchored = true
+				desc.Transparency = 1
+			else
+				desc.Anchored = false
+				partBaseTrans[desc] = desc.Transparency
 			end
+		elseif desc:IsA("Motor6D") then
+			joints[desc.Name] = { Motor = desc, BaseC0 = desc.C0 }
 		end
+	end
+
+	clone:PivotTo(originCF)
+
+	local hl = Instance.new("Highlight")
+	hl.Name = "StandAuraHighlight"
+	hl.DepthMode = Enum.HighlightDepthMode.Occluded
+	hl.FillColor = STAND_AURA
+	hl.FillTransparency = 0.84
+	hl.OutlineColor = STAND_CORE
+	hl.OutlineTransparency = 0.20
+	hl.Adornee = clone
+	hl.Parent = clone
+
+	clone.Parent = makeVFXFolder()
+	return {
+		Model = clone,
+		Root = root,
+		Head = clone:FindFirstChild("Head") :: BasePart?,
+		RightHand = (clone:FindFirstChild("RightHand") or clone:FindFirstChild("RightLowerArm")) :: BasePart?,
+		Highlight = hl,
+		Joints = joints,
+		PartBaseTrans = partBaseTrans,
+	}
+end
+
+local function applyStandPose(stand: StandRig, baseCF: CFrame, poseMap: { [string]: CFrame })
+	stand.Root.CFrame = baseCF
+	for jointName, entry in stand.Joints do
+		local offset = poseMap[jointName]
+		entry.Motor.C0 = if offset then entry.BaseC0 * offset else entry.BaseC0
+	end
+end
+
+local function setStandFadeAlpha(stand: StandRig, fadeOutAlpha: number)
+	local a = math.clamp(fadeOutAlpha, 0, 1)
+	for part, baseT in stand.PartBaseTrans do
+		if part.Parent then
+			part.Transparency = baseT + (1 - baseT) * a
+		end
+	end
+	if stand.Highlight then
+		stand.Highlight.FillTransparency = 0.84 + 0.16 * a
+		stand.Highlight.OutlineTransparency = 0.20 + 0.80 * a
 	end
 end
 
@@ -120,15 +200,14 @@ function JotaroVFX.SpawnM1Stand(character: Model, comboStep: number)
 	AnimeVFX.AttachLimbTrail(character, limbName, STAND_CORE, STAND_AURA, if isFinisher then 0.34 else 0.20, if isFinisher then 0.95 else 0.68)
 end
 
--- 1: Star Finger — Star Platinum surge estendendo dois dedos luminosos roxos até 30 studs
+-- 1: Star Finger — Star Platinum surge estendendo os dedos luminosos roxos até 30 studs
 function JotaroVFX.SpawnStarFinger(character: Model, aimDir: Vector3, range: number, duration: number)
 	local root = character:FindFirstChild("HumanoidRootPart") :: BasePart?
 	if not root then
 		return
 	end
 	local dir = if aimDir.Magnitude > 0.05 then aimDir.Unit else root.CFrame.LookVector
-	local standCF = CFrame.lookAt(root.Position + dir * 2.2 + Vector3.new(0, 0.4, 0), root.Position + dir * 10)
-	local stand = createStarPlatinumRig(standCF, 0.18)
+	local stand = spawnStarPlatinumStand(CFrame.lookAt(root.Position + dir * 2.2 + Vector3.new(0, 0.4, 0), root.Position + dir * 12))
 
 	local finger1 = Instance.new("Part")
 	finger1.Name = "StarFingerBeam1"
@@ -147,6 +226,19 @@ function JotaroVFX.SpawnStarFinger(character: Model, aimDir: Vector3, range: num
 	finger2.Color = STAND_CORE
 	finger2.Parent = stand.Model
 
+	local fingerPose = {
+		Waist = BrawlerBase.AnglesDeg(-6, 22, 0),
+		Neck = BrawlerBase.AnglesDeg(4, -18, 0),
+		RightShoulder = BrawlerBase.AnglesDeg(90, 0, -6),
+		RightElbow = BrawlerBase.ElbowBend(4),
+		LeftShoulder = BrawlerBase.AnglesDeg(-12, 18, -14),
+		LeftElbow = BrawlerBase.ElbowBend(70),
+		RightHip = BrawlerBase.AnglesDeg(-16, 0, 8),
+		RightKnee = BrawlerBase.KneeBend(32),
+		LeftHip = BrawlerBase.AnglesDeg(12, 0, -8),
+		LeftKnee = BrawlerBase.KneeBend(24),
+	}
+
 	local startClock = os.clock()
 	local flashRing = false
 	local conn: RBXScriptConnection
@@ -158,23 +250,27 @@ function JotaroVFX.SpawnStarFinger(character: Model, aimDir: Vector3, range: num
 			stand.Model:Destroy()
 			return
 		end
-		local baseCF = CFrame.lookAt(root.Position + dir * 2.0 + Vector3.new(0, 0.35, 0), root.Position + dir * 12)
-		positionStandRelative(
-			stand,
-			baseCF,
-			CFrame.new(1.4, 0.55, -1.1) * CFrame.Angles(math.rad(90), 0, 0),
-			CFrame.new(-1.5, -0.1, 0.2) * CFrame.Angles(math.rad(15), 0, 0)
-		)
+
+		local rightOff = Vector3.new(dir.Z, 0, -dir.X)
+		local lateral = if rightOff.Magnitude > 0.01 then rightOff.Unit * 0.85 else Vector3.zero
+		local standPos = root.Position + dir * 2.2 + lateral + Vector3.new(0, 0.5, 0)
+		local baseCF = CFrame.lookAt(standPos, standPos + dir)
+		applyStandPose(stand, baseCF, fingerPose)
+
+		if p > 0.72 then
+			setStandFadeAlpha(stand, (p - 0.72) / 0.28)
+		end
+
 		local ext = if p < 0.35 then 1 - ((1 - (p / 0.35)) ^ 3) else math.max(0, 1 - (p - 0.35) / 0.65)
 		local len = math.max(1.2, range * ext)
-		local origin = (stand.RightArm.CFrame * CFrame.new(0, -1.0, 0)).Position
+		local origin = if stand.RightHand then (stand.RightHand.CFrame * CFrame.new(0, -0.2, 0)).Position else (baseCF.Position + dir * 1.4)
 		local tip = origin + dir * len
-		local rightOff = baseCF.RightVector * 0.14
+		local beamRight = baseCF.RightVector * 0.13
 
 		finger1.Size = Vector3.new(0.24, 0.24, len)
-		finger1.CFrame = CFrame.lookAt((origin + tip) * 0.5 + rightOff, tip + rightOff)
+		finger1.CFrame = CFrame.lookAt((origin + tip) * 0.5 + beamRight, tip + beamRight)
 		finger2.Size = Vector3.new(0.22, 0.22, len)
-		finger2.CFrame = CFrame.lookAt((origin + tip) * 0.5 - rightOff, tip - rightOff)
+		finger2.CFrame = CFrame.lookAt((origin + tip) * 0.5 - beamRight, tip - beamRight)
 
 		if not flashRing and ext > 0.5 then
 			flashRing = true
@@ -183,16 +279,42 @@ function JotaroVFX.SpawnStarFinger(character: Model, aimDir: Vector3, range: num
 	end)
 end
 
--- 2: Star Breaker — Star Platinum carrega e esmaga punho devastador quebrando o solo e a defesa
+-- 2: Star Breaker — Star Platinum puxa o punho com relâmpagos e esmaga quebrando guarda e solo
 function JotaroVFX.SpawnStarBreaker(character: Model, aimDir: Vector3, windup: number, totalDuration: number)
 	local root = character:FindFirstChild("HumanoidRootPart") :: BasePart?
 	if not root then
 		return
 	end
 	local dir = if aimDir.Magnitude > 0.05 then aimDir.Unit else root.CFrame.LookVector
-	local stand = createStarPlatinumRig(CFrame.lookAt(root.Position + dir * 2.4, root.Position + dir * 10), 0.16)
+	local stand = spawnStarPlatinumStand(CFrame.lookAt(root.Position + dir * 2.4, root.Position + dir * 12))
 	local startClock = os.clock()
 	local slammed = false
+
+	local chargePose = {
+		Waist = BrawlerBase.AnglesDeg(-8, -32, 0),
+		Neck = BrawlerBase.AnglesDeg(6, 26, 0),
+		RightShoulder = BrawlerBase.AnglesDeg(-48, -14, 24),
+		RightElbow = BrawlerBase.ElbowBend(68),
+		LeftShoulder = BrawlerBase.AnglesDeg(68, -18, -14),
+		LeftElbow = BrawlerBase.ElbowBend(34),
+		RightHip = BrawlerBase.AnglesDeg(-22, 0, 10),
+		RightKnee = BrawlerBase.KneeBend(38),
+		LeftHip = BrawlerBase.AnglesDeg(22, 0, -10),
+		LeftKnee = BrawlerBase.KneeBend(28),
+	}
+
+	local impactPose = {
+		Waist = BrawlerBase.AnglesDeg(16, 36, 0),
+		Neck = BrawlerBase.AnglesDeg(-10, -28, 0),
+		RightShoulder = BrawlerBase.AnglesDeg(92, 0, 0),
+		RightElbow = BrawlerBase.ElbowBend(2),
+		LeftShoulder = BrawlerBase.AnglesDeg(-28, 16, -24),
+		LeftElbow = BrawlerBase.ElbowBend(56),
+		RightHip = BrawlerBase.AnglesDeg(20, 0, 10),
+		RightKnee = BrawlerBase.KneeBend(26),
+		LeftHip = BrawlerBase.AnglesDeg(-28, 0, -10),
+		LeftKnee = BrawlerBase.KneeBend(44),
+	}
 
 	local conn: RBXScriptConnection
 	conn = RunService.RenderStepped:Connect(function()
@@ -203,15 +325,16 @@ function JotaroVFX.SpawnStarBreaker(character: Model, aimDir: Vector3, windup: n
 			stand.Model:Destroy()
 			return
 		end
-		local baseCF = CFrame.lookAt(root.Position + dir * (2.2 + 2.0 * math.min(1, elapsed / math.max(0.1, windup))), root.Position + dir * 14)
+
+		local lungeDist = 2.2 + 2.4 * math.min(1, elapsed / math.max(0.1, windup))
+		local baseCF = CFrame.lookAt(root.Position + dir * lungeDist + Vector3.new(0, 0.45, 0), root.Position + dir * 16)
 		if elapsed < windup then
-			local armBack = CFrame.new(1.6, 0.5, 0.7) * CFrame.Angles(math.rad(-42), 0, 0)
-			positionStandRelative(stand, baseCF, armBack, CFrame.new(-1.5, 0.4, -0.5) * CFrame.Angles(math.rad(68), 0, 0))
-			if math.random() < 0.35 then
-				AnimeVFX.SpawnLightningArcs((stand.RightArm.Position), 2, STAND_CORE, STAND_AURA, 2.2, 0.09, 0.12)
+			applyStandPose(stand, baseCF, chargePose)
+			if stand.RightHand and math.random() < 0.38 then
+				AnimeVFX.SpawnLightningArcs(stand.RightHand.Position, 2, STAND_CORE, STAND_AURA, 2.2, 0.09, 0.12)
 			end
 		else
-			positionStandRelative(stand, baseCF, CFrame.new(1.1, 0.4, -1.6) * CFrame.Angles(math.rad(92), 0, 0), CFrame.new(-1.5, 0.1, 0.2))
+			applyStandPose(stand, baseCF, impactPose)
 			if not slammed then
 				slammed = true
 				local slamPos = baseCF.Position + dir * 4.5
@@ -222,46 +345,65 @@ function JotaroVFX.SpawnStarBreaker(character: Model, aimDir: Vector3, windup: n
 				AnimeVFX.SpawnGroundCrater(slamPos, 7.2, 12)
 				AnimeVFX.SpawnGroundCrack(baseCF.Position, dir, 15.0, STAND_AURA)
 			end
+			if p > 0.74 then
+				setStandFadeAlpha(stand, (p - 0.74) / 0.26)
+			end
 		end
 	end)
 end
 
--- 3: Ora Ora Ora — Star Platinum à frente disparando tempestade de punhos roxos/dourados
+-- 3: Ora Ora Ora — Star Platinum avança na frente desferindo rajada frenética de punhos
 function JotaroVFX.SpawnOraBarrage(character: Model, aimDir: Vector3, duration: number)
 	local root = character:FindFirstChild("HumanoidRootPart") :: BasePart?
 	if not root then
 		return
 	end
 	local dir = if aimDir.Magnitude > 0.05 then aimDir.Unit else root.CFrame.LookVector
-	local stand = createStarPlatinumRig(CFrame.lookAt(root.Position + dir * 3.0, root.Position + dir * 12), 0.16)
+	local stand = spawnStarPlatinumStand(CFrame.lookAt(root.Position + dir * 3.0, root.Position + dir * 14))
 	local startClock = os.clock()
 	local lastFist = 0
 
 	local conn: RBXScriptConnection
 	conn = RunService.RenderStepped:Connect(function()
 		local elapsed = os.clock() - startClock
-		if elapsed >= duration or not character.Parent or not root.Parent then
+		local p = math.clamp(elapsed / math.max(0.1, duration), 0, 1)
+		if p >= 1 or not character.Parent or not root.Parent then
 			conn:Disconnect()
 			stand.Model:Destroy()
 			return
 		end
-		local baseCF = CFrame.lookAt(root.Position + dir * 3.2 + Vector3.new(0, 0.3, 0), root.Position + dir * 14)
+
+		local liveDir = if root.Parent then root.CFrame.LookVector else dir
+		local baseCF = CFrame.lookAt(root.Position + liveDir * 3.1 + Vector3.new(0, 0.55, 0), root.Position + liveDir * 15)
 		local osc = math.sin(elapsed * 48)
-		positionStandRelative(
-			stand,
-			baseCF,
-			CFrame.new(1.3, 0.4, -0.7 - osc * 0.6) * CFrame.Angles(math.rad(88), 0, 0),
-			CFrame.new(-1.3, 0.4, -0.7 + osc * 0.6) * CFrame.Angles(math.rad(88), 0, 0)
-		)
+		local rExtend = math.max(0, osc)
+		local lExtend = math.max(0, -osc)
+
+		applyStandPose(stand, baseCF, {
+			Waist = BrawlerBase.AnglesDeg(8, osc * 22, 0),
+			Neck = BrawlerBase.AnglesDeg(-4, -osc * 12, 0),
+			RightShoulder = BrawlerBase.AnglesDeg(48 + rExtend * 46, -osc * 10, 10),
+			RightElbow = BrawlerBase.ElbowBend(82 - rExtend * 74),
+			LeftShoulder = BrawlerBase.AnglesDeg(48 + lExtend * 46, -osc * 10, -10),
+			LeftElbow = BrawlerBase.ElbowBend(82 - lExtend * 74),
+			RightHip = BrawlerBase.AnglesDeg(-24, 0, 10),
+			RightKnee = BrawlerBase.KneeBend(44),
+			LeftHip = BrawlerBase.AnglesDeg(16, 0, -10),
+			LeftKnee = BrawlerBase.KneeBend(32),
+		})
+
+		if p > 0.82 then
+			setStandFadeAlpha(stand, (p - 0.82) / 0.18)
+		end
 
 		if (os.clock() - lastFist) >= 0.045 then
 			lastFist = os.clock()
 			local rightVec = baseCF.RightVector
 			local upVec = baseCF.UpVector
 			local ox = (math.random() - 0.5) * 3.8
-			local oy = (math.random() - 0.5) * 2.6 + 0.4
-			local fStart = baseCF.Position + rightVec * ox + upVec * oy + dir * 1.4
-			local fEnd = fStart + dir * (6.5 + math.random() * 4.0)
+			local oy = (math.random() - 0.5) * 2.4 + 0.5
+			local fStart = baseCF.Position + rightVec * ox + upVec * oy + liveDir * 1.4
+			local fEnd = fStart + liveDir * (6.2 + math.random() * 4.0)
 
 			local fist = Instance.new("Part")
 			fist.Name = "OraSpiritFist"
@@ -278,47 +420,62 @@ function JotaroVFX.SpawnOraBarrage(character: Model, aimDir: Vector3, duration: 
 			fist.CFrame = CFrame.lookAt((fStart + fEnd) * 0.5, fEnd)
 			fist.Parent = makeVFXFolder()
 
-			AnimeVFX.SpawnShockwaveRing(CFrame.lookAt(fEnd, fEnd + dir) * CFrame.Angles(math.rad(90), 0, 0), 0.5, 2.8, 0.28, STAND_CORE, 0.12)
+			AnimeVFX.SpawnShockwaveRing(CFrame.lookAt(fEnd, fEnd + liveDir) * CFrame.Angles(math.rad(90), 0, 0), 0.5, 2.8, 0.28, STAND_CORE, 0.12)
 			Debris:AddItem(fist, 0.09)
 		end
 	end)
 end
 
--- 4: Inalar — Star Platinum puxa o ar em vácuo criando anéis de vento entrando na direção do Stand
+-- 4: Inalar — Star Platinum suga o ar à frente em vórtice puxando vento e inimigos para perto
 function JotaroVFX.SpawnStarInhale(character: Model, aimDir: Vector3, range: number, duration: number)
 	local root = character:FindFirstChild("HumanoidRootPart") :: BasePart?
 	if not root then
 		return
 	end
 	local dir = if aimDir.Magnitude > 0.05 then aimDir.Unit else root.CFrame.LookVector
-	local stand = createStarPlatinumRig(CFrame.lookAt(root.Position + dir * 2.2, root.Position + dir * 12), 0.14)
+	local stand = spawnStarPlatinumStand(CFrame.lookAt(root.Position + dir * 2.4, root.Position + dir * 12))
 	local startClock = os.clock()
 	local lastWind = 0
+
+	local inhalePose = {
+		Waist = BrawlerBase.AnglesDeg(-12, 0, 0),
+		Neck = BrawlerBase.AnglesDeg(12, 0, 0),
+		RightShoulder = BrawlerBase.AnglesDeg(-24, -18, 42),
+		RightElbow = BrawlerBase.ElbowBend(42),
+		LeftShoulder = BrawlerBase.AnglesDeg(-24, 18, -42),
+		LeftElbow = BrawlerBase.ElbowBend(42),
+		RightHip = BrawlerBase.AnglesDeg(-20, 0, 12),
+		RightKnee = BrawlerBase.KneeBend(36),
+		LeftHip = BrawlerBase.AnglesDeg(20, 0, -12),
+		LeftKnee = BrawlerBase.KneeBend(32),
+	}
 
 	local conn: RBXScriptConnection
 	conn = RunService.RenderStepped:Connect(function()
 		local elapsed = os.clock() - startClock
-		if elapsed >= duration or not character.Parent or not root.Parent then
+		local p = math.clamp(elapsed / math.max(0.1, duration), 0, 1)
+		if p >= 1 or not character.Parent or not root.Parent then
 			conn:Disconnect()
 			stand.Model:Destroy()
 			return
 		end
-		local baseCF = CFrame.lookAt(root.Position + dir * 2.4 + Vector3.new(0, 0.4, 0), root.Position + dir * 12)
-		positionStandRelative(
-			stand,
-			baseCF,
-			CFrame.new(1.85, 0.35, 0.3) * CFrame.Angles(math.rad(-25), 0, math.rad(38)),
-			CFrame.new(-1.85, 0.35, 0.3) * CFrame.Angles(math.rad(-25), 0, math.rad(-38))
-		)
+
+		local liveDir = if root.Parent then root.CFrame.LookVector else dir
+		local baseCF = CFrame.lookAt(root.Position + liveDir * 2.4 + Vector3.new(0, 0.5, 0), root.Position + liveDir * 14)
+		applyStandPose(stand, baseCF, inhalePose)
+
+		if p > 0.82 then
+			setStandFadeAlpha(stand, (p - 0.82) / 0.18)
+		end
 
 		if (os.clock() - lastWind) >= 0.075 then
 			lastWind = os.clock()
-			local mouthPos = baseCF.Position + Vector3.new(0, 1.8, 0) + dir * 0.8
+			local mouthPos = if stand.Head then (stand.Head.Position + liveDir * 0.65) else (baseCF.Position + Vector3.new(0, 1.8, 0) + liveDir * 0.8)
 			local spawnDist = 10 + math.random() * (range - 12)
 			local spread = (spawnDist / range) * 7.5
 			local rightVec = baseCF.RightVector
 			local upVec = baseCF.UpVector
-			local streamStart = mouthPos + dir * spawnDist + rightVec * ((math.random() - 0.5) * 2 * spread) + upVec * ((math.random() - 0.5) * 2 * spread)
+			local streamStart = mouthPos + liveDir * spawnDist + rightVec * ((math.random() - 0.5) * 2 * spread) + upVec * ((math.random() - 0.5) * 2 * spread)
 
 			local ribbon = Instance.new("Part")
 			ribbon.Name = "InhaleWindStream"
@@ -346,14 +503,16 @@ function JotaroVFX.SpawnStarInhale(character: Model, aimDir: Vector3, range: num
 					end
 					return
 				end
-				local curMouth = if root.Parent then (root.Position + dir * 3.0 + Vector3.new(0, 1.8, 0)) else mouthPos
+				local curMouth = if stand.Head and stand.Head.Parent
+					then (stand.Head.Position + liveDir * 0.65)
+					elseif root.Parent then (root.Position + liveDir * 3.0 + Vector3.new(0, 1.8, 0))
+					else mouthPos
 				local pos = streamStart:Lerp(curMouth, u * u)
 				ribbon.CFrame = CFrame.lookAt(pos, curMouth)
 				ribbon.Transparency = 0.22 + u * 0.78
 			end)
 
-			-- Anel gigante contraindo do cone até a boca do Star Platinum
-			AnimeVFX.SpawnShockwaveRing(CFrame.lookAt(mouthPos + dir * (range * 0.45), mouthPos) * CFrame.Angles(math.rad(90), 0, 0), 9.5, 1.2, 0.45, WIND_CYAN, 0.24)
+			AnimeVFX.SpawnShockwaveRing(CFrame.lookAt(mouthPos + liveDir * (range * 0.45), mouthPos) * CFrame.Angles(math.rad(90), 0, 0), 9.5, 1.2, 0.45, WIND_CYAN, 0.24)
 		end
 	end)
 end

@@ -41,6 +41,7 @@ export type SkinConfig = {
 	ShirtId: number?,
 	PantsId: number?,
 	HairOffset: Vector3?,
+	HatOffset: Vector3?,
 	Layered: { LayeredAccessoryConfig }?,
 	Accessories: SkinAccessories?,
 }

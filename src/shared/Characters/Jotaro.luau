@@ -29,6 +29,7 @@ local Jotaro: CharacterConfig = {
 			},
 			ShirtId = 103072741376725,
 			PantsId = 95486060480749,
+			HatOffset = Vector3.new(0, -0.22, -0.03),
 			Accessories = {
 				Hat = "79191432423000",
 				Face = "138301754106377",
@@ -46,6 +47,7 @@ local Jotaro: CharacterConfig = {
 			},
 			ShirtId = 18478404939,
 			PantsId = 18507629034,
+			HatOffset = Vector3.new(0, -0.20, -0.03),
 			Accessories = {
 				Hat = "100843927503332",
 				Face = "138883278134333",

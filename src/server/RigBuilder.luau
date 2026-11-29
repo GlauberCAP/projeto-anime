@@ -29,7 +29,8 @@ type SkinPreset = {
 	ShirtId: number?,
 	PantsId: number?,
 	HairOffset: Vector3?,
-	Layered: { LayeredAccessorySpec }?,
+	HatOffset: Vector3?,
+	Layered: { LayeredAccessoryConfig }?,
 	Accessories: {
 		Hat: string?,
 		Hair: string?,
@@ -146,17 +147,13 @@ local function buildR15Description(_player: Player?, characterId: string, skinId
 	return desc
 end
 
-function RigBuilder.ApplySkinColors(character: Model, characterId: string, skinId: string?)
-	local skin = getCharacterSkin(characterId, skinId)
-	local colors = if skin
-		then skin.Colors
-		else {
-			Head = Color3.fromRGB(232, 200, 155),
-			Torso = Color3.fromRGB(165, 115, 70),
-			Arms = Color3.fromRGB(220, 185, 140),
-			Legs = Color3.fromRGB(95, 95, 105),
-		}
-
+local function applySkinVisualCleanup(
+	character: Model,
+	colors: { Head: Color3, Torso: Color3, Arms: Color3, Legs: Color3 },
+	hideHeadForFace: boolean,
+	hairOffset: Vector3?,
+	hatOffset: Vector3?
+)
 	local bodyColors = character:FindFirstChildOfClass("BodyColors")
 	if bodyColors then
 		bodyColors.HeadColor3 = colors.Head
@@ -194,8 +191,8 @@ function RigBuilder.ApplySkinColors(character: Model, characterId: string, skinI
 	end
 
 	-- Se a skin usa rosto 3D completo do catálogo (FaceAccessory), remove o decal padrão e oculta a Head interna
-	-- para que bochechas/testa da Head R15 não atravessem o rosto anime (sem encolher acessórios externos e sem custo de FPS)
-	if skin and skin.Accessories and skin.Accessories.Face and skin.Accessories.Face ~= "" then
+	-- para que bochechas/testa da Head R15 não atravessem o rosto anime
+	if hideHeadForFace then
 		local head = character:FindFirstChild("Head")
 		if head and head:IsA("BasePart") then
 			local faceDecal = head:FindFirstChild("face")
@@ -207,9 +204,6 @@ function RigBuilder.ApplySkinColors(character: Model, characterId: string, skinI
 		end
 	end
 
-	-- Garante que nenhum acessório interfira em colisões, raycasts ou física
-	-- e aplica ajuste fino vertical de cabelo (ex.: franja do Ichigo alinhada à sobrancelha)
-	local hairOffset = if skin then skin.HairOffset else nil
 	local headPart = character:FindFirstChild("Head")
 	for _, desc in character:GetDescendants() do
 		if desc:IsA("BasePart") and desc.Parent and desc.Parent:IsA("Accessory") then
@@ -219,16 +213,20 @@ function RigBuilder.ApplySkinColors(character: Model, characterId: string, skinI
 			desc.Massless = true
 
 			local accessory = desc.Parent :: Accessory
-			if hairOffset and headPart and headPart:IsA("BasePart") then
-				local isHair = accessory.AccessoryType == Enum.AccessoryType.Hair
-					or desc:FindFirstChild("HairAttachment") ~= nil
-				if isHair then
+			if headPart and headPart:IsA("BasePart") then
+				local offset: Vector3? = nil
+				if hairOffset and (accessory.AccessoryType == Enum.AccessoryType.Hair or desc:FindFirstChild("HairAttachment") ~= nil) then
+					offset = hairOffset
+				elseif hatOffset and (accessory.AccessoryType == Enum.AccessoryType.Hat or desc:FindFirstChild("HatAttachment") ~= nil) then
+					offset = hatOffset
+				end
+				if offset then
 					for _, child in desc:GetChildren() do
 						if child:IsA("Weld") or child:IsA("Motor6D") then
 							if child.Part1 == headPart then
-								child.C1 = CFrame.new(hairOffset) * child.C1
+								child.C1 = CFrame.new(offset) * child.C1
 							elseif child.Part0 == headPart then
-								child.C0 = CFrame.new(hairOffset) * child.C0
+								child.C0 = CFrame.new(offset) * child.C0
 							end
 						end
 					end
@@ -236,6 +234,26 @@ function RigBuilder.ApplySkinColors(character: Model, characterId: string, skinI
 			end
 		end
 	end
+end
+
+function RigBuilder.ApplySkinColors(character: Model, characterId: string, skinId: string?)
+	local skin = getCharacterSkin(characterId, skinId)
+	local colors = if skin
+		then skin.Colors
+		else {
+			Head = Color3.fromRGB(232, 200, 155),
+			Torso = Color3.fromRGB(165, 115, 70),
+			Arms = Color3.fromRGB(220, 185, 140),
+			Legs = Color3.fromRGB(95, 95, 105),
+		}
+	local hideHead = skin ~= nil and skin.Accessories ~= nil and skin.Accessories.Face ~= nil and skin.Accessories.Face ~= ""
+	applySkinVisualCleanup(
+		character,
+		colors,
+		hideHead,
+		if skin then skin.HairOffset else nil,
+		if skin then skin.HatOffset else nil
+	)
 
 	character:SetAttribute("CharacterId", characterId)
 	character:SetAttribute("SkinId", if skin then skin.Id else "Default")
@@ -317,14 +335,11 @@ local function createFallbackR15(): Model
 	return model
 end
 
-function RigBuilder.CreateCharacterRig(player: Player?, characterId: string, skinId: string?): Model
-	local desc = buildR15Description(player, characterId, skinId)
+local function createR15FromDescWithFallback(desc: HumanoidDescription): Model
 	local ok, modelOrErr = pcall(function()
 		return Players:CreateHumanoidModelFromDescription(desc, Enum.HumanoidRigType.R15)
 	end)
 
-	-- Fallback em cascata: se algum acessório opcional do catálogo falhar no load,
-	-- mantém Shirt/Pants/Hair/Hat/Face válidos em vez de cair no dummy cinza pelado
 	if not ok or typeof(modelOrErr) ~= "Instance" or not modelOrErr:IsA("Model") then
 		local coreDesc = Instance.new("HumanoidDescription")
 		coreDesc.BodyTypeScale = desc.BodyTypeScale
@@ -358,6 +373,12 @@ function RigBuilder.CreateCharacterRig(player: Player?, characterId: string, ski
 		end)
 		if not ok or typeof(modelOrErr) ~= "Instance" or not modelOrErr:IsA("Model") then
 			local minimalDesc = Instance.new("HumanoidDescription")
+			minimalDesc.BodyTypeScale = desc.BodyTypeScale
+			minimalDesc.ProportionScale = desc.ProportionScale
+			minimalDesc.HeightScale = desc.HeightScale
+			minimalDesc.WidthScale = desc.WidthScale
+			minimalDesc.DepthScale = desc.DepthScale
+			minimalDesc.HeadScale = desc.HeadScale
 			minimalDesc.HeadColor = desc.HeadColor
 			minimalDesc.TorsoColor = desc.TorsoColor
 			minimalDesc.RightArmColor = desc.RightArmColor
@@ -372,12 +393,15 @@ function RigBuilder.CreateCharacterRig(player: Player?, characterId: string, ski
 		end
 	end
 
-	local character: Model
 	if ok and typeof(modelOrErr) == "Instance" and modelOrErr:IsA("Model") then
-		character = modelOrErr
-	else
-		character = createFallbackR15()
+		return modelOrErr
 	end
+	return createFallbackR15()
+end
+
+function RigBuilder.CreateCharacterRig(player: Player?, characterId: string, skinId: string?): Model
+	local desc = buildR15Description(player, characterId, skinId)
+	local character = createR15FromDescWithFallback(desc)
 
 	-- Remove qualquer script Animate padrão para não disputar com o animador customizado
 	local defaultAnimate = character:FindFirstChild("Animate")
@@ -404,6 +428,95 @@ function RigBuilder.CreateCharacterRig(player: Player?, characterId: string, ski
 	AnimeAppearance.Apply(character, characterId, skinId)
 	character.Archivable = true
 	return character
+end
+
+local standPrewarmStarted = false
+
+-- Pré-gera o modelo R15 do Stand Star Platinum usando peças completas do catálogo do Roblox
+-- e o armazena em ReplicatedStorage/StandTemplates para clonagem instantânea no cliente.
+function RigBuilder.PrewarmStandTemplates()
+	if standPrewarmStarted then
+		return
+	end
+	standPrewarmStarted = true
+
+	local folder = ReplicatedStorage:FindFirstChild("StandTemplates")
+	if not folder then
+		folder = Instance.new("Folder")
+		folder.Name = "StandTemplates"
+		folder.Parent = ReplicatedStorage
+	end
+	if folder:FindFirstChild("StarPlatinum") then
+		return
+	end
+
+	local standPurple = Color3.fromRGB(168, 158, 212)
+	local desc = Instance.new("HumanoidDescription")
+	desc.BodyTypeScale = 0
+	desc.ProportionScale = 0
+	desc.HeightScale = 1.12
+	desc.WidthScale = 1.14
+	desc.DepthScale = 1.12
+	desc.HeadScale = 1.0
+	desc.HeadColor = standPurple
+	desc.TorsoColor = standPurple
+	desc.RightArmColor = standPurple
+	desc.LeftArmColor = standPurple
+	desc.RightLegColor = standPurple
+	desc.LeftLegColor = standPurple
+	desc.Shirt = 115950745471142
+	desc.Pants = 106965109287177
+	desc.HairAccessory = "130685500504358"
+	desc.FaceAccessory = "112706924151502,82744760679956"
+	desc.NeckAccessory = "101326124255429"
+	desc.ShouldersAccessory = "124304749353974,82679306599464,96823628982086,140702923943067"
+	desc.WaistAccessory = "103316149282628"
+
+	local standModel = createR15FromDescWithFallback(desc)
+	standModel.Name = "StarPlatinum"
+
+	for _, child in standModel:GetDescendants() do
+		if child:IsA("LuaSourceContainer") or child:IsA("Animator") then
+			child:Destroy()
+		end
+	end
+
+	local humanoid = standModel:FindFirstChildOfClass("Humanoid")
+	if humanoid then
+		humanoid.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
+		humanoid.HealthDisplayType = Enum.HumanoidHealthDisplayType.AlwaysOff
+		humanoid.BreakJointsOnDeath = false
+		humanoid.PlatformStand = true
+		humanoid.AutoRotate = false
+		humanoid.EvaluateStateMachine = false
+	end
+
+	applySkinVisualCleanup(standModel, {
+		Head = standPurple,
+		Torso = standPurple,
+		Arms = standPurple,
+		Legs = standPurple,
+	}, true, nil, nil)
+
+	local root = standModel:FindFirstChild("HumanoidRootPart")
+	for _, descObj in standModel:GetDescendants() do
+		if descObj:IsA("BasePart") then
+			descObj.CanCollide = false
+			descObj.CanQuery = false
+			descObj.CanTouch = false
+			descObj.Massless = true
+			descObj.CastShadow = false
+			if descObj == root then
+				descObj.Anchored = true
+				descObj.Transparency = 1
+			else
+				descObj.Anchored = false
+			end
+		end
+	end
+
+	standModel.Archivable = true
+	standModel.Parent = folder
 end
 
 return RigBuilder
