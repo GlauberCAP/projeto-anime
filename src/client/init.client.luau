@@ -45,6 +45,7 @@ local blackFlashWindowUntil = 0
 local isOrbitingLocal = false
 local orbitFollowTarget: Model? = nil
 local orbitFollowUntil = 0
+local lastShunpoCutAt: { [Model]: number } = {}
 local localOrbit: {
 	Target: Model,
 	Radius: number,
@@ -776,6 +777,9 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 	elseif eventType == "BlockedHit" and typeof(data.Target) == "Instance" and data.Target:IsA("Model") then
 		spawnHitEffect(data.Target, Color3.fromRGB(110, 190, 255), false)
 		AnimeVFX.SpawnBlockShield(data.Target, false)
+		if typeof(data.Attacker) == "Instance" and data.Attacker:IsA("Model") and data.SkillId == "ShunpoStrike" then
+			lastShunpoCutAt[data.Attacker] = os.clock()
+		end
 		local tgtRoot = data.Target:FindFirstChild("HumanoidRootPart") :: BasePart?
 		if tgtRoot then
 			local blockedSword = isSlashStyle(data.Style :: string?, data.Attacker)
@@ -906,11 +910,13 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 				CombatSFX.PlayCharge(castRoot.Position, "Fire")
 				CombatSFX.StartLoop("KyuubiAura", data.Character, "FireStreamLoop", castRoot, dur, 0.44, 1.12, isCharInterrupted)
 
-			-- Ichigo: pressão de Reiatsu / saque da Zangetsu desde t = 0 + corte de chegada no Shunpo
+			-- Ichigo: pressão de Reiatsu / saque da Zangetsu desde t = 0 + corte de chegada no Shunpo (se não houver hit antes)
 			elseif skillId == "ShunpoStrike" then
 				CombatSFX.PlaySwordDraw(castRoot.Position, "Energy")
 				playAt(0.22, function(p)
-					CombatSFX.PlaySwing(p, true, true, "Energy")
+					if (os.clock() - (lastShunpoCutAt[data.Character] or 0)) > 0.32 then
+						CombatSFX.PlaySwing(p, true, true, "Energy")
+					end
 				end)
 			elseif skillId == "GetsugaTensho" then
 				CombatSFX.PlaySwordDraw(castRoot.Position, "Energy")
@@ -1003,6 +1009,18 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 		spawnHitEffect(data.Target, sparkColor, isHeavy)
 		if skillId == "BlackSlash" or (skillId == "BlackHurricane" and isHeavy) then
 			AstaVFX.SpawnBlackSlashImpact(data.Target)
+		elseif skillId == "ShunpoStrike" then
+			if typeof(data.Attacker) == "Instance" and data.Attacker:IsA("Model") then
+				lastShunpoCutAt[data.Attacker] = os.clock()
+			end
+			local sRoot = data.Target:FindFirstChild("HumanoidRootPart") :: BasePart?
+			if sRoot then
+				local isBankai = typeof(data.Attacker) == "Instance"
+					and (data.Attacker:GetAttribute("SkinId") == "Bankai" or data.Attacker:GetAttribute("SkinId") == "HollowMask")
+				local coreC = if isBankai then Color3.fromRGB(18, 12, 22) else Color3.fromRGB(220, 248, 255)
+				local edgeC = if isBankai then Color3.fromRGB(235, 28, 56) else sparkColor
+				AnimeVFX.SpawnCrescentSlash(sRoot.CFrame * CFrame.Angles(0, 0, math.rad(34)), 1.6, 7.2, 165, 0.95, coreC, edgeC, 0.24, 30)
+			end
 		elseif skillId == "Rasengan" then
 			local isRed = typeof(data.Attacker) == "Instance" and data.Attacker:GetAttribute("SkinId") == "KyuubiChakra"
 			NarutoVFX.SpawnRasenganImpact(data.Target, isRed)
@@ -1016,6 +1034,9 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 				-- Ticks contínuos de fogo/queimadura: chiado sutil sem socos repetidos nem explosão
 				CombatSFX.PlayNatsuBurnTick(tgtRoot.Position, skillId == "Roar" and isHeavy)
 			else
+				if skillId == "ShunpoStrike" then
+					CombatSFX.PlaySwing(tgtRoot.Position, true, true, "None")
+				end
 				local rule = SKILL_AUDIO[skillId]
 				CombatSFX.PlayImpact(tgtRoot.Position, {
 					Style = if rule then rule.Style else "Punch",

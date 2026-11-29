@@ -60,8 +60,18 @@ function IchigoSkills.ExecuteShunpoStrike(
 		end
 		ctx.ReleaseAirHold(cast)
 
-		local aimDir = ctx.GetSkillAimDirection(character, cast)
+		local rawAim = ctx.GetSkillAimDirection(character, cast)
+		local aimDir = if rawAim and rawAim.Magnitude > 0.05 then rawAim.Unit else safeFlatDir(curRoot.CFrame.LookVector)
 		local vanishPos = curRoot.Position
+		local shunpoSpeed = 175
+		local shunpoDist = shunpoSpeed * dashTime -- 24.5 studs
+		local backPad = 2.5
+		local endPad = 2.0 + ctx.Constants.Combat.M1HitboxSize.Z -- um pouco à frente + 1 hitbox de soco (7.5 studs)
+		local pathLen = backPad + shunpoDist + endPad -- 34.5 studs total
+		local pathCenterDist = (shunpoDist + endPad - backPad) * 0.5
+		local pathBoxSize = Vector3.new(15.0, 12.0, pathLen)
+		local pathBoxCF = ctx.SafeLookAt(vanishPos + aimDir * pathCenterDist, aimDir)
+
 		vfxRemote:FireAllClients("ShunpoBlink", {
 			Character = character,
 			VanishPos = vanishPos,
@@ -72,7 +82,7 @@ function IchigoSkills.ExecuteShunpoStrike(
 		local bv = Instance.new("BodyVelocity")
 		bv.Name = "ShunpoBV"
 		bv.MaxForce = Vector3.new(1e5, if cast.IsAirborne then 1e5 else 0, 1e5)
-		bv.Velocity = aimDir * 175
+		bv.Velocity = aimDir * shunpoSpeed
 		bv.Parent = curRoot
 
 		vfxRemote:FireAllClients("SkillDashStart", {
@@ -81,11 +91,79 @@ function IchigoSkills.ExecuteShunpoStrike(
 			Duration = dashTime,
 		})
 
-		local hitAlready: { [Model]: boolean } = {}
-		local firstTarget: Model? = nil
-		local boxSize = Vector3.new(8.6, 7.0, 9.2)
-		local startDash = os.clock()
+		ctx.HitboxDebugger.EmitBox(vfxRemote, pathBoxCF, pathBoxSize, Color3.fromRGB(65, 195, 255), 0.28)
 
+		local firstTarget: Model? = nil
+		local wasBlockedHit = false
+
+		type OrderedCandidate = {
+			Model: Model,
+			ForwardProj: number,
+			SortKey: number,
+		}
+
+		local function getOrderedCandidates(): { OrderedCandidate }
+			local hits = ctx.CollectModelsInOrientedBox(character, pathBoxCF, pathBoxSize)
+			local list: { OrderedCandidate } = {}
+			for _, target in hits do
+				local hum = target:FindFirstChildOfClass("Humanoid")
+				local tRoot = getRoot(target)
+				if hum and hum.Health > 0 and tRoot and not target:GetAttribute("GrabLocked") then
+					local rel = tRoot.Position - vanishPos
+					local forwardProj = rel:Dot(aimDir)
+					local lateralDist = (rel - aimDir * forwardProj).Magnitude
+					local sortKey = if forwardProj < 2.0
+						then rel.Magnitude
+						else (2.0 + (forwardProj - 2.0) + lateralDist * 0.15)
+					table.insert(list, {
+						Model = target,
+						ForwardProj = forwardProj,
+						SortKey = sortKey,
+					})
+				end
+			end
+			table.sort(list, function(a, b)
+				return a.SortKey < b.SortKey
+			end)
+			return list
+		end
+
+		local function strikeSingleTarget(target: Model)
+			if firstTarget then
+				return
+			end
+			local hum = target:FindFirstChildOfClass("Humanoid")
+			local tRoot = getRoot(target)
+			if not hum or hum.Health <= 0 or not tRoot or target:GetAttribute("GrabLocked") then
+				return
+			end
+			firstTarget = target
+			local approachOrigin = CFrame.new(vanishPos - aimDir * 1.5)
+			if ctx.CombatUtils.IsBlockingAttack(approachOrigin, target, tRoot) then
+				wasBlockedHit = true
+				local bDmg = ctx.CombatUtils.ApplyBlockedDamage(hum, skill.Damage, false)
+				vfxRemote:FireAllClients("BlockedHit", {
+					Attacker = character,
+					Target = target,
+					Damage = bDmg,
+					Style = "Slash",
+					SkillId = "ShunpoStrike",
+				})
+			else
+				hum:TakeDamage(skill.Damage)
+				ctx.StateManager.SetState(target, ctx.Constants.States.Stunned, 0.72)
+				ctx.ApplyPush(tRoot, safeFlatDir(aimDir), 24, 6, 0.12)
+				vfxRemote:FireAllClients("SkillHit", {
+					Attacker = character,
+					Target = target,
+					SkillId = "ShunpoStrike",
+					Damage = skill.Damage,
+					Heavy = true,
+				})
+			end
+		end
+
+		local startDash = os.clock()
 		while (os.clock() - startDash) < dashTime do
 			if not ctx.IsCastAlive(player, character, cast) then
 				break
@@ -94,42 +172,25 @@ function IchigoSkills.ExecuteShunpoStrike(
 			if not latestRoot then
 				break
 			end
-			local boxCF = ctx.SafeLookAt(latestRoot.Position + aimDir * 2.4, latestRoot.Position + aimDir * 10)
-			ctx.HitboxDebugger.EmitBox(vfxRemote, boxCF, boxSize, Color3.fromRGB(65, 195, 255), 0.04)
-
-			local hits = ctx.CollectModelsInOrientedBox(character, boxCF, boxSize)
-			for _, target in hits do
-				if hitAlready[target] then
-					continue
-				end
-				hitAlready[target] = true
-				local hum = target:FindFirstChildOfClass("Humanoid")
-				local tRoot = getRoot(target)
-				if hum and hum.Health > 0 and tRoot and not target:GetAttribute("GrabLocked") then
-					firstTarget = firstTarget or target
-					if ctx.CombatUtils.IsBlockingAttack(latestRoot, target, tRoot) then
-						local bDmg = ctx.CombatUtils.ApplyBlockedDamage(hum, skill.Damage, false)
-						vfxRemote:FireAllClients("BlockedHit", {
-							Attacker = character,
-							Target = target,
-							Damage = bDmg,
-							Style = "Slash",
-						})
-					else
-						hum:TakeDamage(skill.Damage)
-						ctx.StateManager.SetState(target, ctx.Constants.States.Stunned, 0.72)
-						ctx.ApplyPush(tRoot, safeFlatDir(aimDir), 24, 6, 0.12)
-						vfxRemote:FireAllClients("SkillHit", {
-							Attacker = character,
-							Target = target,
-							SkillId = "ShunpoStrike",
-							Damage = skill.Damage,
-							Heavy = false,
-						})
+			if not firstTarget then
+				local candidates = getOrderedCandidates()
+				if #candidates > 0 then
+					local expectedTravel = math.min((os.clock() - startDash) / dashTime, 1.0) * shunpoDist
+					local actualTravel = math.max(0, (latestRoot.Position - vanishPos):Dot(aimDir))
+					local progress = math.max(expectedTravel, actualTravel)
+					if progress + 3.0 >= math.min(candidates[1].ForwardProj, shunpoDist) then
+						strikeSingleTarget(candidates[1].Model)
 					end
 				end
 			end
 			task.wait(0.02)
+		end
+
+		if not firstTarget and ctx.IsCastAlive(player, character, cast) then
+			local candidates = getOrderedCandidates()
+			if #candidates > 0 then
+				strikeSingleTarget(candidates[1].Model)
+			end
 		end
 
 		if bv.Parent then
@@ -149,7 +210,7 @@ function IchigoSkills.ExecuteShunpoStrike(
 				Target = firstTarget,
 				SkillId = "ShunpoStrike",
 				Duration = 0.22,
-				Blocked = false,
+				Blocked = wasBlockedHit,
 			})
 		end
 
