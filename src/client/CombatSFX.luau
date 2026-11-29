@@ -1,8 +1,9 @@
 --!strict
 
--- Sistema de áudio espacial reutilizável com canais permanentes pré-carregados (0ms delay / zero GC em combate).
+-- Sistema de áudio espacial reutilizável com canais permanentes pré-carregados (0ms delay / zero GC em combate),
+-- SoundGroup com Compressor dinâmico (presença alta sem estourar nem poluir) e loops contínuos por skill.
 -- Regras padrão para todos os personagens atuais e futuros:
---   • Style = "Punch": som seco de soco em saco de areia (sem explosão)
+--   • Style = "Punch": som encorpado de soco em saco de areia (sem explosão)
 --   • Style = "Slash": som de corte de espada/lâmina de anime (Asta, Ichigo, futuros espadachins)
 --   • Blocked = true : reutiliza o som base porém abafado por Equalizer (som falho de "colchão")
 --   • GuardBreak     : som nítido de vidro quebrando
@@ -10,6 +11,9 @@
 --   • HasExplosion   : reservado exclusivamente para habilidades com impacto explosivo real
 
 local ContentProvider = game:GetService("ContentProvider")
+local RunService = game:GetService("RunService")
+local SoundService = game:GetService("SoundService")
+local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
 
 local CombatSFX = {}
@@ -30,45 +34,50 @@ type SoundDef = {
 	Polyphony: number,
 	StartAt: number?,
 	MaxDuration: number?,
+	Looped: boolean?,
 }
 
--- IDs oficiais públicos verificados (ProSoundEffects / Roblox) selecionados por duração curta e ataque instantâneo
+-- IDs oficiais públicos verificados (ProSoundEffects) com presença e ataque imediato
 local SOUND_DEFS: { [string]: SoundDef } = {
-	-- Socos secos em saco de areia (0.5s - 0.8s, sem cauda longa nem explosão)
-	PunchBag1 = { Id = "rbxassetid://9113570289", Polyphony = 4, StartAt = 0.02, MaxDuration = 0.45 },
-	PunchBag2 = { Id = "rbxassetid://9113565281", Polyphony = 4, StartAt = 0.02, MaxDuration = 0.45 },
-	PunchBag3 = { Id = "rbxassetid://9113569029", Polyphony = 4, StartAt = 0.02, MaxDuration = 0.45 },
-	PunchBag4 = { Id = "rbxassetid://9113566937", Polyphony = 4, StartAt = 0.01, MaxDuration = 0.40 },
-	PunchHeavy = { Id = "rbxassetid://9113567601", Polyphony = 3, StartAt = 0.02, MaxDuration = 0.55 },
-	PunchWhoosh = { Id = "rbxassetid://9120729007", Polyphony = 4, StartAt = 0.04, MaxDuration = 0.36 },
+	-- Socos secos em saco de areia (deixando o grave/ressonância soar sem cortar cedo demais)
+	PunchBag1 = { Id = "rbxassetid://9113570289", Polyphony = 4, StartAt = 0.01, MaxDuration = 0.78 },
+	PunchBag2 = { Id = "rbxassetid://9113565281", Polyphony = 4, StartAt = 0.01, MaxDuration = 0.78 },
+	PunchBag3 = { Id = "rbxassetid://9113569029", Polyphony = 4, StartAt = 0.01, MaxDuration = 0.78 },
+	PunchBag4 = { Id = "rbxassetid://9113566937", Polyphony = 4, StartAt = 0.0, MaxDuration = 0.55 },
+	PunchHeavy = { Id = "rbxassetid://9119641991", Polyphony = 3, StartAt = 0.02, MaxDuration = 0.88 },
+	PunchWhoosh = { Id = "rbxassetid://9120729007", Polyphony = 4, StartAt = 0.03, MaxDuration = 0.48 },
 
-	-- Cortes de espada de anime (sem eletricidade, ataque rápido)
-	SwordSwing = { Id = "rbxassetid://9120972321", Polyphony = 4, StartAt = 0.02, MaxDuration = 0.40 },
-	SwordSwoosh = { Id = "rbxassetid://9119749263", Polyphony = 3, StartAt = 0.03, MaxDuration = 0.45 },
-	SwordSliceHit = { Id = "rbxassetid://9114485291", Polyphony = 4, StartAt = 0.02, MaxDuration = 0.45 },
-	SwordMetalHit = { Id = "rbxassetid://9113449585", Polyphony = 3, StartAt = 0.02, MaxDuration = 0.45 },
+	-- Cortes de espada de anime (impacto metálico + fio cortante, sem eletricidade)
+	SwordSwing = { Id = "rbxassetid://9120972321", Polyphony = 4, StartAt = 0.01, MaxDuration = 0.55 },
+	SwordSwoosh = { Id = "rbxassetid://9119749263", Polyphony = 3, StartAt = 0.02, MaxDuration = 0.60 },
+	SwordSliceHit = { Id = "rbxassetid://9114485291", Polyphony = 4, StartAt = 0.01, MaxDuration = 0.55 },
+	SwordMetalHit = { Id = "rbxassetid://9113449585", Polyphony = 4, StartAt = 0.01, MaxDuration = 0.78 },
 
 	-- Quebra de defesa (vidro quebrando)
-	GlassBreak1 = { Id = "rbxassetid://9114591515", Polyphony = 2, StartAt = 0.02, MaxDuration = 1.25 },
-	GlassBreak2 = { Id = "rbxassetid://9114590297", Polyphony = 2, StartAt = 0.02, MaxDuration = 1.25 },
+	GlassBreak1 = { Id = "rbxassetid://9114591515", Polyphony = 2, StartAt = 0.01, MaxDuration = 1.45 },
+	GlassBreak2 = { Id = "rbxassetid://9114590297", Polyphony = 2, StartAt = 0.01, MaxDuration = 1.45 },
 
 	-- Eletricidade / raios (uso exclusivo em golpes elétricos como Fulgor Negro)
-	ElectricBurst = { Id = "rbxassetid://9114246999", Polyphony = 3, StartAt = 0.0, MaxDuration = 0.45 },
-	ElectricArc = { Id = "rbxassetid://9114251361", Polyphony = 2, StartAt = 0.0, MaxDuration = 0.60 },
+	ElectricBurst = { Id = "rbxassetid://9114246999", Polyphony = 3, StartAt = 0.0, MaxDuration = 0.55 },
+	ElectricArc = { Id = "rbxassetid://9114251361", Polyphony = 2, StartAt = 0.0, MaxDuration = 0.75 },
 
-	-- Fogo (Natsu / Kyuubi - buracos curtos sem loop infinito)
-	FireWhoosh = { Id = "rbxassetid://9114446852", Polyphony = 3, StartAt = 0.04, MaxDuration = 0.70 },
-	FireBurst = { Id = "rbxassetid://9117987278", Polyphony = 3, StartAt = 0.04, MaxDuration = 0.85 },
+	-- Fogo (Natsu / Kyuubi): ataques curtos + streams contínuos reais de fogo/chamas
+	FireWhoosh = { Id = "rbxassetid://9114446852", Polyphony = 3, StartAt = 0.03, MaxDuration = 0.90 },
+	FireBurst = { Id = "rbxassetid://9117987278", Polyphony = 3, StartAt = 0.03, MaxDuration = 1.10 },
+	FireStreamLoop = { Id = "rbxassetid://9125934760", Polyphony = 4, StartAt = 0.05, Looped = true },
+	FireBurnLoop = { Id = "rbxassetid://9112780462", Polyphony = 5, StartAt = 0.10, Looped = true },
 
-	-- Vento / Dash / Pressão de Energia / Ki / Reiatsu (totalmente SEM eletricidade nem explosão)
-	DashWind = { Id = "rbxassetid://9120704978", Polyphony = 4, StartAt = 0.02, MaxDuration = 0.42 },
-	EnergyWhoosh = { Id = "rbxassetid://9125648149", Polyphony = 3, StartAt = 0.03, MaxDuration = 0.62 },
-	EnergyPressure = { Id = "rbxassetid://9125577419", Polyphony = 3, StartAt = 0.04, MaxDuration = 0.78 },
-	EnergyCharge = { Id = "rbxassetid://9125805579", Polyphony = 2, StartAt = 0.02, MaxDuration = 0.95 },
+	-- Vento / Dash / Energia Ki & Reiatsu (totalmente SEM eletricidade nem explosão falsa)
+	DashWind = { Id = "rbxassetid://9120704978", Polyphony = 4, StartAt = 0.01, MaxDuration = 0.50 },
+	WindGustLoop = { Id = "rbxassetid://9113840530", Polyphony = 3, StartAt = 0.05, Looped = true },
+	EnergyWhoosh = { Id = "rbxassetid://9125648149", Polyphony = 3, StartAt = 0.02, MaxDuration = 0.70 },
+	EnergyPressure = { Id = "rbxassetid://9125577419", Polyphony = 3, StartAt = 0.03, MaxDuration = 0.95 },
+	EnergyBeamLoop = { Id = "rbxassetid://9125577419", Polyphony = 3, StartAt = 0.05, Looped = true },
+	EnergyCharge = { Id = "rbxassetid://9125805579", Polyphony = 3, StartAt = 0.02, MaxDuration = 1.10 },
 
-	-- Impacto pesado / Explosão real (som grave de impacto explosivo, sem zaps elétricos)
-	ExplosionImpact = { Id = "rbxassetid://9116973350", Polyphony = 3, StartAt = 0.01, MaxDuration = 0.70 },
-	ExplosionHeavy = { Id = "rbxassetid://9116973593", Polyphony = 3, StartAt = 0.01, MaxDuration = 0.95 },
+	-- Explosão real (reservada para impactos explosivos e crateras)
+	ExplosionImpact = { Id = "rbxassetid://9116973350", Polyphony = 3, StartAt = 0.01, MaxDuration = 0.80 },
+	ExplosionHeavy = { Id = "rbxassetid://9116973593", Polyphony = 3, StartAt = 0.01, MaxDuration = 1.15 },
 }
 
 local PUNCH_KEYS = { "PunchBag1", "PunchBag2", "PunchBag3", "PunchBag4" }
@@ -81,6 +90,8 @@ type ChannelSlot = {
 	Token: number,
 	MaxDuration: number?,
 	StartAt: number,
+	TargetAnchor: BasePart?,
+	IsLoopBusy: boolean,
 }
 
 type KeyBank = {
@@ -88,14 +99,72 @@ type KeyBank = {
 	Cursor: number,
 }
 
+type ActiveLoopEntry = {
+	Key: string,
+	Owner: Instance,
+	Slot: ChannelSlot,
+	Token: number,
+}
+
 local banks: { [string]: KeyBank } = {}
+local activeLoops: { [string]: ActiveLoopEntry } = {}
+local sfxGroup: SoundGroup? = nil
+local loopFollowConn: RBXScriptConnection? = nil
 local initialized = false
+
+local function ensureLoopHeartbeat()
+	if loopFollowConn then
+		return
+	end
+	loopFollowConn = RunService.Heartbeat:Connect(function()
+		local anyLoop = false
+		for idKey, entry in activeLoops do
+			local slot = entry.Slot
+			if not entry.Owner.Parent or not slot.Sound.IsPlaying then
+				slot.IsLoopBusy = false
+				slot.TargetAnchor = nil
+				activeLoops[idKey] = nil
+				continue
+			end
+			anyLoop = true
+			if slot.TargetAnchor and slot.TargetAnchor.Parent then
+				slot.Part.Position = slot.TargetAnchor.Position
+			end
+		end
+		if not anyLoop and loopFollowConn then
+			loopFollowConn:Disconnect()
+			loopFollowConn = nil
+		end
+	end)
+end
 
 function CombatSFX.Init()
 	if initialized then
 		return
 	end
 	initialized = true
+
+	-- Mixer mestre com Compressor para dar presença intensa sem deixar estourado ou poluído
+	local existingGroup = SoundService:FindFirstChild("CombatSFXGroup")
+	if existingGroup and existingGroup:IsA("SoundGroup") then
+		sfxGroup = existingGroup
+	else
+		local grp = Instance.new("SoundGroup")
+		grp.Name = "CombatSFXGroup"
+		grp.Volume = 1.0
+		grp.Parent = SoundService
+
+		local comp = Instance.new("CompressorSoundEffect")
+		comp.Name = "CombatLimiter"
+		comp.Threshold = -8
+		comp.Ratio = 4.2
+		comp.Attack = 0.004
+		comp.Release = 0.14
+		comp.GainMakeup = 4.2
+		comp.Parent = grp
+
+		sfxGroup = grp
+	end
 
 	local folder = Workspace:FindFirstChild("CombatSFXPool")
 	if folder then
@@ -125,16 +194,18 @@ function CombatSFX.Init()
 			-- SoundId definido uma única vez e nunca mutado em combate => 0ms de atraso ao tocar
 			local s = Instance.new("Sound")
 			s.SoundId = def.Id
+			s.SoundGroup = sfxGroup
+			s.Looped = (def.Looped == true)
 			s.RollOffMode = Enum.RollOffMode.InverseTapered
-			s.RollOffMinDistance = 14
-			s.RollOffMaxDistance = 95
+			s.RollOffMinDistance = 24
+			s.RollOffMaxDistance = 125
 			s.Parent = p
 
 			local eq = Instance.new("EqualizerSoundEffect")
 			eq.Name = "BlockMuffle"
-			eq.LowGain = 4.0
-			eq.MidGain = -24
-			eq.HighGain = -60
+			eq.LowGain = 5.5
+			eq.MidGain = -20
+			eq.HighGain = -55
 			eq.Enabled = false
 			eq.Parent = s
 
@@ -146,6 +217,8 @@ function CombatSFX.Init()
 				Token = 0,
 				MaxDuration = def.MaxDuration,
 				StartAt = def.StartAt or 0,
+				TargetAnchor = nil,
+				IsLoopBusy = false,
 			})
 		end
 		banks[key] = { Slots = slots, Cursor = 1 }
@@ -192,25 +265,149 @@ local function playKey(key: string, pos: Vector3, volume: number, speed: number,
 	end
 end
 
+-- Loop espacial contínuo (fogo constante do Rugido/Asas, fluxo de Kamehameha, furacão de vento, etc.)
+function CombatSFX.StartLoop(
+	loopTag: string,
+	owner: Instance,
+	soundKey: string,
+	anchorOrPos: BasePart | Vector3,
+	duration: number,
+	volume: number,
+	pitch: number?,
+	isStopped: (() -> boolean)?
+)
+	if not initialized then
+		CombatSFX.Init()
+	end
+	local bank = banks[soundKey]
+	if not bank then
+		return
+	end
+
+	local idKey = tostring(owner) .. "::" .. loopTag
+	CombatSFX.StopLoop(owner, loopTag, 0.05)
+
+	-- Escolhe slot livre preferencialmente
+	local chosen = bank.Slots[bank.Cursor]
+	for _, cand in bank.Slots do
+		if not cand.IsLoopBusy then
+			chosen = cand
+			break
+		end
+	end
+	bank.Cursor = (bank.Cursor % #bank.Slots) + 1
+
+	chosen.Token += 1
+	local myToken = chosen.Token
+	chosen.IsLoopBusy = true
+	chosen.MuffleEq.Enabled = false
+
+	if typeof(anchorOrPos) == "Instance" and anchorOrPos:IsA("BasePart") then
+		chosen.TargetAnchor = anchorOrPos
+		chosen.Part.Position = anchorOrPos.Position
+	elseif typeof(anchorOrPos) == "Vector3" then
+		chosen.TargetAnchor = nil
+		chosen.Part.Position = anchorOrPos
+	end
+
+	local s = chosen.Sound
+	s:Stop()
+	s.Looped = true
+	s.PlaybackSpeed = pitch or 1.0
+	s.TimePosition = chosen.StartAt
+	s.Volume = 0.02
+	s:Play()
+	TweenService:Create(s, TweenInfo.new(0.10, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Volume = volume }):Play()
+
+	activeLoops[idKey] = {
+		Key = idKey,
+		Owner = owner,
+		Slot = chosen,
+		Token = myToken,
+	}
+	ensureLoopHeartbeat()
+
+	task.spawn(function()
+		local startClock = os.clock()
+		local fadeDur = 0.16
+		while (os.clock() - startClock) < math.max(0.1, duration - fadeDur) do
+			if chosen.Token ~= myToken or not s.IsPlaying or not owner.Parent then
+				return
+			end
+			if isStopped and isStopped() then
+				break
+			end
+			task.wait(0.05)
+		end
+		if chosen.Token == myToken and s.IsPlaying then
+			local tw = TweenService:Create(s, TweenInfo.new(fadeDur, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { Volume = 0 })
+			tw:Play()
+			tw.Completed:Wait()
+			if chosen.Token == myToken then
+				s:Stop()
+				chosen.IsLoopBusy = false
+				chosen.TargetAnchor = nil
+				activeLoops[idKey] = nil
+			end
+		end
+	end)
+end
+
+function CombatSFX.StopLoop(owner: Instance, loopTag: string?, fadeOut: number?)
+	local ownerPrefix = tostring(owner) .. "::"
+	local exactId = if loopTag then (ownerPrefix .. loopTag) else nil
+	local fade = fadeOut or 0.14
+
+	for idKey, entry in activeLoops do
+		if (exactId and idKey == exactId) or (not exactId and string.sub(idKey, 1, #ownerPrefix) == ownerPrefix) then
+			local slot = entry.Slot
+			local tok = entry.Token
+			slot.Token += 1
+			local s = slot.Sound
+			activeLoops[idKey] = nil
+			if s.IsPlaying then
+				if fade <= 0.02 then
+					s:Stop()
+					slot.IsLoopBusy = false
+					slot.TargetAnchor = nil
+				else
+					local tw = TweenService:Create(s, TweenInfo.new(fade, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { Volume = 0 })
+					tw:Play()
+					task.delay(fade + 0.02, function()
+						if slot.Token == tok + 1 then
+							s:Stop()
+							slot.IsLoopBusy = false
+							slot.TargetAnchor = nil
+						end
+					end)
+				end
+			else
+				slot.IsLoopBusy = false
+				slot.TargetAnchor = nil
+			end
+		end
+	end
+end
+
 local function playElementLayer(pos: Vector3, element: ElementType?, heavy: boolean?)
 	if not element or element == "None" then
 		return
 	end
 	if element == "Fire" then
-		playKey(if heavy then "FireBurst" else "FireWhoosh", pos, if heavy then 0.56 else 0.36, if heavy then 1.0 else 1.15)
+		playKey(if heavy then "FireBurst" else "FireWhoosh", pos, if heavy then 0.78 else 0.56, if heavy then 1.0 else 1.12)
 	elseif element == "Lightning" then
-		playKey("ElectricBurst", pos, if heavy then 0.62 else 0.44, if heavy then 0.96 else 1.15)
+		playKey("ElectricBurst", pos, if heavy then 0.80 else 0.62, if heavy then 0.96 else 1.15)
 		if heavy then
-			playKey("ElectricArc", pos, 0.46, 1.05)
+			playKey("ElectricArc", pos, 0.62, 1.05)
 		end
 	elseif element == "Energy" then
-		-- Energia (Ki do Goku / Reiatsu do Ichigo): pressão aérea limpa, sem som elétrico
-		playKey(if heavy then "EnergyPressure" else "EnergyWhoosh", pos, if heavy then 0.46 else 0.30, if heavy then 1.02 else 1.18)
+		-- Pressão de Ki/Reiatsu com presença sem nenhum som elétrico
+		playKey(if heavy then "EnergyPressure" else "EnergyWhoosh", pos, if heavy then 0.66 else 0.46, if heavy then 1.02 else 1.16)
 	elseif element == "Wind" then
-		playKey("DashWind", pos, if heavy then 0.52 else 0.36, if heavy then 0.96 else 1.14)
+		playKey("DashWind", pos, if heavy then 0.72 else 0.52, if heavy then 0.94 else 1.12)
 	elseif element == "AntiMagic" then
 		if heavy then
-			playKey("SwordMetalHit", pos, 0.28, 0.82)
+			playKey("SwordMetalHit", pos, 0.44, 0.82)
 		end
 	end
 end
@@ -218,17 +415,17 @@ end
 -- Swing de ataque (soco no ar ou corte de espada de anime)
 function CombatSFX.PlaySwing(pos: Vector3, isSword: boolean, isFinisher: boolean, element: ElementType?)
 	if isSword then
-		playKey("SwordSwing", pos, if isFinisher then 0.50 else 0.36, if isFinisher then 0.94 else 1.14)
-		playKey("SwordSwoosh", pos, if isFinisher then 0.32 else 0.22, if isFinisher then 1.05 else 1.24)
+		playKey("SwordSwing", pos, if isFinisher then 0.68 else 0.52, if isFinisher then 0.94 else 1.14)
+		playKey("SwordSwoosh", pos, if isFinisher then 0.44 else 0.32, if isFinisher then 1.05 else 1.24)
 	else
-		playKey("PunchWhoosh", pos, if isFinisher then 0.40 else 0.28, if isFinisher then 1.0 else 1.24)
+		playKey("PunchWhoosh", pos, if isFinisher then 0.58 else 0.42, if isFinisher then 1.0 else 1.24)
 	end
 	if isFinisher and element and element ~= "None" and element ~= "AntiMagic" then
 		playElementLayer(pos, element, false)
 	end
 end
 
--- Impacto inteligente baseado nas regras: Soco (saco de areia), Espada (corte), Bloqueio ("colchão"), Elemento e Explosão
+-- Impacto inteligente com presença alta e controlada pelo Compressor
 function CombatSFX.PlayImpact(pos: Vector3, profile: HitAudioProfile)
 	local style: AttackStyle = profile.Style or "Punch"
 	local heavy = profile.Heavy == true
@@ -236,26 +433,26 @@ function CombatSFX.PlayImpact(pos: Vector3, profile: HitAudioProfile)
 	local element: ElementType = profile.Element or "None"
 
 	if blocked then
-		-- Mesmo som base do ataque porém abafado e sem brilho (som falho de socar um colchão)
+		-- Mesmo som base porém abafado e sem brilho ("socar um colchão")
 		if style == "Slash" then
-			playKey("SwordSliceHit", pos, 0.42, 0.68, true)
+			playKey("SwordSliceHit", pos, 0.64, 0.66, true)
 		else
 			local punchKey = PUNCH_KEYS[math.random(1, #PUNCH_KEYS)]
-			playKey(punchKey, pos, 0.46, 0.72, true)
+			playKey(punchKey, pos, 0.70, 0.70, true)
 		end
 		return
 	end
 
 	if style == "Slash" then
-		playKey("SwordSliceHit", pos, if heavy then 0.62 else 0.48, if heavy then 0.96 else 1.12)
-		playKey("SwordMetalHit", pos, if heavy then 0.42 else 0.26, if heavy then 0.98 else 1.18)
+		playKey("SwordSliceHit", pos, if heavy then 0.84 else 0.68, if heavy then 0.95 else 1.10)
+		playKey("SwordMetalHit", pos, if heavy then 0.58 else 0.40, if heavy then 0.96 else 1.16)
 	else
 		if heavy then
-			playKey("PunchHeavy", pos, 0.68, 0.88)
-			playKey("PunchBag1", pos, 0.44, 0.82)
+			playKey("PunchHeavy", pos, 0.88, 0.92)
+			playKey("PunchBag1", pos, 0.62, 0.84)
 		else
 			local punchKey = PUNCH_KEYS[math.random(1, #PUNCH_KEYS)]
-			playKey(punchKey, pos, 0.58, 1.02)
+			playKey(punchKey, pos, 0.80, 1.0)
 		end
 	end
 
@@ -264,7 +461,7 @@ function CombatSFX.PlayImpact(pos: Vector3, profile: HitAudioProfile)
 	end
 
 	if profile.HasExplosion then
-		playKey(if heavy then "ExplosionHeavy" else "ExplosionImpact", pos, if heavy then 0.66 else 0.48, if heavy then 0.96 else 1.08)
+		playKey(if heavy then "ExplosionHeavy" else "ExplosionImpact", pos, if heavy then 0.86 else 0.68, if heavy then 0.96 else 1.06)
 	end
 end
 
@@ -291,44 +488,44 @@ end
 
 -- Quebra de defesa: som nítido de vidro quebrando
 function CombatSFX.PlayGuardBreak(pos: Vector3)
-	playKey("GlassBreak1", pos, 0.72, 1.04)
-	playKey("GlassBreak2", pos, 0.48, 0.96)
+	playKey("GlassBreak1", pos, 0.90, 1.02)
+	playKey("GlassBreak2", pos, 0.66, 0.95)
 end
 
--- Dash / Shunpo / Avanço rápido (corte seco no ar, sem explosão)
+-- Dash / Shunpo / Avanço rápido (corte seco no ar)
 function CombatSFX.PlayDash(pos: Vector3, element: ElementType?)
-	playKey("DashWind", pos, 0.38, 1.15)
+	playKey("DashWind", pos, 0.56, 1.14)
 	if element == "Fire" then
-		playKey("FireWhoosh", pos, 0.30, 1.24)
+		playKey("FireWhoosh", pos, 0.48, 1.20)
 	elseif element == "Lightning" then
-		playKey("ElectricBurst", pos, 0.34, 1.22)
+		playKey("ElectricBurst", pos, 0.50, 1.20)
 	elseif element == "Energy" then
-		playKey("EnergyWhoosh", pos, 0.28, 1.18)
+		playKey("EnergyWhoosh", pos, 0.44, 1.16)
 	end
 end
 
--- Carregamento de habilidade (Kamehameha, Rasengan, Black Flash, etc.)
+-- Carregamento / Ativação elemental
 function CombatSFX.PlayCharge(pos: Vector3, element: ElementType)
 	if element == "Energy" then
-		playKey("EnergyCharge", pos, 0.46, 1.02)
+		playKey("EnergyCharge", pos, 0.66, 1.02)
 	elseif element == "Fire" then
-		playKey("FireWhoosh", pos, 0.46, 0.98)
+		playKey("FireWhoosh", pos, 0.68, 0.96)
 	elseif element == "Lightning" then
-		playKey("ElectricArc", pos, 0.50, 1.12)
+		playKey("ElectricArc", pos, 0.68, 1.12)
 	elseif element == "Wind" then
-		playKey("EnergyCharge", pos, 0.44, 1.18)
+		playKey("EnergyCharge", pos, 0.62, 1.18)
 	elseif element == "AntiMagic" then
-		playKey("SwordMetalHit", pos, 0.36, 0.92)
+		playKey("SwordMetalHit", pos, 0.52, 0.92)
 	end
 end
 
 -- Explosão real (reservada apenas para skills de impacto explosivo / crateras)
 function CombatSFX.PlayExplosion(pos: Vector3, heavy: boolean?, element: ElementType?)
 	if heavy then
-		playKey("ExplosionHeavy", pos, 0.72, 0.96)
-		playKey("ExplosionImpact", pos, 0.50, 0.88)
+		playKey("ExplosionHeavy", pos, 0.88, 0.96)
+		playKey("ExplosionImpact", pos, 0.64, 0.88)
 	else
-		playKey("ExplosionImpact", pos, 0.52, 1.08)
+		playKey("ExplosionImpact", pos, 0.70, 1.06)
 	end
 	if element and element ~= "None" then
 		playElementLayer(pos, element, heavy)

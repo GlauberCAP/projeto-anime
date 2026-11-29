@@ -693,20 +693,46 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 		R15Animator.PlaySkill(data.Character, skillId, dur, windup)
 		local castRoot = data.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
 		if castRoot then
+			local function isCharInterrupted(): boolean
+				local st = data.Character:GetAttribute("State")
+				return st == Constants.States.Stunned or st == Constants.States.Ragdolled
+			end
 			if skillId == "Roar" then
-				task.delay(windup, function()
-					if castRoot.Parent then
-						CombatSFX.PlayCharge(castRoot.Position, "Fire")
+				CombatSFX.PlayCharge(castRoot.Position, "Fire")
+				task.delay(windup * 0.85, function()
+					if castRoot.Parent and not isCharInterrupted() then
+						-- Som contínuo do sopro/chama do dragão durante todo o Rugido (acertos somam camadas em SkillHit)
+						CombatSFX.StartLoop("RoarFire", data.Character, "FireStreamLoop", castRoot, math.max(0.4, dur - windup), 0.70, 1.02, isCharInterrupted)
+						CombatSFX.StartLoop("RoarCrack", data.Character, "FireBurnLoop", castRoot, math.max(0.4, dur - windup), 0.56, 1.14, isCharInterrupted)
 					end
 				end)
+			elseif skillId == "WingAttack" then
+				-- Skill 4 do Natsu: asas em chamas rugindo continuamente desde a preparação até o impacto das chamas
+				CombatSFX.PlayCharge(castRoot.Position, "Fire")
+				CombatSFX.StartLoop("WingFire", data.Character, "FireStreamLoop", castRoot, dur, 0.68, 1.05, isCharInterrupted)
+				CombatSFX.StartLoop("WingCrackle", data.Character, "FireBurnLoop", castRoot, dur, 0.54, 1.18, isCharInterrupted)
+			elseif skillId == "IronFist" then
+				CombatSFX.PlayCharge(castRoot.Position, "Fire")
+				CombatSFX.StartLoop("IronFire", data.Character, "FireBurnLoop", castRoot, dur, 0.48, 1.20, isCharInterrupted)
+			elseif skillId == "BlackHurricane" then
+				CombatSFX.StartLoop("HurricaneSpin", data.Character, "WindGustLoop", castRoot, dur, 0.62, 1.12, isCharInterrupted)
 			elseif skillId == "Rasengan" then
 				CombatSFX.PlayCharge(castRoot.Position, "Wind")
-			elseif skillId == "GetsugaTensho" or skillId == "CrescentFlurry" or skillId == "BlackSlash" or skillId == "BlackHurricane" then
+				CombatSFX.StartLoop("RasenganSpin", data.Character, "EnergyBeamLoop", castRoot, dur, 0.50, 1.24, isCharInterrupted)
+			elseif skillId == "GetsugaTensho" or skillId == "BlackSlash" then
 				task.delay(windup * 0.8, function()
 					if castRoot.Parent then
-						CombatSFX.PlaySwing(castRoot.Position, true, skillId ~= "GetsugaTensho", nil)
+						CombatSFX.PlaySwing(castRoot.Position, true, true, nil)
 					end
 				end)
+			elseif skillId == "CrescentFlurry" then
+				for idx, delayT in { 0.08, 0.28, 0.50 } do
+					task.delay(delayT, function()
+						if castRoot.Parent then
+							CombatSFX.PlaySwing(castRoot.Position, true, idx == 3, nil)
+						end
+					end)
+				end
 			end
 		end
 		if data.Character == localPlayer.Character then
@@ -726,6 +752,14 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 		local skillId = (data.SkillId :: string?) or ""
 		local recovery = (data.Recovery :: number?) or 0.22
 		R15Animator.StopSkill(data.Character, skillId, recovery)
+		if skillId == "Roar" then
+			CombatSFX.StopLoop(data.Character, "RoarFire", 0.14)
+			CombatSFX.StopLoop(data.Character, "RoarCrack", 0.14)
+		elseif skillId == "BlackHurricane" then
+			CombatSFX.StopLoop(data.Character, "HurricaneSpin", 0.12)
+		elseif skillId == "Rasengan" then
+			CombatSFX.StopLoop(data.Character, "RasenganSpin", 0.12)
+		end
 	elseif eventType == "SkillDashStart" and typeof(data.Character) == "Instance" and data.Character:IsA("Model") then
 		local skillId = (data.SkillId :: string?) or ""
 		local dur = (data.Duration :: number?) or 0.42
@@ -879,9 +913,11 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 		local range = (data.Range :: number?) or 54
 		local dur = (data.Duration :: number?) or 0.72
 		CombatSFX.PlayCharge(originPos, "Energy")
+		CombatSFX.StartLoop("KamehamehaCharge", data.Attacker, "EnergyBeamLoop", originPos, chargeTime, 0.48, 1.18)
 		R15Animator.PlayKamehameha(data.Attacker, originPos, data.AimDir :: Vector3, chargeTime, range, dur)
 		task.delay(chargeTime, function()
 			CombatSFX.PlayExplosion(originPos, true, "Energy")
+			CombatSFX.StartLoop("KamehamehaBeam", data.Attacker, "EnergyBeamLoop", originPos, dur, 0.74, 0.96)
 			if data.Attacker == localPlayer.Character then
 				shakeCamera(1.25)
 				kickFOV(9, 0.35)
@@ -897,6 +933,7 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 		local chargeTime = (data.ChargeTime :: number?) or 0.68
 		local travelTime = (data.TravelTime :: number?) or 0.44
 		CombatSFX.PlayCharge(startPos, "Energy")
+		CombatSFX.StartLoop("SpiritBombHum", data.Attacker, "EnergyBeamLoop", startPos, chargeTime + travelTime, 0.56, 0.88)
 		R15Animator.PlaySpiritBomb(data.Attacker, chargeTime, startPos, impactPos, travelTime)
 		task.delay(chargeTime + travelTime, function()
 			CombatSFX.PlayExplosion(impactPos, true, "Energy")
@@ -954,6 +991,8 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 		CombatSFX.PlayCharge(startPos, "Fire")
 		task.delay(if isGrounded then 0.08 else 0.22, function()
 			CombatSFX.PlayExplosion(slamPos, true, "Fire")
+			-- Fogo ardendo continuamente sobre a trilha no chão durante toda a duração das chamas
+			CombatSFX.StartLoop("WingGroundBlaze", Workspace, "FireBurnLoop", (startPos + slamPos) * 0.5, math.max(1.0, dur), 0.62, 1.0)
 		end)
 		R15Animator.PlayWingGroundFire(
 			startPos,
@@ -992,6 +1031,7 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 			CombatSFX.PlaySwing(sfxPos, true, true, if skillId == "BlackDivider" then "AntiMagic" else "Energy")
 		elseif skillId == "ExplodingFlameBlade" then
 			CombatSFX.PlayImpact(sfxPos, { Style = "Punch", Heavy = true, Element = "Fire" })
+			CombatSFX.StartLoop("EFBFire", data.Attacker, "FireBurnLoop", sfxPos, explosionTime, 0.58, 1.08)
 			task.delay(1.14, function()
 				CombatSFX.PlayCharge(sfxPos, "Fire")
 			end)

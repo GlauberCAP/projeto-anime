@@ -31,12 +31,16 @@ local Ichigo: CharacterConfig = {
 			PantsId = 4783732008,
 			Accessories = {
 				Hair = "14197312170",
-				Face = "13717278908",
+				Face = "18641219275",
+				Shoulders = "86726930317150",
+				Front = "77243664815329",
+				Back = "101199925732103",
+				Waist = "95617381661800",
 			},
 		},
 		SoulSociety = {
 			Id = "SoulSociety",
-			DisplayName = "Soul Society (Zangetsu Shikai)",
+			DisplayName = "Soul Society (Ataduras)",
 			Colors = {
 				Head = Color3.fromRGB(246, 212, 184),
 				Torso = Color3.fromRGB(246, 212, 184),
@@ -47,7 +51,9 @@ local Ichigo: CharacterConfig = {
 			PantsId = 4783732008,
 			Accessories = {
 				Hair = "14197312170",
-				Face = "13717278908",
+				Face = "18641219275",
+				Back = "101199925732103",
+				Waist = "95617381661800",
 			},
 		},
 		Bankai = {
@@ -63,7 +69,10 @@ local Ichigo: CharacterConfig = {
 			PantsId = 121353820196064,
 			Accessories = {
 				Hair = "14197312170",
-				Face = "13717278908",
+				Face = "18641219275",
+				Shoulders = "86726930317150",
+				Back = "95508587919689",
+				Waist = "95617381661800",
 			},
 		},
 		HollowMask = {
@@ -80,6 +89,9 @@ local Ichigo: CharacterConfig = {
 			Accessories = {
 				-- 139669946803055 já integra a máscara Hollow com o cabelo laranja do Ichigo
 				Face = "139669946803055",
+				Shoulders = "86726930317150",
+				Front = "77243664815329",
+				Waist = "95617381661800",
 			},
 		},
 	},
