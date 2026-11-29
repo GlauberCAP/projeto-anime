@@ -294,7 +294,7 @@ function YujiSkills.ExecuteManjiKick(
 							if ctx.CombatUtils.IsBlockingAttack(approachOrigin, hitTarget, targetRoot) then
 								targetRoot.AssemblyLinearVelocity = Vector3.zero
 								local blockedDmg = ctx.CombatUtils.ApplyBlockedDamage(targetHumanoid, finalDmg, true)
-								ctx.StateManager.SetState(hitTarget, ctx.Constants.States.Stunned, 1.5)
+								ctx.StateManager.SetState(hitTarget, ctx.Constants.States.Stunned, 1.5, true)
 								vfxRemote:FireAllClients("GuardBreak", {
 									Attacker = character,
 									Target = hitTarget,
@@ -303,7 +303,7 @@ function YujiSkills.ExecuteManjiKick(
 								})
 							else
 								targetHumanoid:TakeDamage(finalDmg)
-								ctx.StateManager.SetState(hitTarget, ctx.Constants.States.Stunned, 1.15)
+								ctx.StateManager.SetState(hitTarget, ctx.Constants.States.Stunned, 1.15, true)
 								local launchDir = (Vector3.new(dashDir.X, 0, dashDir.Z).Unit * 0.8 + Vector3.new(0, 0.52, 0)).Unit
 								ctx.ApplyPush(targetRoot, launchDir, if isBF then 92 else 74, 22, 0.26)
 								if isBF then
@@ -403,7 +403,7 @@ function YujiSkills.ExecuteManjiKick(
 			if ctx.CombatUtils.IsBlockingAttack(strikeRoot, target, targetRoot) then
 				targetRoot.AssemblyLinearVelocity = Vector3.zero
 				local blockedDmg = ctx.CombatUtils.ApplyBlockedDamage(targetHumanoid, skill.Damage, true)
-				ctx.StateManager.SetState(target, ctx.Constants.States.Stunned, 1.5)
+				ctx.StateManager.SetState(target, ctx.Constants.States.Stunned, 1.5, true)
 				vfxRemote:FireAllClients("GuardBreak", {
 					Attacker = character,
 					Target = target,
@@ -414,7 +414,7 @@ function YujiSkills.ExecuteManjiKick(
 			end
 
 			targetHumanoid:TakeDamage(skill.Damage)
-			ctx.StateManager.SetState(target, ctx.Constants.States.Stunned, 1.05)
+			ctx.StateManager.SetState(target, ctx.Constants.States.Stunned, 1.05, true)
 			local launchDir = (Vector3.new(aimDir.X, 0, aimDir.Z).Unit * 0.72 + Vector3.new(0, 0.68, 0)).Unit
 			ctx.ApplyPush(targetRoot, launchDir, 68, 22, 0.24)
 
@@ -767,7 +767,7 @@ function YujiSkills.ExecuteCursedSprint(
 
 	local hum = character:FindFirstChildOfClass("Humanoid")
 	if hum and ctx.StateManager.GetState(character) == ctx.Constants.States.Idle then
-		hum.WalkSpeed = ctx.Constants.Movement.SprintSpeed * 1.50
+		hum.WalkSpeed = ctx.Constants.Movement.SprintSpeed * 2.0
 	end
 
 	vfxRemote:FireAllClients("SkillCast", {

@@ -136,6 +136,7 @@ local function cleanupCast(player: Player, character: Model?, cast: ActiveCast)
 		character:SetAttribute("SkillFreeAim", false)
 		character:SetAttribute("RotationLocked", false)
 		character:SetAttribute("AstaSwordBlock", false)
+		character:SetAttribute("SuperArmorHits", nil)
 		if wasActiveCast and StateManager.GetState(character) == Constants.States.Attacking then
 			StateManager.SetState(character, Constants.States.Idle)
 		end

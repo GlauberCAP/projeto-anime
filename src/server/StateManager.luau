@@ -151,7 +151,26 @@ function StateManager.CanAct(character: Model): boolean
 	return state == Constants.States.Idle
 end
 
-function StateManager.SetState(character: Model, newState: string, duration: number?)
+function StateManager.SetState(character: Model, newState: string, duration: number?, forceBreak: boolean?)
+	-- Se o personagem está com SuperArmorHits ativo (ex: voo do Ataque Kaioken do Goku),
+	-- não interrompe por golpes comuns até receber 5 hits ou sofrer um golpe que quebre guarda (forceBreak = true) / Ragdolled.
+	if newState == Constants.States.Stunned and not forceBreak then
+		local armor = character:GetAttribute("SuperArmorHits")
+		if typeof(armor) == "number" and armor > 0 then
+			local rem = armor - 1
+			if rem > 0 then
+				character:SetAttribute("SuperArmorHits", rem)
+				return
+			else
+				character:SetAttribute("SuperArmorHits", nil)
+			end
+		end
+	elseif newState == Constants.States.Ragdolled or forceBreak then
+		if character:GetAttribute("SuperArmorHits") ~= nil then
+			character:SetAttribute("SuperArmorHits", nil)
+		end
+	end
+
 	local record = activeTimers[character]
 	if not record then
 		record = { StateToken = 0 }
@@ -187,6 +206,9 @@ function StateManager.SetState(character: Model, newState: string, duration: num
 		elseif newState == Constants.States.Blocking then
 			humanoid.WalkSpeed = Constants.Movement.BlockWalkSpeed
 			humanoid.JumpPower = 0
+		elseif character:GetAttribute("YujiSprinting") == true then
+			humanoid.WalkSpeed = Constants.Movement.SprintSpeed * 2.0
+			humanoid.JumpPower = 50
 		elseif character:GetAttribute("RasenganActive") == true then
 			humanoid.WalkSpeed = Constants.Movement.SprintSpeed * 1.30
 			humanoid.JumpPower = 50

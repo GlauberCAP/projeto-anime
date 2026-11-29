@@ -293,7 +293,7 @@ local function updateSprintSpeed()
 		return
 	end
 	if character:GetAttribute("YujiSprinting") == true then
-		humanoid.WalkSpeed = Constants.Movement.SprintSpeed * 1.50
+		humanoid.WalkSpeed = Constants.Movement.SprintSpeed * 2.0
 		return
 	end
 	local state = (character:GetAttribute("State") :: string?) or Constants.States.Idle
@@ -1372,8 +1372,9 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 		local range = (data.Range :: number?) or 54
 		local dur = (data.Duration :: number?) or 2.0
 		local scaleMult = data.ScaleMult :: number?
+		local exactDiam = data.BeamDiam :: number?
 		CombatSFX.StopLoop(data.Attacker, "KamehamehaCharge", 0.05)
-		R15Animator.PlayKamehameha(data.Attacker, originPos, data.AimDir :: Vector3, chargeTime, range, dur, scaleMult)
+		R15Animator.PlayKamehameha(data.Attacker, originPos, data.AimDir :: Vector3, chargeTime, range, dur, scaleMult, exactDiam)
 		local function launchBeamAudio()
 			CombatSFX.PlayExplosion(originPos, true, "Energy")
 			CombatSFX.StartLoop("KamehamehaBeam", data.Attacker, "EnergyBeamLoop", originPos, dur, 0.78, 0.96)

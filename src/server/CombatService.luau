@@ -187,7 +187,7 @@ function CombatService.ExecuteM1(character: Model, vfxRemote: RemoteEvent, isNpc
 				-- Apenas o 5º ataque do M1 quebra defesa (sem repulsão: o inimigo fica parado no lugar)
 				if isFinisher then
 					targetRoot.AssemblyLinearVelocity = Vector3.zero
-					StateManager.SetState(target, Constants.States.Stunned, 1.5)
+					StateManager.SetState(target, Constants.States.Stunned, 1.5, true)
 					vfxRemote:FireAllClients("GuardBreak", {
 						Attacker = character,
 						Target = target,
@@ -216,7 +216,7 @@ function CombatService.ExecuteM1(character: Model, vfxRemote: RemoteEvent, isNpc
 
 			local stun = if isFinisher then Constants.Combat.M1FinisherStun else Constants.Combat.M1StunDuration
 			targetHumanoid:TakeDamage(damage)
-			StateManager.SetState(target, Constants.States.Stunned, if bfTriggered then math.max(stun, 0.72) else stun)
+			StateManager.SetState(target, Constants.States.Stunned, if bfTriggered then math.max(stun, 0.72) else stun, isFinisher)
 
 			if bfTriggered then
 				applyKnockback(targetRoot, knockDir, if isFinisher then 68 else 26, if isFinisher then 22 else 8)

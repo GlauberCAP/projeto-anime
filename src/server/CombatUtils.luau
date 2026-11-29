@@ -345,7 +345,7 @@ function CombatUtils.ApplySkillStrike(
 		if opts.GuardBreak then
 			tRoot.AssemblyLinearVelocity = Vector3.zero
 			local blockedDmg = CombatUtils.ApplyBlockedDamage(hum, finalDamage, true)
-			StateManager.SetState(target, Constants.States.Stunned, 1.5)
+			StateManager.SetState(target, Constants.States.Stunned, 1.5, true)
 			vfxRemote:FireAllClients("GuardBreak", {
 				Attacker = attacker,
 				Target = target,
@@ -367,7 +367,7 @@ function CombatUtils.ApplySkillStrike(
 	end
 
 	hum:TakeDamage(finalDamage)
-	StateManager.SetState(target, Constants.States.Stunned, opts.StunDuration or 0.7)
+	StateManager.SetState(target, Constants.States.Stunned, opts.StunDuration or 0.7, opts.GuardBreak == true)
 	local horiz = opts.PushHoriz or 0
 	local up = opts.PushUp or 0
 	if horiz > 0 or up ~= 0 then

@@ -203,7 +203,7 @@ function GokuVFX.SpawnKamehamehaCharge(character: Model, maxHold: number, isStop
 	end)
 end
 
-function GokuVFX.SpawnKamehameha(character: Model, originPos: Vector3, aimDir: Vector3, chargeTime: number, range: number, beamDuration: number, scaleMult: number?)
+function GokuVFX.SpawnKamehameha(character: Model, originPos: Vector3, aimDir: Vector3, chargeTime: number, range: number, beamDuration: number, scaleMult: number?, exactDiam: number?)
 	local scale = scaleMult or 1.0
 	local rightHand = (character:FindFirstChild("RightHand") or character:FindFirstChild("HumanoidRootPart")) :: BasePart?
 	if chargeTime > 0.02 and rightHand then
@@ -217,15 +217,15 @@ function GokuVFX.SpawnKamehameha(character: Model, originPos: Vector3, aimDir: V
 		end
 		local folder = makeVFXFolder()
 		local dir = if aimDir.Magnitude > 0.01 then aimDir.Unit else Vector3.new(0, 0, -1)
-		local root = character:FindFirstChild("HumanoidRootPart") :: BasePart?
-		local beamStart = if root then (root.Position + dir * 2.4 + Vector3.new(0, 0.25, 0)) else originPos
+		-- Usa exatamente o originPos sincronizado com a hitbox do servidor
+		local beamStart = originPos
 		local beamCenter = beamStart + dir * (range * 0.5)
 		local beamCF = CFrame.lookAt(beamCenter, beamCenter + dir) * CFrame.Angles(0, math.rad(90), 0)
 
-		local innerDiam = 1.6 + 2.8 * scale
-		local midDiam = 2.8 + 4.4 * scale
-		local outerDiam = 3.9 + 6.4 * scale
-		local muzDiam = 3.8 + 5.8 * scale
+		local outerDiam = exactDiam or (3.9 + 6.4 * scale)
+		local midDiam = outerDiam * 0.72
+		local innerDiam = outerDiam * 0.42
+		local muzDiam = outerDiam * 0.95
 
 		local innerCyl = makePart("KameCore", Vector3.new(range, innerDiam, innerDiam), Color3.fromRGB(255, 255, 255), 0.0, Enum.PartType.Cylinder)
 		local midCyl = makePart("KameMid", Vector3.new(range, midDiam, midDiam), KI_CORE, 0.16, Enum.PartType.Cylinder)
@@ -397,13 +397,33 @@ function GokuVFX.SpawnSuperSpeedDodge(target: Model, side: string)
 	if not root then
 		return
 	end
-	AnimeVFX.SpawnAfterimage(target, Color3.fromRGB(24, 24, 30), 0.20)
+	AnimeVFX.SpawnAfterimage(target, Color3.fromRGB(22, 22, 28), 0.26)
 	local dirVec = root.CFrame.RightVector * (if side == "Left" then -1 else 1)
-	local streak = makePart("DodgeSpeedLine", Vector3.new(0.22, 0.22, 5.5), Color3.fromRGB(16, 16, 22), 0.1, Enum.PartType.Block)
-	streak.Material = Enum.Material.SmoothPlastic
-	streak.CFrame = CFrame.lookAt(root.Position + dirVec * 1.4, root.Position + dirVec * 4.5)
-	streak.Parent = makeVFXFolder()
-	AnimeVFX.SpawnSparkShards(root.Position, 4, Color3.fromRGB(240, 240, 255), Color3.fromRGB(20, 20, 26), 24, 0.25, 0.04)
+	local folder = makeVFXFolder()
+	for idx = 1, 3 do
+		local off = Vector3.new((math.random() - 0.5) * 1.4, (idx - 2) * 1.1, (math.random() - 0.5) * 1.2)
+		local streak = makePart("DodgeSpeedLine", Vector3.new(0.20, 0.20, 6.4 + math.random() * 2.5), Color3.fromRGB(16, 16, 22), 0.06, Enum.PartType.Block)
+		streak.Material = Enum.Material.SmoothPlastic
+		streak.CFrame = CFrame.lookAt(root.Position + off, root.Position + off + dirVec * 6.0)
+		streak.Parent = folder
+		Debris:AddItem(streak, 0.18)
+	end
+	AnimeVFX.SpawnShockwaveRing(CFrame.lookAt(root.Position, root.Position + dirVec) * CFrame.Angles(math.rad(90), 0, 0), 0.8, 5.2, 0.45, Color3.fromRGB(28, 28, 36), 0.20)
+	AnimeVFX.SpawnSparkShards(root.Position, 6, Color3.fromRGB(240, 240, 255), Color3.fromRGB(20, 20, 26), 34, 0.28, 0.05)
+end
+
+function GokuVFX.SpawnKaiokenGrabCutscene(attacker: Model, _target: Model, originCF: CFrame, slamTime: number)
+	GokuVFX.SpawnKaiokenDash(attacker, math.max(0.25, slamTime - 0.15), function()
+		return attacker.Parent ~= nil
+	end)
+	task.delay(slamTime, function()
+		local slamPos = (originCF * CFrame.new(0.35, -2.1, -4.35)).Position
+		AnimeVFX.PlayImpactFrame(Color3.fromRGB(255, 85, 95), 0.06, false)
+		AnimeVFX.SpawnCelBurst(slamPos + Vector3.new(0, 0.5, 0), 2.2, 13.0, KI_CORE, KAI_RED, 0.34, 18)
+		AnimeVFX.SpawnShockwaveRing(CFrame.new(slamPos), 1.8, 14.0, 1.1, KAI_RED, 0.34)
+		AnimeVFX.SpawnGroundCrater(slamPos, 6.2, 8)
+		AnimeVFX.SpawnDustBurst(slamPos, Color3.fromRGB(165, 130, 110), 8)
+	end)
 end
 
 function GokuVFX.SpawnTeleportFlash(fromPos: Vector3, toPos: Vector3)

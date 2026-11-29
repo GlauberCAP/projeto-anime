@@ -504,6 +504,12 @@ function R15Animator.PlaySkill(character: Model, skillId: string, duration: numb
 		return
 	end
 
+	-- Arrancada Amaldiçoada do Yuji [4]: aplica trilha sem prender rig.ActionName em "Skill" para manter animação de corrida livre
+	if skillId == "CursedSprint" then
+		YujiVFX.SpawnDashTrail(character, duration, false)
+		return
+	end
+
 	rig.SkillStopped = false
 	rig.ActionStartPose = table.clone(rig.LastPose)
 	rig.ActionName = "Skill"
@@ -560,9 +566,15 @@ function R15Animator.PlaySkill(character: Model, skillId: string, duration: numb
 				AnimeVFX.AttachLimbTrail(character, limb, coreCol, edgeCol, duration, 0.78)
 			end
 		end
+		GokuVFX.SpawnMeteorFlurryAura(character, duration, function()
+			return rig.ActionName == "Skill" and rig.SkillId == "MeteorFlurry" and not rig.SkillStopped
+		end)
 	elseif skillId == "KaiokenAssault" then
 		local handName = if character:FindFirstChild("RightHand") then "RightHand" else "RightLowerArm"
 		AnimeVFX.AttachLimbTrail(character, handName, Color3.fromRGB(255, 220, 190), Color3.fromRGB(255, 42, 55), duration, 0.95)
+		GokuVFX.SpawnKaiokenDash(character, duration, function()
+			return rig.ActionName == "Skill" and rig.SkillId == "KaiokenAssault" and not rig.SkillStopped
+		end)
 	elseif skillId == "CloneRush" then
 		NarutoVFX.SpawnSmokePoof(rig.RootPart.Position, 1.35)
 	elseif skillId == "Rasengan" then
@@ -681,8 +693,8 @@ function R15Animator.PlayKamehamehaCharge(character: Model, maxHold: number)
 	end)
 end
 
-function R15Animator.PlayKamehameha(character: Model, originPos: Vector3, aimDir: Vector3, chargeTime: number, range: number, beamDuration: number, scaleMult: number?)
-	GokuVFX.SpawnKamehameha(character, originPos, aimDir, chargeTime, range, beamDuration, scaleMult)
+function R15Animator.PlayKamehameha(character: Model, originPos: Vector3, aimDir: Vector3, chargeTime: number, range: number, beamDuration: number, scaleMult: number?, exactDiam: number?)
+	GokuVFX.SpawnKamehameha(character, originPos, aimDir, chargeTime, range, beamDuration, scaleMult, exactDiam)
 end
 
 function R15Animator.PlayKaiokenStart(character: Model, duration: number)
@@ -989,9 +1001,7 @@ function R15Animator.PlayGrabCutscene(
 	elseif skillId == "TensaGetsuga" then
 		IchigoVFX.SpawnTensaGetsugaCutscene(attacker, target, originCF, explosionTime)
 	elseif skillId == "KaiokenAssault" then
-		GokuVFX.SpawnKaiokenDash(attacker, math.max(0.25, explosionTime - 0.15), function()
-			return true
-		end)
+		GokuVFX.SpawnKaiokenGrabCutscene(attacker, target, originCF, explosionTime)
 	end
 end
 
@@ -1115,6 +1125,8 @@ local function computeActionOffsets(rig: TrackedRig, now: number): { [string]: C
 			return (pack.GetManjiDropkickPose or pack.GetManjiKickPose)(rig.Joints, elapsed)
 		elseif rig.SkillId == "MeteorFlurry" then
 			return (pack.GetMeteorFlurryPose or AnimationPacks.GokuStyle.GetMeteorFlurryPose)(rig.Joints, elapsed)
+		elseif rig.SkillId == "KaiokenAssault" then
+			return (pack.GetKaiokenFlightPose or AnimationPacks.GokuStyle.GetKaiokenFlightPose)(rig.Joints, elapsed)
 		elseif rig.SkillId == "GokuExhausted" then
 			return (pack.GetExhaustedPose or AnimationPacks.GokuStyle.GetExhaustedPose)(rig.Joints, elapsed)
 		elseif rig.SkillId == "BlackFlash" then
@@ -1267,9 +1279,9 @@ local function computeStateOffsets(rig: TrackedRig, now: number): { [string]: CF
 		return AnimationPacks.GokuStyle.GetSpeedDodgePose(rig.Joints, rig.DodgeSide, u)
 	end
 
-	-- Arrancada Amaldiçoada do Yuji usa pose de corrida acelerada
+	-- Arrancada Amaldiçoada do Yuji: sempre aplica animação fluida de corrida na velocidade 2x
 	if rig.Character:GetAttribute("YujiSprinting") == true then
-		return pack.Run(rig.Joints, now, 36)
+		return pack.Run(rig.Joints, now, math.max(flatSpeed, 48))
 	end
 
 	local velocity = rig.RootPart.AssemblyLinearVelocity
@@ -1383,7 +1395,8 @@ function R15Animator.Start()
 			if actionOffsets then
 				applyPose(rig, actionOffsets, 1)
 			else
-				applyPose(rig, computeStateOffsets(rig, now), stateAlpha)
+				local isDodging = rig.DodgeEnd ~= nil and now < (rig.DodgeEnd :: number)
+				applyPose(rig, computeStateOffsets(rig, now), if isDodging then 1 else stateAlpha)
 			end
 		end
 	end)

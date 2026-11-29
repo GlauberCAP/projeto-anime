@@ -172,10 +172,10 @@ function GokuSkills.ExecuteMeteorFlurry(
 		flurryBV.Parent = curRoot
 		Debris:AddItem(flurryBV, flurryDuration + 0.12)
 
-		local totalHits = 14
-		local tickInterval = flurryDuration / totalHits -- 0.20s
-		local perHitDamage = skill.Damage / totalHits -- ~2.43 por hit (dobrado no Kaioken)
-		local boxSize = Vector3.new(6.8, 6.8, 7.6)
+		local totalHits = 35
+		local tickInterval = flurryDuration / totalHits -- ~0.08s (~12.5 hits/s)
+		local perHitDamage = skill.Damage / totalHits
+		local boxSize = Vector3.new(7.4, 7.2, 8.2)
 
 		for hitIdx = 1, totalHits do
 			if not ctx.IsCastAlive(player, character, cast) then
@@ -190,14 +190,17 @@ function GokuSkills.ExecuteMeteorFlurry(
 			flatDir = if cast.IsAirborne then aimDir else safeFlatDir(aimDir)
 			flurryBV.Velocity = flatDir * moveSpeed
 
-			local boxCF = ctx.SafeLookAt(latestRoot.Position + flatDir * 3.8 + Vector3.new(0, 0.2, 0), latestRoot.Position + flatDir * 8.0)
-			ctx.HitboxDebugger.EmitBox(vfxRemote, boxCF, boxSize, Color3.fromRGB(255, 195, 65), 0.10)
+			local boxCF = ctx.SafeLookAt(latestRoot.Position + flatDir * 4.0 + Vector3.new(0, 0.2, 0), flatDir)
+			if hitIdx % 2 == 1 then
+				ctx.HitboxDebugger.EmitBox(vfxRemote, boxCF, boxSize, Color3.fromRGB(255, 195, 65), tickInterval * 1.5)
+			end
 
 			local isFinal = (hitIdx == totalHits)
 			local rawHits = ctx.CollectModelsInOrientedBox(character, boxCF, boxSize)
 			local targets = ctx.CombatUtils.SortAndFilterDefenseBarriers(latestRoot.Position, rawHits)
 			local mult = ctx.CombatUtils.GetDamageMultiplier(character)
 			local appliedDmg = perHitDamage * mult
+			local idealLeadPos = latestRoot.Position + flatDir * 4.4
 
 			for _, target in targets do
 				local hum = target:FindFirstChildOfClass("Humanoid")
@@ -209,10 +212,15 @@ function GokuSkills.ExecuteMeteorFlurry(
 					continue
 				end
 
+				-- Mantém o inimigo centralizado na frente do combo acompanhando o ritmo do Goku
+				local leadDelta = (idealLeadPos + flatDir * (moveSpeed * tickInterval)) - tRoot.Position
+				local flatLead = safeFlatDir(Vector3.new(leadDelta.X, 0, leadDelta.Z))
+				local keepDir = if leadDelta.Magnitude > 0.35 then (flatDir * 0.72 + flatLead * 0.28).Unit else flatDir
+
 				ctx.CombatUtils.NotifyDefenseCloneHit(target, if isFinal then 0.15 else (tickInterval + 0.18))
 				if ctx.CombatUtils.IsBlockingAttack(latestRoot, target, tRoot) then
 					local bDmg = ctx.CombatUtils.ApplyBlockedDamage(hum, appliedDmg, false)
-					ctx.ApplyPush(tRoot, flatDir, moveSpeed, 0, tickInterval + 0.02)
+					ctx.ApplyPush(tRoot, keepDir, moveSpeed * 1.22, 0, tickInterval + 0.04)
 					vfxRemote:FireAllClients("BlockedHit", {
 						Attacker = character,
 						Target = target,
@@ -223,10 +231,9 @@ function GokuSkills.ExecuteMeteorFlurry(
 					hum:TakeDamage(appliedDmg)
 					ctx.StateManager.SetState(target, ctx.Constants.States.Stunned, if isFinal then 0.95 else 0.34)
 					if isFinal then
-						ctx.ApplyPush(tRoot, flatDir, 58, 18, 0.22)
+						ctx.ApplyPush(tRoot, flatDir, 60, 18, 0.22)
 					else
-						-- Empurra no exato mesmo ritmo (28 studs/s) que o Goku avança para manter o inimigo preso no combo
-						ctx.ApplyPush(tRoot, flatDir, moveSpeed, 0, tickInterval + 0.03)
+						ctx.ApplyPush(tRoot, keepDir, moveSpeed * 1.22, 0, tickInterval + 0.04)
 					end
 					vfxRemote:FireAllClients("SkillHit", {
 						Attacker = character,
@@ -278,10 +285,12 @@ function GokuSkills.ExecuteKaiokenAssault(
 	end
 
 	local windupTime = 0.14
-	local maxFlightTime = 0.44
+	local maxFlightTime = 3.20 -- Não para no caminho até alcançar o inimigo ou sofrer 5 hits / GuardBreak
 	local recoveryTime = 0.20
 
 	local cast = ctx.BeginCast(player, character, "KaiokenAssault", slotIndex, skill.Cooldown, windupTime + maxFlightTime + recoveryTime, initialAimDir)
+	character:SetAttribute("RotationLocked", true)
+	character:SetAttribute("SuperArmorHits", 5)
 	ctx.StartCooldown(player, skill.Id, slotIndex, skill.Cooldown, vfxRemote)
 
 	local aimDir = ctx.GetSkillAimDirection(character, cast)
@@ -290,7 +299,7 @@ function GokuSkills.ExecuteKaiokenAssault(
 		and ctx.CombatUtils.IsHostileTarget(character, targetHint)
 		and not targetHint:GetAttribute("GrabLocked")
 		then targetHint
-		else findNearestAimEnemy(character, root.Position, aimDir, 68)
+		else findNearestAimEnemy(character, root.Position, aimDir, 120)
 
 	vfxRemote:FireAllClients("SkillCast", {
 		Character = character,
@@ -302,24 +311,40 @@ function GokuSkills.ExecuteKaiokenAssault(
 	task.spawn(function()
 		task.wait(windupTime)
 		if not ctx.IsCastAlive(player, character, cast) then
+			character:SetAttribute("SuperArmorHits", nil)
 			ctx.CleanupCast(player, character, cast)
 			return
 		end
 
 		local curRoot = getRoot(character)
 		if not curRoot then
+			character:SetAttribute("SuperArmorHits", nil)
 			ctx.CleanupCast(player, character, cast)
 			return
 		end
 
 		ctx.ReleaseAirHold(cast)
-		local flySpeed = 126
+		local flySpeed = 112
 		local flyBV = Instance.new("BodyVelocity")
 		flyBV.Name = "KaiokenAssaultBV"
 		flyBV.MaxForce = Vector3.new(1e5, 1e5, 1e5)
 		flyBV.Velocity = aimDir * flySpeed
 		flyBV.Parent = curRoot
-		Debris:AddItem(flyBV, maxFlightTime + 0.12)
+		Debris:AddItem(flyBV, maxFlightTime + 0.14)
+
+		-- BodyGyro mantém o corpo horizontal mirado em 3D sem sobrescrever CFrame (evita flickering)
+		local flyGyro = Instance.new("BodyGyro")
+		flyGyro.Name = "KaiokenAssaultGyro"
+		flyGyro.MaxTorque = Vector3.new(1e6, 1e6, 1e6)
+		flyGyro.P = 4.2e4
+		flyGyro.D = 850
+		flyGyro.CFrame = ctx.SafeLookAt(curRoot.Position, aimDir)
+		flyGyro.Parent = curRoot
+		Debris:AddItem(flyGyro, maxFlightTime + 0.14)
+
+		-- Hitbox ampliada e fixa diretamente nos braços estendidos à frente do Goku
+		local armHBSize = Vector3.new(8.2, 7.8, 9.4)
+		local armHitbox = ctx.CreateAttachedHitbox(character, curRoot, CFrame.new(0, 0.15, -4.6), armHBSize, "Block", Color3.fromRGB(245, 35, 55), maxFlightTime, "KaiokenAssault", vfxRemote)
 
 		vfxRemote:FireAllClients("Dash", {
 			Character = character,
@@ -328,7 +353,7 @@ function GokuSkills.ExecuteKaiokenAssault(
 
 		local hitTarget: Model? = nil
 		local flyStart = os.clock()
-		local boxSize = Vector3.new(5.8, 6.2, 6.8)
+		local excludeParams = ctx.ExcludeAttacker(character)
 
 		while (os.clock() - flyStart) < maxFlightTime do
 			if not ctx.IsCastAlive(player, character, cast) then
@@ -344,19 +369,25 @@ function GokuSkills.ExecuteKaiokenAssault(
 				local hHum = homingTarget:FindFirstChildOfClass("Humanoid")
 				local hRoot = getRoot(homingTarget)
 				if hHum and hHum.Health > 0 and hRoot and not homingTarget:GetAttribute("GrabLocked") then
-					local toTarget = hRoot.Position - latestRoot.Position
+					local toTarget = (hRoot.Position + Vector3.new(0, 0.35, 0)) - latestRoot.Position
 					if toTarget.Magnitude > 0.2 then
 						steerDir = toTarget.Unit
 					end
 				end
+			else
+				local reacquired = findNearestAimEnemy(character, latestRoot.Position, steerDir, 95)
+				if reacquired then
+					homingTarget = reacquired
+				end
 			end
 
+			aimDir = steerDir
 			flyBV.Velocity = steerDir * flySpeed
-			latestRoot.CFrame = CFrame.lookAt(latestRoot.Position, latestRoot.Position + safeFlatDir(steerDir))
+			flyGyro.CFrame = ctx.SafeLookAt(latestRoot.Position, steerDir)
 
-			local boxCF = CFrame.lookAt(latestRoot.Position + steerDir * 2.8, latestRoot.Position + steerDir * 6.0)
-			ctx.HitboxDebugger.EmitBox(vfxRemote, boxCF, boxSize, Color3.fromRGB(245, 35, 55), 0.05)
-			local cands = ctx.CombatUtils.SortAndFilterDefenseBarriers(latestRoot.Position, ctx.CollectModelsInOrientedBox(character, boxCF, boxSize))
+			local parts = Workspace:GetPartsInPart(armHitbox, excludeParams)
+			local found = ctx.FindValidEnemyFromParts(parts, character)
+			local cands = if found then { found } else ctx.CombatUtils.SortAndFilterDefenseBarriers(latestRoot.Position, ctx.CollectModelsInOrientedBox(character, armHitbox.CFrame, armHBSize))
 			for _, cand in cands do
 				local cHum = cand:FindFirstChildOfClass("Humanoid")
 				local cRoot = getRoot(cand)
@@ -365,7 +396,6 @@ function GokuSkills.ExecuteKaiokenAssault(
 						continue
 					end
 					hitTarget = cand
-					aimDir = steerDir
 					break
 				end
 			end
@@ -375,8 +405,18 @@ function GokuSkills.ExecuteKaiokenAssault(
 			RunService.Heartbeat:Wait()
 		end
 
+		character:SetAttribute("SuperArmorHits", nil)
+		if armHitbox.Parent then
+			armHitbox:Destroy()
+		end
+		if curRoot.Parent then
+			ctx.ClearAttachedHitbox(vfxRemote, curRoot, "KaiokenAssault")
+		end
 		if flyBV.Parent then
 			flyBV:Destroy()
+		end
+		if flyGyro.Parent then
+			flyGyro:Destroy()
 		end
 
 		local latestRoot = getRoot(character)
@@ -524,7 +564,7 @@ function GokuSkills.ExecuteKaiokenAssault(
 				latestRoot.AssemblyLinearVelocity = Vector3.zero
 			end
 
-			if not popHitDone and elapsed >= 0.18 then
+			if not popHitDone and elapsed >= 0.22 then
 				popHitDone = true
 				local dmg1 = 8 * ctx.CombatUtils.GetDamageMultiplier(character)
 				if targetHumanoid.Parent and targetHumanoid.Health > 1 then
@@ -554,8 +594,9 @@ function GokuSkills.ExecuteKaiokenAssault(
 						targetHumanoid:TakeDamage(dmg2)
 						ctx.StateManager.SetState(hitTarget, ctx.Constants.States.Stunned, 1.25)
 						if targetRoot.Parent then
-							local throwDir = (flatFwd * 0.90 + Vector3.new(0, 0.34, 0)).Unit
-							ctx.ApplyPush(targetRoot, throwDir, 76, 22, 0.26)
+							-- Joga para BAIXO à frente como quem larga uma carga pesada
+							local slamDir = (flatFwd * 0.56 + Vector3.new(0, -0.82, 0)).Unit
+							ctx.ApplyPush(targetRoot, slamDir, 46, -26, 0.24)
 						end
 						vfxRemote:FireAllClients("SkillHit", {
 							Attacker = character,
@@ -651,47 +692,45 @@ function GokuSkills.ExecuteKamehameha(
 		local mult = ctx.CombatUtils.GetDamageMultiplier(character)
 		local totalDamage = (16 + 32 * chargeFrac) * mult
 		local beamRange = 38 + 34 * chargeFrac
-		local beamWidth = 3.4 + 9.4 * chargeFrac
-		local beamHeight = 3.4 + 8.6 * chargeFrac
+		local beamDiam = 4.2 + 8.8 * chargeFrac
 		local scaleMult = 0.55 + 1.15 * chargeFrac
 
+		character:SetAttribute("RotationLocked", true)
 		ctx.StateManager.SetState(character, ctx.Constants.States.Attacking, beamDuration + recoveryTime)
 
-		local aimDir = ctx.GetSkillAimDirection(character, cast)
-		local initialStart = curRoot.Position + aimDir * 2.2 + Vector3.new(0, 0.25, 0)
+		-- Fixa UMA direção e origem exata no disparo para que laser visual e hitbox coincidam 100%
+		local fixedAim = ctx.GetSkillAimDirection(character, cast)
+		local fixedStart = curRoot.Position + fixedAim * 2.4 + Vector3.new(0, 0.25, 0)
+		curRoot.CFrame = ctx.SafeLookAt(curRoot.Position, safeFlatDir(fixedAim))
+
+		local fixedBeamCF = CFrame.lookAt(fixedStart + fixedAim * (beamRange * 0.5), fixedStart + fixedAim * beamRange)
+		local boxSize = Vector3.new(beamDiam, beamDiam, beamRange)
+		local blockOrigin = CFrame.new(fixedStart - fixedAim * 4.0)
+
 		vfxRemote:FireAllClients("KamehamehaStart", {
 			Attacker = character,
-			OriginPos = initialStart,
-			AimDir = aimDir,
+			OriginPos = fixedStart,
+			AimDir = fixedAim,
 			ChargeTime = 0,
 			Range = beamRange,
 			Duration = beamDuration,
 			ScaleMult = scaleMult,
+			BeamDiam = beamDiam,
 		})
 
 		local beamStartClock = os.clock()
 		local tickCount = 8
 		local tickInterval = beamDuration / tickCount -- 0.25s
 		local perTickDmg = totalDamage / tickCount
-		local boxSize = Vector3.new(beamWidth, beamHeight, beamRange)
 		local guardBrokenMap: { [Model]: boolean } = {}
 
 		for tickIdx = 1, tickCount do
 			if not ctx.IsCastAlive(player, character, cast) then
 				break
 			end
-			local latestRoot = getRoot(character)
-			if not latestRoot then
-				break
-			end
 
-			local curAim = ctx.GetSkillAimDirection(character, cast)
-			local beamStart = latestRoot.Position + curAim * 2.2 + Vector3.new(0, 0.25, 0)
-			local beamCF = ctx.SafeLookAt(beamStart + curAim * (beamRange * 0.5), beamStart + curAim * beamRange)
-			local blockOrigin = CFrame.new(beamStart - curAim * 4.0)
-
-			ctx.HitboxDebugger.EmitBox(vfxRemote, beamCF, boxSize, Color3.fromRGB(55, 195, 255), tickInterval * 0.95)
-			local hits = ctx.CombatUtils.SortAndFilterDefenseBarriers(beamStart, ctx.CollectModelsInOrientedBox(character, beamCF, boxSize))
+			ctx.HitboxDebugger.EmitBox(vfxRemote, fixedBeamCF, boxSize, Color3.fromRGB(55, 195, 255), tickInterval * 0.95)
+			local hits = ctx.CombatUtils.SortAndFilterDefenseBarriers(fixedStart, ctx.CollectModelsInOrientedBox(character, fixedBeamCF, boxSize))
 
 			for _, target in hits do
 				local hum = target:FindFirstChildOfClass("Humanoid")
@@ -709,7 +748,7 @@ function GokuSkills.ExecuteKamehameha(
 					if not guardBrokenMap[target] then
 						guardBrokenMap[target] = true
 						tRoot.AssemblyLinearVelocity = Vector3.zero
-						ctx.StateManager.SetState(target, ctx.Constants.States.Stunned, 1.5)
+						ctx.StateManager.SetState(target, ctx.Constants.States.Stunned, 1.5, true)
 						vfxRemote:FireAllClients("GuardBreak", {
 							Attacker = character,
 							Target = target,
@@ -725,9 +764,9 @@ function GokuSkills.ExecuteKamehameha(
 					end
 				else
 					hum:TakeDamage(perTickDmg)
-					ctx.StateManager.SetState(target, ctx.Constants.States.Stunned, 0.48)
+					ctx.StateManager.SetState(target, ctx.Constants.States.Stunned, 0.48, true)
 					local pushPow = if tickIdx == tickCount then (48 + 26 * chargeFrac) else 22
-					ctx.ApplyPush(tRoot, safeFlatDir(curAim), pushPow, if tickIdx == tickCount then 14 else 0, 0.16)
+					ctx.ApplyPush(tRoot, safeFlatDir(fixedAim), pushPow, if tickIdx == tickCount then 14 else 0, 0.16)
 					vfxRemote:FireAllClients("SkillHit", {
 						Attacker = character,
 						Target = target,

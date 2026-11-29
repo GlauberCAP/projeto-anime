@@ -106,7 +106,7 @@ local Yuji: CharacterConfig = {
 			Cooldown = 12,
 			Damage = 26,
 			GuardBreak = false,
-			Description = "Corre automaticamente para frente (+50% vel.). [M1] dá dash-soco (15% Fulgor Negro); [1] Punho Divergente (10%); [2] Voadora Manji (10%).",
+			Description = "Corre automaticamente para frente (2x vel.). [M1] dá dash-soco (15% Fulgor Negro); [1] Punho Divergente (10%); [2] Voadora Manji (10%).",
 		},
 	},
 }

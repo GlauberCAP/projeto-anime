@@ -211,7 +211,7 @@ local function applyDefaultTargetHit(proj: ActiveProjectile, target: Model, hitP
 		local blockedDmg = CombatUtils.ApplyBlockedDamage(tHum, finalDmg, proj.GuardBreak)
 		if proj.GuardBreak then
 			tRoot.AssemblyLinearVelocity = Vector3.zero
-			StateManager.SetState(target, Constants.States.Stunned, 1.5)
+			StateManager.SetState(target, Constants.States.Stunned, 1.5, true)
 			proj.VfxRemote:FireAllClients("GuardBreak", {
 				Attacker = proj.Owner,
 				Target = target,
@@ -232,7 +232,7 @@ local function applyDefaultTargetHit(proj: ActiveProjectile, target: Model, hitP
 	end
 
 	tHum:TakeDamage(finalDmg)
-	StateManager.SetState(target, Constants.States.Stunned, proj.StunDuration)
+	StateManager.SetState(target, Constants.States.Stunned, proj.StunDuration, proj.GuardBreak)
 	if proj.PushHoriz > 0 or proj.PushUp ~= 0 then
 		proj.ApplyPushFn(tRoot, proj.Dir, proj.PushHoriz, proj.PushUp, proj.PushDur)
 	end
