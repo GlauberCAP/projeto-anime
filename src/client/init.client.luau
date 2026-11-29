@@ -44,7 +44,6 @@ local tryDoubleJump: () -> ()
 
 local hudController: BattlegroundsHUD.HUDController? = nil
 local refreshHUDForCharacter: () -> ()
-local updateHealthBar: (Humanoid) -> ()
 
 local function getActiveCharacterId(): string
 	local char = localPlayer.Character
@@ -78,12 +77,6 @@ end
 
 local function getActiveConfig(): any
 	return CharacterRegistry.Get(getActiveCharacterId())
-end
-
-updateHealthBar = function(humanoid: Humanoid)
-	if hudController then
-		hudController.UpdateHealth(humanoid)
-	end
 end
 
 refreshHUDForCharacter = function()
@@ -957,10 +950,6 @@ local function bindCharacter(character: Model)
 		attachCameraToHumanoid(humanoid)
 		R15Animator.BindCharacter(character)
 		updateSprintSpeed()
-		updateHealthBar(humanoid)
-		humanoid.HealthChanged:Connect(function()
-			updateHealthBar(humanoid)
-		end)
 
 		humanoid.StateChanged:Connect(function(_oldState, newState)
 			if newState == Enum.HumanoidStateType.Jumping or newState == Enum.HumanoidStateType.Freefall then

@@ -1,12 +1,13 @@
 --!strict
 
 -- HUD estilo Anime Battlegrounds:
--- • Superior esquerdo: engrenagem de configurações + seletor de personagem [M]
--- • Inferior centro: barra de habilidades [1..4] + alertas de combate
--- • Inferior direito: card do personagem com barra de vida estilizada
--- • Inferior esquerdo: lembrete discreto de controles
+-- • Superior esquerdo: engrenagem de configurações + silhueta de personagem [M]
+-- • Inferior direito: skills [1..4] empilhadas na vertical
+-- • Inferior centro: linha discreta de controles (deixa canto inferior esquerdo livre pro Chat)
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local StarterGui = game:GetService("StarterGui")
+local TextChatService = game:GetService("TextChatService")
 local TweenService = game:GetService("TweenService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
@@ -36,7 +37,6 @@ export type Callbacks = {
 
 export type HUDController = {
 	ScreenGui: ScreenGui,
-	UpdateHealth: (humanoid: Humanoid) -> (),
 	RefreshCharacter: () -> (),
 	SyncOptions: () -> (),
 	StartCooldown: (slotIndex: number, duration: number) -> (),
@@ -53,19 +53,11 @@ local PALETTE = {
 	PanelBg = Color3.fromRGB(16, 17, 23),
 	SlotBg = Color3.fromRGB(20, 22, 29),
 	SlotHover = Color3.fromRGB(30, 33, 44),
-	TrackWell = Color3.fromRGB(10, 11, 15),
 	InkBorder = Color3.fromRGB(7, 8, 12),
 	MenuBorder = Color3.fromRGB(48, 52, 68),
 	RowBg = Color3.fromRGB(26, 28, 37),
 	TextMain = Color3.fromRGB(242, 244, 248),
 	TextDim = Color3.fromRGB(170, 176, 192),
-	HpGreenTop = Color3.fromRGB(78, 228, 132),
-	HpGreenBot = Color3.fromRGB(32, 162, 82),
-	HpYellowTop = Color3.fromRGB(252, 198, 64),
-	HpYellowBot = Color3.fromRGB(204, 136, 24),
-	HpRedTop = Color3.fromRGB(245, 72, 84),
-	HpRedBot = Color3.fromRGB(178, 34, 48),
-	HpTrail = Color3.fromRGB(255, 242, 210),
 	ToggleOn = Color3.fromRGB(44, 168, 96),
 	ToggleOff = Color3.fromRGB(48, 52, 66),
 	ToggleBlue = Color3.fromRGB(52, 118, 196),
@@ -97,7 +89,26 @@ local function tweenProp(inst: Instance, duration: number, props: { [string]: an
 	):Play()
 end
 
--- Ícone geométrico nítido de engrenagem (evita depender de emoji ou asset externo)
+-- Move o chat padrão do Roblox para o canto inferior esquerdo para não cobrir os botões superiores
+local function repositionRobloxChat()
+	task.spawn(function()
+		local chatWindow = TextChatService:WaitForChild("ChatWindowConfiguration", 5)
+		if chatWindow and chatWindow:IsA("ChatWindowConfiguration") then
+			pcall(function()
+				chatWindow.HorizontalAlignment = Enum.HorizontalAlignment.Left
+				chatWindow.VerticalAlignment = Enum.VerticalAlignment.Bottom
+				chatWindow.WidthScale = 0.85
+				chatWindow.HeightScale = 0.72
+			end)
+		end
+
+		pcall(function()
+			StarterGui:SetCore("ChatWindowPosition", UDim2.new(0, 14, 1, -220))
+		end)
+	end)
+end
+
+-- Ícone geométrico de engrenagem (sem emoji/asset externo)
 local function buildGearIcon(parent: GuiObject): (Frame, { Frame }, Frame)
 	local icon = Instance.new("Frame")
 	icon.Name = "GearIcon"
@@ -146,10 +157,43 @@ local function buildGearIcon(parent: GuiObject): (Frame, { Frame }, Frame)
 	return icon, inkParts, hole
 end
 
+-- Silhueta simples de personagem (cabeça + busto/ombros)
+local function buildCharacterSilhouette(parent: GuiObject): { Frame }
+	local icon = Instance.new("Frame")
+	icon.Name = "SilhouetteIcon"
+	icon.AnchorPoint = Vector2.new(0, 0.5)
+	icon.Position = UDim2.new(0, 9, 0.5, 0)
+	icon.Size = UDim2.fromOffset(16, 18)
+	icon.BackgroundTransparency = 1
+	icon.ClipsDescendants = true
+	icon.Parent = parent
+
+	local head = Instance.new("Frame")
+	head.AnchorPoint = Vector2.new(0.5, 0)
+	head.Position = UDim2.new(0.5, 0, 0, 1)
+	head.Size = UDim2.fromOffset(7, 7)
+	head.BackgroundColor3 = PALETTE.TextDim
+	head.BorderSizePixel = 0
+	head.Parent = icon
+	addCorner(head, 7)
+
+	local shoulders = Instance.new("Frame")
+	shoulders.AnchorPoint = Vector2.new(0.5, 0)
+	shoulders.Position = UDim2.new(0.5, 0, 0, 9)
+	shoulders.Size = UDim2.fromOffset(14, 12)
+	shoulders.BackgroundColor3 = PALETTE.TextDim
+	shoulders.BorderSizePixel = 0
+	shoulders.Parent = icon
+	addCorner(shoulders, 6)
+
+	return { head, shoulders }
+end
+
 type SkillSlotRefs = {
 	Button: TextButton,
 	Scale: UIScale,
 	AccentLine: Frame,
+	KeyLabel: TextLabel,
 	NameLabel: TextLabel,
 	CooldownVeil: Frame,
 	CooldownFill: Frame,
@@ -163,6 +207,8 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 		existing:Destroy()
 	end
 
+	repositionRobloxChat()
+
 	local screenGui = Instance.new("ScreenGui")
 	screenGui.Name = "BattlegroundsHUD"
 	screenGui.ResetOnSpawn = false
@@ -175,7 +221,6 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 	local comboCount = 0
 	local comboDamage = 0
 	local comboToken = 0
-	local lastHealthValue: number? = nil
 
 	-- =========================================================================
 	-- MIRA SHIFTLOCK
@@ -194,14 +239,13 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 	addOutline(crosshair, PALETTE.InkBorder, 1.5, 0.1)
 
 	-- =========================================================================
-	-- CANTO SUPERIOR ESQUERDO (Engrenagem + Seleção de Personagem)
-	-- Posição abaixo da TopBar do Roblox para nunca colidir com Menu/Chat
+	-- CANTO SUPERIOR ESQUERDO (Engrenagem + Silhueta de Personagem [M])
 	-- =========================================================================
 	local topLeftDock = Instance.new("Frame")
 	topLeftDock.Name = "TopLeftActions"
 	topLeftDock.AnchorPoint = Vector2.new(0, 0)
 	topLeftDock.Position = UDim2.fromOffset(14, 62)
-	topLeftDock.Size = UDim2.fromOffset(180, 34)
+	topLeftDock.Size = UDim2.fromOffset(120, 34)
 	topLeftDock.BackgroundTransparency = 1
 	topLeftDock.ZIndex = 12
 	topLeftDock.Parent = screenGui
@@ -229,13 +273,10 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 
 	local fightersBtn = Instance.new("TextButton")
 	fightersBtn.Name = "CharacterSelectButton"
-	fightersBtn.Size = UDim2.fromOffset(132, 34)
+	fightersBtn.Size = UDim2.fromOffset(62, 34)
 	fightersBtn.BackgroundColor3 = PALETTE.SlotBg
 	fightersBtn.BackgroundTransparency = 0.1
-	fightersBtn.Text = "Personagens [M]"
-	fightersBtn.TextColor3 = PALETTE.TextMain
-	fightersBtn.Font = Enum.Font.GothamBold
-	fightersBtn.TextSize = 11
+	fightersBtn.Text = ""
 	fightersBtn.AutoButtonColor = false
 	fightersBtn.Selectable = false
 	fightersBtn.ClipsDescendants = true
@@ -243,6 +284,21 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 	fightersBtn.Parent = topLeftDock
 	addCorner(fightersBtn, 4)
 	addOutline(fightersBtn, PALETTE.InkBorder, 1.5, 0)
+
+	local silhouetteParts = buildCharacterSilhouette(fightersBtn)
+
+	local fighterKeyLabel = Instance.new("TextLabel")
+	fighterKeyLabel.Position = UDim2.fromOffset(29, 0)
+	fighterKeyLabel.Size = UDim2.new(1, -35, 1, 0)
+	fighterKeyLabel.BackgroundTransparency = 1
+	fighterKeyLabel.Text = "[M]"
+	fighterKeyLabel.TextColor3 = PALETTE.TextMain
+	fighterKeyLabel.TextStrokeColor3 = PALETTE.InkBorder
+	fighterKeyLabel.TextStrokeTransparency = 0.35
+	fighterKeyLabel.Font = Enum.Font.GothamBlack
+	fighterKeyLabel.TextSize = 11
+	fighterKeyLabel.TextXAlignment = Enum.TextXAlignment.Left
+	fighterKeyLabel.Parent = fightersBtn
 
 	local fightersAccent = Instance.new("Frame")
 	fightersAccent.AnchorPoint = Vector2.new(0, 1)
@@ -253,20 +309,21 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 	fightersAccent.Parent = fightersBtn
 
 	-- =========================================================================
-	-- HOTBAR DE HABILIDADES (Base Central)
+	-- SKILLS NA VERTICAL (Canto Inferior Direito)
 	-- =========================================================================
 	local skillBar = Instance.new("Frame")
 	skillBar.Name = "SkillBar"
-	skillBar.AnchorPoint = Vector2.new(0.5, 1)
-	skillBar.Position = UDim2.new(0.5, 0, 1, -14)
-	skillBar.Size = UDim2.fromOffset(380, 54)
+	skillBar.AnchorPoint = Vector2.new(1, 1)
+	skillBar.Position = UDim2.new(1, -16, 1, -16)
+	skillBar.Size = UDim2.fromOffset(188, 194)
 	skillBar.BackgroundTransparency = 1
 	skillBar.ZIndex = 5
 	skillBar.Parent = screenGui
 
 	local skillLayout = Instance.new("UIListLayout")
-	skillLayout.FillDirection = Enum.FillDirection.Horizontal
-	skillLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+	skillLayout.FillDirection = Enum.FillDirection.Vertical
+	skillLayout.HorizontalAlignment = Enum.HorizontalAlignment.Right
+	skillLayout.VerticalAlignment = Enum.VerticalAlignment.Bottom
 	skillLayout.Padding = UDim.new(0, 6)
 	skillLayout.Parent = skillBar
 
@@ -276,7 +333,7 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 	for i = 1, 4 do
 		local btn = Instance.new("TextButton")
 		btn.Name = "SkillSlot_" .. tostring(i)
-		btn.Size = UDim2.fromOffset(90, 52)
+		btn.Size = UDim2.fromOffset(186, 44)
 		btn.BackgroundColor3 = PALETTE.SlotBg
 		btn.BackgroundTransparency = 0.14
 		btn.Text = ""
@@ -292,49 +349,51 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 		scale.Scale = 1
 		scale.Parent = btn
 
+		-- Faixa vertical na borda direita indicando o elemento/cor do personagem
 		local accentLine = Instance.new("Frame")
-		accentLine.AnchorPoint = Vector2.new(0, 1)
-		accentLine.Position = UDim2.fromScale(0, 1)
-		accentLine.Size = UDim2.new(1, 0, 0, 2)
+		accentLine.AnchorPoint = Vector2.new(1, 0)
+		accentLine.Position = UDim2.fromScale(1, 0)
+		accentLine.Size = UDim2.new(0, 3, 1, 0)
 		accentLine.BackgroundColor3 = PALETTE.TextMain
 		accentLine.BorderSizePixel = 0
 		accentLine.ZIndex = 3
 		accentLine.Parent = btn
 
 		local keyLabel = Instance.new("TextLabel")
-		keyLabel.Position = UDim2.fromOffset(6, 3)
-		keyLabel.Size = UDim2.fromOffset(14, 14)
+		keyLabel.AnchorPoint = Vector2.new(0, 0.5)
+		keyLabel.Position = UDim2.new(0, 9, 0.5, 0)
+		keyLabel.Size = UDim2.fromOffset(18, 22)
 		keyLabel.BackgroundTransparency = 1
 		keyLabel.Text = tostring(i)
 		keyLabel.TextColor3 = PALETTE.TextDim
 		keyLabel.TextStrokeColor3 = PALETTE.InkBorder
-		keyLabel.TextStrokeTransparency = 0.35
+		keyLabel.TextStrokeTransparency = 0.3
 		keyLabel.Font = Enum.Font.GothamBlack
-		keyLabel.TextSize = 10
+		keyLabel.TextSize = 13
 		keyLabel.TextXAlignment = Enum.TextXAlignment.Left
 		keyLabel.ZIndex = 2
 		keyLabel.Parent = btn
 
 		local nameLabel = Instance.new("TextLabel")
-		nameLabel.Position = UDim2.fromOffset(6, 15)
-		nameLabel.Size = UDim2.new(1, -12, 1, -19)
+		nameLabel.Position = UDim2.fromOffset(29, 4)
+		nameLabel.Size = UDim2.new(1, -39, 1, -8)
 		nameLabel.BackgroundTransparency = 1
 		nameLabel.Text = "-"
 		nameLabel.TextColor3 = PALETTE.TextMain
 		nameLabel.TextStrokeColor3 = PALETTE.InkBorder
-		nameLabel.TextStrokeTransparency = 0.4
+		nameLabel.TextStrokeTransparency = 0.35
 		nameLabel.Font = Enum.Font.GothamBold
-		nameLabel.TextSize = 11
+		nameLabel.TextSize = 12
 		nameLabel.TextScaled = true
 		nameLabel.TextWrapped = true
-		nameLabel.TextXAlignment = Enum.TextXAlignment.Center
+		nameLabel.TextXAlignment = Enum.TextXAlignment.Left
 		nameLabel.TextYAlignment = Enum.TextYAlignment.Center
 		nameLabel.ZIndex = 2
 		nameLabel.Parent = btn
 
 		local textConstraint = Instance.new("UITextSizeConstraint")
-		textConstraint.MinTextSize = 8
-		textConstraint.MaxTextSize = 11
+		textConstraint.MinTextSize = 9
+		textConstraint.MaxTextSize = 12
 		textConstraint.Parent = nameLabel
 
 		local cdVeil = Instance.new("Frame")
@@ -347,24 +406,27 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 		cdVeil.Parent = btn
 
 		local cdFill = Instance.new("Frame")
-		cdFill.AnchorPoint = Vector2.new(0, 1)
-		cdFill.Position = UDim2.fromScale(0, 1)
+		cdFill.AnchorPoint = Vector2.new(0, 0)
+		cdFill.Position = UDim2.fromScale(0, 0)
 		cdFill.Size = UDim2.fromScale(1, 1)
 		cdFill.BackgroundColor3 = Color3.fromRGB(8, 9, 13)
-		cdFill.BackgroundTransparency = 0.25
+		cdFill.BackgroundTransparency = 0.22
 		cdFill.BorderSizePixel = 0
 		cdFill.ZIndex = 5
 		cdFill.Parent = cdVeil
 
 		local cdText = Instance.new("TextLabel")
-		cdText.Size = UDim2.fromScale(1, 1)
+		cdText.AnchorPoint = Vector2.new(1, 0.5)
+		cdText.Position = UDim2.new(1, -10, 0.5, 0)
+		cdText.Size = UDim2.fromOffset(48, 24)
 		cdText.BackgroundTransparency = 1
 		cdText.Text = ""
 		cdText.TextColor3 = PALETTE.TextMain
 		cdText.TextStrokeColor3 = PALETTE.InkBorder
 		cdText.TextStrokeTransparency = 0.2
 		cdText.Font = Enum.Font.GothamBlack
-		cdText.TextSize = 14
+		cdText.TextSize = 13
+		cdText.TextXAlignment = Enum.TextXAlignment.Right
 		cdText.ZIndex = 6
 		cdText.Parent = cdVeil
 
@@ -379,7 +441,7 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 			end
 		end)
 		btn.MouseButton1Down:Connect(function()
-			tweenProp(scale, 0.07, { Scale = 0.95 })
+			tweenProp(scale, 0.07, { Scale = 0.96 })
 			callbacks.UseSkill(i, true)
 		end)
 		btn.MouseButton1Up:Connect(function()
@@ -394,6 +456,7 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 			Button = btn,
 			Scale = scale,
 			AccentLine = accentLine,
+			KeyLabel = keyLabel,
 			NameLabel = nameLabel,
 			CooldownVeil = cdVeil,
 			CooldownFill = cdFill,
@@ -403,171 +466,12 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 	end
 
 	-- =========================================================================
-	-- HUD DO PERSONAGEM & BARRA DE VIDA MELHORADA (Canto Inferior Direito)
-	-- =========================================================================
-	local characterHud = Instance.new("Frame")
-	characterHud.Name = "CharacterHUD"
-	characterHud.AnchorPoint = Vector2.new(1, 1)
-	characterHud.Position = UDim2.new(1, -14, 1, -14)
-	characterHud.Size = UDim2.fromOffset(286, 68)
-	characterHud.BackgroundColor3 = PALETTE.PanelBg
-	characterHud.BackgroundTransparency = 0.1
-	characterHud.ClipsDescendants = true
-	characterHud.ZIndex = 5
-	characterHud.Parent = screenGui
-	addCorner(characterHud, 4)
-	addOutline(characterHud, PALETTE.InkBorder, 1.5, 0)
-
-	-- Faixa lateral esquerda na cor do personagem
-	local charSideStripe = Instance.new("Frame")
-	charSideStripe.Size = UDim2.new(0, 4, 1, 0)
-	charSideStripe.BackgroundColor3 = callbacks.GetConfig().AccentColor
-	charSideStripe.BorderSizePixel = 0
-	charSideStripe.ZIndex = 6
-	charSideStripe.Parent = characterHud
-
-	local hudInner = Instance.new("Frame")
-	hudInner.Position = UDim2.fromOffset(12, 8)
-	hudInner.Size = UDim2.new(1, -22, 1, -16)
-	hudInner.BackgroundTransparency = 1
-	hudInner.ZIndex = 6
-	hudInner.Parent = characterHud
-
-	local charNameLabel = Instance.new("TextLabel")
-	charNameLabel.Size = UDim2.new(0.66, 0, 0, 18)
-	charNameLabel.BackgroundTransparency = 1
-	charNameLabel.Text = "Natsu Dragneel"
-	charNameLabel.TextColor3 = PALETTE.TextMain
-	charNameLabel.TextStrokeColor3 = PALETTE.InkBorder
-	charNameLabel.TextStrokeTransparency = 0.25
-	charNameLabel.Font = Enum.Font.GothamBlack
-	charNameLabel.TextSize = 14
-	charNameLabel.TextXAlignment = Enum.TextXAlignment.Left
-	charNameLabel.Parent = hudInner
-
-	local skinSubLabel = Instance.new("TextLabel")
-	skinSubLabel.Position = UDim2.fromOffset(0, 17)
-	skinSubLabel.Size = UDim2.new(0.68, 0, 0, 13)
-	skinSubLabel.BackgroundTransparency = 1
-	skinSubLabel.Text = "Clássico (Cachecol)"
-	skinSubLabel.TextColor3 = PALETTE.TextDim
-	skinSubLabel.Font = Enum.Font.GothamMedium
-	skinSubLabel.TextSize = 10
-	skinSubLabel.TextXAlignment = Enum.TextXAlignment.Left
-	skinSubLabel.Parent = hudInner
-
-	local hpTagLabel = Instance.new("TextLabel")
-	hpTagLabel.AnchorPoint = Vector2.new(1, 0)
-	hpTagLabel.Position = UDim2.new(1, 0, 0, 1)
-	hpTagLabel.Size = UDim2.fromOffset(80, 12)
-	hpTagLabel.BackgroundTransparency = 1
-	hpTagLabel.Text = "VIDA"
-	hpTagLabel.TextColor3 = PALETTE.TextDim
-	hpTagLabel.Font = Enum.Font.GothamBold
-	hpTagLabel.TextSize = 9
-	hpTagLabel.TextXAlignment = Enum.TextXAlignment.Right
-	hpTagLabel.Parent = hudInner
-
-	local hpValueLabel = Instance.new("TextLabel")
-	hpValueLabel.AnchorPoint = Vector2.new(1, 0)
-	hpValueLabel.Position = UDim2.new(1, 0, 0, 12)
-	hpValueLabel.Size = UDim2.fromOffset(90, 17)
-	hpValueLabel.BackgroundTransparency = 1
-	hpValueLabel.Text = "100 / 100"
-	hpValueLabel.TextColor3 = PALETTE.TextMain
-	hpValueLabel.TextStrokeColor3 = PALETTE.InkBorder
-	hpValueLabel.TextStrokeTransparency = 0.25
-	hpValueLabel.Font = Enum.Font.GothamBlack
-	hpValueLabel.TextSize = 13
-	hpValueLabel.TextXAlignment = Enum.TextXAlignment.Right
-	hpValueLabel.Parent = hudInner
-
-	-- Barra de Vida aprimorada: trilho fundo, borda dupla, trilha de dano, gradiente limpo, brilho de borda superior e marcas de segmento
-	local hpFrameOuter = Instance.new("Frame")
-	hpFrameOuter.Name = "HealthBarOuter"
-	hpFrameOuter.AnchorPoint = Vector2.new(0, 1)
-	hpFrameOuter.Position = UDim2.fromScale(0, 1)
-	hpFrameOuter.Size = UDim2.new(1, 0, 0, 17)
-	hpFrameOuter.BackgroundColor3 = PALETTE.TrackWell
-	hpFrameOuter.BorderSizePixel = 0
-	hpFrameOuter.ClipsDescendants = true
-	hpFrameOuter.Parent = hudInner
-	addCorner(hpFrameOuter, 3)
-	addOutline(hpFrameOuter, PALETTE.InkBorder, 1.5, 0)
-
-	local hpTrail = Instance.new("Frame")
-	hpTrail.Name = "DamageTrail"
-	hpTrail.Size = UDim2.fromScale(1, 1)
-	hpTrail.BackgroundColor3 = PALETTE.HpTrail
-	hpTrail.BorderSizePixel = 0
-	hpTrail.ZIndex = 1
-	hpTrail.Parent = hpFrameOuter
-
-	local hpFill = Instance.new("Frame")
-	hpFill.Name = "Fill"
-	hpFill.Size = UDim2.fromScale(1, 1)
-	hpFill.BackgroundColor3 = Color3.new(1, 1, 1)
-	hpFill.BorderSizePixel = 0
-	hpFill.ClipsDescendants = true
-	hpFill.ZIndex = 2
-	hpFill.Parent = hpFrameOuter
-
-	local hpFillGradient = Instance.new("UIGradient")
-	hpFillGradient.Rotation = 90
-	hpFillGradient.Color = ColorSequence.new({
-		ColorSequenceKeypoint.new(0, PALETTE.HpGreenTop),
-		ColorSequenceKeypoint.new(1, PALETTE.HpGreenBot),
-	})
-	hpFillGradient.Parent = hpFill
-
-	local hpTopHighlight = Instance.new("Frame")
-	hpTopHighlight.Name = "TopHighlight"
-	hpTopHighlight.Size = UDim2.new(1, 0, 0, 2)
-	hpTopHighlight.BackgroundColor3 = Color3.new(1, 1, 1)
-	hpTopHighlight.BackgroundTransparency = 0.72
-	hpTopHighlight.BorderSizePixel = 0
-	hpTopHighlight.ZIndex = 3
-	hpTopHighlight.Parent = hpFill
-
-	local hpBottomShadow = Instance.new("Frame")
-	hpBottomShadow.Name = "BottomShadow"
-	hpBottomShadow.AnchorPoint = Vector2.new(0, 1)
-	hpBottomShadow.Position = UDim2.fromScale(0, 1)
-	hpBottomShadow.Size = UDim2.new(1, 0, 0, 2)
-	hpBottomShadow.BackgroundColor3 = PALETTE.InkBorder
-	hpBottomShadow.BackgroundTransparency = 0.7
-	hpBottomShadow.BorderSizePixel = 0
-	hpBottomShadow.ZIndex = 3
-	hpBottomShadow.Parent = hpFill
-
-	local hpHitFlash = Instance.new("Frame")
-	hpHitFlash.Name = "HitFlash"
-	hpHitFlash.Size = UDim2.fromScale(1, 1)
-	hpHitFlash.BackgroundColor3 = Color3.new(1, 1, 1)
-	hpHitFlash.BackgroundTransparency = 1
-	hpHitFlash.BorderSizePixel = 0
-	hpHitFlash.ZIndex = 4
-	hpHitFlash.Parent = hpFrameOuter
-
-	for _, pct in { 0.25, 0.5, 0.75 } do
-		local divider = Instance.new("Frame")
-		divider.AnchorPoint = Vector2.new(0.5, 0)
-		divider.Position = UDim2.fromScale(pct, 0)
-		divider.Size = UDim2.new(0, 1, 1, 0)
-		divider.BackgroundColor3 = PALETTE.InkBorder
-		divider.BackgroundTransparency = 0.52
-		divider.BorderSizePixel = 0
-		divider.ZIndex = 5
-		divider.Parent = hpFrameOuter
-	end
-
-	-- =========================================================================
-	-- AVISO DO FULGOR NEGRO (Acima da hotbar central)
+	-- AVISO DO FULGOR NEGRO
 	-- =========================================================================
 	local bfBanner = Instance.new("TextLabel")
 	bfBanner.Name = "BlackFlashBanner"
 	bfBanner.AnchorPoint = Vector2.new(0.5, 1)
-	bfBanner.Position = UDim2.new(0.5, 0, 1, -78)
+	bfBanner.Position = UDim2.new(0.5, 0, 1, -46)
 	bfBanner.Size = UDim2.fromOffset(360, 28)
 	bfBanner.BackgroundColor3 = PALETTE.PanelBg
 	bfBanner.BackgroundTransparency = 0.35
@@ -587,12 +491,12 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 	bfScale.Parent = bfBanner
 
 	-- =========================================================================
-	-- CONTADOR DE COMBO (Esquerda central)
+	-- CONTADOR DE COMBO (Posicionado acima do chat do canto inferior esquerdo)
 	-- =========================================================================
 	local comboFrame = Instance.new("Frame")
 	comboFrame.Name = "ComboCounter"
 	comboFrame.AnchorPoint = Vector2.new(0, 0.5)
-	comboFrame.Position = UDim2.new(0, 24, 0.58, 0)
+	comboFrame.Position = UDim2.new(0, 22, 0.45, 0)
 	comboFrame.Size = UDim2.fromOffset(180, 48)
 	comboFrame.BackgroundTransparency = 1
 	comboFrame.Rotation = -4
@@ -630,57 +534,23 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 	comboDmgLabel.Parent = comboFrame
 
 	-- =========================================================================
-	-- CONTROLES FLUTUANTES DISCRETOS (Canto Inferior Esquerdo)
+	-- LINHA DISCRETA DE CONTROLES (Base central — deixa canto inferior esquerdo livre pro Chat)
 	-- =========================================================================
-	local controlsHint = Instance.new("Frame")
+	local controlsHint = Instance.new("TextLabel")
 	controlsHint.Name = "ControlsHint"
-	controlsHint.AnchorPoint = Vector2.new(0, 1)
-	controlsHint.Position = UDim2.new(0, 14, 1, -14)
-	controlsHint.Size = UDim2.fromOffset(200, 46)
+	controlsHint.AnchorPoint = Vector2.new(0.5, 1)
+	controlsHint.Position = UDim2.new(0.5, 0, 1, -10)
+	controlsHint.Size = UDim2.fromOffset(480, 18)
 	controlsHint.BackgroundTransparency = 1
+	controlsHint.Text = "M1 Golpe  •  F Block  •  Q Dash  •  Shift Correr  •  C Câmera  •  2x Espaço Pulo"
+	controlsHint.TextColor3 = PALETTE.TextMain
+	controlsHint.TextTransparency = 0.24
+	controlsHint.TextStrokeColor3 = PALETTE.InkBorder
+	controlsHint.TextStrokeTransparency = 0.28
+	controlsHint.Font = Enum.Font.GothamMedium
+	controlsHint.TextSize = 11
 	controlsHint.ZIndex = 5
 	controlsHint.Parent = screenGui
-
-	local controlsLine1 = Instance.new("TextLabel")
-	controlsLine1.Size = UDim2.new(1, 0, 0, 15)
-	controlsLine1.BackgroundTransparency = 1
-	controlsLine1.Text = "M1 Golpe   •   F Block   •   Q Dash"
-	controlsLine1.TextColor3 = PALETTE.TextMain
-	controlsLine1.TextTransparency = 0.18
-	controlsLine1.TextStrokeColor3 = PALETTE.InkBorder
-	controlsLine1.TextStrokeTransparency = 0.28
-	controlsLine1.Font = Enum.Font.GothamBold
-	controlsLine1.TextSize = 11
-	controlsLine1.TextXAlignment = Enum.TextXAlignment.Left
-	controlsLine1.Parent = controlsHint
-
-	local controlsLine2 = Instance.new("TextLabel")
-	controlsLine2.Position = UDim2.fromOffset(0, 16)
-	controlsLine2.Size = UDim2.new(1, 0, 0, 15)
-	controlsLine2.BackgroundTransparency = 1
-	controlsLine2.Text = "Shift Correr   •   C Câmera"
-	controlsLine2.TextColor3 = PALETTE.TextMain
-	controlsLine2.TextTransparency = 0.25
-	controlsLine2.TextStrokeColor3 = PALETTE.InkBorder
-	controlsLine2.TextStrokeTransparency = 0.28
-	controlsLine2.Font = Enum.Font.GothamMedium
-	controlsLine2.TextSize = 11
-	controlsLine2.TextXAlignment = Enum.TextXAlignment.Left
-	controlsLine2.Parent = controlsHint
-
-	local controlsLine3 = Instance.new("TextLabel")
-	controlsLine3.Position = UDim2.fromOffset(0, 32)
-	controlsLine3.Size = UDim2.new(1, 0, 0, 15)
-	controlsLine3.BackgroundTransparency = 1
-	controlsLine3.Text = "2x Espaço Pulo Duplo"
-	controlsLine3.TextColor3 = PALETTE.TextMain
-	controlsLine3.TextTransparency = 0.25
-	controlsLine3.TextStrokeColor3 = PALETTE.InkBorder
-	controlsLine3.TextStrokeTransparency = 0.28
-	controlsLine3.Font = Enum.Font.GothamMedium
-	controlsLine3.TextSize = 11
-	controlsLine3.TextXAlignment = Enum.TextXAlignment.Left
-	controlsLine3.Parent = controlsHint
 
 	-- =========================================================================
 	-- MENU DE CONFIGURAÇÕES (Abre abaixo da engrenagem no canto superior esquerdo)
@@ -985,9 +855,15 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 	-- Eventos dos botões do canto superior esquerdo
 	fightersBtn.MouseEnter:Connect(function()
 		tweenProp(fightersBtn, 0.1, { BackgroundColor3 = PALETTE.SlotHover })
+		for _, p in silhouetteParts do
+			p.BackgroundColor3 = PALETTE.TextMain
+		end
 	end)
 	fightersBtn.MouseLeave:Connect(function()
 		tweenProp(fightersBtn, 0.12, { BackgroundColor3 = PALETTE.SlotBg })
+		for _, p in silhouetteParts do
+			p.BackgroundColor3 = PALETTE.TextDim
+		end
 	end)
 	fightersBtn.MouseButton1Click:Connect(function()
 		optionsMenu.Visible = false
@@ -1067,8 +943,8 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 					break
 				end
 				local ratio = math.clamp(left / duration, 0, 1)
-				refs.CooldownFill.Size = UDim2.fromScale(1, ratio)
-				refs.CooldownText.Text = string.format("%.1f", left)
+				refs.CooldownFill.Size = UDim2.fromScale(ratio, 1)
+				refs.CooldownText.Text = string.format("%.1fs", left)
 				task.wait(0.03)
 			end
 			if refs.Token == myToken then
@@ -1082,14 +958,8 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 	local function refreshCharacter()
 		local cfg = callbacks.GetConfig()
 		local accent = cfg.AccentColor :: Color3
-		local activeSkinId = callbacks.GetSkinId()
-		local skinCfg = cfg.Skins[activeSkinId] or cfg.Skins.Default
 
-		charNameLabel.Text = cfg.DisplayName
-		skinSubLabel.Text = if skinCfg then skinCfg.DisplayName else cfg.Anime
-		charSideStripe.BackgroundColor3 = accent
 		fightersAccent.BackgroundColor3 = accent
-		lastHealthValue = nil
 
 		clearCooldowns()
 		for i = 1, 4 do
@@ -1097,6 +967,7 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 			local skill = cfg.BaseSkills[i]
 			if refs then
 				refs.AccentLine.BackgroundColor3 = accent
+				refs.KeyLabel.TextColor3 = accent
 				refs.NameLabel.Text = if skill then skill.Name else "-"
 			end
 		end
@@ -1107,46 +978,12 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 		end
 	end
 
-	local function updateHealth(humanoid: Humanoid)
-		local maxH = math.max(1, humanoid.MaxHealth)
-		local currentH = math.clamp(humanoid.Health, 0, maxH)
-		local ratio = math.clamp(currentH / maxH, 0, 1)
-
-		local topCol: Color3
-		local botCol: Color3
-		if ratio > 0.5 then
-			topCol = PALETTE.HpGreenTop
-			botCol = PALETTE.HpGreenBot
-		elseif ratio > 0.25 then
-			topCol = PALETTE.HpYellowTop
-			botCol = PALETTE.HpYellowBot
-		else
-			topCol = PALETTE.HpRedTop
-			botCol = PALETTE.HpRedBot
-		end
-
-		hpFillGradient.Color = ColorSequence.new({
-			ColorSequenceKeypoint.new(0, topCol),
-			ColorSequenceKeypoint.new(1, botCol),
-		})
-
-		tweenProp(hpFill, 0.14, { Size = UDim2.fromScale(ratio, 1) })
-		tweenProp(hpTrail, 0.48, { Size = UDim2.fromScale(ratio, 1) })
-		hpValueLabel.Text = ("%d / %d"):format(math.ceil(currentH), math.round(maxH))
-
-		if lastHealthValue ~= nil and currentH < lastHealthValue - 0.1 then
-			hpHitFlash.BackgroundTransparency = 0.45
-			tweenProp(hpHitFlash, 0.2, { BackgroundTransparency = 1 })
-		end
-		lastHealthValue = currentH
-	end
-
 	local function pulseSkill(slotIndex: number)
 		local refs = skillSlots[slotIndex]
 		if not refs then
 			return
 		end
-		refs.Scale.Scale = 0.94
+		refs.Scale.Scale = 0.95
 		tweenProp(refs.Scale, 0.14, { Scale = 1 }, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
 	end
 
@@ -1210,7 +1047,6 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 
 	return {
 		ScreenGui = screenGui,
-		UpdateHealth = updateHealth,
 		RefreshCharacter = refreshCharacter,
 		SyncOptions = syncOptions,
 		StartCooldown = startCooldown,
