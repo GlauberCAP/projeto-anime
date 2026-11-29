@@ -1,6 +1,6 @@
 --!strict
 
-local Natsu = require(script:WaitForChild("Natsu"))
+local Natsu = require(script.Parent:WaitForChild("Natsu"))
 
 export type SkillInfo = Natsu.SkillInfo
 export type SkinConfig = Natsu.SkinConfig
