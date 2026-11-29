@@ -1,5 +1,6 @@
 --!strict
 
+local PhysicsService = game:GetService("PhysicsService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -7,6 +8,12 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Constants = require(Shared:WaitForChild("Constants"))
 local CharactersFolder = Shared:WaitForChild("Characters")
 local AnimeAppearance = require(script.Parent:WaitForChild("AnimeAppearance"))
+
+local COMBAT_CHAR_GROUP = "CombatCharacters"
+pcall(function()
+	PhysicsService:RegisterCollisionGroup(COMBAT_CHAR_GROUP)
+	PhysicsService:CollisionGroupSetCollidable(COMBAT_CHAR_GROUP, COMBAT_CHAR_GROUP, false)
+end)
 
 local RigBuilder = {}
 
@@ -147,6 +154,54 @@ local function buildR15Description(_player: Player?, characterId: string, skinId
 	return desc
 end
 
+local function offsetAccessoryAttachment(accessory: Accessory, handle: BasePart, headPart: BasePart, offset: Vector3)
+	-- Verifica Welds/Motor6Ds tanto no acessório quanto na Head do personagem
+	local adjusted = false
+	for _, holder in { accessory :: Instance, headPart :: Instance } do
+		for _, child in holder:GetDescendants() do
+			if child:IsA("Weld") or child:IsA("Motor6D") then
+				if (child.Part0 == handle and child.Part1 == headPart) then
+					child.C1 = CFrame.new(offset) * child.C1
+					adjusted = true
+				elseif (child.Part0 == headPart and child.Part1 == handle) then
+					child.C0 = CFrame.new(offset) * child.C0
+					adjusted = true
+				end
+			elseif child:IsA("RigidConstraint") then
+				local a0 = child.Attachment0
+				local a1 = child.Attachment1
+				if a0 and a1 then
+					if a0.Parent == headPart and a1:IsDescendantOf(accessory) then
+						a1.CFrame = a1.CFrame * a0.CFrame:Inverse() * CFrame.new(-offset) * a0.CFrame
+						adjusted = true
+					elseif a1.Parent == headPart and a0:IsDescendantOf(accessory) then
+						a0.CFrame = a0.CFrame * a1.CFrame:Inverse() * CFrame.new(-offset) * a1.CFrame
+						adjusted = true
+					end
+				end
+			end
+		end
+		if adjusted then
+			break
+		end
+	end
+end
+
+local function configureCombatPart(part: BasePart, character: Model)
+	part.CollisionGroup = COMBAT_CHAR_GROUP
+	local inAccessory = part:FindFirstAncestorOfClass("Accessory") ~= nil
+	if inAccessory or part.Name:find("Hitbox") ~= nil then
+		part.CanCollide = false
+		part.CanQuery = false
+		part.CanTouch = false
+		part.Massless = true
+	end
+	local hum = character:FindFirstChildOfClass("Humanoid")
+	if hum and part:IsDescendantOf(character) and part.Parent and part.Parent:IsA("Accessory") then
+		part.CanCollide = false
+	end
+end
+
 local function applySkinVisualCleanup(
 	character: Model,
 	colors: { Head: Color3, Torso: Color3, Arms: Color3, Legs: Color3 },
@@ -205,34 +260,35 @@ local function applySkinVisualCleanup(
 	end
 
 	local headPart = character:FindFirstChild("Head")
+	local adjustedAccessories: { [Accessory]: boolean } = {}
 	for _, desc in character:GetDescendants() do
-		if desc:IsA("BasePart") and desc.Parent and desc.Parent:IsA("Accessory") then
-			desc.CanCollide = false
-			desc.CanQuery = false
-			desc.CanTouch = false
-			desc.Massless = true
-
-			local accessory = desc.Parent :: Accessory
-			if headPart and headPart:IsA("BasePart") then
-				local offset: Vector3? = nil
-				if hairOffset and (accessory.AccessoryType == Enum.AccessoryType.Hair or desc:FindFirstChild("HairAttachment") ~= nil) then
-					offset = hairOffset
-				elseif hatOffset and (accessory.AccessoryType == Enum.AccessoryType.Hat or desc:FindFirstChild("HatAttachment") ~= nil) then
-					offset = hatOffset
-				end
-				if offset then
-					for _, child in desc:GetChildren() do
-						if child:IsA("Weld") or child:IsA("Motor6D") then
-							if child.Part1 == headPart then
-								child.C1 = CFrame.new(offset) * child.C1
-							elseif child.Part0 == headPart then
-								child.C0 = CFrame.new(offset) * child.C0
-							end
-						end
+		if desc:IsA("BasePart") then
+			configureCombatPart(desc, character)
+			if desc.Parent and desc.Parent:IsA("Accessory") then
+				local accessory = desc.Parent :: Accessory
+				if headPart and headPart:IsA("BasePart") and not adjustedAccessories[accessory] then
+					local offset: Vector3? = nil
+					if hairOffset and (accessory.AccessoryType == Enum.AccessoryType.Hair or desc:FindFirstChild("HairAttachment") ~= nil) then
+						offset = hairOffset
+					elseif hatOffset and (accessory.AccessoryType == Enum.AccessoryType.Hat or desc:FindFirstChild("HatAttachment") ~= nil) then
+						offset = hatOffset
+					end
+					if offset then
+						adjustedAccessories[accessory] = true
+						offsetAccessoryAttachment(accessory, desc, headPart, offset)
 					end
 				end
 			end
 		end
+	end
+
+	if not character:GetAttribute("CombatColHooked") then
+		character:SetAttribute("CombatColHooked", true)
+		character.DescendantAdded:Connect(function(inst: Instance)
+			if inst:IsA("BasePart") then
+				configureCombatPart(inst, character)
+			end
+		end)
 	end
 end
 
@@ -476,7 +532,7 @@ function RigBuilder.PrewarmStandTemplates()
 	standModel.Name = "StarPlatinum"
 
 	for _, child in standModel:GetDescendants() do
-		if child:IsA("LuaSourceContainer") or child:IsA("Animator") then
+		if child:IsA("LuaSourceContainer") then
 			child:Destroy()
 		end
 	end
@@ -488,7 +544,10 @@ function RigBuilder.PrewarmStandTemplates()
 		humanoid.BreakJointsOnDeath = false
 		humanoid.PlatformStand = true
 		humanoid.AutoRotate = false
-		humanoid.EvaluateStateMachine = false
+		if not humanoid:FindFirstChildOfClass("Animator") then
+			local anim = Instance.new("Animator")
+			anim.Parent = humanoid
+		end
 	end
 
 	applySkinVisualCleanup(standModel, {

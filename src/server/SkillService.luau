@@ -83,10 +83,7 @@ local function setupAirSkillControl(character: Model, cast: ActiveCast, initialA
 		return
 	end
 
-	local humState = humanoid:GetState()
-	local isAirborne = humanoid.FloorMaterial == Enum.Material.Air
-		or humState == Enum.HumanoidStateType.Freefall
-		or humState == Enum.HumanoidStateType.Jumping
+	local isAirborne = StateManager.IsCharacterAirborne(character)
 
 	if not isAirborne then
 		cast.IsAirborne = false
@@ -140,6 +137,15 @@ local function cleanupCast(player: Player, character: Model?, cast: ActiveCast)
 	if cast.AirHold then
 		cast.AirHold:Destroy()
 		cast.AirHold = nil
+	end
+	if character and character.Parent then
+		local r = character:FindFirstChild("HumanoidRootPart")
+		if r then
+			local orphanHold = r:FindFirstChild("SkillAirHold")
+			if orphanHold then
+				orphanHold:Destroy()
+			end
+		end
 	end
 	if cast.StateConn then
 		cast.StateConn:Disconnect()
@@ -1453,6 +1459,11 @@ local skillCtx = {
 		initialAimDir: Vector3?,
 		skipAirLock: boolean?
 	): ActiveCast
+		local prevCast = activeCasts[player]
+		if prevCast then
+			cleanupCast(player, character, prevCast)
+		end
+
 		castTokenCounter += 1
 		local cast: ActiveCast = {
 			SkillId = skillId,

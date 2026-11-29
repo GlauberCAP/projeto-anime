@@ -1,12 +1,83 @@
 --!strict
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Constants = require(Shared:WaitForChild("Constants"))
 
 local StateManager = {}
+StateManager.BodyHeightStuds = 5.0
+
 local activeTimers: { [Model]: { StateToken: number } } = {}
+
+function StateManager.GetFeetY(root: BasePart, humanoid: Humanoid): number
+	return root.Position.Y - (root.Size.Y * 0.5 + humanoid.HipHeight)
+end
+
+-- Dispara raycast vertical para baixo ignorando personagens, clones e pastas de VFX para achar o chão sólido mais próximo
+function StateManager.RaycastFloorBelow(character: Model, root: BasePart, maxDistance: number): (number?, number?)
+	local humanoid = character:FindFirstChildOfClass("Humanoid")
+	if not humanoid then
+		return nil, nil
+	end
+
+	local excluded: { Instance } = { character }
+	for _, child in Workspace:GetChildren() do
+		if child:IsA("Model") and child:FindFirstChildOfClass("Humanoid") then
+			table.insert(excluded, child)
+		end
+	end
+	for _, folderName in { "AnimeVFXFolder", "AnimeVFX", "VFX" } do
+		local f = Workspace:FindFirstChild(folderName)
+		if f then
+			table.insert(excluded, f)
+		end
+	end
+
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances = excluded
+	params.RespectCanCollide = true
+
+	local origin = root.Position + Vector3.new(0, 0.5, 0)
+	local hit = Workspace:Raycast(origin, Vector3.new(0, -(maxDistance + 0.5), 0), params)
+	if not hit then
+		return nil, nil
+	end
+
+	local feetY = StateManager.GetFeetY(root, humanoid)
+	return hit.Position.Y, (feetY - hit.Position.Y)
+end
+
+-- Regra do projeto: uma habilidade só é considerada "usada no ar" quando o personagem
+-- estiver a pelo menos a altura de 1 corpo (5 studs) na vertical do último chão que tocou.
+function StateManager.IsCharacterAirborne(character: Model): boolean
+	local humanoid = character:FindFirstChildOfClass("Humanoid")
+	local root = character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if not humanoid or not root then
+		return false
+	end
+
+	local feetY = StateManager.GetFeetY(root, humanoid)
+	local hitY, distBelowFeet = StateManager.RaycastFloorBelow(character, root, 250)
+
+	if humanoid.FloorMaterial ~= Enum.Material.Air or (distBelowFeet ~= nil and distBelowFeet < 2.2) then
+		character:SetAttribute("LastGroundY", hitY or feetY)
+		return false
+	end
+
+	local lastGroundY = character:GetAttribute("LastGroundY") :: number?
+	if lastGroundY == nil then
+		lastGroundY = hitY or feetY
+		character:SetAttribute("LastGroundY", lastGroundY)
+	end
+
+	local verticalFromLastFloor = math.abs(feetY - (lastGroundY :: number))
+	return verticalFromLastFloor >= StateManager.BodyHeightStuds
+		and (distBelowFeet == nil or distBelowFeet >= (StateManager.BodyHeightStuds * 0.85))
+end
 
 function StateManager.InitCharacter(character: Model, characterId: string?)
 	character:SetAttribute("State", Constants.States.Idle)
@@ -16,8 +87,53 @@ function StateManager.InitCharacter(character: Model, characterId: string?)
 	character:SetAttribute("Awakening", 0)
 	activeTimers[character] = { StateToken = 0 }
 
+	local root = character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	local humanoid = character:FindFirstChildOfClass("Humanoid")
+	if root and humanoid then
+		local hitY, distBelowFeet = StateManager.RaycastFloorBelow(character, root, 25)
+		local initY = if hitY and distBelowFeet ~= nil and distBelowFeet <= 3.0 then hitY else StateManager.GetFeetY(root, humanoid)
+		character:SetAttribute("LastGroundY", initY)
+	end
+
+	local lastTrackAt = 0
+	local groundConn: RBXScriptConnection
+	groundConn = RunService.Heartbeat:Connect(function()
+		if not character.Parent then
+			groundConn:Disconnect()
+			return
+		end
+		local now = os.clock()
+		if (now - lastTrackAt) < 0.04 then
+			return
+		end
+		lastTrackAt = now
+
+		local hum = character:FindFirstChildOfClass("Humanoid")
+		local curRoot = character:FindFirstChild("HumanoidRootPart") :: BasePart?
+		if not hum or not curRoot or hum.Health <= 0 then
+			return
+		end
+
+		if hum.FloorMaterial ~= Enum.Material.Air then
+			local hitY, dist = StateManager.RaycastFloorBelow(character, curRoot, 8)
+			if hitY and dist ~= nil and math.abs(dist) <= 1.2 then
+				character:SetAttribute("LastGroundY", hitY)
+			else
+				character:SetAttribute("LastGroundY", StateManager.GetFeetY(curRoot, hum))
+			end
+		elseif math.abs(curRoot.AssemblyLinearVelocity.Y) < 4.5 then
+			local hitY, dist = StateManager.RaycastFloorBelow(character, curRoot, 6)
+			if hitY and dist ~= nil and dist >= -0.35 and dist <= 0.65 then
+				character:SetAttribute("LastGroundY", hitY)
+			end
+		end
+	end)
+
 	character.Destroying:Connect(function()
 		activeTimers[character] = nil
+		if groundConn.Connected then
+			groundConn:Disconnect()
+		end
 	end)
 end
 
@@ -46,6 +162,19 @@ function StateManager.SetState(character: Model, newState: string, duration: num
 	local currentToken = record.StateToken
 
 	character:SetAttribute("State", newState)
+
+	if newState ~= Constants.States.Attacking then
+		if character:GetAttribute("SkillFreeAim") == true then
+			character:SetAttribute("SkillFreeAim", false)
+		end
+		local r = character:FindFirstChild("HumanoidRootPart")
+		if r then
+			local hold = r:FindFirstChild("SkillAirHold")
+			if hold then
+				hold:Destroy()
+			end
+		end
+	end
 
 	local humanoid = character:FindFirstChildOfClass("Humanoid")
 	if humanoid then

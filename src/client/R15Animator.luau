@@ -281,6 +281,23 @@ function R15Animator.BindCharacter(character: Model)
 
 	AnimeVFX.AttachCelOutline(character, Color3.fromRGB(14, 12, 20), 0.32)
 
+	for _, desc in character:GetDescendants() do
+		if desc:IsA("BasePart") and desc:FindFirstAncestorOfClass("Accessory") then
+			desc.CanCollide = false
+			desc.CanQuery = false
+			desc.CanTouch = false
+			desc.Massless = true
+		end
+	end
+	character.DescendantAdded:Connect(function(inst: Instance)
+		if inst:IsA("BasePart") and inst:FindFirstAncestorOfClass("Accessory") then
+			inst.CanCollide = false
+			inst.CanQuery = false
+			inst.CanTouch = false
+			inst.Massless = true
+		end
+	end)
+
 	local rig: TrackedRig = {
 		Character = character,
 		Humanoid = humanoid,
