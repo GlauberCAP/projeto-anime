@@ -1727,7 +1727,7 @@ function NarutoSkills.ExecuteFuumaShuriken(
 	local skinId = (character:GetAttribute("SkinId") :: string?) or "Default"
 	local isRed = skinId == "KyuubiChakra"
 
-	local cast = ctx.BeginCast(player, character, "FuumaShuriken", slotIndex, skill.Cooldown, smokeTime + 2.5, initialAimDir)
+	local cast = ctx.BeginCast(player, character, "FuumaShuriken", slotIndex, skill.Cooldown, smokeTime + 3.2, initialAimDir)
 	ctx.StartCooldown(player, skill.Id, slotIndex, skill.Cooldown, vfxRemote)
 
 	local formHoldBV: BodyVelocity? = nil

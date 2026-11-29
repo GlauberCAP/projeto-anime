@@ -124,8 +124,15 @@ local function setupAirSkillControl(character: Model, cast: ActiveCast, initialA
 end
 
 local function cleanupCast(player: Player, character: Model?, cast: ActiveCast)
+	local wasActiveCast = activeCasts[player] == cast
+	if wasActiveCast then
+		activeCasts[player] = nil
+	end
 	if character and character.Parent then
 		character:SetAttribute("SkillFreeAim", false)
+		if wasActiveCast and StateManager.GetState(character) == Constants.States.Attacking then
+			StateManager.SetState(character, Constants.States.Idle)
+		end
 	end
 	if cast.AirHold then
 		cast.AirHold:Destroy()
@@ -134,9 +141,6 @@ local function cleanupCast(player: Player, character: Model?, cast: ActiveCast)
 	if cast.StateConn then
 		cast.StateConn:Disconnect()
 		cast.StateConn = nil
-	end
-	if activeCasts[player] == cast then
-		activeCasts[player] = nil
 	end
 end
 
