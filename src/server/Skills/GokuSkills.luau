@@ -176,119 +176,80 @@ function GokuSkills.ExecuteKaiokenAssault(
 			return
 		end
 
-		local currentRoot = getRoot(character)
-		if not currentRoot then
-			ctx.CleanupCast(player, character, cast)
-			return
-		end
-		ctx.ReleaseAirHold(cast)
-
-		local dashDir = ctx.GetSkillAimDirection(character, cast)
-		local bv = Instance.new("BodyVelocity")
-		bv.Name = "KaiokenBV"
-		bv.MaxForce = Vector3.new(1e5, if cast.IsAirborne then 1e5 else 0, 1e5)
-		bv.Velocity = dashDir * 88
-		bv.Parent = currentRoot
-
-		local hitboxPart = ctx.CreateAttachedHitbox(character, currentRoot, CFrame.new(0, 0.2, -3.4), Vector3.new(7.4, 7.2, 8.2), "Ball", Color3.fromRGB(245, 35, 55), dashTime, "KaiokenAssault", vfxRemote)
-
-		vfxRemote:FireAllClients("SkillDashStart", {
+		ctx.RunPathDashSkill({
+			Player = player,
 			Character = character,
+			Cast = cast,
+			VfxRemote = vfxRemote,
 			SkillId = "KaiokenAssault",
-			Duration = dashTime,
-		})
+			DashSpeed = 88,
+			DashTime = dashTime,
+			Width = 4.0,
+			Height = 6.0,
+			BackPad = 1.5,
+			EndPad = ctx.Constants.Combat.M1HitboxSize.Z,
+			DebugColor = Color3.fromRGB(245, 35, 55),
+			BVName = "KaiokenBV",
+			StopOnHit = true,
+			OnFinish = function(hitTarget, approachOrigin, dashDir)
+				if hitTarget then
+					local hum = hitTarget:FindFirstChildOfClass("Humanoid")
+					local tRoot = getRoot(hitTarget)
+					local blocked = tRoot ~= nil and ctx.CombatUtils.IsBlockingAttack(approachOrigin, hitTarget, tRoot)
 
-		local dashStart = os.clock()
-		local hitTarget: Model? = nil
-		while (os.clock() - dashStart) < dashTime do
-			if not ctx.IsCastAlive(player, character, cast) then
-				break
-			end
-			dashDir = ctx.GetSkillAimDirection(character, cast)
-			bv.Velocity = dashDir * 88
-			local found = ctx.QueryMeleeDashHit(character, hitboxPart)
-			if found then
-				hitTarget = found
-				break
-			end
-			task.wait(0.02)
-		end
-
-		hitboxPart:Destroy()
-		ctx.ClearAttachedHitbox(vfxRemote, currentRoot, "KaiokenAssault")
-		if bv.Parent then
-			bv:Destroy()
-		end
-
-		if not ctx.IsCastAlive(player, character, cast) then
-			ctx.CleanupCast(player, character, cast)
-			return
-		end
-
-		local finalRoot = getRoot(character)
-		if finalRoot then
-			finalRoot.AssemblyLinearVelocity = Vector3.zero
-			if cast.IsAirborne then
-				ctx.ReattachAirHold(character, finalRoot, cast)
-			end
-		end
-
-		if hitTarget then
-			local hum = hitTarget:FindFirstChildOfClass("Humanoid")
-			local tRoot = getRoot(hitTarget)
-			local blocked = finalRoot ~= nil and tRoot ~= nil and ctx.CombatUtils.IsBlockingAttack(finalRoot, hitTarget, tRoot)
-
-			vfxRemote:FireAllClients("SkillImpact", {
-				Attacker = character,
-				Target = hitTarget,
-				SkillId = "KaiokenAssault",
-				Duration = holdTime,
-				Blocked = blocked,
-			})
-
-			if hum and tRoot then
-				local pushDir = if cast.IsAirborne
-					then Vector3.new(dashDir.X, math.max(0.1, dashDir.Y), dashDir.Z).Unit
-					else safeFlatDir(dashDir)
-
-				if blocked then
-					local bDmg = ctx.CombatUtils.ApplyBlockedDamage(hum, skill.Damage, false)
-					ctx.ApplyPush(tRoot, pushDir, 20, 0, 0.12)
-					vfxRemote:FireAllClients("BlockedHit", {
-						Attacker = character,
-						Target = hitTarget,
-						Damage = bDmg,
-						Style = "Punch",
-					})
-				else
-					hum:TakeDamage(skill.Damage)
-					ctx.StateManager.SetState(hitTarget, ctx.Constants.States.Stunned, 1.05)
-					ctx.ApplyPush(tRoot, pushDir, 62, 18, 0.22)
-					vfxRemote:FireAllClients("SkillHit", {
+					vfxRemote:FireAllClients("SkillImpact", {
 						Attacker = character,
 						Target = hitTarget,
 						SkillId = "KaiokenAssault",
-						Damage = skill.Damage,
-						Heavy = true,
+						Duration = holdTime,
+						Blocked = blocked,
 					})
-				end
-			end
 
-			ctx.StateManager.SetState(character, ctx.Constants.States.Attacking, holdTime)
-			task.delay(holdTime, function()
-				ctx.CleanupCast(player, character, cast)
-			end)
-		else
-			vfxRemote:FireAllClients("SkillStop", {
-				Character = character,
-				SkillId = "KaiokenAssault",
-				Recovery = recoveryTime,
-			})
-			ctx.StateManager.SetState(character, ctx.Constants.States.Attacking, recoveryTime)
-			task.delay(recoveryTime, function()
-				ctx.CleanupCast(player, character, cast)
-			end)
-		end
+					if hum and tRoot then
+						local pushDir = if cast.IsAirborne
+							then Vector3.new(dashDir.X, math.max(0.1, dashDir.Y), dashDir.Z).Unit
+							else safeFlatDir(dashDir)
+
+						if blocked then
+							local bDmg = ctx.CombatUtils.ApplyBlockedDamage(hum, skill.Damage, false)
+							ctx.ApplyPush(tRoot, pushDir, 20, 0, 0.12)
+							vfxRemote:FireAllClients("BlockedHit", {
+								Attacker = character,
+								Target = hitTarget,
+								Damage = bDmg,
+								Style = "Punch",
+							})
+						else
+							hum:TakeDamage(skill.Damage)
+							ctx.StateManager.SetState(hitTarget, ctx.Constants.States.Stunned, 1.05)
+							ctx.ApplyPush(tRoot, pushDir, 62, 18, 0.22)
+							vfxRemote:FireAllClients("SkillHit", {
+								Attacker = character,
+								Target = hitTarget,
+								SkillId = "KaiokenAssault",
+								Damage = skill.Damage,
+								Heavy = true,
+							})
+						end
+					end
+
+					ctx.StateManager.SetState(character, ctx.Constants.States.Attacking, holdTime)
+					task.delay(holdTime, function()
+						ctx.CleanupCast(player, character, cast)
+					end)
+				else
+					vfxRemote:FireAllClients("SkillStop", {
+						Character = character,
+						SkillId = "KaiokenAssault",
+						Recovery = recoveryTime,
+					})
+					ctx.StateManager.SetState(character, ctx.Constants.States.Attacking, recoveryTime)
+					task.delay(recoveryTime, function()
+						ctx.CleanupCast(player, character, cast)
+					end)
+				end
+			end,
+		})
 	end)
 end
 

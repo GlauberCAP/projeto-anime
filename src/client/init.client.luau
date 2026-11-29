@@ -95,7 +95,7 @@ local function findMouseAimTarget(): (Model?, Vector3?)
 	local rayHit = Workspace:Raycast(ray.Origin, rayDir * 140, rayParams)
 	if rayHit and rayHit.Instance then
 		local hitModel = rayHit.Instance:FindFirstAncestorOfClass("Model")
-		if hitModel and hitModel ~= char then
+		if hitModel and hitModel ~= char and not hitModel:GetAttribute("IsShadowClone") then
 			local hum = hitModel:FindFirstChildOfClass("Humanoid")
 			local tRoot = hitModel:FindFirstChild("HumanoidRootPart") :: BasePart?
 			if hum and hum.Health > 0 and tRoot and myRoot then
@@ -109,7 +109,7 @@ local function findMouseAimTarget(): (Model?, Vector3?)
 	local bestModel: Model? = nil
 	local bestPerp = 15.0
 	for _, child in Workspace:GetChildren() do
-		if child:IsA("Model") and child ~= char then
+		if child:IsA("Model") and child ~= char and not child:GetAttribute("IsShadowClone") then
 			local hum = child:FindFirstChildOfClass("Humanoid")
 			local tRoot = child:FindFirstChild("HumanoidRootPart") :: BasePart?
 			if hum and hum.Health > 0 and tRoot then
@@ -145,7 +145,7 @@ local function triggerSkillSlot(slotIndex: number, isPressed: boolean)
 	local cam = Workspace.CurrentCamera
 	local aimVec: Vector3? = if isPressed and cam then cam.CFrame.LookVector else nil
 	local targetHint: Model? = nil
-	if isPressed and slotIndex == 4 then
+	if isPressed and (slotIndex == 4 or (slotIndex == 2 and localPlayer.Character and localPlayer.Character:GetAttribute("CharacterId") == "Naruto")) then
 		local foundTarget, mouseAim = findMouseAimTarget()
 		targetHint = foundTarget
 		if mouseAim then
@@ -763,7 +763,9 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 		if isFinisher and tgtRoot then
 			AnimeVFX.SpawnDustBurst(tgtRoot.Position - Vector3.new(0, 2.0, 0), nil, 5)
 		end
-		if data.Attacker == localPlayer.Character and typeof(data.Damage) == "number" then
+		local cloneOwnerVal = if attackerModel then attackerModel:FindFirstChild("CloneOwner") else nil
+		local isOwnClone = cloneOwnerVal ~= nil and cloneOwnerVal:IsA("ObjectValue") and cloneOwnerVal.Value == localPlayer.Character
+		if (data.Attacker == localPlayer.Character or isOwnClone) and typeof(data.Damage) == "number" then
 			local dmg = data.Damage :: number
 			spawnDamageNumber(data.Target, dmg, dmgCol, isFinisher)
 			if hudController then
@@ -785,7 +787,11 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 			local blockedSword = isSlashStyle(data.Style :: string?, data.Attacker)
 			CombatSFX.PlayBlock(tgtRoot.Position, false, blockedSword)
 		end
-		if data.Attacker == localPlayer.Character and typeof(data.Damage) == "number" then
+		local cloneOwnerVal = if typeof(data.Attacker) == "Instance" and data.Attacker:IsA("Model")
+			then (data.Attacker :: Model):FindFirstChild("CloneOwner")
+			else nil
+		local isOwnClone = cloneOwnerVal ~= nil and cloneOwnerVal:IsA("ObjectValue") and cloneOwnerVal.Value == localPlayer.Character
+		if (data.Attacker == localPlayer.Character or isOwnClone) and typeof(data.Damage) == "number" then
 			spawnDamageNumber(data.Target, data.Damage :: number, Color3.fromRGB(135, 205, 255), false)
 		end
 	elseif eventType == "Dash" and typeof(data.Character) == "Instance" and data.Character:IsA("Model") then
@@ -1173,6 +1179,10 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 				kickFOV(11, 0.38)
 			end
 		end)
+	elseif eventType == "CloneSmoke" and typeof(data.Position) == "Vector3" then
+		local pos = data.Position :: Vector3
+		NarutoVFX.SpawnSmokePoof(pos, (data.Scale :: number?) or 1.15)
+		CombatSFX.PlaySmokePoof(pos)
 	elseif eventType == "CloneRush"
 		and typeof(data.Attacker) == "Instance" and data.Attacker:IsA("Model")
 		and typeof(data.StartPos) == "Vector3"

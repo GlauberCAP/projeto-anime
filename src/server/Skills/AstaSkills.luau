@@ -321,120 +321,80 @@ function AstaSkills.ExecuteBlackMeteorite(
 			return
 		end
 
-		local currentRoot = getRoot(character)
-		if not currentRoot then
-			ctx.CleanupCast(player, character, cast)
-			return
-		end
-
-		ctx.ReleaseAirHold(cast)
-
-		local dashDir = ctx.GetSkillAimDirection(character, cast)
-		local dashBV = Instance.new("BodyVelocity")
-		dashBV.Name = "BlackMeteoriteBV"
-		dashBV.MaxForce = Vector3.new(1e5, if cast.IsAirborne then 1e5 else 0, 1e5)
-		dashBV.Velocity = dashDir * 82
-		dashBV.Parent = currentRoot
-
-		local hitboxSize = Vector3.new(7.4, 7.4, 8.4)
-		local hitboxPart = ctx.CreateAttachedHitbox(character, currentRoot, CFrame.new(0, 0.2, -3.4), hitboxSize, "Ball", Color3.fromRGB(220, 38, 62), dashTime, "BlackMeteorite", vfxRemote)
-
-		vfxRemote:FireAllClients("SkillDashStart", {
+		ctx.RunPathDashSkill({
+			Player = player,
 			Character = character,
+			Cast = cast,
+			VfxRemote = vfxRemote,
 			SkillId = "BlackMeteorite",
-			Duration = dashTime,
-		})
+			DashSpeed = 82,
+			DashTime = dashTime,
+			Width = 15.0,
+			Height = 12.0,
+			BackPad = 2.5,
+			EndPad = 2.0 + ctx.Constants.Combat.M1HitboxSize.Z,
+			DebugColor = Color3.fromRGB(220, 38, 62),
+			BVName = "BlackMeteoriteBV",
+			StopOnHit = true,
+			OnFinish = function(hitTarget, approachOrigin, dashDir)
+				if hitTarget then
+					local targetHumanoid = hitTarget:FindFirstChildOfClass("Humanoid")
+					local targetRoot = getRoot(hitTarget)
+					local blocked = targetRoot ~= nil and ctx.CombatUtils.IsBlockingAttack(approachOrigin, hitTarget, targetRoot)
 
-		local dashStart = os.clock()
-		local hitTarget: Model? = nil
-		while (os.clock() - dashStart) < dashTime do
-			if not ctx.IsCastAlive(player, character, cast) then
-				break
-			end
-			dashDir = ctx.GetSkillAimDirection(character, cast)
-			dashBV.Velocity = dashDir * 82
-			local found = ctx.QueryMeleeDashHit(character, hitboxPart)
-			if found then
-				hitTarget = found
-				break
-			end
-			task.wait(0.02)
-		end
-
-		hitboxPart:Destroy()
-		ctx.ClearAttachedHitbox(vfxRemote, currentRoot, "BlackMeteorite")
-		if dashBV.Parent then
-			dashBV:Destroy()
-		end
-
-		if not ctx.IsCastAlive(player, character, cast) then
-			ctx.CleanupCast(player, character, cast)
-			return
-		end
-
-		local finalRoot = getRoot(character)
-		if finalRoot then
-			finalRoot.AssemblyLinearVelocity = Vector3.zero
-			if cast.IsAirborne then
-				ctx.ReattachAirHold(character, finalRoot, cast)
-			end
-		end
-
-		if hitTarget then
-			local targetHumanoid = hitTarget:FindFirstChildOfClass("Humanoid")
-			local targetRoot = getRoot(hitTarget)
-			local blocked = finalRoot ~= nil and targetRoot ~= nil and ctx.CombatUtils.IsBlockingAttack(finalRoot, hitTarget, targetRoot)
-
-			vfxRemote:FireAllClients("SkillImpact", {
-				Attacker = character,
-				Target = hitTarget,
-				SkillId = "BlackMeteorite",
-				Duration = impactHoldTime,
-				Blocked = blocked,
-			})
-
-			if targetHumanoid and targetRoot then
-				local knockDir = if cast.IsAirborne
-					then Vector3.new(dashDir.X, math.max(0.08, dashDir.Y), dashDir.Z).Unit
-					else Vector3.new(dashDir.X, 0, dashDir.Z).Unit
-
-				if blocked then
-					local blockedDmg = ctx.CombatUtils.ApplyBlockedDamage(targetHumanoid, skill.Damage, false)
-					ctx.ApplyPush(targetRoot, knockDir, 18, 0, 0.12)
-					vfxRemote:FireAllClients("BlockedHit", {
-						Attacker = character,
-						Target = hitTarget,
-						Damage = blockedDmg,
-					})
-				else
-					targetHumanoid:TakeDamage(skill.Damage)
-					ctx.StateManager.SetState(hitTarget, ctx.Constants.States.Stunned, 1.05)
-					ctx.ApplyPush(targetRoot, knockDir, 50, 16, 0.2)
-					vfxRemote:FireAllClients("SkillHit", {
+					vfxRemote:FireAllClients("SkillImpact", {
 						Attacker = character,
 						Target = hitTarget,
 						SkillId = "BlackMeteorite",
-						Damage = skill.Damage,
-						Heavy = true,
+						Duration = impactHoldTime,
+						Blocked = blocked,
 					})
-				end
-			end
 
-			ctx.StateManager.SetState(character, ctx.Constants.States.Attacking, impactHoldTime)
-			task.delay(impactHoldTime, function()
-				ctx.CleanupCast(player, character, cast)
-			end)
-		else
-			vfxRemote:FireAllClients("SkillStop", {
-				Character = character,
-				SkillId = "BlackMeteorite",
-				Recovery = recoveryTime,
-			})
-			ctx.StateManager.SetState(character, ctx.Constants.States.Attacking, recoveryTime)
-			task.delay(recoveryTime, function()
-				ctx.CleanupCast(player, character, cast)
-			end)
-		end
+					if targetHumanoid and targetRoot then
+						local knockDir = if cast.IsAirborne
+							then Vector3.new(dashDir.X, math.max(0.08, dashDir.Y), dashDir.Z).Unit
+							else Vector3.new(dashDir.X, 0, dashDir.Z).Unit
+
+						if blocked then
+							local blockedDmg = ctx.CombatUtils.ApplyBlockedDamage(targetHumanoid, skill.Damage, false)
+							ctx.ApplyPush(targetRoot, knockDir, 18, 0, 0.12)
+							vfxRemote:FireAllClients("BlockedHit", {
+								Attacker = character,
+								Target = hitTarget,
+								Damage = blockedDmg,
+								Style = "Slash",
+							})
+						else
+							targetHumanoid:TakeDamage(skill.Damage)
+							ctx.StateManager.SetState(hitTarget, ctx.Constants.States.Stunned, 1.05)
+							ctx.ApplyPush(targetRoot, knockDir, 50, 16, 0.2)
+							vfxRemote:FireAllClients("SkillHit", {
+								Attacker = character,
+								Target = hitTarget,
+								SkillId = "BlackMeteorite",
+								Damage = skill.Damage,
+								Heavy = true,
+							})
+						end
+					end
+
+					ctx.StateManager.SetState(character, ctx.Constants.States.Attacking, impactHoldTime)
+					task.delay(impactHoldTime, function()
+						ctx.CleanupCast(player, character, cast)
+					end)
+				else
+					vfxRemote:FireAllClients("SkillStop", {
+						Character = character,
+						SkillId = "BlackMeteorite",
+						Recovery = recoveryTime,
+					})
+					ctx.StateManager.SetState(character, ctx.Constants.States.Attacking, recoveryTime)
+					task.delay(recoveryTime, function()
+						ctx.CleanupCast(player, character, cast)
+					end)
+				end
+			end,
+		})
 	end)
 end
 
@@ -486,7 +446,7 @@ function AstaSkills.ExecuteBlackDivider(
 			grabDir = ctx.GetSkillAimDirection(character, cast)
 			lungeBV.Velocity = grabDir * 40
 			local parts = Workspace:GetPartsInPart(hitboxPart, ctx.ExcludeAttacker(character))
-			local found = ctx.FindValidEnemyFromParts(parts)
+			local found = ctx.FindValidEnemyFromParts(parts, character)
 			if found then
 				hitTarget = found
 				break

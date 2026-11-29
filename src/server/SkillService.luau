@@ -11,6 +11,8 @@ local GrabPaths = require(Shared:WaitForChild("GrabPaths"))
 local CharactersFolder = Shared:WaitForChild("Characters")
 local StateManager = require(script.Parent:WaitForChild("StateManager"))
 local CombatUtils = require(script.Parent:WaitForChild("CombatUtils"))
+local CombatService = require(script.Parent:WaitForChild("CombatService"))
+local RigBuilder = require(script.Parent:WaitForChild("RigBuilder"))
 local HitboxDebugger = require(script.Parent:WaitForChild("HitboxDebugger"))
 local YujiSkills = require(script.Parent:WaitForChild("Skills"):WaitForChild("YujiSkills"))
 local AstaSkills = require(script.Parent:WaitForChild("Skills"):WaitForChild("AstaSkills"))
@@ -467,22 +469,10 @@ local function executeRoar(
 	end)
 end
 
-local UPPER_BODY_PART_NAMES = {
-	"UpperTorso",
-	"Head",
-	"RightUpperArm",
-	"RightLowerArm",
-	"RightHand",
-	"LeftUpperArm",
-	"LeftLowerArm",
-	"LeftHand",
-	"Torso",
-}
-
-local function findValidEnemyFromParts(parts: { BasePart }): Model?
+local function findValidEnemyFromParts(parts: { BasePart }, attacker: Model?): Model?
 	for _, part in parts do
 		local model = part:FindFirstAncestorOfClass("Model")
-		if model then
+		if model and (attacker == nil or CombatUtils.IsHostileTarget(attacker, model)) then
 			local humanoid = model:FindFirstChildOfClass("Humanoid")
 			local targetRoot = model:FindFirstChild("HumanoidRootPart") :: BasePart?
 			if humanoid and humanoid.Health > 0 and targetRoot and not model:GetAttribute("GrabLocked") then
@@ -490,34 +480,6 @@ local function findValidEnemyFromParts(parts: { BasePart }): Model?
 			end
 		end
 	end
-	return nil
-end
-
-local function queryIronFistHit(attacker: Model, hitboxPart: BasePart): Model?
-	local overlapParams = OverlapParams.new()
-	overlapParams.FilterType = Enum.RaycastFilterType.Exclude
-	overlapParams.FilterDescendantsInstances = { attacker }
-
-	-- 1) Aura-hitbox soldada na frente do jogador (sempre fixa nele)
-	local frontParts = Workspace:GetPartsInPart(hitboxPart, overlapParams)
-	local frontHit = findValidEnemyFromParts(frontParts)
-	if frontHit then
-		return frontHit
-	end
-
-	-- 2) Qualquer parte da cintura para cima encostando no inimigo
-	local padding = Vector3.new(1.8, 1.8, 1.8)
-	for _, partName in UPPER_BODY_PART_NAMES do
-		local bodyPart = attacker:FindFirstChild(partName)
-		if bodyPart and bodyPart:IsA("BasePart") then
-			local parts = Workspace:GetPartBoundsInBox(bodyPart.CFrame, bodyPart.Size + padding, overlapParams)
-			local hit = findValidEnemyFromParts(parts)
-			if hit then
-				return hit
-			end
-		end
-	end
-
 	return nil
 end
 
@@ -581,167 +543,86 @@ local function executeIronFist(
 			return
 		end
 
-		local currentRoot = character:FindFirstChild("HumanoidRootPart") :: BasePart?
-		if not currentRoot then
-			cleanupCast(player, character, cast)
-			return
-		end
-
-		-- Libera a suspensão para avançar no dash (mantendo mira 3D se estiver no ar)
-		if cast.AirHold then
-			cast.AirHold:Destroy()
-			cast.AirHold = nil
-		end
-
-		local dashDir = getSkillAimDirection(character, cast)
-		local dashBV = Instance.new("BodyVelocity")
-		dashBV.Name = "IronFistDash"
-		dashBV.MaxForce = Vector3.new(1e5, if cast.IsAirborne then 1e5 else 0, 1e5)
-		dashBV.Velocity = dashDir * 72
-		dashBV.Parent = currentRoot
-
-		-- Hitbox soldada diretamente no jogador para acompanhar 100% do avanço sem ficar para trás
-		local hitboxLocalOffset = CFrame.new(0, 0.2, -3.5)
-		local hitboxSize = Vector3.new(7.4, 7.6, 8.2)
-		local hitboxPart = Instance.new("Part")
-		hitboxPart.Name = "IronFistHitbox"
-		hitboxPart.Shape = Enum.PartType.Ball
-		hitboxPart.Size = hitboxSize
-		hitboxPart.Transparency = 1
-		hitboxPart.CanCollide = false
-		hitboxPart.CanQuery = false
-		hitboxPart.CanTouch = false
-		hitboxPart.Massless = true
-		hitboxPart.CFrame = currentRoot.CFrame * hitboxLocalOffset
-		hitboxPart.Parent = character
-
-		local hbWeld = Instance.new("WeldConstraint")
-		hbWeld.Part0 = currentRoot
-		hbWeld.Part1 = hitboxPart
-		hbWeld.Parent = hitboxPart
-
-		HitboxDebugger.EmitAttached(vfxRemote, currentRoot, hitboxLocalOffset, hitboxSize, "Ball", Color3.fromRGB(255, 100, 25), dashTime, "IronFist")
-
-		vfxRemote:FireAllClients("SkillDashStart", {
+		runPathDashSkill({
+			Player = player,
 			Character = character,
+			Cast = cast,
+			VfxRemote = vfxRemote,
 			SkillId = "IronFist",
-			Duration = dashTime,
-		})
+			DashSpeed = 72,
+			DashTime = dashTime,
+			Width = 4.0,
+			Height = 6.0,
+			BackPad = 1.5,
+			EndPad = Constants.Combat.M1HitboxSize.Z,
+			DebugColor = Color3.fromRGB(255, 100, 25),
+			BVName = "IronFistDash",
+			StopOnHit = true,
+			OnFinish = function(hitTarget, approachOrigin, dashDir)
+				if hitTarget then
+					local targetHumanoid = hitTarget:FindFirstChildOfClass("Humanoid")
+					local targetRoot = hitTarget:FindFirstChild("HumanoidRootPart") :: BasePart?
+					local isBlocking = targetRoot ~= nil and CombatUtils.IsBlockingAttack(approachOrigin, hitTarget, targetRoot)
+					local guardBroken = isBlocking and (skill.GuardBreak == true)
+					local blocked = isBlocking and not guardBroken
 
-		local dashStart = os.clock()
-		local hitTarget: Model? = nil
-
-		while (os.clock() - dashStart) < dashTime do
-			if not character.Parent or activeCasts[player] ~= cast or StateManager.GetState(character) ~= Constants.States.Attacking then
-				break
-			end
-			local liveRoot = character:FindFirstChild("HumanoidRootPart") :: BasePart?
-			if not liveRoot then
-				break
-			end
-			dashDir = getSkillAimDirection(character, cast)
-			dashBV.Velocity = dashDir * 72
-
-			local found = queryIronFistHit(character, hitboxPart)
-			if found then
-				hitTarget = found
-				break
-			end
-			task.wait(0.02)
-		end
-
-		if hitboxPart.Parent then
-			hitboxPart:Destroy()
-		end
-		HitboxDebugger.ClearAttached(vfxRemote, currentRoot, "IronFist")
-		if dashBV.Parent then
-			dashBV:Destroy()
-		end
-
-		if not character.Parent or activeCasts[player] ~= cast or StateManager.GetState(character) ~= Constants.States.Attacking then
-			cleanupCast(player, character, cast)
-			return
-		end
-
-		local finalRoot = character:FindFirstChild("HumanoidRootPart") :: BasePart?
-		if finalRoot then
-			finalRoot.AssemblyLinearVelocity = Vector3.zero
-			if cast.IsAirborne then
-				local pauseHold = Instance.new("BodyVelocity")
-				pauseHold.Name = "SkillAirHold"
-				pauseHold.Velocity = Vector3.zero
-				pauseHold.MaxForce = Vector3.new(1.5e4, 1e6, 1.5e4)
-				pauseHold.Parent = finalRoot
-				cast.AirHold = pauseHold
-			end
-		end
-
-		if hitTarget then
-			local targetHumanoid = hitTarget:FindFirstChildOfClass("Humanoid")
-			local targetRoot = hitTarget:FindFirstChild("HumanoidRootPart") :: BasePart?
-			local isBlocking = finalRoot ~= nil and targetRoot ~= nil and CombatUtils.IsBlockingAttack(finalRoot, hitTarget, targetRoot)
-			local guardBroken = isBlocking and (skill.GuardBreak == true)
-			local blocked = isBlocking and not guardBroken
-
-			vfxRemote:FireAllClients("SkillImpact", {
-				Attacker = character,
-				Target = hitTarget,
-				SkillId = "IronFist",
-				Duration = impactHoldTime,
-				Blocked = blocked or guardBroken,
-			})
-
-			if targetHumanoid and targetRoot then
-				local knockDir = if cast.IsAirborne
-					then Vector3.new(dashDir.X, math.max(0.1, dashDir.Y), dashDir.Z).Unit
-					else Vector3.new(dashDir.X, 0, dashDir.Z).Unit
-
-				if blocked then
-					local blockedDmg = CombatUtils.ApplyBlockedDamage(targetHumanoid, skill.Damage, false)
-					applyPush(targetRoot, knockDir, 24, 0, 0.14)
-					vfxRemote:FireAllClients("BlockedHit", {
-						Attacker = character,
-						Target = hitTarget,
-						Damage = blockedDmg,
-					})
-				elseif guardBroken then
-					-- Ao quebrar a defesa, toda repulsão é cancelada e o inimigo fica parado no lugar
-					targetRoot.AssemblyLinearVelocity = Vector3.zero
-					local blockedDmg = CombatUtils.ApplyBlockedDamage(targetHumanoid, skill.Damage, true)
-					StateManager.SetState(hitTarget, Constants.States.Stunned, 1.5)
-
-					vfxRemote:FireAllClients("GuardBreak", {
-						Attacker = character,
-						Target = hitTarget,
-						Damage = blockedDmg,
-						Duration = 1.5,
-					})
-				else
-					targetHumanoid:TakeDamage(skill.Damage)
-					StateManager.SetState(hitTarget, Constants.States.Stunned, 1.15)
-					-- 3x a distância do 5º soco do M1 (M1 finisher = 55 por 0.18s -> ~10; aqui 95 por 0.32s -> ~30.4)
-					applyPush(targetRoot, knockDir, 95, 24, 0.32)
-
-					vfxRemote:FireAllClients("SkillHit", {
+					vfxRemote:FireAllClients("SkillImpact", {
 						Attacker = character,
 						Target = hitTarget,
 						SkillId = "IronFist",
-						Damage = skill.Damage,
-						Heavy = true,
+						Duration = impactHoldTime,
+						Blocked = blocked or guardBroken,
 					})
-				end
-			end
 
-			StateManager.SetState(character, Constants.States.Attacking, impactHoldTime)
-			task.delay(impactHoldTime, function()
-				cleanupCast(player, character, cast)
-			end)
-		else
-			StateManager.SetState(character, Constants.States.Attacking, recoveryTime)
-			task.delay(recoveryTime, function()
-				cleanupCast(player, character, cast)
-			end)
-		end
+					if targetHumanoid and targetRoot then
+						local knockDir = if cast.IsAirborne
+							then Vector3.new(dashDir.X, math.max(0.1, dashDir.Y), dashDir.Z).Unit
+							else Vector3.new(dashDir.X, 0, dashDir.Z).Unit
+
+						if blocked then
+							local blockedDmg = CombatUtils.ApplyBlockedDamage(targetHumanoid, skill.Damage, false)
+							applyPush(targetRoot, knockDir, 24, 0, 0.14)
+							vfxRemote:FireAllClients("BlockedHit", {
+								Attacker = character,
+								Target = hitTarget,
+								Damage = blockedDmg,
+							})
+						elseif guardBroken then
+							targetRoot.AssemblyLinearVelocity = Vector3.zero
+							local blockedDmg = CombatUtils.ApplyBlockedDamage(targetHumanoid, skill.Damage, true)
+							StateManager.SetState(hitTarget, Constants.States.Stunned, 1.5)
+							vfxRemote:FireAllClients("GuardBreak", {
+								Attacker = character,
+								Target = hitTarget,
+								Damage = blockedDmg,
+								Duration = 1.5,
+							})
+						else
+							targetHumanoid:TakeDamage(skill.Damage)
+							StateManager.SetState(hitTarget, Constants.States.Stunned, 1.15)
+							applyPush(targetRoot, knockDir, 95, 24, 0.32)
+							vfxRemote:FireAllClients("SkillHit", {
+								Attacker = character,
+								Target = hitTarget,
+								SkillId = "IronFist",
+								Damage = skill.Damage,
+								Heavy = true,
+							})
+						end
+					end
+
+					StateManager.SetState(character, Constants.States.Attacking, impactHoldTime)
+					task.delay(impactHoldTime, function()
+						cleanupCast(player, character, cast)
+					end)
+				else
+					StateManager.SetState(character, Constants.States.Attacking, recoveryTime)
+					task.delay(recoveryTime, function()
+						cleanupCast(player, character, cast)
+					end)
+				end
+			end,
+		})
 	end)
 end
 
@@ -841,7 +722,7 @@ local function executeExplodingFlameBlade(
 			overlapParams.FilterType = Enum.RaycastFilterType.Exclude
 			overlapParams.FilterDescendantsInstances = { character }
 			local parts = Workspace:GetPartsInPart(hitboxPart, overlapParams)
-			local found = findValidEnemyFromParts(parts)
+			local found = findValidEnemyFromParts(parts, character)
 			if found then
 				hitTarget = found
 				break
@@ -1096,10 +977,10 @@ local function collectModelsInOrientedBox(attacker: Model, boxCF: CFrame, boxSiz
 
 	for _, part in parts do
 		local model = part:FindFirstAncestorOfClass("Model")
-		if model and not seen[model] and not model:GetAttribute("GrabLocked") then
-			local hum = model:FindFirstChildOfClass("Humanoid")
+		if model and not seen[model] and CombatUtils.IsHostileTarget(attacker, model) then
+			local humanoid = model:FindFirstChildOfClass("Humanoid")
 			local r = model:FindFirstChild("HumanoidRootPart") :: BasePart?
-			if hum and hum.Health > 0 and r then
+			if humanoid and humanoid.Health > 0 and r then
 				seen[model] = true
 				table.insert(hits, model)
 			end
@@ -1332,6 +1213,182 @@ function SkillService.TriggerBlackFlashTiming(player: Player, vfxRemote: RemoteE
 	end
 end
 
+local function runPathDashSkill(opts: {
+	Player: Player,
+	Character: Model,
+	Cast: ActiveCast,
+	VfxRemote: RemoteEvent,
+	SkillId: string,
+	DashSpeed: number,
+	DashTime: number,
+	Width: number,
+	Height: number,
+	BackPad: number,
+	EndPad: number,
+	DebugColor: Color3,
+	BVName: string,
+	StopOnHit: boolean,
+	DashStartData: { [string]: any }?,
+	BeforeDash: ((startPos: Vector3, dashDir: Vector3) -> ())?,
+	OnHit: ((target: Model, approachOrigin: CFrame, dashDir: Vector3, refRoot: BasePart) -> ())?,
+	OnFinish: (hitTarget: Model?, approachOrigin: CFrame, dashDir: Vector3, finalRoot: BasePart?) -> (),
+})
+	local player = opts.Player
+	local character = opts.Character
+	local cast = opts.Cast
+	local vfxRemote = opts.VfxRemote
+
+	local function isAlive(): boolean
+		return character.Parent ~= nil
+			and activeCasts[player] == cast
+			and StateManager.GetState(character) == Constants.States.Attacking
+	end
+
+	local curRoot = character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if not curRoot then
+		cleanupCast(player, character, cast)
+		return
+	end
+
+	if cast.AirHold then
+		cast.AirHold:Destroy()
+		cast.AirHold = nil
+	end
+
+	local rawAim = getSkillAimDirection(character, cast)
+	local dashDir = if rawAim.Magnitude > 0.05 then rawAim.Unit else Vector3.new(0, 0, -1)
+	local startPos = curRoot.Position
+	local dashDist = opts.DashSpeed * opts.DashTime
+	local pathLen = opts.BackPad + dashDist + opts.EndPad
+	local pathCenterDist = (dashDist + opts.EndPad - opts.BackPad) * 0.5
+	local pathBoxSize = Vector3.new(opts.Width, opts.Height, pathLen)
+	local pathBoxCF = safeLookAt(startPos + dashDir * pathCenterDist, dashDir)
+	local approachOrigin = CFrame.new(startPos - dashDir * 1.5)
+
+	if opts.BeforeDash then
+		opts.BeforeDash(startPos, dashDir)
+	end
+
+	local bv = Instance.new("BodyVelocity")
+	bv.Name = opts.BVName
+	bv.MaxForce = Vector3.new(1e5, if cast.IsAirborne then 1e5 else 0, 1e5)
+	bv.Velocity = dashDir * opts.DashSpeed
+	bv.Parent = curRoot
+
+	local dashPayload: { [string]: any } = {
+		Character = character,
+		SkillId = opts.SkillId,
+		Duration = opts.DashTime,
+	}
+	if opts.DashStartData then
+		for k, v in opts.DashStartData do
+			dashPayload[k] = v
+		end
+	end
+	vfxRemote:FireAllClients("SkillDashStart", dashPayload)
+
+	HitboxDebugger.EmitBox(vfxRemote, pathBoxCF, pathBoxSize, opts.DebugColor, math.max(0.28, opts.DashTime))
+
+	type OrderedCandidate = {
+		Model: Model,
+		ForwardProj: number,
+		SortKey: number,
+	}
+
+	local function getOrderedCandidates(): { OrderedCandidate }
+		local rawHits = collectModelsInOrientedBox(character, pathBoxCF, pathBoxSize)
+		local list: { OrderedCandidate } = {}
+		for _, target in rawHits do
+			local hum = target:FindFirstChildOfClass("Humanoid")
+			local tRoot = target:FindFirstChild("HumanoidRootPart") :: BasePart?
+			if hum and hum.Health > 0 and tRoot and not target:GetAttribute("GrabLocked") then
+				local rel = tRoot.Position - startPos
+				local forwardProj = rel:Dot(dashDir)
+				local lateralDist = (rel - dashDir * forwardProj).Magnitude
+				local sortKey = if forwardProj < 2.0
+					then rel.Magnitude
+					else (2.0 + (forwardProj - 2.0) + lateralDist * 0.15)
+				table.insert(list, {
+					Model = target,
+					ForwardProj = forwardProj,
+					SortKey = sortKey,
+				})
+			end
+		end
+		table.sort(list, function(a, b)
+			return a.SortKey < b.SortKey
+		end)
+		return list
+	end
+
+	local hitTarget: Model? = nil
+	local startClock = os.clock()
+	while (os.clock() - startClock) < opts.DashTime do
+		if not isAlive() then
+			break
+		end
+		local liveRoot = character:FindFirstChild("HumanoidRootPart") :: BasePart?
+		if not liveRoot then
+			break
+		end
+		if not hitTarget then
+			local candidates = getOrderedCandidates()
+			if #candidates > 0 then
+				local expectedTravel = math.min((os.clock() - startClock) / opts.DashTime, 1.0) * dashDist
+				local actualTravel = math.max(0, (liveRoot.Position - startPos):Dot(dashDir))
+				local progress = math.max(expectedTravel, actualTravel)
+				if progress + 3.0 >= math.min(candidates[1].ForwardProj, dashDist) then
+					hitTarget = candidates[1].Model
+					if opts.OnHit and hitTarget then
+						opts.OnHit(hitTarget, approachOrigin, dashDir, liveRoot)
+					end
+					if opts.StopOnHit then
+						break
+					end
+				end
+			end
+		end
+		task.wait(0.02)
+	end
+
+	if not hitTarget and isAlive() then
+		local finalCheckRoot = character:FindFirstChild("HumanoidRootPart") :: BasePart?
+		if finalCheckRoot then
+			local candidates = getOrderedCandidates()
+			if #candidates > 0 then
+				hitTarget = candidates[1].Model
+				if opts.OnHit and hitTarget then
+					opts.OnHit(hitTarget, approachOrigin, dashDir, finalCheckRoot)
+				end
+			end
+		end
+	end
+
+	if bv.Parent then
+		bv:Destroy()
+	end
+
+	local finalRoot = character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if finalRoot then
+		finalRoot.AssemblyLinearVelocity = Vector3.zero
+		if cast.IsAirborne then
+			local pauseHold = Instance.new("BodyVelocity")
+			pauseHold.Name = "SkillAirHold"
+			pauseHold.Velocity = Vector3.zero
+			pauseHold.MaxForce = Vector3.new(1.5e4, 1e6, 1.5e4)
+			pauseHold.Parent = finalRoot
+			cast.AirHold = pauseHold
+		end
+	end
+
+	if not isAlive() then
+		cleanupCast(player, character, cast)
+		return
+	end
+
+	opts.OnFinish(hitTarget, approachOrigin, dashDir, finalRoot)
+end
+
 local skillCtx = {
 	Constants = Constants,
 	GrabPaths = GrabPaths,
@@ -1345,7 +1402,11 @@ local skillCtx = {
 	GetSkillAimDirection = getSkillAimDirection,
 	CollectModelsInOrientedBox = collectModelsInOrientedBox,
 	FindValidEnemyFromParts = findValidEnemyFromParts,
-	QueryMeleeDashHit = queryIronFistHit,
+	RunPathDashSkill = runPathDashSkill,
+	ExecuteNpcM1 = function(npc: Model, vfxRemote: RemoteEvent)
+		CombatService.ExecuteM1(npc, vfxRemote, true)
+	end,
+	CreateCharacterRig = RigBuilder.CreateCharacterRig,
 	BeginCast = function(
 		player: Player,
 		character: Model,
@@ -1567,7 +1628,7 @@ function SkillService.HandleUseSkill(
 	elseif skill.Id == "UzumakiBarrage" then
 		NarutoSkills.ExecuteUzumakiBarrage(skillCtx, player, character, skill, slotIndex, aimDir, vfxRemote)
 	elseif skill.Id == "CloneRush" then
-		NarutoSkills.ExecuteCloneRush(skillCtx, player, character, skill, slotIndex, aimDir, vfxRemote)
+		NarutoSkills.ExecuteCloneRush(skillCtx, player, character, skill, slotIndex, aimDir, targetHint, vfxRemote)
 	elseif skill.Id == "Rasengan" then
 		NarutoSkills.ExecuteRasengan(skillCtx, player, character, skill, slotIndex, aimDir, vfxRemote)
 	elseif skill.Id == "KyuubiFury" then
@@ -1601,5 +1662,9 @@ function SkillService.ClearPlayer(player: Player)
 	SkillService.ClearCastAndCooldowns(player)
 	noCooldowns[player] = nil
 end
+
+task.spawn(function()
+	NarutoSkills.PrewarmCloneTemplates(RigBuilder.CreateCharacterRig)
+end)
 
 return SkillService

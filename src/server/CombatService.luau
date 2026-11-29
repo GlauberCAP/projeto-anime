@@ -55,7 +55,7 @@ local function queryHitbox(attacker: Model, size: Vector3, offset: Vector3, vfxR
 
 	for _, part in parts do
 		local model = part:FindFirstAncestorOfClass("Model")
-		if model and not seen[model] then
+		if model and not seen[model] and CombatUtils.IsHostileTarget(attacker, model) then
 			local humanoid = model:FindFirstChildOfClass("Humanoid")
 			local targetRoot = getRoot(model)
 			if humanoid and humanoid.Health > 0 and targetRoot and not model:GetAttribute("GrabLocked") then

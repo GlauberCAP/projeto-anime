@@ -402,6 +402,7 @@ function RigBuilder.CreateCharacterRig(player: Player?, characterId: string, ski
 
 	RigBuilder.ApplySkinColors(character, characterId, skinId)
 	AnimeAppearance.Apply(character, characterId, skinId)
+	character.Archivable = true
 	return character
 end
 

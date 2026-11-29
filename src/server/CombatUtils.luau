@@ -8,6 +8,24 @@ local StateManager = require(script.Parent:WaitForChild("StateManager"))
 
 local CombatUtils = {}
 
+-- Garante que um jogador não atinja os próprios clones das sombras e clones não atinjam o invocador nem clones aliados
+function CombatUtils.IsHostileTarget(attacker: Model, target: Model): boolean
+	if target == attacker then
+		return false
+	end
+	local targetOwnerVal = target:FindFirstChild("CloneOwner")
+	local targetOwner = if targetOwnerVal and targetOwnerVal:IsA("ObjectValue") then targetOwnerVal.Value else nil
+	if targetOwner == attacker then
+		return false
+	end
+	local attOwnerVal = attacker:FindFirstChild("CloneOwner")
+	local attOwner = if attOwnerVal and attOwnerVal:IsA("ObjectValue") then attOwnerVal.Value else nil
+	if attOwner ~= nil and (target == attOwner or targetOwner == attOwner) then
+		return false
+	end
+	return true
+end
+
 function CombatUtils.IsBlockingAttack(attackerRoot: BasePart | CFrame, targetCharacter: Model, targetRoot: BasePart): boolean
 	if StateManager.GetState(targetCharacter) ~= Constants.States.Blocking then
 		return false

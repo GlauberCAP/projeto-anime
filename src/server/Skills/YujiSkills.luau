@@ -50,151 +50,109 @@ function YujiSkills.ExecuteDivergentFist(
 			return
 		end
 
-		local currentRoot = getRoot(character)
-		if not currentRoot then
-			ctx.CleanupCast(player, character, cast)
-			return
-		end
-
-		ctx.ReleaseAirHold(cast)
-
-		local dashDir = ctx.GetSkillAimDirection(character, cast)
-		local dashBV = Instance.new("BodyVelocity")
-		dashBV.Name = "DivergentFistDash"
-		dashBV.MaxForce = Vector3.new(1e5, if cast.IsAirborne then 1e5 else 0, 1e5)
-		dashBV.Velocity = dashDir * 68
-		dashBV.Parent = currentRoot
-
-		local hitboxOffset = CFrame.new(0, 0.2, -3.4)
-		local hitboxSize = Vector3.new(7.2, 7.2, 8.0)
-		local hitboxPart = ctx.CreateAttachedHitbox(character, currentRoot, hitboxOffset, hitboxSize, "Ball", Color3.fromRGB(45, 195, 255), dashTime, "DivergentFist", vfxRemote)
-
-		vfxRemote:FireAllClients("SkillDashStart", {
+		ctx.RunPathDashSkill({
+			Player = player,
 			Character = character,
+			Cast = cast,
+			VfxRemote = vfxRemote,
 			SkillId = "DivergentFist",
-			Duration = dashTime,
-		})
+			DashSpeed = 68,
+			DashTime = dashTime,
+			Width = 4.0,
+			Height = 6.0,
+			BackPad = 1.5,
+			EndPad = ctx.Constants.Combat.M1HitboxSize.Z,
+			DebugColor = Color3.fromRGB(45, 195, 255),
+			BVName = "DivergentFistDash",
+			StopOnHit = true,
+			OnFinish = function(hitTarget, approachOrigin, dashDir, finalRoot)
+				if hitTarget then
+					local targetHumanoid = hitTarget:FindFirstChildOfClass("Humanoid")
+					local targetRoot = getRoot(hitTarget)
+					local blocked = targetRoot ~= nil and ctx.CombatUtils.IsBlockingAttack(approachOrigin, hitTarget, targetRoot)
 
-		local dashStart = os.clock()
-		local hitTarget: Model? = nil
-		while (os.clock() - dashStart) < dashTime do
-			if not ctx.IsCastAlive(player, character, cast) then
-				break
-			end
-			dashDir = ctx.GetSkillAimDirection(character, cast)
-			dashBV.Velocity = dashDir * 68
-			local found = ctx.QueryMeleeDashHit(character, hitboxPart)
-			if found then
-				hitTarget = found
-				break
-			end
-			task.wait(0.02)
-		end
-
-		hitboxPart:Destroy()
-		ctx.ClearAttachedHitbox(vfxRemote, currentRoot, "DivergentFist")
-		if dashBV.Parent then
-			dashBV:Destroy()
-		end
-
-		if not ctx.IsCastAlive(player, character, cast) then
-			ctx.CleanupCast(player, character, cast)
-			return
-		end
-
-		local finalRoot = getRoot(character)
-		if finalRoot then
-			finalRoot.AssemblyLinearVelocity = Vector3.zero
-			if cast.IsAirborne then
-				ctx.ReattachAirHold(character, finalRoot, cast)
-			end
-		end
-
-		if hitTarget then
-			local targetHumanoid = hitTarget:FindFirstChildOfClass("Humanoid")
-			local targetRoot = getRoot(hitTarget)
-			local blocked = finalRoot ~= nil and targetRoot ~= nil and ctx.CombatUtils.IsBlockingAttack(finalRoot, hitTarget, targetRoot)
-
-			vfxRemote:FireAllClients("SkillImpact", {
-				Attacker = character,
-				Target = hitTarget,
-				SkillId = "DivergentFist",
-				Duration = impactHoldTime,
-				Blocked = blocked,
-			})
-
-			if targetHumanoid and targetRoot then
-				local knockDir = if cast.IsAirborne
-					then Vector3.new(dashDir.X, math.max(0.08, dashDir.Y), dashDir.Z).Unit
-					else Vector3.new(dashDir.X, 0, dashDir.Z).Unit
-
-				if blocked then
-					local blockedDmg = ctx.CombatUtils.ApplyBlockedDamage(targetHumanoid, firstDamage, false)
-					ctx.ApplyPush(targetRoot, knockDir, 18, 0, 0.12)
-					vfxRemote:FireAllClients("BlockedHit", {
-						Attacker = character,
-						Target = hitTarget,
-						Damage = blockedDmg,
-					})
-				else
-					targetHumanoid:TakeDamage(firstDamage)
-					ctx.StateManager.SetState(hitTarget, ctx.Constants.States.Stunned, 0.72)
-					ctx.ApplyPush(targetRoot, knockDir, 16, 0, 0.12)
-
-					vfxRemote:FireAllClients("SkillHit", {
+					vfxRemote:FireAllClients("SkillImpact", {
 						Attacker = character,
 						Target = hitTarget,
 						SkillId = "DivergentFist",
-						Damage = firstDamage,
-						Heavy = false,
+						Duration = impactHoldTime,
+						Blocked = blocked,
 					})
 
-					-- Segundo impacto atrasado característico do Punho Divergente
-					task.delay(echoDelay, function()
-						if not hitTarget.Parent or not targetHumanoid.Parent or targetHumanoid.Health <= 0 then
-							return
-						end
-						if hitTarget:GetAttribute("GrabLocked") then
-							return
-						end
-						local currentTargetRoot = getRoot(hitTarget)
-						if not currentTargetRoot then
-							return
-						end
+					if targetHumanoid and targetRoot then
+						local knockDir = if cast.IsAirborne
+							then Vector3.new(dashDir.X, math.max(0.08, dashDir.Y), dashDir.Z).Unit
+							else Vector3.new(dashDir.X, 0, dashDir.Z).Unit
 
-						if ctx.CombatUtils.IsBlockingAttack(finalRoot or currentTargetRoot, hitTarget, currentTargetRoot) then
-							local bDmg = ctx.CombatUtils.ApplyBlockedDamage(targetHumanoid, echoDamage, false)
-							ctx.ApplyPush(currentTargetRoot, knockDir, 14, 0, 0.10)
+						if blocked then
+							local blockedDmg = ctx.CombatUtils.ApplyBlockedDamage(targetHumanoid, firstDamage, false)
+							ctx.ApplyPush(targetRoot, knockDir, 18, 0, 0.12)
 							vfxRemote:FireAllClients("BlockedHit", {
 								Attacker = character,
 								Target = hitTarget,
-								Damage = bDmg,
+								Damage = blockedDmg,
 							})
-							return
-						end
+						else
+							targetHumanoid:TakeDamage(firstDamage)
+							ctx.StateManager.SetState(hitTarget, ctx.Constants.States.Stunned, 0.72)
+							ctx.ApplyPush(targetRoot, knockDir, 16, 0, 0.12)
 
-						targetHumanoid:TakeDamage(echoDamage)
-						ctx.StateManager.SetState(hitTarget, ctx.Constants.States.Stunned, 1.0)
-						ctx.ApplyPush(currentTargetRoot, knockDir, 84, 20, 0.28)
-						vfxRemote:FireAllClients("DivergentEcho", {
-							Attacker = character,
-							Target = hitTarget,
-							Damage = echoDamage,
-						})
+							vfxRemote:FireAllClients("SkillHit", {
+								Attacker = character,
+								Target = hitTarget,
+								SkillId = "DivergentFist",
+								Damage = firstDamage,
+								Heavy = false,
+							})
+
+							-- Segundo impacto atrasado característico do Punho Divergente
+							task.delay(echoDelay, function()
+								if not hitTarget.Parent or not targetHumanoid.Parent or targetHumanoid.Health <= 0 then
+									return
+								end
+								if hitTarget:GetAttribute("GrabLocked") then
+									return
+								end
+								local currentTargetRoot = getRoot(hitTarget)
+								if not currentTargetRoot then
+									return
+								end
+
+								if ctx.CombatUtils.IsBlockingAttack(finalRoot or approachOrigin, hitTarget, currentTargetRoot) then
+									local bDmg = ctx.CombatUtils.ApplyBlockedDamage(targetHumanoid, echoDamage, false)
+									ctx.ApplyPush(currentTargetRoot, knockDir, 14, 0, 0.10)
+									vfxRemote:FireAllClients("BlockedHit", {
+										Attacker = character,
+										Target = hitTarget,
+										Damage = bDmg,
+									})
+									return
+								end
+
+								targetHumanoid:TakeDamage(echoDamage)
+								ctx.StateManager.SetState(hitTarget, ctx.Constants.States.Stunned, 1.0)
+								ctx.ApplyPush(currentTargetRoot, knockDir, 84, 20, 0.28)
+								vfxRemote:FireAllClients("DivergentEcho", {
+									Attacker = character,
+									Target = hitTarget,
+									Damage = echoDamage,
+								})
+							end)
+						end
+					end
+
+					ctx.StateManager.SetState(character, ctx.Constants.States.Attacking, impactHoldTime)
+					task.delay(impactHoldTime, function()
+						ctx.CleanupCast(player, character, cast)
+					end)
+				else
+					ctx.StateManager.SetState(character, ctx.Constants.States.Attacking, recoveryTime)
+					task.delay(recoveryTime, function()
+						ctx.CleanupCast(player, character, cast)
 					end)
 				end
-			end
-
-			ctx.StateManager.SetState(character, ctx.Constants.States.Attacking, impactHoldTime)
-			task.delay(impactHoldTime, function()
-				ctx.CleanupCast(player, character, cast)
-			end)
-		else
-			ctx.StateManager.SetState(character, ctx.Constants.States.Attacking, recoveryTime)
-			task.delay(recoveryTime, function()
-				ctx.CleanupCast(player, character, cast)
-			end)
-		end
+			end,
+		})
 	end)
 end
 
@@ -357,7 +315,7 @@ function YujiSkills.ExecuteCursedRush(
 			grabDir = ctx.GetSkillAimDirection(character, cast)
 			lungeBV.Velocity = grabDir * 36
 			local parts = Workspace:GetPartsInPart(hitboxPart, ctx.ExcludeAttacker(character))
-			local found = ctx.FindValidEnemyFromParts(parts)
+			local found = ctx.FindValidEnemyFromParts(parts, character)
 			if found then
 				hitTarget = found
 				break
@@ -658,126 +616,84 @@ function YujiSkills.ExecuteBlackFlash(
 			return
 		end
 
-		local currentRoot = getRoot(character)
-		if not currentRoot then
-			ctx.CleanupCast(player, character, cast)
-			return
-		end
-
-		ctx.ReleaseAirHold(cast)
-
 		local isCrit = cast.TimingHit == true
 		local dashSpeed = if isCrit then 84 else 74
-		local dashDir = ctx.GetSkillAimDirection(character, cast)
 
-		local dashBV = Instance.new("BodyVelocity")
-		dashBV.Name = "BlackFlashDash"
-		dashBV.MaxForce = Vector3.new(1e5, if cast.IsAirborne then 1e5 else 0, 1e5)
-		dashBV.Velocity = dashDir * dashSpeed
-		dashBV.Parent = currentRoot
-
-		local hitboxOffset = CFrame.new(0, 0.2, -3.6)
-		local hitboxSize = Vector3.new(7.8, 7.8, 8.6)
-		local hitboxPart = ctx.CreateAttachedHitbox(character, currentRoot, hitboxOffset, hitboxSize, "Ball", Color3.fromRGB(255, 30, 60), dashTime, "BlackFlash", vfxRemote)
-
-		vfxRemote:FireAllClients("SkillDashStart", {
+		ctx.RunPathDashSkill({
+			Player = player,
 			Character = character,
+			Cast = cast,
+			VfxRemote = vfxRemote,
 			SkillId = "BlackFlash",
-			Duration = dashTime,
-			Critical = isCrit,
-		})
+			DashSpeed = dashSpeed,
+			DashTime = dashTime,
+			Width = 4.0,
+			Height = 6.0,
+			BackPad = 1.5,
+			EndPad = ctx.Constants.Combat.M1HitboxSize.Z,
+			DebugColor = Color3.fromRGB(255, 30, 60),
+			BVName = "BlackFlashDash",
+			StopOnHit = true,
+			DashStartData = { Critical = isCrit },
+			OnFinish = function(hitTarget, approachOrigin, dashDir)
+				if hitTarget then
+					local targetHumanoid = hitTarget:FindFirstChildOfClass("Humanoid")
+					local targetRoot = getRoot(hitTarget)
+					local isBlocking = targetRoot ~= nil and ctx.CombatUtils.IsBlockingAttack(approachOrigin, hitTarget, targetRoot)
+					local guardBroken = isBlocking and (skill.GuardBreak == true)
 
-		local dashStart = os.clock()
-		local hitTarget: Model? = nil
-		while (os.clock() - dashStart) < dashTime do
-			if not ctx.IsCastAlive(player, character, cast) then
-				break
-			end
-			dashDir = ctx.GetSkillAimDirection(character, cast)
-			dashBV.Velocity = dashDir * dashSpeed
-			local found = ctx.QueryMeleeDashHit(character, hitboxPart)
-			if found then
-				hitTarget = found
-				break
-			end
-			task.wait(0.02)
-		end
+					local finalDamage = if isCrit then 52 else skill.Damage
 
-		hitboxPart:Destroy()
-		ctx.ClearAttachedHitbox(vfxRemote, currentRoot, "BlackFlash")
-		if dashBV.Parent then
-			dashBV:Destroy()
-		end
-
-		if not ctx.IsCastAlive(player, character, cast) then
-			ctx.CleanupCast(player, character, cast)
-			return
-		end
-
-		local finalRoot = getRoot(character)
-		if finalRoot then
-			finalRoot.AssemblyLinearVelocity = Vector3.zero
-			if cast.IsAirborne then
-				ctx.ReattachAirHold(character, finalRoot, cast)
-			end
-		end
-
-		if hitTarget then
-			local targetHumanoid = hitTarget:FindFirstChildOfClass("Humanoid")
-			local targetRoot = getRoot(hitTarget)
-			local isBlocking = finalRoot ~= nil and targetRoot ~= nil and ctx.CombatUtils.IsBlockingAttack(finalRoot, hitTarget, targetRoot)
-			local guardBroken = isBlocking and (skill.GuardBreak == true)
-
-			local finalDamage = if isCrit then 52 else skill.Damage
-
-			vfxRemote:FireAllClients("SkillImpact", {
-				Attacker = character,
-				Target = hitTarget,
-				SkillId = "BlackFlash",
-				Duration = impactHoldTime,
-				Blocked = guardBroken,
-				Critical = isCrit,
-			})
-
-			if targetHumanoid and targetRoot then
-				local knockDir = if cast.IsAirborne
-					then Vector3.new(dashDir.X, math.max(0.12, dashDir.Y), dashDir.Z).Unit
-					else Vector3.new(dashDir.X, 0, dashDir.Z).Unit
-
-				if guardBroken then
-					targetRoot.AssemblyLinearVelocity = Vector3.zero
-					local blockedDmg = ctx.CombatUtils.ApplyBlockedDamage(targetHumanoid, finalDamage, true)
-					ctx.StateManager.SetState(hitTarget, ctx.Constants.States.Stunned, 1.65)
-					vfxRemote:FireAllClients("GuardBreak", {
+					vfxRemote:FireAllClients("SkillImpact", {
 						Attacker = character,
 						Target = hitTarget,
-						Damage = blockedDmg,
-						Duration = 1.65,
-					})
-				else
-					targetHumanoid:TakeDamage(finalDamage)
-					ctx.StateManager.SetState(hitTarget, ctx.Constants.States.Stunned, 1.35)
-					ctx.ApplyPush(targetRoot, knockDir, if isCrit then 108 else 88, 26, 0.34)
-
-					vfxRemote:FireAllClients("BlackFlashHit", {
-						Attacker = character,
-						Target = hitTarget,
-						Damage = finalDamage,
+						SkillId = "BlackFlash",
+						Duration = impactHoldTime,
+						Blocked = guardBroken,
 						Critical = isCrit,
 					})
-				end
-			end
 
-			ctx.StateManager.SetState(character, ctx.Constants.States.Attacking, impactHoldTime)
-			task.delay(impactHoldTime, function()
-				ctx.CleanupCast(player, character, cast)
-			end)
-		else
-			ctx.StateManager.SetState(character, ctx.Constants.States.Attacking, recoveryTime)
-			task.delay(recoveryTime, function()
-				ctx.CleanupCast(player, character, cast)
-			end)
-		end
+					if targetHumanoid and targetRoot then
+						local knockDir = if cast.IsAirborne
+							then Vector3.new(dashDir.X, math.max(0.12, dashDir.Y), dashDir.Z).Unit
+							else Vector3.new(dashDir.X, 0, dashDir.Z).Unit
+
+						if guardBroken then
+							targetRoot.AssemblyLinearVelocity = Vector3.zero
+							local blockedDmg = ctx.CombatUtils.ApplyBlockedDamage(targetHumanoid, finalDamage, true)
+							ctx.StateManager.SetState(hitTarget, ctx.Constants.States.Stunned, 1.65)
+							vfxRemote:FireAllClients("GuardBreak", {
+								Attacker = character,
+								Target = hitTarget,
+								Damage = blockedDmg,
+								Duration = 1.65,
+							})
+						else
+							targetHumanoid:TakeDamage(finalDamage)
+							ctx.StateManager.SetState(hitTarget, ctx.Constants.States.Stunned, 1.35)
+							ctx.ApplyPush(targetRoot, knockDir, if isCrit then 108 else 88, 26, 0.34)
+
+							vfxRemote:FireAllClients("BlackFlashHit", {
+								Attacker = character,
+								Target = hitTarget,
+								Damage = finalDamage,
+								Critical = isCrit,
+							})
+						end
+					end
+
+					ctx.StateManager.SetState(character, ctx.Constants.States.Attacking, impactHoldTime)
+					task.delay(impactHoldTime, function()
+						ctx.CleanupCast(player, character, cast)
+					end)
+				else
+					ctx.StateManager.SetState(character, ctx.Constants.States.Attacking, recoveryTime)
+					task.delay(recoveryTime, function()
+						ctx.CleanupCast(player, character, cast)
+					end)
+				end
+			end,
+		})
 	end)
 end
 

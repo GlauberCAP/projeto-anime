@@ -40,8 +40,9 @@ end
 
 function NarutoVFX.SpawnSmokePoof(origin: Vector3, scale: number?)
 	local sc = scale or 1.0
-	AnimeVFX.SpawnDustBurst(origin, SMOKE_WHITE, math.clamp(math.round(7 * sc), 5, 10))
-	AnimeVFX.SpawnShockwaveRing(CFrame.new(origin), 0.6 * sc, 4.2 * sc, 0.45 * sc, SMOKE_WHITE, 0.22)
+	AnimeVFX.SpawnDustBurst(origin - Vector3.new(0, 0.5, 0), SMOKE_WHITE, math.clamp(math.round(8 * sc), 6, 12))
+	AnimeVFX.SpawnDustBurst(origin + Vector3.new(0, 1.15, 0), Color3.fromRGB(224, 228, 238), math.clamp(math.round(7 * sc), 5, 10))
+	AnimeVFX.SpawnShockwaveRing(CFrame.new(origin), 0.7 * sc, 5.2 * sc, 0.55 * sc, SMOKE_WHITE, 0.24)
 end
 
 function NarutoVFX.SpawnCloneRush(character: Model, startPos: Vector3, aimDir: Vector3, range: number, duration: number)
