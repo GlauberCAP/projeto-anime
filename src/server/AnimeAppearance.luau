@@ -209,6 +209,67 @@ local function applyAstaWeapon(character: Model, skinId: string?)
 	tipAtt.Parent = bladeMain
 end
 
+-- Constrói a Zangetsu (Shikai cutelo com faixa ou Bankai Tensa Zangetsu) na mão direita do Ichigo
+local function applyIchigoWeapon(character: Model, skinId: string?)
+	local existingSword = character:FindFirstChild("ZangetsuSword")
+	if existingSword then
+		existingSword:Destroy()
+	end
+
+	local hand = (character:FindFirstChild("RightHand") or character:FindFirstChild("RightLowerArm")) :: BasePart?
+	if not hand then
+		return
+	end
+
+	local isBankai = (skinId == "Bankai")
+	local swordModel = Instance.new("Model")
+	swordModel.Name = "ZangetsuSword"
+	swordModel.Parent = character
+
+	local gripOffset = CFrame.new(0, -0.22, 0)
+	local bladeMain: Part
+
+	if isBankai then
+		-- Tensa Zangetsu: katana longa esguia inteira negra com guarda em cruz e corrente
+		local blackMetal = Color3.fromRGB(16, 16, 22)
+		local darkEdge = Color3.fromRGB(48, 52, 62)
+		local crimsonWrap = Color3.fromRGB(145, 22, 34)
+
+		addPart(hand, character, "Handle", Vector3.new(0.16, 0.16, 1.25), gripOffset * CFrame.new(0, 0, 0.18), crimsonWrap, Enum.Material.Fabric, nil, swordModel)
+		addPart(hand, character, "GuardBarA", Vector3.new(0.95, 0.22, 0.12), gripOffset * CFrame.new(0, 0, -0.45), blackMetal, Enum.Material.Metal, nil, swordModel)
+		addPart(hand, character, "GuardBarB", Vector3.new(0.22, 0.95, 0.12), gripOffset * CFrame.new(0, 0, -0.45), blackMetal, Enum.Material.Metal, nil, swordModel)
+		addPart(hand, character, "ChainLink1", Vector3.new(0.10, 0.22, 0.10), gripOffset * CFrame.new(0, -0.22, 0.85) * CFrame.Angles(math.rad(25), 0, 0), blackMetal, Enum.Material.Metal, nil, swordModel)
+		addPart(hand, character, "ChainLink2", Vector3.new(0.10, 0.22, 0.10), gripOffset * CFrame.new(0, -0.42, 0.92) * CFrame.Angles(math.rad(-20), 0, 0), blackMetal, Enum.Material.Metal, nil, swordModel)
+
+		bladeMain = addPart(hand, character, "BladeBody", Vector3.new(0.08, 0.28, 4.45), gripOffset * CFrame.new(0, 0, -2.72), blackMetal, Enum.Material.Metal, nil, swordModel)
+		addPart(hand, character, "BladeEdge", Vector3.new(0.05, 0.08, 4.45), gripOffset * CFrame.new(0, 0.16, -2.72), darkEdge, Enum.Material.Metal, nil, swordModel)
+		addWedge(hand, swordModel, "BladeTip", Vector3.new(0.08, 0.34, 0.68), gripOffset * CFrame.new(0, 0.03, -5.28) * CFrame.Angles(0, 0, math.pi), blackMetal, Enum.Material.Metal)
+	else
+		-- Zangetsu Shikai (Soul Society): cutelo colossal sem guarda com faixa branca no cabo
+		local spineDark = Color3.fromRGB(22, 24, 30)
+		local silverEdge = Color3.fromRGB(212, 220, 234)
+		local clothWhite = Color3.fromRGB(236, 238, 242)
+
+		addPart(hand, character, "Handle", Vector3.new(0.20, 0.22, 1.35), gripOffset * CFrame.new(0, 0, 0.22), clothWhite, Enum.Material.Fabric, nil, swordModel)
+		addPart(hand, character, "TrailCloth1", Vector3.new(0.06, 0.34, 0.85), gripOffset * CFrame.new(0, -0.22, 1.05) * CFrame.Angles(math.rad(22), 0, math.rad(12)), clothWhite, Enum.Material.Fabric, nil, swordModel)
+		addPart(hand, character, "TrailCloth2", Vector3.new(0.06, 0.28, 0.72), gripOffset * CFrame.new(0, -0.42, 1.55) * CFrame.Angles(math.rad(38), 0, math.rad(-14)), clothWhite, Enum.Material.Fabric, nil, swordModel)
+
+		bladeMain = addPart(hand, character, "BladeBody", Vector3.new(0.14, 0.76, 3.85), gripOffset * CFrame.new(0, 0.10, -2.35), spineDark, Enum.Material.Metal, nil, swordModel)
+		addPart(hand, character, "BladeSilver", Vector3.new(0.07, 0.42, 3.85), gripOffset * CFrame.new(0, -0.46, -2.35), silverEdge, Enum.Material.Metal, nil, swordModel)
+		addWedge(hand, swordModel, "BladeTip", Vector3.new(0.14, 1.18, 1.25), gripOffset * CFrame.new(0, -0.08, -4.88) * CFrame.Angles(0, 0, math.pi), silverEdge, Enum.Material.Metal)
+	end
+
+	local baseAtt = Instance.new("Attachment")
+	baseAtt.Name = "SwordBase"
+	baseAtt.Position = Vector3.new(0, 0, 1.65)
+	baseAtt.Parent = bladeMain
+
+	local tipAtt = Instance.new("Attachment")
+	tipAtt.Name = "SwordTip"
+	tipAtt.Position = Vector3.new(0, 0, -2.55)
+	tipAtt.Parent = bladeMain
+end
+
 function AnimeAppearance.Apply(character: Model, characterId: string, skinId: string?)
 	if characterId == "Dummy" then
 		applyDummyAppearance(character)
@@ -216,6 +277,8 @@ function AnimeAppearance.Apply(character: Model, characterId: string, skinId: st
 		applyDragonForceScales(character)
 	elseif characterId == "Asta" then
 		applyAstaWeapon(character, skinId)
+	elseif characterId == "Ichigo" then
+		applyIchigoWeapon(character, skinId)
 	end
 end
 

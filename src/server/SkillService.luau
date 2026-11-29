@@ -14,6 +14,9 @@ local CombatUtils = require(script.Parent:WaitForChild("CombatUtils"))
 local HitboxDebugger = require(script.Parent:WaitForChild("HitboxDebugger"))
 local YujiSkills = require(script.Parent:WaitForChild("Skills"):WaitForChild("YujiSkills"))
 local AstaSkills = require(script.Parent:WaitForChild("Skills"):WaitForChild("AstaSkills"))
+local GokuSkills = require(script.Parent:WaitForChild("Skills"):WaitForChild("GokuSkills"))
+local NarutoSkills = require(script.Parent:WaitForChild("Skills"):WaitForChild("NarutoSkills"))
+local IchigoSkills = require(script.Parent:WaitForChild("Skills"):WaitForChild("IchigoSkills"))
 
 local SkillService = {}
 
@@ -1474,6 +1477,30 @@ function SkillService.HandleUseSkill(
 		AstaSkills.ExecuteBlackMeteorite(skillCtx, player, character, skill, slotIndex, aimDir, vfxRemote)
 	elseif skill.Id == "BlackDivider" then
 		AstaSkills.ExecuteBlackDivider(skillCtx, player, character, skill, slotIndex, aimDir, vfxRemote)
+	elseif skill.Id == "KiBarrage" then
+		GokuSkills.ExecuteKiBarrage(skillCtx, player, character, skill, slotIndex, aimDir, vfxRemote)
+	elseif skill.Id == "KaiokenAssault" then
+		GokuSkills.ExecuteKaiokenAssault(skillCtx, player, character, skill, slotIndex, aimDir, vfxRemote)
+	elseif skill.Id == "Kamehameha" then
+		GokuSkills.ExecuteKamehameha(skillCtx, player, character, skill, slotIndex, aimDir, vfxRemote)
+	elseif skill.Id == "SpiritBomb" then
+		GokuSkills.ExecuteSpiritBomb(skillCtx, player, character, skill, slotIndex, aimDir, vfxRemote)
+	elseif skill.Id == "UzumakiBarrage" then
+		NarutoSkills.ExecuteUzumakiBarrage(skillCtx, player, character, skill, slotIndex, aimDir, vfxRemote)
+	elseif skill.Id == "CloneRush" then
+		NarutoSkills.ExecuteCloneRush(skillCtx, player, character, skill, slotIndex, aimDir, vfxRemote)
+	elseif skill.Id == "Rasengan" then
+		NarutoSkills.ExecuteRasengan(skillCtx, player, character, skill, slotIndex, aimDir, vfxRemote)
+	elseif skill.Id == "KyuubiFury" then
+		NarutoSkills.ExecuteKyuubiFury(skillCtx, player, character, skill, slotIndex, aimDir, vfxRemote)
+	elseif skill.Id == "ShunpoStrike" then
+		IchigoSkills.ExecuteShunpoStrike(skillCtx, player, character, skill, slotIndex, aimDir, vfxRemote)
+	elseif skill.Id == "GetsugaTensho" then
+		IchigoSkills.ExecuteGetsugaTensho(skillCtx, player, character, skill, slotIndex, aimDir, vfxRemote)
+	elseif skill.Id == "CrescentFlurry" then
+		IchigoSkills.ExecuteCrescentFlurry(skillCtx, player, character, skill, slotIndex, aimDir, vfxRemote)
+	elseif skill.Id == "TensaGetsuga" then
+		IchigoSkills.ExecuteTensaGetsuga(skillCtx, player, character, skill, slotIndex, aimDir, vfxRemote)
 	else
 		print(("[%s] Skill %d (%s) ainda será implementada."):format(config.DisplayName, slotIndex, skill.Name))
 	end

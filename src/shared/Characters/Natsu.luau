@@ -49,6 +49,8 @@ export type CharacterConfig = {
 	MaxHealth: number,
 	AccentColor: Color3,
 	VFXStyle: string,
+	AttackSoundStyle: ("Punch" | "Slash")?,
+	DefaultElement: ("None" | "Fire" | "Lightning" | "Energy" | "Wind" | "AntiMagic")?,
 	AwakeningName: string,
 	AnimationPack: string,
 	Skins: { [string]: SkinConfig },
@@ -63,6 +65,8 @@ local Natsu: CharacterConfig = {
 	MaxHealth = 100,
 	AccentColor = Color3.fromRGB(255, 130, 40),
 	VFXStyle = "Fire",
+	AttackSoundStyle = "Punch",
+	DefaultElement = "Fire",
 	AwakeningName = "Dragon Force",
 	AnimationPack = "BrawlerBase",
 	Skins = {

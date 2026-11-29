@@ -11,6 +11,15 @@ GrabPaths.CursedRushTotalDuration = 1.98
 GrabPaths.BlackDividerFinisherTime = 1.48
 GrabPaths.BlackDividerTotalDuration = 1.85
 
+GrabPaths.UzumakiBarrageFinisherTime = 1.32
+GrabPaths.UzumakiBarrageTotalDuration = 1.66
+
+GrabPaths.KyuubiFuryFinisherTime = 1.56
+GrabPaths.KyuubiFuryTotalDuration = 1.94
+
+GrabPaths.TensaGetsugaFinisherTime = 1.60
+GrabPaths.TensaGetsugaTotalDuration = 1.98
+
 local function easeOutCubic(t: number): number
 	local inv = 1 - t
 	return 1 - inv * inv * inv
@@ -138,6 +147,84 @@ function GrabPaths.GetBlackDividerVictimCFrame(
 		return airSuspend:Lerp(groundCrush, t)
 	else
 		return groundCrush
+	end
+end
+
+-- Combo Uzumaki (Naruto Clássico): chute ascendente -> surra aérea -> golpe de calcanhar até o solo
+function GrabPaths.GetUzumakiBarrageVictimCFrame(
+	originCF: CFrame,
+	elapsed: number,
+	victimStartCF: CFrame?
+): CFrame
+	local launchHold = originCF * CFrame.new(0, 0.4, -3.0) * CFrame.Angles(0, math.pi, 0)
+	local airPeak = originCF * CFrame.new(0, 5.2, -3.5) * CFrame.Angles(math.rad(-28), math.pi, 0)
+	local slamDown = originCF * CFrame.new(0, -0.4, -4.1) * CFrame.Angles(math.rad(72), math.pi, 0)
+
+	if elapsed < 0.16 then
+		local startCF = victimStartCF or (originCF * CFrame.new(0, 0, -4.0) * CFrame.Angles(0, math.pi, 0))
+		return startCF:Lerp(launchHold, easeOutCubic(math.clamp(elapsed / 0.16, 0, 1)))
+	elseif elapsed < 0.45 then
+		return launchHold:Lerp(airPeak, easeOutCubic(math.clamp((elapsed - 0.16) / 0.29, 0, 1)))
+	elseif elapsed < 1.06 then
+		local shake = math.sin((elapsed - 0.45) * 34) * 0.24
+		return airPeak * CFrame.new(shake, math.cos((elapsed - 0.45) * 28) * 0.16, 0)
+	elseif elapsed < 1.28 then
+		return airPeak:Lerp(slamDown, easeOutCubic(math.clamp((elapsed - 1.06) / 0.22, 0, 1)))
+	else
+		return slamDown
+	end
+end
+
+-- Fúria da Kyuubi (Naruto 1 Cauda): garras em sequência + Rasengan Vermelho esmagador
+function GrabPaths.GetKyuubiFuryVictimCFrame(
+	originCF: CFrame,
+	elapsed: number,
+	victimStartCF: CFrame?
+): CFrame
+	local holdCF = originCF * CFrame.new(0, 0.2, -2.8) * CFrame.Angles(0, math.pi, 0)
+	local slashLeft = originCF * CFrame.new(-0.35, 0.9, -3.2) * CFrame.Angles(math.rad(-14), math.pi - math.rad(16), math.rad(18))
+	local slashRight = originCF * CFrame.new(0.35, 1.3, -3.3) * CFrame.Angles(math.rad(-18), math.pi + math.rad(18), math.rad(-18))
+	local crushGround = originCF * CFrame.new(0, -0.35, -4.2) * CFrame.Angles(math.rad(55), math.pi, 0)
+
+	if elapsed < 0.18 then
+		local startCF = victimStartCF or (originCF * CFrame.new(0, 0, -4.2) * CFrame.Angles(0, math.pi, 0))
+		return startCF:Lerp(holdCF, easeOutCubic(math.clamp(elapsed / 0.18, 0, 1)))
+	elseif elapsed < 0.48 then
+		return holdCF:Lerp(slashLeft, easeOutCubic(math.clamp((elapsed - 0.18) / 0.30, 0, 1)))
+	elseif elapsed < 0.82 then
+		return slashLeft:Lerp(slashRight, easeInOutCubic(math.clamp((elapsed - 0.48) / 0.34, 0, 1)))
+	elseif elapsed < 1.24 then
+		return slashRight
+	elseif elapsed < 1.48 then
+		return slashRight:Lerp(crushGround, easeOutCubic(math.clamp((elapsed - 1.24) / 0.24, 0, 1)))
+	else
+		return crushGround
+	end
+end
+
+-- Libertação Tensa Getsuga (Ichigo Soul Society): cortes no ar + Getsuga à queima-roupa
+function GrabPaths.GetTensaGetsugaVictimCFrame(
+	originCF: CFrame,
+	elapsed: number,
+	victimStartCF: CFrame?
+): CFrame
+	local holdCF = originCF * CFrame.new(0, 0.2, -3.3) * CFrame.Angles(0, math.pi, 0)
+	local airSuspend = originCF * CFrame.new(0, 4.8, -3.9) * CFrame.Angles(math.rad(-22), math.pi, 0)
+	local smashGround = originCF * CFrame.new(0, -0.45, -4.5) * CFrame.Angles(math.rad(66), math.pi, 0)
+
+	if elapsed < 0.16 then
+		local startCF = victimStartCF or (originCF * CFrame.new(0, 0, -4.3) * CFrame.Angles(0, math.pi, 0))
+		return startCF:Lerp(holdCF, easeOutCubic(math.clamp(elapsed / 0.16, 0, 1)))
+	elseif elapsed < 0.46 then
+		return holdCF:Lerp(airSuspend, easeOutCubic(math.clamp((elapsed - 0.16) / 0.30, 0, 1)))
+	elseif elapsed < 1.26 then
+		local jitterX = math.sin((elapsed - 0.46) * 32) * 0.22
+		local jitterY = math.cos((elapsed - 0.46) * 22) * 0.18
+		return airSuspend + Vector3.new(jitterX, jitterY, 0)
+	elseif elapsed < 1.48 then
+		return airSuspend:Lerp(smashGround, easeOutCubic(math.clamp((elapsed - 1.26) / 0.22, 0, 1)))
+	else
+		return smashGround
 	end
 end
 

@@ -884,24 +884,23 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 		local activeCfg = callbacks.GetConfig()
 
 		local tabsRow = Instance.new("Frame")
-		tabsRow.Size = UDim2.new(1, 0, 0, 42)
+		tabsRow.Size = UDim2.new(1, 0, 0, 0)
+		tabsRow.AutomaticSize = Enum.AutomaticSize.Y
 		tabsRow.BackgroundTransparency = 1
 		tabsRow.Parent = charMenu
 
-		local tabLayout = Instance.new("UIListLayout")
-		tabLayout.FillDirection = Enum.FillDirection.Horizontal
-		tabLayout.Padding = UDim.new(0, 6)
-		tabLayout.Parent = tabsRow
+		local tabGrid = Instance.new("UIGridLayout")
+		tabGrid.CellSize = UDim2.fromOffset(102, 44)
+		tabGrid.CellPadding = UDim2.fromOffset(6, 6)
+		tabGrid.SortOrder = Enum.SortOrder.LayoutOrder
+		tabGrid.Parent = tabsRow
 
-		local countChars = math.max(1, #CharacterRegistry.Order)
-		local tabWidth = math.floor((318 - (countChars - 1) * 6) / countChars)
-
-		for _, charId in CharacterRegistry.Order do
+		for idxChar, charId in CharacterRegistry.Order do
 			local cfg = CharacterRegistry.Get(charId)
 			local isSelected = (charId == activeCharId)
 
 			local tabBtn = Instance.new("TextButton")
-			tabBtn.Size = UDim2.fromOffset(tabWidth, 42)
+			tabBtn.LayoutOrder = idxChar
 			tabBtn.BackgroundColor3 = if isSelected then PALETTE.RowBg:Lerp(cfg.AccentColor, 0.22) else PALETTE.RowBg
 			tabBtn.Text = ""
 			tabBtn.AutoButtonColor = false

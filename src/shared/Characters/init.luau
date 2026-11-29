@@ -3,15 +3,21 @@
 local Natsu = require(script:WaitForChild("Natsu"))
 local Yuji = require(script:WaitForChild("Yuji"))
 local Asta = require(script:WaitForChild("Asta"))
+local Goku = require(script:WaitForChild("Goku"))
+local Naruto = require(script:WaitForChild("Naruto"))
+local Ichigo = require(script:WaitForChild("Ichigo"))
 
 local CharacterRegistry = {}
 
-CharacterRegistry.Order = { "Natsu", "Yuji", "Asta" }
+CharacterRegistry.Order = { "Natsu", "Yuji", "Asta", "Goku", "Naruto", "Ichigo" }
 
 CharacterRegistry.ById = {
 	Natsu = Natsu,
 	Yuji = Yuji,
 	Asta = Asta,
+	Goku = Goku,
+	Naruto = Naruto,
+	Ichigo = Ichigo,
 } :: { [string]: Natsu.CharacterConfig }
 
 function CharacterRegistry.Get(characterId: string?): Natsu.CharacterConfig

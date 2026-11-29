@@ -15,6 +15,9 @@ local AnimeVFX = require(script.Parent:WaitForChild("AnimeVFX"))
 local NatsuVFX = require(script.Parent:WaitForChild("NatsuVFX"))
 local YujiVFX = require(script.Parent:WaitForChild("YujiVFX"))
 local AstaVFX = require(script.Parent:WaitForChild("AstaVFX"))
+local GokuVFX = require(script.Parent:WaitForChild("GokuVFX"))
+local NarutoVFX = require(script.Parent:WaitForChild("NarutoVFX"))
+local IchigoVFX = require(script.Parent:WaitForChild("IchigoVFX"))
 
 local R15Animator = {}
 
@@ -351,6 +354,13 @@ function R15Animator.PlayM1(character: Model, comboStep: number)
 		YujiVFX.SpawnM1Energy(character, comboStep)
 	elseif config.VFXStyle == "AntiMagic" then
 		AstaVFX.SpawnM1AntiMagic(character, comboStep)
+	elseif config.VFXStyle == "SaiyanKi" then
+		GokuVFX.SpawnM1Ki(character, comboStep)
+	elseif config.VFXStyle == "ShinobiChakra" then
+		NarutoVFX.SpawnM1Taijutsu(character, comboStep)
+	elseif config.VFXStyle == "Reiatsu" then
+		IchigoVFX.AttachSwordTrail(character, if isFinisher then 0.56 else 0.34, isFinisher)
+		IchigoVFX.SpawnM1Reiatsu(character, comboStep)
 	else
 		NatsuVFX.SpawnM1Fire(character, comboStep)
 	end
@@ -362,7 +372,11 @@ function R15Animator.PlayM1(character: Model, comboStep: number)
 				YujiVFX.SpawnSlashVFX(character, comboStep)
 			elseif config.VFXStyle == "AntiMagic" then
 				AstaVFX.SpawnM1Slash(character, comboStep)
-			else
+			elseif config.VFXStyle == "SaiyanKi" then
+				GokuVFX.SpawnM1Burst(character, comboStep)
+			elseif config.VFXStyle == "Reiatsu" then
+				IchigoVFX.SpawnM1Slash(character, comboStep)
+			elseif config.VFXStyle ~= "ShinobiChakra" then
 				NatsuVFX.SpawnM1Slash(character, comboStep)
 			end
 		end
@@ -480,6 +494,13 @@ function R15Animator.PlaySkill(character: Model, skillId: string, duration: numb
 		AstaVFX.SpawnBlackHurricane(character, duration)
 	elseif skillId == "BlackSlash" or skillId == "BlackMeteorite" or skillId == "BlackDivider" then
 		AstaVFX.AttachSwordTrail(character, duration, skillId ~= "BlackSlash")
+	elseif skillId == "KaiokenAssault" then
+		local handName = if character:FindFirstChild("RightHand") then "RightHand" else "RightLowerArm"
+		AnimeVFX.AttachLimbTrail(character, handName, Color3.fromRGB(255, 220, 190), Color3.fromRGB(255, 42, 55), duration, 0.95)
+	elseif skillId == "CloneRush" then
+		NarutoVFX.SpawnSmokePoof(rig.RootPart.Position, 1.35)
+	elseif skillId == "ShunpoStrike" or skillId == "GetsugaTensho" or skillId == "CrescentFlurry" then
+		IchigoVFX.AttachSwordTrail(character, duration, skillId ~= "ShunpoStrike")
 	end
 end
 
@@ -497,6 +518,16 @@ function R15Animator.PlaySkillDashStart(character: Model, skillId: string, durat
 		AstaVFX.SpawnBlackMeteoriteDash(character, duration, function()
 			return rig == nil or rig.ActionName ~= "SkillImpact"
 		end)
+	elseif skillId == "KaiokenAssault" then
+		GokuVFX.SpawnKaiokenDash(character, duration, function()
+			return rig == nil or rig.ActionName ~= "SkillImpact"
+		end)
+	elseif skillId == "Rasengan" then
+		NarutoVFX.SpawnRasenganChargeAndDash(character, duration, function()
+			return rig ~= nil and (rig.ActionName == "Skill" or rig.ActionName == "SkillImpact")
+		end)
+	elseif skillId == "ShunpoStrike" then
+		IchigoVFX.SpawnShunpoDash(character, duration)
 	end
 end
 
@@ -524,12 +555,37 @@ function R15Animator.PlaySkillImpact(character: Model, target: Model?, skillId: 
 			YujiVFX.SpawnBlackFlashBurst(target, critical == true)
 		elseif skillId == "BlackMeteorite" and not blocked then
 			AstaVFX.SpawnBlackMeteoriteImpact(target)
+		elseif skillId == "KaiokenAssault" and not blocked then
+			GokuVFX.SpawnM1Burst(character, 5)
+		elseif skillId == "Rasengan" and not blocked then
+			local skin = character:GetAttribute("SkinId")
+			NarutoVFX.SpawnRasenganImpact(target, skin == "KyuubiChakra")
 		end
 	end
 end
 
 function R15Animator.PlayAntiMagicSlashWave(startPos: Vector3, aimDir: Vector3, distance: number, duration: number)
 	AstaVFX.SpawnAntiMagicSlashWave(startPos, aimDir, distance, duration)
+end
+
+function R15Animator.PlayKiShot(startPos: Vector3, aimDir: Vector3, distance: number, duration: number, isKaioken: boolean)
+	GokuVFX.SpawnKiShot(startPos, aimDir, distance, duration, isKaioken)
+end
+
+function R15Animator.PlayKamehameha(character: Model, originPos: Vector3, aimDir: Vector3, chargeTime: number, range: number, beamDuration: number)
+	GokuVFX.SpawnKamehameha(character, originPos, aimDir, chargeTime, range, beamDuration)
+end
+
+function R15Animator.PlaySpiritBomb(character: Model, chargeTime: number, startPos: Vector3, impactPos: Vector3, travelTime: number)
+	GokuVFX.SpawnSpiritBomb(character, chargeTime, startPos, impactPos, travelTime)
+end
+
+function R15Animator.PlayCloneRush(character: Model, startPos: Vector3, aimDir: Vector3, range: number, duration: number)
+	NarutoVFX.SpawnCloneRush(character, startPos, aimDir, range, duration)
+end
+
+function R15Animator.PlayGetsugaWave(startPos: Vector3, aimDir: Vector3, travelDistance: number, duration: number, bankaiColors: boolean)
+	IchigoVFX.SpawnGetsugaWave(startPos, aimDir, travelDistance, duration, bankaiColors)
 end
 
 function R15Animator.PlayWingGroundFire(
@@ -613,6 +669,12 @@ function R15Animator.PlayGrabCutscene(
 		YujiVFX.SpawnCursedRushCutscene(attacker, target, originCF, explosionTime)
 	elseif skillId == "BlackDivider" then
 		AstaVFX.SpawnBlackDividerCutscene(attacker, target, originCF, explosionTime)
+	elseif skillId == "UzumakiBarrage" then
+		NarutoVFX.SpawnUzumakiCutscene(attacker, target, originCF, explosionTime)
+	elseif skillId == "KyuubiFury" then
+		NarutoVFX.SpawnKyuubiFuryCutscene(attacker, target, originCF, explosionTime)
+	elseif skillId == "TensaGetsuga" then
+		IchigoVFX.SpawnTensaGetsugaCutscene(attacker, target, originCF, explosionTime)
 	end
 end
 
@@ -665,6 +727,12 @@ local function computeActionOffsets(rig: TrackedRig, now: number): { [string]: C
 			return pack.GetCursedRushAttackerPose(rig.Joints, elapsed)
 		elseif rig.SkillId == "BlackDivider" then
 			return pack.GetBlackDividerAttackerPose(rig.Joints, elapsed)
+		elseif rig.SkillId == "UzumakiBarrage" then
+			return pack.GetUzumakiBarrageAttackerPose(rig.Joints, elapsed)
+		elseif rig.SkillId == "KyuubiFury" then
+			return pack.GetKyuubiFuryAttackerPose(rig.Joints, elapsed)
+		elseif rig.SkillId == "TensaGetsuga" then
+			return pack.GetTensaGetsugaAttackerPose(rig.Joints, elapsed)
 		end
 	elseif rig.ActionName == "GrabVictim" then
 		if rig.SkillId == "ExplodingFlameBlade" then
@@ -673,6 +741,12 @@ local function computeActionOffsets(rig: TrackedRig, now: number): { [string]: C
 			return pack.GetCursedRushVictimPose(rig.Joints, elapsed)
 		elseif rig.SkillId == "BlackDivider" then
 			return pack.GetBlackDividerVictimPose(rig.Joints, elapsed)
+		elseif rig.SkillId == "UzumakiBarrage" then
+			return pack.GetUzumakiBarrageVictimPose(rig.Joints, elapsed)
+		elseif rig.SkillId == "KyuubiFury" then
+			return pack.GetKyuubiFuryVictimPose(rig.Joints, elapsed)
+		elseif rig.SkillId == "TensaGetsuga" then
+			return pack.GetTensaGetsugaVictimPose(rig.Joints, elapsed)
 		end
 	end
 
@@ -930,6 +1004,12 @@ function R15Animator.Start()
 					rig.RootPart.CFrame = GrabPaths.GetCursedRushVictimCFrame(rig.GrabOriginCF, elapsed, rig.VictimStartCF)
 				elseif rig.SkillId == "BlackDivider" then
 					rig.RootPart.CFrame = GrabPaths.GetBlackDividerVictimCFrame(rig.GrabOriginCF, elapsed, rig.VictimStartCF)
+				elseif rig.SkillId == "UzumakiBarrage" then
+					rig.RootPart.CFrame = GrabPaths.GetUzumakiBarrageVictimCFrame(rig.GrabOriginCF, elapsed, rig.VictimStartCF)
+				elseif rig.SkillId == "KyuubiFury" then
+					rig.RootPart.CFrame = GrabPaths.GetKyuubiFuryVictimCFrame(rig.GrabOriginCF, elapsed, rig.VictimStartCF)
+				elseif rig.SkillId == "TensaGetsuga" then
+					rig.RootPart.CFrame = GrabPaths.GetTensaGetsugaVictimCFrame(rig.GrabOriginCF, elapsed, rig.VictimStartCF)
 				else
 					rig.RootPart.CFrame = GrabPaths.GetExplodingFlameBladeVictimCFrame(rig.GrabOriginCF, elapsed, rig.VictimStartCF)
 				end

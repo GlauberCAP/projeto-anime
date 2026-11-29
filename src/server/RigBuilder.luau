@@ -262,6 +262,47 @@ function RigBuilder.CreateCharacterRig(player: Player?, characterId: string, ski
 		return Players:CreateHumanoidModelFromDescription(desc, Enum.HumanoidRigType.R15)
 	end)
 
+	-- Fallback em cascata: se algum acessório opcional do catálogo falhar no load,
+	-- mantém Shirt/Pants/Hair/Hat/Face válidos em vez de cair no dummy cinza pelado
+	if not ok or typeof(modelOrErr) ~= "Instance" or not modelOrErr:IsA("Model") then
+		local coreDesc = Instance.new("HumanoidDescription")
+		coreDesc.BodyTypeScale = desc.BodyTypeScale
+		coreDesc.ProportionScale = desc.ProportionScale
+		coreDesc.HeightScale = desc.HeightScale
+		coreDesc.WidthScale = desc.WidthScale
+		coreDesc.DepthScale = desc.DepthScale
+		coreDesc.HeadScale = desc.HeadScale
+		coreDesc.HeadColor = desc.HeadColor
+		coreDesc.TorsoColor = desc.TorsoColor
+		coreDesc.RightArmColor = desc.RightArmColor
+		coreDesc.LeftArmColor = desc.LeftArmColor
+		coreDesc.RightLegColor = desc.RightLegColor
+		coreDesc.LeftLegColor = desc.LeftLegColor
+		coreDesc.Shirt = desc.Shirt
+		coreDesc.Pants = desc.Pants
+		coreDesc.HatAccessory = desc.HatAccessory
+		coreDesc.HairAccessory = desc.HairAccessory
+		coreDesc.FaceAccessory = desc.FaceAccessory
+
+		ok, modelOrErr = pcall(function()
+			return Players:CreateHumanoidModelFromDescription(coreDesc, Enum.HumanoidRigType.R15)
+		end)
+		if not ok or typeof(modelOrErr) ~= "Instance" or not modelOrErr:IsA("Model") then
+			local minimalDesc = Instance.new("HumanoidDescription")
+			minimalDesc.HeadColor = desc.HeadColor
+			minimalDesc.TorsoColor = desc.TorsoColor
+			minimalDesc.RightArmColor = desc.RightArmColor
+			minimalDesc.LeftArmColor = desc.LeftArmColor
+			minimalDesc.RightLegColor = desc.RightLegColor
+			minimalDesc.LeftLegColor = desc.LeftLegColor
+			minimalDesc.Shirt = desc.Shirt
+			minimalDesc.Pants = desc.Pants
+			ok, modelOrErr = pcall(function()
+				return Players:CreateHumanoidModelFromDescription(minimalDesc, Enum.HumanoidRigType.R15)
+			end)
+		end
+	end
+
 	local character: Model
 	if ok and typeof(modelOrErr) == "Instance" and modelOrErr:IsA("Model") then
 		character = modelOrErr
