@@ -15,6 +15,7 @@ local CharacterRegistry = require(Shared:WaitForChild("Characters"))
 local R15Animator = require(script:WaitForChild("R15Animator"))
 local AnimeVFX = require(script:WaitForChild("AnimeVFX"))
 local YujiVFX = require(script:WaitForChild("YujiVFX"))
+local BattlegroundsHUD = require(script:WaitForChild("BattlegroundsHUD"))
 
 local Remotes = ReplicatedStorage:WaitForChild("Remotes")
 local combatActionRemote = Remotes:WaitForChild(Constants.Remotes.CombatAction) :: RemoteEvent
@@ -37,24 +38,8 @@ local hasDoubleJumped = false
 local airToken = 0
 local tryDoubleJump: () -> ()
 
-local sprintModeButton: TextButton? = nil
-local shiftLockButton: TextButton? = nil
-local noCooldownButton: TextButton? = nil
-local damageNumbersButton: TextButton? = nil
-local hitboxDebugButton: TextButton? = nil
-local charMenuButton: TextButton? = nil
-local characterMenuFrame: Frame? = nil
-local hudHeaderLabel: TextLabel? = nil
-local blackFlashBanner: TextLabel? = nil
-local hpFillBar: Frame? = nil
-local hpTrailBar: Frame? = nil
-local hpValueLabel: TextLabel? = nil
-local hpHeaderAccent: UIStroke? = nil
-local crosshairFrame: Frame? = nil
-local skillSlots: { [number]: TextLabel } = {}
-local skillCooldownEnd: { [number]: number } = {}
+local hudController: BattlegroundsHUD.HUDController? = nil
 local refreshHUDForCharacter: () -> ()
-local rebuildCharacterMenu: () -> ()
 local updateHealthBar: (Humanoid) -> ()
 
 local function getActiveCharacterId(): string
@@ -92,47 +77,14 @@ local function getActiveConfig(): any
 end
 
 updateHealthBar = function(humanoid: Humanoid)
-	local maxH = math.max(1, humanoid.MaxHealth)
-	local ratio = math.clamp(humanoid.Health / maxH, 0, 1)
-	if hpFillBar then
-		hpFillBar.Size = UDim2.fromScale(ratio, 1)
-		hpFillBar.BackgroundColor3 = if ratio > 0.5
-			then Color3.fromRGB(55, 210, 115)
-			elseif ratio > 0.25 then Color3.fromRGB(240, 180, 45)
-			else Color3.fromRGB(225, 50, 65)
-	end
-	if hpTrailBar then
-		TweenService:Create(
-			hpTrailBar,
-			TweenInfo.new(0.45, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-			{ Size = UDim2.fromScale(ratio, 1) }
-		):Play()
-	end
-	if hpValueLabel then
-		hpValueLabel.Text = ("%d / %d"):format(math.ceil(math.max(0, humanoid.Health)), math.round(maxH))
+	if hudController then
+		hudController.UpdateHealth(humanoid)
 	end
 end
 
 refreshHUDForCharacter = function()
-	local cfg = getActiveConfig()
-	if hudHeaderLabel then
-		hudHeaderLabel.Text = ("%s | M1: Golpe | F: Block | Q: Dash | Shift: Correr | C: Câmera | M: Personagens"):format(cfg.DisplayName)
-		hudHeaderLabel.TextColor3 = cfg.AccentColor
-	end
-	if hpHeaderAccent then
-		hpHeaderAccent.Color = cfg.AccentColor
-	end
-	for i = 1, 4 do
-		skillCooldownEnd[i] = 0
-		local slot = skillSlots[i]
-		local skill = cfg.BaseSkills[i]
-		if slot then
-			slot.BackgroundColor3 = Color3.fromRGB(24, 24, 30)
-			slot.Text = if skill then ("[%d]\n%s"):format(i, skill.Name) else ("[%d]\n-"):format(i)
-		end
-	end
-	if rebuildCharacterMenu then
-		rebuildCharacterMenu()
+	if hudController then
+		hudController.RefreshCharacter()
 	end
 end
 
@@ -149,15 +101,6 @@ local function getBaseCameraOffset(): Vector3
 end
 
 local function applyShiftLockVisuals()
-	if shiftLockButton then
-		shiftLockButton.Text = if isShiftLock then "ShiftLock [C]: ON" else "ShiftLock [C]: OFF"
-		shiftLockButton.BackgroundColor3 = if isShiftLock
-			then Color3.fromRGB(220, 105, 30)
-			else Color3.fromRGB(24, 24, 30)
-	end
-	if crosshairFrame then
-		crosshairFrame.Visible = isShiftLock
-	end
 	UserInputService.MouseBehavior = if isShiftLock
 		then Enum.MouseBehavior.LockCenter
 		else Enum.MouseBehavior.Default
@@ -167,54 +110,9 @@ local function applyShiftLockVisuals()
 		humanoid.AutoRotate = not isShiftLock
 		humanoid.CameraOffset = getBaseCameraOffset()
 	end
-end
-
-local function applySprintButtonVisuals()
-	if not sprintModeButton then
-		return
+	if hudController then
+		hudController.SyncOptions()
 	end
-	sprintModeButton.Text = if sprintToggleMode
-		then "Correr [Shift]: Alternar"
-		else "Correr [Shift]: Segurar"
-	sprintModeButton.BackgroundColor3 = if sprintToggleMode
-		then Color3.fromRGB(45, 115, 195)
-		else Color3.fromRGB(24, 24, 30)
-end
-
-local function applyNoCooldownVisuals()
-	if not noCooldownButton then
-		return
-	end
-	noCooldownButton.Text = if noCooldowns
-		then "Desativar CD: ON"
-		else "Desativar CD: OFF"
-	noCooldownButton.BackgroundColor3 = if noCooldowns
-		then Color3.fromRGB(45, 165, 85)
-		else Color3.fromRGB(24, 24, 30)
-end
-
-local function applyDamageNumbersVisuals()
-	if not damageNumbersButton then
-		return
-	end
-	damageNumbersButton.Text = if showDamageNumbers
-		then "Números Dano: ON"
-		else "Números Dano: OFF"
-	damageNumbersButton.BackgroundColor3 = if showDamageNumbers
-		then Color3.fromRGB(190, 125, 25)
-		else Color3.fromRGB(24, 24, 30)
-end
-
-local function applyHitboxDebugVisuals()
-	if not hitboxDebugButton then
-		return
-	end
-	hitboxDebugButton.Text = if showHitboxes
-		then "Ver Hitboxes: ON"
-		else "Ver Hitboxes: OFF"
-	hitboxDebugButton.BackgroundColor3 = if showHitboxes
-		then Color3.fromRGB(175, 45, 75)
-		else Color3.fromRGB(24, 24, 30)
 end
 
 local function attachCameraToHumanoid(humanoid: Humanoid)
@@ -257,428 +155,71 @@ end
 
 local function createBasicHUD()
 	local playerGui = localPlayer:WaitForChild("PlayerGui")
-	local existing = playerGui:FindFirstChild("BattlegroundsHUD")
-	if existing then
-		existing:Destroy()
-	end
-
-	local screenGui = Instance.new("ScreenGui")
-	screenGui.Name = "BattlegroundsHUD"
-	screenGui.ResetOnSpawn = false
-	screenGui.IgnoreGuiInset = true
-	screenGui.Parent = playerGui
-	AnimeVFX.RegisterScreenGui(screenGui)
-
-	-- Barra de Vida estilo Anime / Fighting Game com trilha branca de dano atrasado
-	local hpContainer = Instance.new("Frame")
-	hpContainer.Name = "AnimeHealthBar"
-	hpContainer.Size = UDim2.fromOffset(440, 22)
-	hpContainer.Position = UDim2.new(0.5, -220, 1, -138)
-	hpContainer.BackgroundColor3 = Color3.fromRGB(16, 16, 22)
-	hpContainer.BackgroundTransparency = 0.1
-	hpContainer.Parent = screenGui
-
-	local hpCorner = Instance.new("UICorner")
-	hpCorner.CornerRadius = UDim.new(0, 6)
-	hpCorner.Parent = hpContainer
-
-	local hpStroke = Instance.new("UIStroke")
-	hpStroke.Color = Color3.fromRGB(70, 75, 95)
-	hpStroke.Thickness = 1.5
-	hpStroke.Parent = hpContainer
-	hpHeaderAccent = hpStroke
-
-	local hpTrail = Instance.new("Frame")
-	hpTrail.Name = "DamageTrail"
-	hpTrail.Size = UDim2.fromScale(1, 1)
-	hpTrail.BackgroundColor3 = Color3.fromRGB(255, 245, 210)
-	hpTrail.BorderSizePixel = 0
-	hpTrail.Parent = hpContainer
-	local hpTrailCorner = Instance.new("UICorner")
-	hpTrailCorner.CornerRadius = UDim.new(0, 5)
-	hpTrailCorner.Parent = hpTrail
-	hpTrailBar = hpTrail
-
-	local hpFill = Instance.new("Frame")
-	hpFill.Name = "Fill"
-	hpFill.Size = UDim2.fromScale(1, 1)
-	hpFill.BackgroundColor3 = Color3.fromRGB(55, 210, 115)
-	hpFill.BorderSizePixel = 0
-	hpFill.Parent = hpContainer
-	local hpFillCorner = Instance.new("UICorner")
-	hpFillCorner.CornerRadius = UDim.new(0, 5)
-	hpFillCorner.Parent = hpFill
-	local hpGrad = Instance.new("UIGradient")
-	hpGrad.Color = ColorSequence.new({
-		ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 255, 255)),
-		ColorSequenceKeypoint.new(1, Color3.fromRGB(190, 200, 215)),
+	local hud = BattlegroundsHUD.Create(playerGui, {
+		GetCharacterId = getActiveCharacterId,
+		GetSkinId = getActiveSkinId,
+		GetConfig = getActiveConfig,
+		SelectCharacter = function(charId: string, skinId: string)
+			combatActionRemote:FireServer("SelectCharacter", {
+				CharacterId = charId,
+				SkinId = skinId,
+			})
+		end,
+		UseSkill = function(slotIndex: number, isPressed: boolean)
+			if slotIndex == 4 and isPressed and os.clock() <= blackFlashWindowUntil then
+				blackFlashWindowUntil = 0
+				combatActionRemote:FireServer("BlackFlashTrigger")
+				return
+			end
+			local cam = Workspace.CurrentCamera
+			useSkillRemote:FireServer(
+				slotIndex,
+				isPressed,
+				if isPressed and cam then cam.CFrame.LookVector else nil
+			)
+		end,
+		ToggleSprintMode = function(): boolean
+			sprintToggleMode = not sprintToggleMode
+			if not sprintToggleMode and not UserInputService:IsKeyDown(Enum.KeyCode.LeftShift) then
+				isSprinting = false
+				updateSprintSpeed()
+			end
+			return sprintToggleMode
+		end,
+		ToggleShiftLock = function(): boolean
+			isShiftLock = not isShiftLock
+			applyShiftLockVisuals()
+			return isShiftLock
+		end,
+		ToggleNoCooldown = function(): boolean
+			noCooldowns = not noCooldowns
+			combatActionRemote:FireServer("ToggleNoCooldown", noCooldowns)
+			if noCooldowns and hudController then
+				hudController.ClearCooldowns()
+			end
+			return noCooldowns
+		end,
+		ToggleDamageNumbers = function(): boolean
+			showDamageNumbers = not showDamageNumbers
+			return showDamageNumbers
+		end,
+		ToggleHitboxes = function(): boolean
+			showHitboxes = not showHitboxes
+			combatActionRemote:FireServer("ToggleHitboxDebug", showHitboxes)
+			return showHitboxes
+		end,
+		GetStates = function()
+			return {
+				SprintToggleMode = sprintToggleMode,
+				ShiftLock = isShiftLock,
+				NoCooldowns = noCooldowns,
+				DamageNumbers = showDamageNumbers,
+				ShowHitboxes = showHitboxes,
+			}
+		end,
 	})
-	hpGrad.Rotation = 90
-	hpGrad.Parent = hpFill
-	hpFillBar = hpFill
-
-	local hpText = Instance.new("TextLabel")
-	hpText.Size = UDim2.fromScale(1, 1)
-	hpText.BackgroundTransparency = 1
-	hpText.TextColor3 = Color3.fromRGB(255, 255, 255)
-	hpText.TextStrokeColor3 = Color3.fromRGB(0, 0, 0)
-	hpText.TextStrokeTransparency = 0.2
-	hpText.Font = Enum.Font.GothamBlack
-	hpText.TextSize = 12
-	hpText.Text = "100 / 100"
-	hpText.ZIndex = 3
-	hpText.Parent = hpContainer
-	hpValueLabel = hpText
-
-	-- Mira central para o ShiftLock nativo (tecla C)
-	local crosshair = Instance.new("Frame")
-	crosshair.Name = "ShiftLockCrosshair"
-	crosshair.Size = UDim2.fromOffset(8, 8)
-	crosshair.AnchorPoint = Vector2.new(0.5, 0.5)
-	crosshair.Position = UDim2.fromScale(0.5, 0.5)
-	crosshair.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
-	crosshair.BackgroundTransparency = 0.15
-	crosshair.Visible = isShiftLock
-	crosshair.Parent = screenGui
-
-	local crossCorner = Instance.new("UICorner")
-	crossCorner.CornerRadius = UDim.new(1, 0)
-	crossCorner.Parent = crosshair
-
-	local crossStroke = Instance.new("UIStroke")
-	crossStroke.Color = Color3.fromRGB(0, 0, 0)
-	crossStroke.Thickness = 1.5
-	crossStroke.Parent = crosshair
-	crosshairFrame = crosshair
-
-	local header = Instance.new("TextLabel")
-	header.Size = UDim2.fromOffset(500, 28)
-	header.Position = UDim2.new(0.5, -250, 1, -110)
-	header.BackgroundColor3 = Color3.fromRGB(20, 20, 24)
-	header.BackgroundTransparency = 0.25
-	header.TextColor3 = Color3.fromRGB(255, 160, 70)
-	header.Font = Enum.Font.GothamBold
-	header.TextSize = 13
-	header.Text = "Natsu Dragneel | M1: Golpe | F: Block | Q: Dash | Shift: Correr | C: Câmera | M: Personagens"
-	header.Parent = screenGui
-	hudHeaderLabel = header
-
-	local corner = Instance.new("UICorner")
-	corner.CornerRadius = UDim.new(0, 6)
-	corner.Parent = header
-
-	local bfBanner = Instance.new("TextLabel")
-	bfBanner.Size = UDim2.fromOffset(360, 32)
-	bfBanner.Position = UDim2.new(0.5, -180, 1, -176)
-	bfBanner.BackgroundColor3 = Color3.fromRGB(16, 12, 20)
-	bfBanner.BackgroundTransparency = 0.15
-	bfBanner.TextColor3 = Color3.fromRGB(255, 45, 75)
-	bfBanner.Font = Enum.Font.GothamBlack
-	bfBanner.TextSize = 15
-	bfBanner.Text = "⚡ FULGOR NEGRO — APERTE [4] OU [M1]!"
-	bfBanner.Visible = false
-	bfBanner.Parent = screenGui
-	local bfCorner = Instance.new("UICorner")
-	bfCorner.CornerRadius = UDim.new(0, 8)
-	bfCorner.Parent = bfBanner
-	local bfStroke = Instance.new("UIStroke")
-	bfStroke.Color = Color3.fromRGB(255, 40, 70)
-	bfStroke.Thickness = 2
-	bfStroke.Parent = bfBanner
-	blackFlashBanner = bfBanner
-
-	local bar = Instance.new("Frame")
-	bar.Size = UDim2.fromOffset(440, 64)
-	bar.Position = UDim2.new(0.5, -220, 1, -76)
-	bar.BackgroundTransparency = 1
-	bar.Parent = screenGui
-
-	local layout = Instance.new("UIListLayout")
-	layout.FillDirection = Enum.FillDirection.Horizontal
-	layout.HorizontalAlignment = Enum.HorizontalAlignment.Center
-	layout.Padding = UDim.new(0, 8)
-	layout.Parent = bar
-
-	for i = 1, 4 do
-		local slot = Instance.new("TextLabel")
-		slot.Size = UDim2.fromOffset(102, 56)
-		slot.BackgroundColor3 = Color3.fromRGB(24, 24, 30)
-		slot.BackgroundTransparency = 0.2
-		slot.TextColor3 = Color3.fromRGB(245, 245, 245)
-		slot.Font = Enum.Font.GothamMedium
-		slot.TextSize = 11
-		slot.TextWrapped = true
-		slot.Text = ("[%d]"):format(i)
-		slot.Parent = bar
-
-		local slotCorner = Instance.new("UICorner")
-		slotCorner.CornerRadius = UDim.new(0, 8)
-		slotCorner.Parent = slot
-		skillSlots[i] = slot
-	end
-
-	-- Menu flutuante de Seleção de Personagem e Skins (tecla M ou botão no painel)
-	local charMenu = Instance.new("Frame")
-	charMenu.Name = "CharacterSelectMenu"
-	charMenu.Size = UDim2.fromOffset(300, 0)
-	charMenu.AutomaticSize = Enum.AutomaticSize.Y
-	charMenu.AnchorPoint = Vector2.new(0, 1)
-	charMenu.Position = UDim2.new(1, -508, 1, -18)
-	charMenu.BackgroundColor3 = Color3.fromRGB(16, 16, 22)
-	charMenu.BackgroundTransparency = 0.08
-	charMenu.Visible = false
-	charMenu.Parent = screenGui
-	characterMenuFrame = charMenu
-
-	local menuCorner = Instance.new("UICorner")
-	menuCorner.CornerRadius = UDim.new(0, 10)
-	menuCorner.Parent = charMenu
-
-	local menuStroke = Instance.new("UIStroke")
-	menuStroke.Color = Color3.fromRGB(65, 70, 90)
-	menuStroke.Thickness = 1.5
-	menuStroke.Parent = charMenu
-
-	rebuildCharacterMenu = function()
-		for _, child in charMenu:GetChildren() do
-			if not child:IsA("UICorner") and not child:IsA("UIStroke") then
-				child:Destroy()
-			end
-		end
-
-		local padding = Instance.new("UIPadding")
-		padding.PaddingTop = UDim.new(0, 10)
-		padding.PaddingBottom = UDim.new(0, 10)
-		padding.PaddingLeft = UDim.new(0, 12)
-		padding.PaddingRight = UDim.new(0, 12)
-		padding.Parent = charMenu
-
-		local listLayout = Instance.new("UIListLayout")
-		listLayout.FillDirection = Enum.FillDirection.Vertical
-		listLayout.Padding = UDim.new(0, 6)
-		listLayout.Parent = charMenu
-
-		local title = Instance.new("TextLabel")
-		title.Size = UDim2.new(1, 0, 0, 22)
-		title.BackgroundTransparency = 1
-		title.Text = "SELECIONAR PERSONAGEM [M]"
-		title.TextColor3 = Color3.fromRGB(240, 240, 250)
-		title.Font = Enum.Font.GothamBlack
-		title.TextSize = 13
-		title.TextXAlignment = Enum.TextXAlignment.Left
-		title.Parent = charMenu
-
-		local activeCharId = getActiveCharacterId()
-		local activeSkinId = getActiveSkinId()
-
-		for _, charId in CharacterRegistry.Order do
-			local cfg = CharacterRegistry.Get(charId)
-			local isSelected = (charId == activeCharId)
-
-			local btn = Instance.new("TextButton")
-			btn.Size = UDim2.new(1, 0, 0, 42)
-			btn.BackgroundColor3 = if isSelected then cfg.AccentColor else Color3.fromRGB(30, 32, 42)
-			btn.BackgroundTransparency = if isSelected then 0.2 else 0.1
-			btn.Text = ("  %s (%s)%s"):format(cfg.DisplayName, cfg.Anime, if isSelected then "  ✓" else "")
-			btn.TextColor3 = Color3.fromRGB(255, 255, 255)
-			btn.Font = Enum.Font.GothamBold
-			btn.TextSize = 12
-			btn.TextXAlignment = Enum.TextXAlignment.Left
-			btn.AutoButtonColor = true
-			btn.Parent = charMenu
-
-			local btnCorner = Instance.new("UICorner")
-			btnCorner.CornerRadius = UDim.new(0, 8)
-			btnCorner.Parent = btn
-
-			btn.MouseButton1Click:Connect(function()
-				combatActionRemote:FireServer("SelectCharacter", {
-					CharacterId = charId,
-					SkinId = "Default",
-				})
-				charMenu.Visible = false
-			end)
-		end
-
-		local skinHeader = Instance.new("TextLabel")
-		skinHeader.Size = UDim2.new(1, 0, 0, 20)
-		skinHeader.BackgroundTransparency = 1
-		skinHeader.Text = "SKINS (" .. getActiveConfig().DisplayName .. ")"
-		skinHeader.TextColor3 = Color3.fromRGB(190, 195, 215)
-		skinHeader.Font = Enum.Font.GothamBold
-		skinHeader.TextSize = 11
-		skinHeader.TextXAlignment = Enum.TextXAlignment.Left
-		skinHeader.Parent = charMenu
-
-		for _, skin in CharacterRegistry.GetSkinList(activeCharId) do
-			local isSkinSelected = (skin.Id == activeSkinId)
-			local sBtn = Instance.new("TextButton")
-			sBtn.Size = UDim2.new(1, 0, 0, 28)
-			sBtn.BackgroundColor3 = if isSkinSelected then Color3.fromRGB(65, 130, 210) else Color3.fromRGB(28, 28, 36)
-			sBtn.Text = ("  %s%s"):format(skin.DisplayName, if isSkinSelected then " ✓" else "")
-			sBtn.TextColor3 = Color3.fromRGB(235, 235, 245)
-			sBtn.Font = Enum.Font.GothamMedium
-			sBtn.TextSize = 11
-			sBtn.TextXAlignment = Enum.TextXAlignment.Left
-			sBtn.Parent = charMenu
-
-			local sCorner = Instance.new("UICorner")
-			sCorner.CornerRadius = UDim.new(0, 6)
-			sCorner.Parent = sBtn
-
-			sBtn.MouseButton1Click:Connect(function()
-				combatActionRemote:FireServer("SelectCharacter", {
-					CharacterId = activeCharId,
-					SkinId = skin.Id,
-				})
-				charMenu.Visible = false
-			end)
-		end
-	end
-
-	-- Painel lateral direito de opções rápidas
-	local controlsPanel = Instance.new("Frame")
-	controlsPanel.Size = UDim2.fromOffset(180, 234)
-	controlsPanel.Position = UDim2.new(1, -196, 1, -252)
-	controlsPanel.BackgroundTransparency = 1
-	controlsPanel.Parent = screenGui
-
-	local panelLayout = Instance.new("UIListLayout")
-	panelLayout.FillDirection = Enum.FillDirection.Vertical
-	panelLayout.Padding = UDim.new(0, 6)
-	panelLayout.Parent = controlsPanel
-
-	local charBtn = Instance.new("TextButton")
-	charBtn.Size = UDim2.fromOffset(180, 34)
-	charBtn.BackgroundColor3 = Color3.fromRGB(80, 55, 165)
-	charBtn.BackgroundTransparency = 0.12
-	charBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-	charBtn.Font = Enum.Font.GothamBold
-	charBtn.TextSize = 12
-	charBtn.Text = "Personagens [M]"
-	charBtn.AutoButtonColor = true
-	charBtn.Parent = controlsPanel
-	local charBtnCorner = Instance.new("UICorner")
-	charBtnCorner.CornerRadius = UDim.new(0, 8)
-	charBtnCorner.Parent = charBtn
-	charMenuButton = charBtn
-
-	charBtn.MouseButton1Click:Connect(function()
-		rebuildCharacterMenu()
-		charMenu.Visible = not charMenu.Visible
-	end)
-
-	local sprintBtn = Instance.new("TextButton")
-	sprintBtn.Size = UDim2.fromOffset(180, 34)
-	sprintBtn.BackgroundTransparency = 0.15
-	sprintBtn.TextColor3 = Color3.fromRGB(245, 245, 245)
-	sprintBtn.Font = Enum.Font.GothamBold
-	sprintBtn.TextSize = 12
-	sprintBtn.AutoButtonColor = true
-	sprintBtn.Parent = controlsPanel
-	local sprintCorner = Instance.new("UICorner")
-	sprintCorner.CornerRadius = UDim.new(0, 8)
-	sprintCorner.Parent = sprintBtn
-	sprintModeButton = sprintBtn
-	applySprintButtonVisuals()
-
-	sprintBtn.MouseButton1Click:Connect(function()
-		sprintToggleMode = not sprintToggleMode
-		if not sprintToggleMode and not UserInputService:IsKeyDown(Enum.KeyCode.LeftShift) then
-			isSprinting = false
-			updateSprintSpeed()
-		end
-		applySprintButtonVisuals()
-	end)
-
-	local lockBtn = Instance.new("TextButton")
-	lockBtn.Size = UDim2.fromOffset(180, 34)
-	lockBtn.BackgroundTransparency = 0.15
-	lockBtn.TextColor3 = Color3.fromRGB(245, 245, 245)
-	lockBtn.Font = Enum.Font.GothamBold
-	lockBtn.TextSize = 12
-	lockBtn.AutoButtonColor = true
-	lockBtn.Parent = controlsPanel
-	local lockCorner = Instance.new("UICorner")
-	lockCorner.CornerRadius = UDim.new(0, 8)
-	lockCorner.Parent = lockBtn
-	shiftLockButton = lockBtn
-	applyShiftLockVisuals()
-
-	lockBtn.MouseButton1Click:Connect(function()
-		isShiftLock = not isShiftLock
-		applyShiftLockVisuals()
-	end)
-
-	local cdBtn = Instance.new("TextButton")
-	cdBtn.Size = UDim2.fromOffset(180, 34)
-	cdBtn.BackgroundTransparency = 0.15
-	cdBtn.TextColor3 = Color3.fromRGB(245, 245, 245)
-	cdBtn.Font = Enum.Font.GothamBold
-	cdBtn.TextSize = 12
-	cdBtn.AutoButtonColor = true
-	cdBtn.Parent = controlsPanel
-	local cdCorner = Instance.new("UICorner")
-	cdCorner.CornerRadius = UDim.new(0, 8)
-	cdCorner.Parent = cdBtn
-	noCooldownButton = cdBtn
-	applyNoCooldownVisuals()
-
-	cdBtn.MouseButton1Click:Connect(function()
-		noCooldowns = not noCooldowns
-		applyNoCooldownVisuals()
-		combatActionRemote:FireServer("ToggleNoCooldown", noCooldowns)
-		if noCooldowns then
-			local cfg = getActiveConfig()
-			for i, skill in cfg.BaseSkills do
-				skillCooldownEnd[i] = 0
-				local slot = skillSlots[i]
-				if slot then
-					slot.BackgroundColor3 = Color3.fromRGB(24, 24, 30)
-					slot.Text = ("[%d]\n%s"):format(i, skill.Name)
-				end
-			end
-		end
-	end)
-
-	local dmgBtn = Instance.new("TextButton")
-	dmgBtn.Size = UDim2.fromOffset(180, 34)
-	dmgBtn.BackgroundTransparency = 0.15
-	dmgBtn.TextColor3 = Color3.fromRGB(245, 245, 245)
-	dmgBtn.Font = Enum.Font.GothamBold
-	dmgBtn.TextSize = 12
-	dmgBtn.AutoButtonColor = true
-	dmgBtn.Parent = controlsPanel
-	local dmgCorner = Instance.new("UICorner")
-	dmgCorner.CornerRadius = UDim.new(0, 8)
-	dmgCorner.Parent = dmgBtn
-	damageNumbersButton = dmgBtn
-	applyDamageNumbersVisuals()
-
-	dmgBtn.MouseButton1Click:Connect(function()
-		showDamageNumbers = not showDamageNumbers
-		applyDamageNumbersVisuals()
-	end)
-
-	local hbBtn = Instance.new("TextButton")
-	hbBtn.Size = UDim2.fromOffset(180, 34)
-	hbBtn.BackgroundTransparency = 0.15
-	hbBtn.TextColor3 = Color3.fromRGB(245, 245, 245)
-	hbBtn.Font = Enum.Font.GothamBold
-	hbBtn.TextSize = 12
-	hbBtn.AutoButtonColor = true
-	hbBtn.Parent = controlsPanel
-	local hbCorner = Instance.new("UICorner")
-	hbCorner.CornerRadius = UDim.new(0, 8)
-	hbCorner.Parent = hbBtn
-	hitboxDebugButton = hbBtn
-	applyHitboxDebugVisuals()
-
-	hbBtn.MouseButton1Click:Connect(function()
-		showHitboxes = not showHitboxes
-		applyHitboxDebugVisuals()
-		combatActionRemote:FireServer("ToggleHitboxDebug", showHitboxes)
-	end)
+	hudController = hud
+	AnimeVFX.RegisterScreenGui(hud.ScreenGui)
 end
 
 local function shakeCamera(intensity: number)
@@ -878,7 +419,11 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 			AnimeVFX.PlayImpactFrame(color, 0.045, false)
 		end
 		if data.Attacker == localPlayer.Character and typeof(data.Damage) == "number" then
-			spawnDamageNumber(data.Target, data.Damage :: number, if isFinisher then Color3.fromRGB(255, 95, 45) else Color3.fromRGB(255, 235, 130), isFinisher)
+			local dmg = data.Damage :: number
+			spawnDamageNumber(data.Target, dmg, if isFinisher then Color3.fromRGB(255, 95, 45) else Color3.fromRGB(255, 235, 130), isFinisher)
+			if hudController then
+				hudController.RegisterComboHit(dmg, color)
+			end
 		end
 		shakeCamera(if isFinisher then 1.0 else 0.35)
 		if isFinisher then
@@ -900,27 +445,9 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 			R15Animator.PlayDoubleJump(data.Character, (data.Direction :: string?) or "Forward")
 		end
 	elseif eventType == "SkillCooldown" and typeof(data.Slot) == "number" and typeof(data.Cooldown) == "number" then
-		local slotIdx = data.Slot :: number
-		local cd = data.Cooldown :: number
-		local castCharId = getActiveCharacterId()
-		skillCooldownEnd[slotIdx] = os.clock() + cd
-		task.spawn(function()
-			local slot = skillSlots[slotIdx]
-			local skill = CharacterRegistry.Get(castCharId).BaseSkills[slotIdx]
-			if not slot or not skill then
-				return
-			end
-			slot.BackgroundColor3 = Color3.fromRGB(55, 28, 24)
-			while os.clock() < (skillCooldownEnd[slotIdx] or 0) and getActiveCharacterId() == castCharId do
-				local left = math.max(0, (skillCooldownEnd[slotIdx] or 0) - os.clock())
-				slot.Text = ("[%d] %.1fs\n%s"):format(slotIdx, left, skill.Name)
-				task.wait(0.1)
-			end
-			if getActiveCharacterId() == castCharId then
-				slot.BackgroundColor3 = Color3.fromRGB(24, 24, 30)
-				slot.Text = ("[%d]\n%s"):format(slotIdx, skill.Name)
-			end
-		end)
+		if hudController then
+			hudController.StartCooldown(data.Slot :: number, data.Cooldown :: number)
+		end
 	elseif eventType == "SkillCast" and typeof(data.Character) == "Instance" and data.Character:IsA("Model") then
 		local skillId = (data.SkillId :: string?) or ""
 		local dur = (data.Duration :: number?) or 1.28
@@ -972,7 +499,11 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 		spawnHitEffect(data.Target, sparkColor, isHeavy)
 		if data.Attacker == localPlayer.Character then
 			if typeof(data.Damage) == "number" then
-				spawnDamageNumber(data.Target, data.Damage :: number, dmgColor, isHeavy)
+				local dmg = data.Damage :: number
+				spawnDamageNumber(data.Target, dmg, dmgColor, isHeavy)
+				if hudController then
+					hudController.RegisterComboHit(dmg, dmgColor)
+				end
 			end
 			if isHeavy then
 				shakeCamera(0.6)
@@ -985,38 +516,34 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 			kickFOV(5, 0.22)
 		end
 		if data.Attacker == localPlayer.Character and typeof(data.Damage) == "number" then
-			spawnDamageNumber(data.Target, data.Damage :: number, Color3.fromRGB(120, 240, 255), true)
+			local dmg = data.Damage :: number
+			local echoColor = Color3.fromRGB(120, 240, 255)
+			spawnDamageNumber(data.Target, dmg, echoColor, true)
+			if hudController then
+				hudController.RegisterComboHit(dmg, echoColor)
+			end
 		end
 	elseif eventType == "BlackFlashWindow" and typeof(data.Character) == "Instance" and data.Character:IsA("Model") then
 		local dur = (data.Duration :: number?) or 0.34
 		YujiVFX.SpawnBlackFlashTimingRing(data.Character, dur)
 		blackFlashWindowUntil = os.clock() + dur + 0.04
-		if blackFlashBanner then
-			blackFlashBanner.Text = "⚡ FULGOR NEGRO — APERTE [4] OU [M1]!"
-			blackFlashBanner.TextColor3 = Color3.fromRGB(255, 65, 95)
-			blackFlashBanner.Visible = true
-			task.delay(dur + 0.05, function()
-				if blackFlashBanner and os.clock() >= blackFlashWindowUntil then
-					blackFlashBanner.Visible = false
-				end
-			end)
+		if hudController then
+			hudController.ShowBlackFlashPrompt(dur)
 		end
 	elseif eventType == "BlackFlashCritArmed" then
 		blackFlashWindowUntil = 0
-		if blackFlashBanner then
-			blackFlashBanner.Text = "★ FULGOR NEGRO CRÍTICO ARMADO! ★"
-			blackFlashBanner.TextColor3 = Color3.fromRGB(255, 225, 90)
-			blackFlashBanner.Visible = true
-			task.delay(0.45, function()
-				if blackFlashBanner then
-					blackFlashBanner.Visible = false
-				end
-			end)
+		if hudController then
+			hudController.ShowBlackFlashArmed()
 		end
 	elseif eventType == "BlackFlashHit" and typeof(data.Target) == "Instance" and data.Target:IsA("Model") then
 		local isCrit = data.Critical == true
 		if data.Attacker == localPlayer.Character and typeof(data.Damage) == "number" then
-			spawnDamageNumber(data.Target, data.Damage :: number, if isCrit then Color3.fromRGB(255, 35, 70) else Color3.fromRGB(255, 95, 115), true)
+			local dmg = data.Damage :: number
+			local bfColor = if isCrit then Color3.fromRGB(255, 35, 70) else Color3.fromRGB(255, 95, 115)
+			spawnDamageNumber(data.Target, dmg, bfColor, true)
+			if hudController then
+				hudController.RegisterComboHit(dmg, bfColor)
+			end
 		end
 		if data.Target == localPlayer.Character then
 			shakeCamera(1.3)
@@ -1095,7 +622,12 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 		R15Animator.PlayGuardBreak(data.Target, gbDur)
 		spawnHitEffect(data.Target, Color3.fromRGB(255, 65, 50), true)
 		if data.Attacker == localPlayer.Character and typeof(data.Damage) == "number" then
-			spawnDamageNumber(data.Target, data.Damage :: number, Color3.fromRGB(255, 75, 75), true)
+			local dmg = data.Damage :: number
+			local gbColor = Color3.fromRGB(255, 75, 75)
+			spawnDamageNumber(data.Target, dmg, gbColor, true)
+			if hudController then
+				hudController.RegisterComboHit(dmg, gbColor)
+			end
 		end
 		shakeCamera(0.7)
 	elseif eventType == "DebugHitbox" then
@@ -1146,20 +678,31 @@ UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessed: 
 		isShiftLock = not isShiftLock
 		applyShiftLockVisuals()
 	elseif input.KeyCode == Enum.KeyCode.M then
-		if characterMenuFrame then
-			rebuildCharacterMenu()
-			characterMenuFrame.Visible = not characterMenuFrame.Visible
+		if hudController then
+			hudController.ToggleCharacterMenu()
 		end
 	elseif input.KeyCode == Enum.KeyCode.One then
+		if hudController then
+			hudController.PulseSkill(1)
+		end
 		local cam = Workspace.CurrentCamera
 		useSkillRemote:FireServer(1, true, if cam then cam.CFrame.LookVector else nil)
 	elseif input.KeyCode == Enum.KeyCode.Two then
+		if hudController then
+			hudController.PulseSkill(2)
+		end
 		local cam = Workspace.CurrentCamera
 		useSkillRemote:FireServer(2, true, if cam then cam.CFrame.LookVector else nil)
 	elseif input.KeyCode == Enum.KeyCode.Three then
+		if hudController then
+			hudController.PulseSkill(3)
+		end
 		local cam = Workspace.CurrentCamera
 		useSkillRemote:FireServer(3, true, if cam then cam.CFrame.LookVector else nil)
 	elseif input.KeyCode == Enum.KeyCode.Four then
+		if hudController then
+			hudController.PulseSkill(4)
+		end
 		if os.clock() <= blackFlashWindowUntil then
 			blackFlashWindowUntil = 0
 			combatActionRemote:FireServer("BlackFlashTrigger")
