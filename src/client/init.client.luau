@@ -519,11 +519,11 @@ local SKILL_VISUALS: { [string]: SkillVisualSpec } = {
 }
 
 local SKILL_AUDIO: { [string]: SkillAudioRule } = {
-	-- Natsu: soco/golpe + fogo; explosão apenas nas skills de impacto (ExplodingFlameBlade / WingAttack)
+	-- Natsu: mãos em chama = tocha/fogueira; Rugido = lança-chamas; explosão APENAS no dano do 3 e no final do 4
 	IronFist = { Style = "Punch", Element = "Fire" },
-	Roar = { Style = "Punch", Element = "Fire" },
+	Roar = { Style = "Punch", Element = "None" },
 	ExplodingFlameBlade = { Style = "Punch", Element = "Fire", ExplosionOnHeavy = true },
-	WingAttack = { Style = "Punch", Element = "Fire", ExplosionOnHeavy = true },
+	WingAttack = { Style = "Punch", Element = "None" },
 	-- Yuji: soco seco (BlackFlash usa PlayBlackFlash com som elétrico separado)
 	DivergentFist = { Style = "Punch", Element = "Energy" },
 	ManjiKick = { Style = "Punch", Element = "None" },
@@ -617,6 +617,9 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 				task.delay(0.14, function()
 					if attRoot.Parent then
 						CombatSFX.PlaySwing(attRoot.Position, isSword, true, "None")
+						if attCharId == "Natsu" then
+							CombatSFX.PlayNatsuHandIgnite(attRoot.Position)
+						end
 					end
 				end)
 			else
@@ -724,29 +727,26 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 				end)
 			end
 
-			-- Natsu: fogo constante e encorpado desde o t = 0 até o fim das chamas (sem silêncios nem explosão falsa)
+			-- Natsu: volumes suaves/limpos só para ele — tocha/fogueira ao incendiar mãos e lança-chamas no 2 (zero explosões)
 			if skillId == "Roar" then
-				CombatSFX.PlayCharge(castRoot.Position, "Fire")
-				CombatSFX.StartNatsuFire(data.Character, "RoarPre", castRoot, windup + 0.14, 0.72, isCharInterrupted)
-				task.delay(windup * 0.85, function()
+				CombatSFX.PlayNatsuHandIgnite(castRoot.Position)
+				task.delay(windup * 0.80, function()
 					if castRoot.Parent and not isCharInterrupted() then
-						CombatSFX.StartNatsuFire(data.Character, "Roar", castRoot, math.max(0.45, dur - windup + 0.15), 1.15, isCharInterrupted)
-						CombatSFX.StartLoop("RoarStream", data.Character, "FireStreamLoop", castRoot, math.max(0.45, dur - windup + 0.15), 0.72, 1.02, isCharInterrupted)
+						CombatSFX.StartNatsuFlamethrower(data.Character, "RoarFlamethrower", castRoot, math.max(0.45, dur - windup + 0.10), isCharInterrupted)
 					end
 				end)
 			elseif skillId == "WingAttack" then
-				CombatSFX.PlayCharge(castRoot.Position, "Fire")
-				CombatSFX.StartNatsuFire(data.Character, "WingFire", castRoot, dur + 0.20, 1.12, isCharInterrupted)
+				CombatSFX.PlayNatsuHandIgnite(castRoot.Position)
+				CombatSFX.StartNatsuCampfire(data.Character, "WingFire", castRoot, dur, 0.95, isCharInterrupted)
 				playAt(1.48, function(p)
 					CombatSFX.PlayDash(p, "Fire")
-					CombatSFX.PlayCharge(p, "Fire")
 				end)
 			elseif skillId == "IronFist" then
-				CombatSFX.PlayCharge(castRoot.Position, "Fire")
-				CombatSFX.StartNatsuFire(data.Character, "IronFire", castRoot, dur, 0.90, isCharInterrupted)
+				CombatSFX.PlayNatsuHandIgnite(castRoot.Position)
+				CombatSFX.StartNatsuCampfire(data.Character, "IronFire", castRoot, dur, 0.90, isCharInterrupted)
 			elseif skillId == "ExplodingFlameBlade" then
-				CombatSFX.PlayCharge(castRoot.Position, "Fire")
-				CombatSFX.StartNatsuFire(data.Character, "EFBCast", castRoot, dur, 0.92, isCharInterrupted)
+				CombatSFX.PlayNatsuHandIgnite(castRoot.Position)
+				CombatSFX.StartNatsuCampfire(data.Character, "EFBCast", castRoot, dur, 0.90, isCharInterrupted)
 
 			-- Yuji: tensão corporal, acrobacia do Manji Kick e estática crescente do Black Flash
 			elseif skillId == "DivergentFist" then
@@ -806,7 +806,7 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 				CombatSFX.StartLoop("RasenganSpin", data.Character, "AirWhooshLoop", castRoot, dur, 0.62, 1.18, isCharInterrupted)
 			elseif skillId == "KyuubiFury" then
 				CombatSFX.PlayCharge(castRoot.Position, "Fire")
-				CombatSFX.StartLoop("KyuubiAura", data.Character, "FireWaveLoop", castRoot, dur, 0.50, 1.16, isCharInterrupted)
+				CombatSFX.StartLoop("KyuubiAura", data.Character, "FireStreamLoop", castRoot, dur, 0.44, 1.12, isCharInterrupted)
 
 			-- Ichigo: pressão de Reiatsu / saque da Zangetsu desde t = 0 + corte de chegada no Shunpo
 			elseif skillId == "ShunpoStrike" then
@@ -897,6 +897,9 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 		if tgtRoot then
 			if skillId == "CursedRush" and isHeavy then
 				CombatSFX.PlayBlackFlash(tgtRoot.Position, true)
+			elseif skillId == "Roar" or (skillId == "WingAttack" and not isHeavy) then
+				-- Ticks contínuos de fogo/queimadura: chiado sutil sem socos repetidos nem explosão
+				CombatSFX.PlayNatsuBurnTick(tgtRoot.Position, skillId == "Roar" and isHeavy)
 			else
 				local rule = SKILL_AUDIO[skillId]
 				CombatSFX.PlayImpact(tgtRoot.Position, {
@@ -904,6 +907,7 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 					Heavy = isHeavy,
 					Element = if rule then rule.Element else "None",
 					HasExplosion = isHeavy and rule ~= nil and rule.ExplosionOnHeavy == true,
+					ExplosionScale = if skillId == "ExplodingFlameBlade" then 0.54 else 1.0,
 				})
 			end
 			if isHeavy and vis and vis.HeavyDust then
@@ -1079,11 +1083,10 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 		local width = (data.Width :: number?) or 10.2
 		local dur = (data.Duration :: number?) or 5.0
 		local isGrounded = data.IsGrounded == true
-		CombatSFX.PlayCharge(startPos, "Fire")
 		task.delay(if isGrounded then 0.08 else 0.22, function()
-			CombatSFX.PlayExplosion(slamPos, true, "Fire")
-			-- Fogo ardendo intensamente e continuamente sobre a trilha no chão por toda a duração das chamas
-			CombatSFX.StartNatsuFire(Workspace, "WingGroundBlaze", (startPos + slamPos) * 0.5, math.max(1.0, dur), 0.92)
+			-- Única explosão do 4 do Natsu (somente aqui no impacto final) + fogueira baixa contínua no chão
+			CombatSFX.PlayExplosion(slamPos, true, "None", 0.52)
+			CombatSFX.StartNatsuCampfire(Workspace, "WingGroundBlaze", (startPos + slamPos) * 0.5, math.max(1.0, dur), 0.78)
 		end)
 		R15Animator.PlayWingGroundFire(
 			startPos,
@@ -1126,14 +1129,14 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 			end)
 		elseif skillId == "ExplodingFlameBlade" then
 			CombatSFX.StopLoop(data.Attacker, nil, 0.06)
-			CombatSFX.PlayImpact(sfxPos, { Style = "Punch", Heavy = true, Element = "Fire" })
-			CombatSFX.StartNatsuFire(data.Attacker, "EFBGrab", sfxPos, explosionTime, 1.05)
+			CombatSFX.PlayImpact(sfxPos, { Style = "Punch", Heavy = true, Element = "None" })
+			CombatSFX.StartNatsuCampfire(data.Attacker, "EFBGrab", sfxPos, explosionTime, 0.92)
 			for _, beatTime in { 0.45, 0.85, 1.14, 1.50 } do
 				task.delay(beatTime, function()
 					if beatTime >= 1.10 then
-						CombatSFX.PlayCharge(sfxPos, "Fire")
+						CombatSFX.PlayNatsuHandIgnite(sfxPos)
 					else
-						CombatSFX.PlaySwing(sfxPos, false, true, "Fire")
+						CombatSFX.PlaySwing(sfxPos, false, true, "None")
 					end
 				end)
 			end

@@ -26,6 +26,7 @@ export type HitAudioProfile = {
 	Heavy: boolean?,
 	Element: ElementType?,
 	HasExplosion: boolean?,
+	ExplosionScale: number?,
 	Blocked: boolean?,
 }
 
@@ -61,14 +62,13 @@ local SOUND_DEFS: { [string]: SoundDef } = {
 	ElectricBurst = { Id = "rbxassetid://9114246999", Polyphony = 3, StartAt = 0.0, MaxDuration = 0.55 },
 	ElectricArc = { Id = "rbxassetid://9114251361", Polyphony = 2, StartAt = 0.0, MaxDuration = 0.75 },
 
-	-- Fogo (Natsu / Kyuubi): ataques curtos + ignição + loops contínuos intensos e sem cortes
-	FireWhoosh = { Id = "rbxassetid://9114446852", Polyphony = 4, StartAt = 0.02, MaxDuration = 0.90 },
-	FireTorch = { Id = "rbxassetid://9117984897", Polyphony = 3, StartAt = 0.02, MaxDuration = 1.45 },
-	FireBurst = { Id = "rbxassetid://9117987278", Polyphony = 4, StartAt = 0.02, MaxDuration = 1.15 },
-	FireIntenseLoop = { Id = "rbxassetid://9114554766", Polyphony = 4, StartAt = 0.08, Looped = true },
-	FireWaveLoop = { Id = "rbxassetid://9114429860", Polyphony = 4, StartAt = 0.08, Looped = true },
-	FireStreamLoop = { Id = "rbxassetid://9125934760", Polyphony = 4, StartAt = 0.05, Looped = true },
-	FireBurnLoop = { Id = "rbxassetid://9112780462", Polyphony = 5, StartAt = 0.10, Looped = true },
+	-- Fogo (Natsu = tocha/fogueira limpa nas mãos + lança-chamas no 2; sem explosões contínuas)
+	FireCampfireLoop = { Id = "rbxassetid://9112780462", Polyphony = 4, StartAt = 0.15, Looped = true },
+	FireTorchHand = { Id = "rbxassetid://9120192302", Polyphony = 3, StartAt = 0.62, MaxDuration = 1.45 },
+	FireTorchWave = { Id = "rbxassetid://9114463016", Polyphony = 4, StartAt = 0.04, MaxDuration = 0.85 },
+	FlamethrowerStart = { Id = "rbxassetid://9114446277", Polyphony = 3, StartAt = 0.04, MaxDuration = 1.05 },
+	FlamethrowerLoop = { Id = "rbxassetid://9114439212", Polyphony = 3, StartAt = 0.22, Looped = true },
+	FireStreamLoop = { Id = "rbxassetid://9125934760", Polyphony = 3, StartAt = 0.05, Looped = true },
 
 	-- Movimento, Pulo, Defesa, Clones, Vento & Energia Ki/Reiatsu (zero momentos de silêncio)
 	GuardRaise = { Id = "rbxassetid://9113818686", Polyphony = 3, StartAt = 0.01, MaxDuration = 0.36 },
@@ -163,11 +163,11 @@ function CombatSFX.Init()
 
 		local comp = Instance.new("CompressorSoundEffect")
 		comp.Name = "CombatLimiter"
-		comp.Threshold = -9
-		comp.Ratio = 5.0
-		comp.Attack = 0.003
-		comp.Release = 0.14
-		comp.GainMakeup = 4.6
+		comp.Threshold = -8
+		comp.Ratio = 4.0
+		comp.Attack = 0.004
+		comp.Release = 0.15
+		comp.GainMakeup = 2.2
 		comp.Parent = grp
 
 		sfxGroup = grp
@@ -401,7 +401,8 @@ local function playElementLayer(pos: Vector3, element: ElementType?, heavy: bool
 		return
 	end
 	if element == "Fire" then
-		playKey(if heavy then "FireBurst" else "FireWhoosh", pos, if heavy then 0.78 else 0.56, if heavy then 1.0 else 1.12)
+		-- Labareda de tocha controlada (sem estouro/burst em todo acerto)
+		playKey("FireTorchWave", pos, if heavy then 0.30 else 0.22, if heavy then 0.98 else 1.10)
 	elseif element == "Lightning" then
 		playKey("ElectricBurst", pos, if heavy then 0.80 else 0.62, if heavy then 0.96 else 1.15)
 		if heavy then
@@ -468,7 +469,8 @@ function CombatSFX.PlayImpact(pos: Vector3, profile: HitAudioProfile)
 	end
 
 	if profile.HasExplosion then
-		playKey(if heavy then "ExplosionHeavy" else "ExplosionImpact", pos, if heavy then 0.86 else 0.68, if heavy then 0.96 else 1.06)
+		local expScale = profile.ExplosionScale or 1.0
+		playKey(if heavy then "ExplosionHeavy" else "ExplosionImpact", pos, (if heavy then 0.84 else 0.66) * expScale, if heavy then 0.96 else 1.06)
 	end
 end
 
@@ -503,7 +505,7 @@ end
 function CombatSFX.PlayDash(pos: Vector3, element: ElementType?)
 	playKey("DashWind", pos, 0.56, 1.14)
 	if element == "Fire" then
-		playKey("FireWhoosh", pos, 0.48, 1.20)
+		playKey("FireTorchWave", pos, 0.22, 1.18)
 	elseif element == "Lightning" then
 		playKey("ElectricBurst", pos, 0.50, 1.20)
 	elseif element == "Energy" then
@@ -516,8 +518,8 @@ function CombatSFX.PlayCharge(pos: Vector3, element: ElementType)
 	if element == "Energy" then
 		playKey("EnergyCharge", pos, 0.68, 1.02)
 	elseif element == "Fire" then
-		playKey("FireTorch", pos, 0.74, 1.0)
-		playKey("FireWhoosh", pos, 0.62, 0.96)
+		playKey("FireTorchHand", pos, 0.28, 1.0)
+		playKey("FireTorchWave", pos, 0.24, 1.04)
 	elseif element == "Lightning" then
 		playKey("ElectricArc", pos, 0.68, 1.12)
 	elseif element == "Wind" then
@@ -563,27 +565,56 @@ function CombatSFX.PlaySwordDraw(pos: Vector3, element: ElementType?)
 	end
 end
 
--- Camada contínua e encorpada de fogo do Natsu (rugido + chama constante protegidos pelo Compressor)
-function CombatSFX.StartNatsuFire(
+-- Natsu: acendimento limpo de tocha/fogueira nas mãos (volume reduzido, sem explosão)
+function CombatSFX.PlayNatsuHandIgnite(pos: Vector3)
+	playKey("FireTorchHand", pos, 0.26, 1.02)
+	playKey("FireTorchWave", pos, 0.22, 1.08)
+end
+
+-- Natsu: chiado leve de queimadura contínua (ticks passivos de Rugido / fogo no chão sem poluir)
+function CombatSFX.PlayNatsuBurnTick(pos: Vector3, withSoftHit: boolean?)
+	playKey("FireTorchWave", pos, 0.14, 1.18)
+	if withSoftHit then
+		playKey("PunchBag4", pos, 0.34, 1.05, true)
+	end
+end
+
+-- Natsu: fogueira contínua única e controlada (mãos em chamas no 1, 3, 4 e fogo residual)
+function CombatSFX.StartNatsuCampfire(
 	owner: Instance,
 	tag: string,
 	anchorOrPos: BasePart | Vector3,
 	duration: number,
-	intensity: number?,
+	volumeScale: number?,
 	isStopped: (() -> boolean)?
 )
-	local scale = math.clamp(intensity or 1.0, 0.4, 1.35)
-	CombatSFX.StartLoop(tag .. "_Intense", owner, "FireIntenseLoop", anchorOrPos, duration, 0.64 * scale, 1.02, isStopped)
-	CombatSFX.StartLoop(tag .. "_Wave", owner, "FireWaveLoop", anchorOrPos, duration, 0.56 * scale, 0.98, isStopped)
+	local scale = math.clamp(volumeScale or 1.0, 0.3, 1.15)
+	CombatSFX.StartLoop(tag, owner, "FireCampfireLoop", anchorOrPos, duration, 0.24 * scale, 1.02, isStopped)
 end
 
--- Explosão real (reservada apenas para skills de impacto explosivo / crateras)
-function CombatSFX.PlayExplosion(pos: Vector3, heavy: boolean?, element: ElementType?)
+-- Natsu Skill 2 (Rugido de Fogo): som contínuo único de lança-chamas limpo (sem explosão)
+function CombatSFX.StartNatsuFlamethrower(
+	owner: Instance,
+	tag: string,
+	anchorOrPos: BasePart | Vector3,
+	duration: number,
+	isStopped: (() -> boolean)?
+)
+	local pos = if typeof(anchorOrPos) == "Instance" and anchorOrPos:IsA("BasePart")
+		then anchorOrPos.Position
+		else (anchorOrPos :: Vector3)
+	playKey("FlamethrowerStart", pos, 0.26, 1.02)
+	CombatSFX.StartLoop(tag, owner, "FlamethrowerLoop", anchorOrPos, duration, 0.34, 1.0, isStopped)
+end
+
+-- Explosão real (volume reduzido e limpo quando Natsu aciona 3/4, intenso para demais)
+function CombatSFX.PlayExplosion(pos: Vector3, heavy: boolean?, element: ElementType?, volumeScale: number?)
+	local vScale = volumeScale or 1.0
 	if heavy then
-		playKey("ExplosionHeavy", pos, 0.88, 0.96)
-		playKey("ExplosionImpact", pos, 0.64, 0.88)
+		playKey("ExplosionHeavy", pos, 0.84 * vScale, 0.96)
+		playKey("ExplosionImpact", pos, 0.54 * vScale, 0.88)
 	else
-		playKey("ExplosionImpact", pos, 0.70, 1.06)
+		playKey("ExplosionImpact", pos, 0.68 * vScale, 1.06)
 	end
 	if element and element ~= "None" then
 		playElementLayer(pos, element, heavy)
