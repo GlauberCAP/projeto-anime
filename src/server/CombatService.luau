@@ -329,6 +329,82 @@ local function monitorServerUptiltClimb(
 	end)
 end
 
+local function moveTargetAlongUptilt(
+	attacker: Model,
+	attackerRoot: BasePart,
+	target: Model,
+	targetRoot: BasePart,
+	predictedApexY: number,
+	fallbackFwd: Vector3,
+	moveDuration: number
+)
+	for _, child in targetRoot:GetChildren() do
+		if child:IsA("BodyVelocity") then
+			child:Destroy()
+		end
+	end
+	targetRoot.AssemblyLinearVelocity = Vector3.zero
+	local startPos = targetRoot.Position
+	local worldRP = buildWorldRayParams({ attacker, target })
+
+	task.spawn(function()
+		local started = os.clock()
+		local firstStep = true
+		while target.Parent and targetRoot.Parent and attacker.Parent and attackerRoot.Parent do
+			local elapsed = os.clock() - started
+			local tgtHum = target:FindFirstChildOfClass("Humanoid")
+			if not tgtHum or tgtHum.Health <= 0 or target:GetAttribute("GrabLocked") == true then
+				break
+			end
+			if StateManager.GetState(target) == Constants.States.Ragdolled then
+				break
+			end
+			-- Se outra skill/explosão aplicar velocidade externa forte durante a subida, libera imediatamente
+			if not firstStep and targetRoot.AssemblyLinearVelocity.Magnitude > 24 then
+				break
+			end
+			firstStep = false
+
+			local alpha = math.clamp(elapsed / moveDuration, 0, 1)
+			local eased = 1 - (1 - alpha) ^ 3
+
+			local curAttPos = attackerRoot.Position
+			local rawFwd = Vector3.new(attackerRoot.CFrame.LookVector.X, 0, attackerRoot.CFrame.LookVector.Z)
+			local fwd = if rawFwd.Magnitude > 0.05 then rawFwd.Unit else fallbackFwd
+
+			local frontDist = 3.8
+			local wallHit = Workspace:Raycast(curAttPos, fwd * (frontDist + 1.2), worldRP)
+			if wallHit then
+				frontDist = math.max(1.8, wallHit.Distance - 1.4)
+			end
+
+			local predictedY = startPos.Y + (predictedApexY - startPos.Y) * eased
+			local liveBlend = math.clamp((elapsed - 0.08) / math.max(0.08, moveDuration - 0.08), 0, 1)
+			local desiredY = predictedY * (1 - liveBlend) + curAttPos.Y * liveBlend
+
+			local targetGoal = Vector3.new(curAttPos.X + fwd.X * frontDist, desiredY, curAttPos.Z + fwd.Z * frontDist)
+			local posXZ = Vector3.new(
+				startPos.X + (targetGoal.X - startPos.X) * eased,
+				desiredY,
+				startPos.Z + (targetGoal.Z - startPos.Z) * eased
+			)
+
+			local lookAtAtt = Vector3.new(curAttPos.X, posXZ.Y, curAttPos.Z)
+			if (lookAtAtt - posXZ).Magnitude > 0.1 then
+				targetRoot.CFrame = CFrame.lookAt(posXZ, lookAtAtt)
+			else
+				targetRoot.CFrame = CFrame.new(posXZ)
+			end
+			targetRoot.AssemblyLinearVelocity = Vector3.zero
+
+			if alpha >= 1 then
+				break
+			end
+			RunService.Heartbeat:Wait()
+		end
+	end)
+end
+
 local function executeAirUptiltRise(
 	attacker: Model,
 	attackerRoot: BasePart,
@@ -340,48 +416,31 @@ local function executeAirUptiltRise(
 	sharedApexY: number?
 ): number
 	local riseTime = 0.22
+	local followMoveTime = 0.30
 	local attackerApexY = sharedApexY
 	if not attackerApexY then
 		local riseDist = measureCeilingClearance(attackerRoot, { attacker, target }, Constants.Combat.AirUptiltHeight)
 		attackerApexY = attackerRoot.Position.Y + riseDist
 	end
-	local targetApexY = attackerApexY - 0.65
 	local attRiseDist = math.max(4.0, attackerApexY - attackerRoot.Position.Y)
 	local attRiseSpeed = math.max(66, attRiseDist / riseTime)
-	local tgtRiseDist = math.max(4.0, targetApexY - targetRoot.Position.Y)
-	local tgtRiseSpeed = math.max(64, tgtRiseDist / riseTime)
 
 	local tgtHum = target:FindFirstChildOfClass("Humanoid")
 	local targetIsPlayer = Players:GetPlayerFromCharacter(target) ~= nil
-	CombatUtils.SetAirSuspend(target, 1.45, false, 0.48)
+	CombatUtils.SetAirSuspend(target, 1.50, false, 0.50)
 
 	if not targetIsPlayer then
 		if tgtHum and tgtHum.Health > 0 then
 			tgtHum:ChangeState(Enum.HumanoidStateType.Freefall)
 		end
-		local oldTgtRise = targetRoot:FindFirstChild("UptiltRiseBV")
-		if oldTgtRise then
-			oldTgtRise:Destroy()
-		end
-		local desiredTgtPos = attackerRoot.Position + flatFwd * 3.8
-		local toSpotXZ = Vector3.new(desiredTgtPos.X - targetRoot.Position.X, 0, desiredTgtPos.Z - targetRoot.Position.Z)
-		local maxAlignSpeed = 24
-		local alignVelXZ = if toSpotXZ.Magnitude > 0.2
-			then toSpotXZ.Unit * math.min(maxAlignSpeed, toSpotXZ.Magnitude / riseTime)
-			else Vector3.zero
-
-		local tgtRiseBV = Instance.new("BodyVelocity")
-		tgtRiseBV.Name = "UptiltRiseBV"
-		tgtRiseBV.MaxForce = Vector3.new(3.5e4, 1e5, 3.5e4)
-		tgtRiseBV.Velocity = Vector3.new(alignVelXZ.X, tgtRiseSpeed, alignVelXZ.Z)
-		tgtRiseBV.Parent = targetRoot
-		monitorServerUptiltClimb(target, targetRoot, tgtRiseBV, alignVelXZ.X, alignVelXZ.Z, tgtRiseSpeed, targetApexY, riseTime + 0.16)
+		-- No Combo Aéreo 1, move o inimigo/NPC/dummy manualmente até a altura exata e à frente do atacante (sem BodyVelocity de lançamento)
+		moveTargetAlongUptilt(attacker, attackerRoot, target, targetRoot, attackerApexY, flatFwd, followMoveTime)
 	end
 
 	if liftAttackerToo then
 		local attHum = attacker:FindFirstChildOfClass("Humanoid")
 		local attackerIsPlayer = Players:GetPlayerFromCharacter(attacker) ~= nil
-		CombatUtils.SetAirSuspend(attacker, 1.45, false, 0.48)
+		CombatUtils.SetAirSuspend(attacker, 1.50, false, 0.50)
 
 		if not attackerIsPlayer then
 			if attHum and attHum.Health > 0 then
@@ -403,20 +462,18 @@ local function executeAirUptiltRise(
 			Attacker = attacker,
 			Target = target,
 			TargetApexY = attackerApexY,
-			VictimApexY = targetApexY,
 			RiseTime = riseTime,
+			FollowMoveTime = followMoveTime,
 			AttackerRiseSpeed = attRiseSpeed,
-			TargetRiseSpeed = tgtRiseSpeed,
 		})
 	elseif targetIsPlayer then
 		vfxRemote:FireAllClients("AirUptilt", {
 			Attacker = attacker,
 			Target = target,
 			TargetApexY = attackerApexY,
-			VictimApexY = targetApexY,
 			RiseTime = riseTime,
+			FollowMoveTime = followMoveTime,
 			AttackerRiseSpeed = attRiseSpeed,
-			TargetRiseSpeed = tgtRiseSpeed,
 		})
 	end
 

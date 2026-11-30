@@ -970,6 +970,79 @@ local function runClientUptiltRise(character: Model, apexY: number, riseSpeed: n
 	end)
 end
 
+local function runClientVictimFollowUptilt(character: Model, attacker: Model, predictedApexY: number, moveDuration: number)
+	local hum = character:FindFirstChildOfClass("Humanoid")
+	local root = character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	local attRoot = attacker:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if not hum or not root or not attRoot or hum.Health <= 0 then
+		return
+	end
+
+	clientUptiltToken += 1
+	local myToken = clientUptiltToken
+	localAirSuspendUntil = os.clock() + 1.50
+
+	for _, child in root:GetChildren() do
+		if child:IsA("BodyVelocity") then
+			child:Destroy()
+		end
+	end
+	root.AssemblyLinearVelocity = Vector3.zero
+	hum:ChangeState(Enum.HumanoidStateType.Freefall)
+	syncClientTempAirSuspend(character, root)
+
+	local startPos = root.Position
+	local fallbackFwdRaw = Vector3.new(attRoot.CFrame.LookVector.X, 0, attRoot.CFrame.LookVector.Z)
+	local fallbackFwd = if fallbackFwdRaw.Magnitude > 0.05 then fallbackFwdRaw.Unit else Vector3.new(0, 0, -1)
+
+	task.spawn(function()
+		local started = os.clock()
+		local firstStep = true
+		while character.Parent and root.Parent and hum.Parent and hum.Health > 0 and attacker.Parent and attRoot.Parent and clientUptiltToken == myToken do
+			if character:GetAttribute("PhysicsRagdoll") == true or character:GetAttribute("GrabLocked") == true then
+				break
+			end
+			if not firstStep and root.AssemblyLinearVelocity.Magnitude > 24 then
+				break
+			end
+			firstStep = false
+
+			local elapsed = os.clock() - started
+			local alpha = math.clamp(elapsed / moveDuration, 0, 1)
+			local eased = 1 - (1 - alpha) ^ 3
+
+			local curAttPos = attRoot.Position
+			local rawFwd = Vector3.new(attRoot.CFrame.LookVector.X, 0, attRoot.CFrame.LookVector.Z)
+			local fwd = if rawFwd.Magnitude > 0.05 then rawFwd.Unit else fallbackFwd
+
+			local predictedY = startPos.Y + (predictedApexY - startPos.Y) * eased
+			local liveBlend = math.clamp((elapsed - 0.08) / math.max(0.08, moveDuration - 0.08), 0, 1)
+			local desiredY = predictedY * (1 - liveBlend) + curAttPos.Y * liveBlend
+
+			local targetGoal = Vector3.new(curAttPos.X + fwd.X * 3.8, desiredY, curAttPos.Z + fwd.Z * 3.8)
+			local posXZ = Vector3.new(
+				startPos.X + (targetGoal.X - startPos.X) * eased,
+				desiredY,
+				startPos.Z + (targetGoal.Z - startPos.Z) * eased
+			)
+
+			local lookAtAtt = Vector3.new(curAttPos.X, posXZ.Y, curAttPos.Z)
+			if (lookAtAtt - posXZ).Magnitude > 0.1 then
+				root.CFrame = CFrame.lookAt(posXZ, lookAtAtt)
+			else
+				root.CFrame = CFrame.new(posXZ)
+			end
+			root.AssemblyLinearVelocity = Vector3.zero
+			syncClientTempAirSuspend(character, root)
+
+			if alpha >= 1 then
+				break
+			end
+			RunService.Heartbeat:Wait()
+		end
+	end)
+end
+
 combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [string]: any })
 	if eventType == "M1Swing" and typeof(data.Attacker) == "Instance" and data.Attacker:IsA("Model") then
 		local step = (data.ComboStep :: number?) or 1
@@ -2153,13 +2226,13 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 		local tgt = if typeof(data.Target) == "Instance" and data.Target:IsA("Model") then data.Target else nil
 		local localChar = localPlayer.Character
 		local riseTime = (data.RiseTime :: number?) or 0.22
+		local followMoveTime = (data.FollowMoveTime :: number?) or 0.30
 		local apexY = data.TargetApexY :: number?
-		local victimApexY = (data.VictimApexY :: number?) or apexY
 		if localChar and apexY then
 			if att == localChar then
 				runClientUptiltRise(localChar, apexY, (data.AttackerRiseSpeed :: number?) or 66, riseTime)
-			elseif tgt == localChar and victimApexY then
-				runClientUptiltRise(localChar, victimApexY, (data.TargetRiseSpeed :: number?) or 66, riseTime)
+			elseif tgt == localChar and att then
+				runClientVictimFollowUptilt(localChar, att, apexY, followMoveTime)
 			end
 		elseif localChar and (att == localChar or tgt == localChar) then
 			local hum = localChar:FindFirstChildOfClass("Humanoid")
