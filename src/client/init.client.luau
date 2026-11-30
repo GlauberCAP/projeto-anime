@@ -849,6 +849,120 @@ local function isSlashStyle(styleValue: string?, attacker: Instance?): boolean
 	return false
 end
 
+local clientUptiltToken = 0
+
+local function syncClientTempAirSuspend(character: Model, root: BasePart)
+	local suspended = character:GetAttribute("AirSuspended") == true
+	local serverForce = root:FindFirstChild("AirSuspendForce")
+	local tempForce = root:FindFirstChild("ClientTempAirSuspend")
+	local tempAtt = root:FindFirstChild("ClientTempAirSuspendAtt")
+	if not suspended or serverForce ~= nil then
+		if tempForce then
+			tempForce:Destroy()
+		end
+		if tempAtt then
+			tempAtt:Destroy()
+		end
+		return
+	end
+
+	local totalMass = 0
+	for _, desc in character:GetDescendants() do
+		if desc:IsA("BasePart") and not desc.Massless then
+			totalMass += desc.Mass
+		end
+	end
+
+	local att: Attachment
+	if tempAtt and tempAtt:IsA("Attachment") then
+		att = tempAtt
+	else
+		local newAtt = Instance.new("Attachment")
+		newAtt.Name = "ClientTempAirSuspendAtt"
+		newAtt.Position = Vector3.zero
+		newAtt.Parent = root
+		att = newAtt
+	end
+
+	local vf: VectorForce
+	if tempForce and tempForce:IsA("VectorForce") then
+		vf = tempForce
+	else
+		local newVF = Instance.new("VectorForce")
+		newVF.Name = "ClientTempAirSuspend"
+		newVF.Attachment0 = att
+		newVF.ApplyAtCenterOfMass = true
+		newVF.RelativeTo = Enum.ActuatorRelativeTo.World
+		newVF.Parent = root
+		vf = newVF
+	end
+	vf.Force = Vector3.new(0, math.max(1, totalMass) * Workspace.Gravity, 0)
+end
+
+local function runClientUptiltRise(character: Model, apexY: number, riseSpeed: number, riseTime: number)
+	local hum = character:FindFirstChildOfClass("Humanoid")
+	local root = character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if not hum or not root or hum.Health <= 0 then
+		return
+	end
+
+	clientUptiltToken += 1
+	local myToken = clientUptiltToken
+
+	local oldBV = root:FindFirstChild("ClientUptiltRiseBV")
+	if oldBV then
+		oldBV:Destroy()
+	end
+
+	-- Descola os pés do chão no dono da física para evitar que o estado Running prenda o jogador no piso
+	root.CFrame = root.CFrame + Vector3.new(0, 0.75, 0)
+	hum:ChangeState(Enum.HumanoidStateType.Freefall)
+	syncClientTempAirSuspend(character, root)
+
+	local needDist = math.max(2.0, apexY - root.Position.Y)
+	local clampedTime = math.max(0.12, riseTime)
+	local computedSpeed = math.clamp(math.max(riseSpeed, needDist / clampedTime), 45, 130)
+
+	local curVel = root.AssemblyLinearVelocity
+	root.AssemblyLinearVelocity = Vector3.new(curVel.X * 0.4, computedSpeed, curVel.Z * 0.4)
+
+	local bv = Instance.new("BodyVelocity")
+	bv.Name = "ClientUptiltRiseBV"
+	bv.MaxForce = Vector3.new(0, 1.2e5, 0)
+	bv.Velocity = Vector3.new(0, computedSpeed, 0)
+	bv.Parent = root
+
+	task.spawn(function()
+		local started = os.clock()
+		while character.Parent and root.Parent and hum.Parent and hum.Health > 0 and clientUptiltToken == myToken do
+			if character:GetAttribute("PhysicsRagdoll") == true or character:GetAttribute("GrabLocked") == true then
+				break
+			end
+			local elapsed = os.clock() - started
+			if root.Position.Y >= apexY - 0.35 or elapsed >= clampedTime + 0.14 then
+				break
+			end
+			local st = hum:GetState()
+			if st == Enum.HumanoidStateType.Running or st == Enum.HumanoidStateType.Landed then
+				hum:ChangeState(Enum.HumanoidStateType.Freefall)
+			end
+			syncClientTempAirSuspend(character, root)
+			RunService.Heartbeat:Wait()
+		end
+
+		if bv.Parent then
+			bv:Destroy()
+		end
+		if character.Parent and root.Parent and hum.Parent and hum.Health > 0 then
+			local endVel = root.AssemblyLinearVelocity
+			if character:GetAttribute("PhysicsRagdoll") ~= true then
+				root.AssemblyLinearVelocity = Vector3.new(endVel.X * 0.35, 0, endVel.Z * 0.35)
+			end
+			syncClientTempAirSuspend(character, root)
+		end
+	end)
+end
+
 combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [string]: any })
 	if eventType == "M1Swing" and typeof(data.Attacker) == "Instance" and data.Attacker:IsA("Model") then
 		local step = (data.ComboStep :: number?) or 1
@@ -887,6 +1001,17 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 			R15Animator.TriggerHitstop(attackerModel, hitstop)
 		end
 		R15Animator.TriggerHitstop(data.Target, hitstop)
+
+		if not isFinisher and data.Uptilt ~= true then
+			local localChar = localPlayer.Character
+			if localChar and (attackerModel == localChar or data.Target == localChar) and localChar:GetAttribute("AirSuspended") == true then
+				local lRoot = localChar:FindFirstChild("HumanoidRootPart") :: BasePart?
+				if lRoot and lRoot.AssemblyLinearVelocity.Y < -2 then
+					local lv = lRoot.AssemblyLinearVelocity
+					lRoot.AssemblyLinearVelocity = Vector3.new(lv.X * 0.5, 0, lv.Z * 0.5)
+				end
+			end
+		end
 
 		local attCharId = if attackerModel then attackerModel:GetAttribute("CharacterId") :: string? else nil
 		local isDummy = attCharId == "Dummy"
@@ -2020,7 +2145,15 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 		local att = if typeof(data.Attacker) == "Instance" and data.Attacker:IsA("Model") then data.Attacker else nil
 		local tgt = if typeof(data.Target) == "Instance" and data.Target:IsA("Model") then data.Target else nil
 		local localChar = localPlayer.Character
-		if localChar and (att == localChar or tgt == localChar) then
+		local riseTime = (data.RiseTime :: number?) or 0.22
+		local apexY = data.TargetApexY :: number?
+		if localChar and apexY then
+			if att == localChar then
+				runClientUptiltRise(localChar, apexY, (data.AttackerRiseSpeed :: number?) or 82, riseTime)
+			elseif tgt == localChar then
+				runClientUptiltRise(localChar, apexY, (data.TargetRiseSpeed :: number?) or 82, riseTime)
+			end
+		elseif localChar and (att == localChar or tgt == localChar) then
 			local hum = localChar:FindFirstChildOfClass("Humanoid")
 			if hum and hum.Health > 0 then
 				hum:ChangeState(Enum.HumanoidStateType.Freefall)
@@ -2048,6 +2181,12 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 	elseif eventType == "AirLauncher" then
 		local tgt = if typeof(data.Target) == "Instance" and data.Target:IsA("Model") then data.Target else nil
 		local att = if typeof(data.Attacker) == "Instance" and data.Attacker:IsA("Model") then data.Attacker else nil
+		if tgt and tgt == localPlayer.Character then
+			local lRoot = tgt:FindFirstChild("HumanoidRootPart") :: BasePart?
+			if lRoot then
+				lRoot.AssemblyLinearVelocity = Vector3.new(0, 96, 0)
+			end
+		end
 		local tgtRoot = if tgt then tgt:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
 		if tgtRoot then
 			CombatSFX.PlayJump(tgtRoot.Position, true)
@@ -2308,6 +2447,8 @@ RunService.RenderStepped:Connect(function()
 	if not root then
 		return
 	end
+
+	syncClientTempAirSuspend(character, root)
 
 	if humanoid.MoveDirection.Magnitude > 0.1 then
 		lastNonZeroMoveDir = Vector3.new(humanoid.MoveDirection.X, 0, humanoid.MoveDirection.Z).Unit

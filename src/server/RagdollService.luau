@@ -128,6 +128,14 @@ function RagdollService.ApplyTumble(character: Model, dir: Vector3?)
 		return
 	end
 	local u = dir.Unit
+	if math.abs(u.Y) > 0.90 then
+		-- Lançamento reto para cima: giro leve no próprio eixo para capotar no ar sem deslizar na horizontal ao cair
+		local axis = root.CFrame.RightVector
+		if axis.Magnitude > 0.01 then
+			root.AssemblyAngularVelocity = axis.Unit * 5.2
+		end
+		return
+	end
 	-- Impulso angular proporcional ao knockback faz o corpo capotar naturalmente durante a repulsão
 	local spinAxis = Vector3.new(u.Z * 1.1, (math.random() - 0.5) * 0.65, -u.X * 1.1)
 	if spinAxis.Magnitude > 0.01 then

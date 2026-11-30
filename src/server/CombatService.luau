@@ -197,6 +197,36 @@ local function monitorGroundSlamImpact(
 	end)
 end
 
+local function monitorServerUptiltClimb(
+	model: Model,
+	root: BasePart,
+	bv: BodyVelocity,
+	targetApexY: number,
+	maxTime: number
+)
+	task.spawn(function()
+		local started = os.clock()
+		while model.Parent and root.Parent and bv.Parent do
+			local elapsed = os.clock() - started
+			if root.Position.Y >= targetApexY - 0.35 or elapsed >= maxTime then
+				break
+			end
+			if StateManager.GetState(model) == Constants.States.Ragdolled then
+				break
+			end
+			RunService.Heartbeat:Wait()
+		end
+		if bv.Parent then
+			bv:Destroy()
+		end
+		if model.Parent and root.Parent and StateManager.GetState(model) ~= Constants.States.Ragdolled then
+			local curVel = root.AssemblyLinearVelocity
+			root.AssemblyLinearVelocity = Vector3.new(curVel.X * 0.35, 0, curVel.Z * 0.35)
+			CombatUtils.DampAirVertical(model, false)
+		end
+	end)
+end
+
 local function executeAirUptiltRise(
 	attacker: Model,
 	attackerRoot: BasePart,
@@ -204,74 +234,88 @@ local function executeAirUptiltRise(
 	targetRoot: BasePart,
 	flatFwd: Vector3,
 	vfxRemote: RemoteEvent,
-	liftAttackerToo: boolean
-)
-	local riseDist = measureCeilingClearance(attackerRoot, { attacker, target }, Constants.Combat.AirUptiltHeight)
+	liftAttackerToo: boolean,
+	sharedApexY: number?
+): number
 	local riseTime = 0.22
-	local attRiseSpeed = riseDist / riseTime
-	local deltaY = targetRoot.Position.Y - attackerRoot.Position.Y
-	local tgtRiseDist = math.max(5.0, riseDist - deltaY)
+	local targetApexY = sharedApexY
+	if not targetApexY then
+		local riseDist = measureCeilingClearance(attackerRoot, { attacker, target }, Constants.Combat.AirUptiltHeight)
+		targetApexY = attackerRoot.Position.Y + riseDist
+	end
+	local attRiseDist = math.max(5.0, targetApexY - attackerRoot.Position.Y)
+	local attRiseSpeed = attRiseDist / riseTime
+	local tgtRiseDist = math.max(5.0, targetApexY - targetRoot.Position.Y)
 	local tgtRiseSpeed = tgtRiseDist / riseTime
 
 	local tgtHum = target:FindFirstChildOfClass("Humanoid")
-	if tgtHum and tgtHum.Health > 0 then
-		tgtHum:ChangeState(Enum.HumanoidStateType.Freefall)
-	end
-	CombatUtils.SetAirSuspend(target, 1.30, false, 0.34)
+	local targetIsPlayer = Players:GetPlayerFromCharacter(target) ~= nil
+	CombatUtils.SetAirSuspend(target, 1.40, false, 0.45)
 
-	local oldTgtRise = targetRoot:FindFirstChild("UptiltRiseBV")
-	if oldTgtRise then
-		oldTgtRise:Destroy()
-	end
-	local desiredTgtPos = attackerRoot.Position + flatFwd * 3.8
-	local toSpotXZ = Vector3.new(desiredTgtPos.X - targetRoot.Position.X, 0, desiredTgtPos.Z - targetRoot.Position.Z)
-	local maxAlignSpeed = 24
-	local alignVelXZ = if toSpotXZ.Magnitude > 0.2
-		then toSpotXZ.Unit * math.min(maxAlignSpeed, toSpotXZ.Magnitude / riseTime)
-		else Vector3.zero
+	if not targetIsPlayer then
+		if tgtHum and tgtHum.Health > 0 then
+			tgtHum:ChangeState(Enum.HumanoidStateType.Freefall)
+		end
+		local oldTgtRise = targetRoot:FindFirstChild("UptiltRiseBV")
+		if oldTgtRise then
+			oldTgtRise:Destroy()
+		end
+		local desiredTgtPos = attackerRoot.Position + flatFwd * 3.8
+		local toSpotXZ = Vector3.new(desiredTgtPos.X - targetRoot.Position.X, 0, desiredTgtPos.Z - targetRoot.Position.Z)
+		local maxAlignSpeed = 24
+		local alignVelXZ = if toSpotXZ.Magnitude > 0.2
+			then toSpotXZ.Unit * math.min(maxAlignSpeed, toSpotXZ.Magnitude / riseTime)
+			else Vector3.zero
 
-	local tgtRiseBV = Instance.new("BodyVelocity")
-	tgtRiseBV.Name = "UptiltRiseBV"
-	tgtRiseBV.MaxForce = Vector3.new(3.5e4, 1e5, 3.5e4)
-	tgtRiseBV.Velocity = Vector3.new(alignVelXZ.X, tgtRiseSpeed, alignVelXZ.Z)
-	tgtRiseBV.Parent = targetRoot
-	Debris:AddItem(tgtRiseBV, riseTime)
+		local tgtRiseBV = Instance.new("BodyVelocity")
+		tgtRiseBV.Name = "UptiltRiseBV"
+		tgtRiseBV.MaxForce = Vector3.new(3.5e4, 1e5, 3.5e4)
+		tgtRiseBV.Velocity = Vector3.new(alignVelXZ.X, tgtRiseSpeed, alignVelXZ.Z)
+		tgtRiseBV.Parent = targetRoot
+		monitorServerUptiltClimb(target, targetRoot, tgtRiseBV, targetApexY, riseTime + 0.14)
+	end
 
 	if liftAttackerToo then
 		local attHum = attacker:FindFirstChildOfClass("Humanoid")
-		if attHum and attHum.Health > 0 then
-			attHum:ChangeState(Enum.HumanoidStateType.Freefall)
-		end
-		CombatUtils.SetAirSuspend(attacker, 1.25, false, 0.34)
+		local attackerIsPlayer = Players:GetPlayerFromCharacter(attacker) ~= nil
+		CombatUtils.SetAirSuspend(attacker, 1.40, false, 0.45)
 
-		local oldAttRise = attackerRoot:FindFirstChild("UptiltRiseBV")
-		if oldAttRise then
-			oldAttRise:Destroy()
+		if not attackerIsPlayer then
+			if attHum and attHum.Health > 0 then
+				attHum:ChangeState(Enum.HumanoidStateType.Freefall)
+			end
+			local oldAttRise = attackerRoot:FindFirstChild("UptiltRiseBV")
+			if oldAttRise then
+				oldAttRise:Destroy()
+			end
+			local attRiseBV = Instance.new("BodyVelocity")
+			attRiseBV.Name = "UptiltRiseBV"
+			attRiseBV.MaxForce = Vector3.new(0, 1e5, 0)
+			attRiseBV.Velocity = Vector3.new(0, attRiseSpeed, 0)
+			attRiseBV.Parent = attackerRoot
+			monitorServerUptiltClimb(attacker, attackerRoot, attRiseBV, targetApexY, riseTime + 0.14)
 		end
-		local attRiseBV = Instance.new("BodyVelocity")
-		attRiseBV.Name = "UptiltRiseBV"
-		attRiseBV.MaxForce = Vector3.new(1.5e4, 1e5, 1.5e4)
-		attRiseBV.Velocity = Vector3.new(flatFwd.X * 6, attRiseSpeed, flatFwd.Z * 6)
-		attRiseBV.Parent = attackerRoot
-		Debris:AddItem(attRiseBV, riseTime)
 
 		vfxRemote:FireAllClients("AirUptilt", {
 			Attacker = attacker,
 			Target = target,
+			TargetApexY = targetApexY,
+			RiseTime = riseTime,
+			AttackerRiseSpeed = attRiseSpeed,
+			TargetRiseSpeed = tgtRiseSpeed,
+		})
+	elseif targetIsPlayer then
+		vfxRemote:FireAllClients("AirUptilt", {
+			Attacker = attacker,
+			Target = target,
+			TargetApexY = targetApexY,
 			RiseTime = riseTime,
 			AttackerRiseSpeed = attRiseSpeed,
 			TargetRiseSpeed = tgtRiseSpeed,
 		})
 	end
 
-	task.delay(riseTime + 0.01, function()
-		if attacker.Parent and liftAttackerToo then
-			CombatUtils.DampAirVertical(attacker, false)
-		end
-		if target.Parent then
-			CombatUtils.DampAirVertical(target, false)
-		end
-	end)
+	return targetApexY
 end
 
 local function queryHitbox(attacker: Model, size: Vector3, offset: Vector3, vfxRemote: RemoteEvent, isFinisher: boolean): { Model }
@@ -504,6 +548,7 @@ function CombatService.ExecuteM1(character: Model, vfxRemote: RemoteEvent, isNpc
 		)
 
 		local didUptilt = false
+		local uptiltApexY: number? = nil
 		local didAirSlam = false
 		for _, target in hits do
 			CombatUtils.NotifyDefenseCloneHit(target, if isFinisher then 0.25 else nil)
@@ -559,7 +604,7 @@ function CombatService.ExecuteM1(character: Model, vfxRemote: RemoteEvent, isNpc
 			if not isNpc and (comboStep == 1 or comboStep == 2) and pressingSpace and not inUptiltRoute and not isAttackerAirborne and not wasYujiSprinting then
 				airComboRouteByCharacter[character] = true
 				StateManager.SetState(target, Constants.States.Stunned, 0.88, targetWasRagdolled)
-				executeAirUptiltRise(character, currentRoot, target, targetRoot, fwdUnit, vfxRemote, not didUptilt)
+				uptiltApexY = executeAirUptiltRise(character, currentRoot, target, targetRoot, fwdUnit, vfxRemote, not didUptilt, uptiltApexY)
 				didUptilt = true
 
 				vfxRemote:FireAllClients("M1Hit", {
@@ -612,13 +657,13 @@ function CombatService.ExecuteM1(character: Model, vfxRemote: RemoteEvent, isNpc
 					Attacker = character,
 					Target = target,
 				})
-			-- 3) 2º Combo Aéreo (segurar Espaço do 3º em diante -> 5º M1 lança o alvo ao dobro da altura em Ragdoll, ficando no chão)
+			-- 3) 2º Combo Aéreo (segurar Espaço do 3º em diante -> 5º M1 lança o alvo reto para cima ao dobro da altura em Ragdoll, ficando no chão)
 			elseif isFinisher and not inUptiltRoute and not isAttackerAirborne and not isNpc and pressingSpace then
 				airComboRouteByCharacter[character] = nil
-				local launchDir = (fwdUnit * 0.12 + Vector3.new(0, 0.992, 0)).Unit
-				applyKnockback(targetRoot, launchDir, 98, 0, 0.16, {
+				targetRoot.AssemblyLinearVelocity = Vector3.zero
+				applyKnockback(targetRoot, Vector3.new(0, 1, 0), 0, 98, 0.16, {
 					Ragdoll = true,
-					RagdollDuration = 1.70,
+					RagdollDuration = 1.65,
 					ForceBreak = true,
 				})
 				if bfTriggered then
