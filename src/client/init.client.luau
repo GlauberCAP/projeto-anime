@@ -2288,6 +2288,15 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 		local surfColor = if typeof(data.SurfaceColor) == "Color3" then data.SurfaceColor :: Color3 else nil
 		local surfMat = if typeof(data.SurfaceMaterial) == "EnumItem" then data.SurfaceMaterial :: Enum.Material else nil
 
+		if data.Target == localPlayer.Character and typeof(data.PinCFrame) == "CFrame" then
+			local lRoot = (data.Target :: Model):FindFirstChild("HumanoidRootPart") :: BasePart?
+			if lRoot then
+				lRoot.AssemblyLinearVelocity = Vector3.zero
+				lRoot.AssemblyAngularVelocity = Vector3.zero
+				lRoot.CFrame = data.PinCFrame :: CFrame
+			end
+		end
+
 		CombatSFX.PlayExplosion(pos, true, "None", 0.74)
 		AnimeVFX.SpawnSurfaceCrater(pos, normal, 6.2, 10, surfColor, surfMat)
 		AnimeVFX.SpawnSurfaceDustBurst(pos, normal, Color3.fromRGB(220, 215, 205), 8)
@@ -2304,6 +2313,14 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 			local ang = ((c - 1) / 4) * math.pi * 2 + 0.35
 			local cDir = tangA * math.cos(ang) + tangB * math.sin(ang)
 			AnimeVFX.SpawnSurfaceCrack(pos, normal, cDir, 9.5, Color3.fromRGB(255, 185, 95))
+		end
+
+		if data.Attacker == localPlayer.Character and typeof(data.Target) == "Instance" and data.Target:IsA("Model") and typeof(data.BonusDamage) == "number" and (data.BonusDamage :: number) > 0 then
+			local bDmg = data.BonusDamage :: number
+			spawnDamageNumber(data.Target :: Model, bDmg, Color3.fromRGB(255, 215, 110), true)
+			if hudController then
+				hudController.RegisterComboHit(bDmg, Color3.fromRGB(255, 195, 95))
+			end
 		end
 
 		local localRoot = if localPlayer.Character then localPlayer.Character:FindFirstChild("HumanoidRootPart") :: BasePart? else nil

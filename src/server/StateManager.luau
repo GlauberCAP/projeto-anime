@@ -130,11 +130,23 @@ function StateManager.InitCharacter(character: Model, characterId: string?)
 		end
 	end)
 
+	local grabConn = character:GetAttributeChangedSignal("GrabLocked"):Connect(function()
+		if character:GetAttribute("GrabLocked") == true then
+			RagdollService.ClearPin(character)
+			if StateManager.GetState(character) == Constants.States.Ragdolled then
+				RagdollService.Disable(character)
+			end
+		end
+	end)
+
 	character.Destroying:Connect(function()
 		activeTimers[character] = nil
 		RagdollService.Disable(character)
 		if groundConn.Connected then
 			groundConn:Disconnect()
+		end
+		if grabConn.Connected then
+			grabConn:Disconnect()
 		end
 	end)
 end

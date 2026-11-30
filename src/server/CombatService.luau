@@ -49,7 +49,7 @@ end
 -- Puxada gravitacional leve apenas no eixo Y de quem sofreu o soco M1 (sem travar X/Z nem impedir escape/repulsão)
 local function applyLightHitPlanePull(target: Model, targetRoot: BasePart, punchPlaneY: number)
 	local hum = target:FindFirstChildOfClass("Humanoid")
-	if not hum or hum.Health <= 0 or target:GetAttribute("GrabLocked") == true then
+	if not hum or hum.Health <= 0 or target:GetAttribute("GrabLocked") == true or target:GetAttribute("SurfacePinned") == true then
 		return
 	end
 	if StateManager.GetState(target) == Constants.States.Ragdolled then
@@ -210,84 +210,6 @@ local function getNearestAssistTarget(attacker: Model, root: BasePart, maxRange:
 		end
 	end
 	return best
-end
-
-local function monitorGroundSlamImpact(
-	attacker: Model,
-	target: Model,
-	targetRoot: BasePart,
-	slamDir: Vector3,
-	vfxRemote: RemoteEvent
-)
-	task.spawn(function()
-		local rp = buildWorldRayParams({ attacker, target })
-		local started = os.clock()
-		local prevPos = targetRoot.Position
-		local prevVelY = targetRoot.AssemblyLinearVelocity.Y
-		local impacted = false
-
-		while target.Parent and targetRoot.Parent and not impacted do
-			local elapsed = os.clock() - started
-			if elapsed >= 1.45 then
-				break
-			end
-			local hum = target:FindFirstChildOfClass("Humanoid")
-			if not hum then
-				break
-			end
-
-			local curPos = targetRoot.Position
-			local vel = targetRoot.AssemblyLinearVelocity
-			local seg = curPos - prevPos
-
-			local res: RaycastResult? = nil
-			if seg.Magnitude > 0.05 then
-				res = Workspace:Raycast(prevPos, seg + seg.Unit * 2.2, rp)
-			end
-			if not res and vel.Magnitude > 8 then
-				res = Workspace:Raycast(curPos, vel.Unit * math.clamp(vel.Magnitude * 0.045, 2.8, 6.0), rp)
-			end
-			if not res then
-				res = Workspace:Raycast(curPos, Vector3.new(0, -3.5, 0), rp)
-			end
-
-			local speedDropBounce = elapsed >= 0.06 and prevVelY < -24 and vel.Y > -4
-			if (res and elapsed >= 0.03) or (hum.FloorMaterial ~= Enum.Material.Air and elapsed >= 0.05) or speedDropBounce then
-				local finalRes = res or Workspace:Raycast(curPos + Vector3.new(0, 3, 0), Vector3.new(0, -14, 0), rp)
-				local hitPos = if finalRes then finalRes.Position else curPos - Vector3.new(0, 2.5, 0)
-				local hitNormal = if finalRes then finalRes.Normal else Vector3.new(0, 1, 0)
-				local surfColor = if finalRes then finalRes.Instance.Color else Color3.fromRGB(115, 118, 128)
-				local surfMat = if finalRes then finalRes.Instance.Material else Enum.Material.Concrete
-
-				-- Ricochete visual e sonoro ao estatelar no chão/parede
-				local bounceBV = Instance.new("BodyVelocity")
-				bounceBV.MaxForce = Vector3.new(1.5e4, 8e4, 1.5e4)
-				bounceBV.Velocity = Vector3.new(vel.X * 0.35, 22, vel.Z * 0.35) + hitNormal * 12
-				bounceBV.Parent = targetRoot
-				Debris:AddItem(bounceBV, 0.08)
-
-				if hum.Health > 0 then
-					hum:TakeDamage(4)
-				end
-
-				vfxRemote:FireAllClients("GroundSlamImpact", {
-					Position = hitPos,
-					Normal = hitNormal,
-					SurfaceColor = surfColor,
-					SurfaceMaterial = surfMat,
-					Target = target,
-					Attacker = attacker,
-					ImpactDir = slamDir,
-				})
-				impacted = true
-				break
-			end
-
-			prevPos = curPos
-			prevVelY = vel.Y
-			RunService.Heartbeat:Wait()
-		end
-	end)
 end
 
 local function monitorServerUptiltClimb(
@@ -788,7 +710,7 @@ function CombatService.ExecuteM1(character: Model, vfxRemote: RemoteEvent, isNpc
 						Critical = true,
 					})
 				end
-			-- 2) Final do 1º Combo Aéreo (5º M1 no ar): Slam diagonal para o chão com Ragdoll + impacto
+			-- 2) Final do 1º Combo Aéreo (5º M1 no ar): Slam diagonal para o chão/parede com Ragdoll + cratera + preso na superfície
 			elseif isFinisher and (inUptiltRoute or isAttackerAirborne or isTargetAirborne or didAirSlam) then
 				airComboRouteByCharacter[character] = nil
 				if not didAirSlam then
@@ -800,8 +722,14 @@ function CombatService.ExecuteM1(character: Model, vfxRemote: RemoteEvent, isNpc
 					Ragdoll = true,
 					RagdollDuration = 2.50,
 					ForceBreak = true,
+					AllowGroundImpact = true,
+					AllowWallImpact = true,
+					PinDuration = 1.65,
+					PeelDuration = 0.45,
+					BonusImpactDamage = 4,
+					Attacker = character,
+					VfxRemote = vfxRemote,
 				})
-				monitorGroundSlamImpact(character, target, targetRoot, slamDir, vfxRemote)
 
 				if bfTriggered then
 					vfxRemote:FireAllClients("BlackFlashHit", {
@@ -831,6 +759,13 @@ function CombatService.ExecuteM1(character: Model, vfxRemote: RemoteEvent, isNpc
 					Ragdoll = true,
 					RagdollDuration = 2.65,
 					ForceBreak = true,
+					AllowGroundImpact = false,
+					AllowWallImpact = true,
+					PinDuration = 1.60,
+					PeelDuration = 0.45,
+					BonusImpactDamage = 4,
+					Attacker = character,
+					VfxRemote = vfxRemote,
 				})
 				if bfTriggered then
 					vfxRemote:FireAllClients("BlackFlashHit", {
@@ -852,7 +787,7 @@ function CombatService.ExecuteM1(character: Model, vfxRemote: RemoteEvent, isNpc
 					Attacker = character,
 					Target = target,
 				})
-			-- 4) Finisher normal no chão (5º M1 comum -> repulsão curta na distância das skills com dash para combo extender)
+			-- 4) Finisher normal no chão (5º M1 comum -> repulsão curta na distância das skills com dash; se bater na parede crava com impacto e prende na superfície)
 			elseif isFinisher then
 				airComboRouteByCharacter[character] = nil
 				applyKnockback(
@@ -861,7 +796,18 @@ function CombatService.ExecuteM1(character: Model, vfxRemote: RemoteEvent, isNpc
 					if bfTriggered then 38 else 32,
 					if bfTriggered then 14 else 12,
 					0.15,
-					{ Ragdoll = true, RagdollDuration = 2.25, ForceBreak = true }
+					{
+						Ragdoll = true,
+						RagdollDuration = 2.25,
+						ForceBreak = true,
+						AllowGroundImpact = false,
+						AllowWallImpact = true,
+						PinDuration = 1.60,
+						PeelDuration = 0.45,
+						BonusImpactDamage = 4,
+						Attacker = character,
+						VfxRemote = vfxRemote,
+					}
 				)
 				if bfTriggered then
 					vfxRemote:FireAllClients("BlackFlashHit", {
@@ -881,11 +827,12 @@ function CombatService.ExecuteM1(character: Model, vfxRemote: RemoteEvent, isNpc
 			-- 5) M1 normal #1..#4 (no chão ou estendendo combo no ar): Stun firme + gravidade 0 se no ar
 			else
 				local stun = Constants.Combat.M1StunDuration
+				local canWakeRagdoll = targetWasRagdolled and (target:GetAttribute("SurfacePinned") ~= true)
 				StateManager.SetState(
 					target,
 					Constants.States.Stunned,
 					if bfTriggered then math.max(stun, 0.78) else stun,
-					targetWasRagdolled
+					canWakeRagdoll
 				)
 
 				local airActive = isAttackerAirborne or isTargetAirborne or inUptiltRoute

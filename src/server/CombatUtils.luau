@@ -8,6 +8,7 @@ local Workspace = game:GetService("Workspace")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Constants = require(Shared:WaitForChild("Constants"))
 local StateManager = require(script.Parent:WaitForChild("StateManager"))
+local RagdollService = require(script.Parent:WaitForChild("RagdollService"))
 
 local CombatUtils = {}
 
@@ -25,6 +26,8 @@ CombatUtils.DamageCategories = {
 
 local lastSuperDodgeVfxAt: { [Model]: number } = {}
 local airSuspendTokens: { [Model]: number } = {}
+local surfaceImpactTokens: { [Model]: number } = {}
+local cachedVfxRemote: RemoteEvent? = nil
 
 export type KnockbackOpts = {
 	Ragdoll: boolean?,
@@ -32,7 +35,61 @@ export type KnockbackOpts = {
 	ForceBreak: boolean?,
 	KeepAirSuspend: boolean?,
 	PreserveAirOnLight: boolean?,
+	MonitorSurfaceImpact: boolean?,
+	AllowGroundImpact: boolean?,
+	AllowWallImpact: boolean?,
+	PinDuration: number?,
+	PeelDuration: number?,
+	BonusImpactDamage: number?,
+	Attacker: Model?,
+	VfxRemote: RemoteEvent?,
 }
+
+export type SurfaceImpactOpts = {
+	Attacker: Model?,
+	AllowGroundImpact: boolean?,
+	AllowWallImpact: boolean?,
+	PinDuration: number?,
+	PeelDuration: number?,
+	BonusImpactDamage: number?,
+	VfxRemote: RemoteEvent?,
+}
+
+local function getVfxRemote(): RemoteEvent?
+	if cachedVfxRemote and cachedVfxRemote.Parent then
+		return cachedVfxRemote
+	end
+	local remotes = ReplicatedStorage:FindFirstChild("Remotes")
+	if remotes then
+		local found = remotes:FindFirstChild(Constants.Remotes.CombatVFX)
+		if found and found:IsA("RemoteEvent") then
+			cachedVfxRemote = found
+			return found
+		end
+	end
+	return nil
+end
+
+local function buildWorldSurfaceRayParams(extraExclude: { Instance }?): RaycastParams
+	local rp = RaycastParams.new()
+	rp.FilterType = Enum.RaycastFilterType.Exclude
+	local exclude: { Instance } = {}
+	if extraExclude then
+		for _, inst in extraExclude do
+			table.insert(exclude, inst)
+		end
+	end
+	for _, child in Workspace:GetChildren() do
+		if child:IsA("Model") and child:FindFirstChildOfClass("Humanoid") then
+			table.insert(exclude, child)
+		elseif child.Name == "AnimeVFX" or child.Name == "VFX" or child.Name == "HitboxDebug" then
+			table.insert(exclude, child)
+		end
+	end
+	rp.FilterDescendantsInstances = exclude
+	rp.RespectCanCollide = true
+	return rp
+end
 
 local function getCharacterMass(character: Model): number
 	local root = character:FindFirstChild("HumanoidRootPart") :: BasePart?
@@ -188,6 +245,141 @@ function CombatUtils.SuspendInAirIfAirborne(character: Model, duration: number?,
 	return false
 end
 
+-- Monitora colisões de alta velocidade ou quedas pesadas contra paredes e chão,
+-- gerando efeitos de impacto (cratera/rachadura) e prendendo o inimigo na superfície por alguns segundos
+function CombatUtils.MonitorSurfaceImpact(
+	target: Model,
+	targetRoot: BasePart,
+	initialDir: Vector3,
+	opts: SurfaceImpactOpts?
+)
+	local token = (surfaceImpactTokens[target] or 0) + 1
+	surfaceImpactTokens[target] = token
+
+	local allowWall = if opts and opts.AllowWallImpact ~= nil then opts.AllowWallImpact else true
+	local allowGroundExplicit = opts ~= nil and opts.AllowGroundImpact == true
+	local pinDuration = (opts and opts.PinDuration) or 1.60
+	local peelDuration = (opts and opts.PeelDuration) or 0.45
+	local bonusDamage = if opts and opts.BonusImpactDamage ~= nil then opts.BonusImpactDamage else 4
+	local vfxRemote = (opts and opts.VfxRemote) or getVfxRemote()
+	local attacker = if opts then opts.Attacker else nil
+	local ex: { Instance } = { target }
+	if attacker and attacker.Parent then
+		table.insert(ex, attacker)
+	end
+
+	task.spawn(function()
+		local rp = buildWorldSurfaceRayParams(ex)
+		local started = os.clock()
+		local prevPos = targetRoot.Position
+		local prevVel = targetRoot.AssemblyLinearVelocity
+
+		while target.Parent and targetRoot.Parent and surfaceImpactTokens[target] == token do
+			local elapsed = os.clock() - started
+			if elapsed >= 1.85 then
+				break
+			end
+			local hum = target:FindFirstChildOfClass("Humanoid")
+			if not hum or hum.Health <= 0 then
+				break
+			end
+			if target:GetAttribute("GrabLocked") == true or target:GetAttribute("CustomKnockbackAnim") == true then
+				break
+			end
+			if StateManager.GetState(target) ~= Constants.States.Ragdolled then
+				break
+			end
+
+			local curPos = targetRoot.Position
+			local vel = targetRoot.AssemblyLinearVelocity
+			local seg = curPos - prevPos
+
+			local res: RaycastResult? = nil
+			if seg.Magnitude > 0.05 then
+				local segHit = Workspace:Raycast(prevPos, seg + seg.Unit * 2.4, rp)
+				if segHit and segHit.Instance and segHit.Instance.CanCollide then
+					res = segHit
+				end
+			end
+			if not res and vel.Magnitude > 10 then
+				local ahead = Workspace:Raycast(curPos, vel.Unit * math.clamp(vel.Magnitude * 0.055, 2.6, 6.2), rp)
+				if ahead and ahead.Instance and ahead.Instance.CanCollide then
+					res = ahead
+				end
+			end
+			if not res and elapsed < 0.24 and initialDir.Magnitude > 0.05 and math.abs(initialDir.Y) < 0.78 then
+				local dirHit = Workspace:Raycast(curPos, initialDir.Unit * 3.2, rp)
+				if dirHit and dirHit.Instance and dirHit.Instance.CanCollide then
+					res = dirHit
+				end
+			end
+			if not res and (allowGroundExplicit or vel.Y <= -36) then
+				local downHit = Workspace:Raycast(curPos, Vector3.new(0, -3.6, 0), rp)
+				if downHit and downHit.Instance and downHit.Instance.CanCollide then
+					res = downHit
+				end
+			end
+
+			local chosenHit: RaycastResult? = nil
+			if res and elapsed >= 0.02 then
+				local isWallHit = math.abs(res.Normal.Y) < 0.55
+				if isWallHit then
+					if allowWall then
+						local intoWall = math.max(-vel:Dot(res.Normal), -prevVel:Dot(res.Normal))
+						local fastAlongInitial = initialDir.Magnitude > 0.05 and (-initialDir.Unit:Dot(res.Normal) > 0.30) and elapsed < 0.26
+						if intoWall >= 11 or vel.Magnitude >= 15 or prevVel.Magnitude >= 16 or fastAlongInitial then
+							chosenHit = res
+						end
+					end
+				else
+					local downSpeed = math.max(-vel.Y, -prevVel.Y)
+					if allowGroundExplicit then
+						if (elapsed >= 0.04 and downSpeed >= 12) or (hum.FloorMaterial ~= Enum.Material.Air and elapsed >= 0.07) then
+							chosenHit = res
+						end
+					elseif downSpeed >= 40 then
+						chosenHit = res
+					end
+				end
+			end
+
+			if chosenHit then
+				surfaceImpactTokens[target] = token + 1
+				for _, child in targetRoot:GetChildren() do
+					if child:IsA("BodyVelocity") then
+						child:Destroy()
+					end
+				end
+
+				StateManager.SetState(target, Constants.States.Ragdolled, pinDuration + peelDuration, true)
+				local pinCF = RagdollService.PinToSurface(target, chosenHit.Position, chosenHit.Normal, pinDuration, peelDuration)
+				if bonusDamage > 0 and hum.Health > 0 then
+					hum:TakeDamage(bonusDamage)
+				end
+
+				if vfxRemote then
+					vfxRemote:FireAllClients("GroundSlamImpact", {
+						Position = chosenHit.Position,
+						Normal = chosenHit.Normal,
+						SurfaceColor = chosenHit.Instance.Color,
+						SurfaceMaterial = chosenHit.Instance.Material,
+						Target = target,
+						Attacker = attacker,
+						ImpactDir = initialDir,
+						PinCFrame = pinCF,
+						BonusDamage = bonusDamage,
+					})
+				end
+				break
+			end
+
+			prevPos = curPos
+			prevVel = vel
+			RunService.Heartbeat:Wait()
+		end
+	end)
+end
+
 -- Aplica repulsão centralizada (com Ragdoll automático para golpes/skills com knockback forte e preservação de AirSuspend para hits leves no ar)
 function CombatUtils.ApplyKnockback(
 	targetRoot: BasePart,
@@ -215,6 +407,8 @@ function CombatUtils.ApplyKnockback(
 	end
 
 	if shouldRagdoll and targetModel then
+		RagdollService.ClearPin(targetModel)
+		surfaceImpactTokens[targetModel] = (surfaceImpactTokens[targetModel] or 0) + 1
 		if not (opts and opts.KeepAirSuspend) then
 			CombatUtils.ClearAirSuspend(targetModel)
 		end
@@ -227,13 +421,28 @@ function CombatUtils.ApplyKnockback(
 		end
 	end
 
+	local pushDir = if direction.Magnitude > 0.001 then direction.Unit else Vector3.zero
 	if power > 0 or upward ~= 0 then
-		local pushDir = if direction.Magnitude > 0.001 then direction.Unit else Vector3.zero
 		local bv = Instance.new("BodyVelocity")
 		bv.MaxForce = Vector3.new(1e5, 1e5, 1e5)
 		bv.Velocity = pushDir * power + Vector3.new(0, upward, 0)
 		bv.Parent = targetRoot
 		Debris:AddItem(bv, duration or 0.16)
+	end
+
+	if shouldRagdoll and targetModel and (not opts or opts.MonitorSurfaceImpact ~= false) then
+		local isDownwardLaunch = (upward <= -10) or (pushDir.Magnitude > 0.05 and pushDir.Y <= -0.35)
+		local launchVector = pushDir * power + Vector3.new(0, upward, 0)
+		local launchDir = if launchVector.Magnitude > 0.05 then launchVector.Unit else Vector3.new(0, -1, 0)
+		CombatUtils.MonitorSurfaceImpact(targetModel, targetRoot, launchDir, {
+			Attacker = opts and opts.Attacker,
+			AllowGroundImpact = if opts and opts.AllowGroundImpact ~= nil then opts.AllowGroundImpact else isDownwardLaunch,
+			AllowWallImpact = if opts and opts.AllowWallImpact ~= nil then opts.AllowWallImpact else true,
+			PinDuration = opts and opts.PinDuration,
+			PeelDuration = opts and opts.PeelDuration,
+			BonusImpactDamage = opts and opts.BonusImpactDamage,
+			VfxRemote = opts and opts.VfxRemote,
+		})
 	end
 end
 

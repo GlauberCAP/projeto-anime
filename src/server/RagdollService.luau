@@ -87,7 +87,14 @@ local NO_COLLIDE_PAIRS: { { string } } = {
 	{ "RightLowerLeg", "LeftLowerLeg" },
 }
 
+type PinRecord = {
+	PrevAnchored: boolean,
+	Normal: Vector3,
+}
+
 local activeRecords: { [Model]: RagdollRecord } = {}
+local pinTokens: { [Model]: number } = {}
+local pinnedRecords: { [Model]: PinRecord } = {}
 
 local function getRigAttachments(motor: Motor6D, record: RagdollRecord): (Attachment?, Attachment?)
 	local p0 = motor.Part0
@@ -143,6 +150,41 @@ function RagdollService.IsRagdolled(character: Model): boolean
 	return activeRecords[character] ~= nil or character:GetAttribute("PhysicsRagdoll") == true
 end
 
+function RagdollService.IsPinned(character: Model): boolean
+	return pinnedRecords[character] ~= nil or character:GetAttribute("SurfacePinned") == true
+end
+
+function RagdollService.ClearPin(character: Model)
+	pinTokens[character] = (pinTokens[character] or 0) + 1
+	character:SetAttribute("SurfacePinned", nil)
+	local rec = pinnedRecords[character]
+	if not rec then
+		return
+	end
+	pinnedRecords[character] = nil
+
+	local root = character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if root and root.Parent then
+		root.Anchored = rec.PrevAnchored
+		local n = rec.Normal
+		if math.abs(n.Y) < 0.55 then
+			root.CFrame = root.CFrame + n * 0.9
+			root.AssemblyLinearVelocity = n * 8 + Vector3.new(0, 4, 0)
+		else
+			local hum = character:FindFirstChildOfClass("Humanoid")
+			local hip = if hum then hum.HipHeight else 2.0
+			local floorRay = Workspace:Raycast(root.Position + Vector3.new(0, 4.0, 0), Vector3.new(0, -10, 0), buildRecoveryRayParams(character))
+			if floorRay then
+				local minY = floorRay.Position.Y + root.Size.Y * 0.5 + hip * 0.65
+				if root.Position.Y < minY then
+					root.CFrame = CFrame.new(root.Position.X, minY, root.Position.Z) * root.CFrame.Rotation
+				end
+			end
+			root.AssemblyLinearVelocity = Vector3.new(0, 4, 0)
+		end
+	end
+end
+
 local function applyLimbDangleImpulse(character: Model)
 	for _, limbName in FLOPPY_LIMBS do
 		local limb = character:FindFirstChild(limbName)
@@ -190,7 +232,9 @@ function RagdollService.Enable(character: Model, tumbleDir: Vector3?)
 
 	if activeRecords[character] then
 		character:SetAttribute("PhysicsRagdoll", true)
-		RagdollService.ApplyTumble(character, tumbleDir)
+		if tumbleDir and not RagdollService.IsPinned(character) then
+			RagdollService.ApplyTumble(character, tumbleDir)
+		end
 		return
 	end
 
@@ -273,7 +317,67 @@ function RagdollService.Enable(character: Model, tumbleDir: Vector3?)
 	RagdollService.ApplyTumble(character, tumbleDir)
 end
 
+function RagdollService.PinToSurface(
+	character: Model,
+	hitPos: Vector3,
+	hitNormal: Vector3,
+	pinDuration: number?,
+	_peelDuration: number?
+): CFrame?
+	local humanoid = character:FindFirstChildOfClass("Humanoid")
+	local root = character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if not humanoid or not root or humanoid.Health <= 0 then
+		return nil
+	end
+	if character:GetAttribute("GrabLocked") == true or character:GetAttribute("CustomKnockbackAnim") == true then
+		return nil
+	end
+
+	RagdollService.ClearPin(character)
+	if not RagdollService.IsRagdolled(character) then
+		RagdollService.Enable(character)
+	end
+
+	local n = if hitNormal.Magnitude > 0.05 then hitNormal.Unit else Vector3.new(0, 1, 0)
+	local isWall = math.abs(n.Y) < 0.55
+	local pinCF: CFrame
+	if isWall then
+		local embedPos = hitPos + n * 0.65
+		local tilt = CFrame.Angles(math.rad(-12), 0, math.rad((math.random() - 0.5) * 26))
+		pinCF = CFrame.lookAt(embedPos, embedPos + n) * tilt
+	else
+		local embedPos = hitPos + n * 0.60
+		local ang = math.random() * math.pi * 2
+		local randUp = Vector3.new(math.cos(ang), 0, math.sin(ang))
+		local ref = if math.abs(n:Dot(randUp)) > 0.96 then Vector3.new(1, 0, 0) else randUp
+		pinCF = CFrame.lookAt(embedPos, embedPos + n, ref)
+	end
+
+	local token = (pinTokens[character] or 0) + 1
+	pinTokens[character] = token
+	pinnedRecords[character] = {
+		PrevAnchored = false,
+		Normal = n,
+	}
+	character:SetAttribute("SurfacePinned", true)
+	root.CFrame = pinCF
+	root.Anchored = true
+	root.AssemblyLinearVelocity = Vector3.zero
+	root.AssemblyAngularVelocity = Vector3.zero
+	applyLimbDangleImpulse(character)
+
+	local pinSec = pinDuration or 1.60
+	task.delay(pinSec, function()
+		if character.Parent and pinTokens[character] == token then
+			RagdollService.ClearPin(character)
+		end
+	end)
+
+	return pinCF
+end
+
 function RagdollService.Disable(character: Model)
+	RagdollService.ClearPin(character)
 	character:SetAttribute("PhysicsRagdoll", nil)
 	local record = activeRecords[character]
 	if not record then
