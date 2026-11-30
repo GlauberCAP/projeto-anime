@@ -787,15 +787,15 @@ function CombatService.ExecuteM1(character: Model, vfxRemote: RemoteEvent, isNpc
 					Attacker = character,
 					Target = target,
 				})
-			-- 4) Finisher normal no chão (5º M1 comum -> repulsão curta na distância das skills com dash; se bater na parede crava com impacto e prende na superfície)
+			-- 4) Finisher normal no chão (5º M1 comum -> repulsão forte ~150% mais distante sem ragdoll físico; se bater na parede crava e prende na superfície)
 			elseif isFinisher then
 				airComboRouteByCharacter[character] = nil
 				applyKnockback(
 					targetRoot,
 					fwdUnit,
-					if bfTriggered then 38 else 32,
-					if bfTriggered then 14 else 12,
-					0.15,
+					if bfTriggered then 64 else 54,
+					if bfTriggered then 22 else 18,
+					if bfTriggered then 0.24 else 0.22,
 					{
 						Ragdoll = true,
 						RagdollDuration = 2.25,

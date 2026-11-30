@@ -264,6 +264,15 @@ local function getOrLoadTrack(rig: TrackedRig, key: string, animId: string): Ani
 	return track
 end
 
+local function clearRigActionsForPin(rig: TrackedRig)
+	rig.ActionName = nil
+	rig.ActionStartPose = nil
+	rig.GrabOriginCF = nil
+	rig.GrabTotalDuration = nil
+	rig.ActionEnd = 0
+	rig.GuardBrokenEnd = 0
+end
+
 function R15Animator.BindCharacter(character: Model)
 	if rigs[character] then
 		refreshJoints(rigs[character])
@@ -342,6 +351,12 @@ function R15Animator.BindCharacter(character: Model)
 
 	character:GetAttributeChangedSignal("CharacterId"):Connect(function()
 		refreshRigPackCache(rig)
+	end)
+
+	character:GetAttributeChangedSignal("SurfacePinned"):Connect(function()
+		if character:GetAttribute("SurfacePinned") == true then
+			clearRigActionsForPin(rig)
+		end
 	end)
 
 	character.Destroying:Connect(function()
@@ -1022,6 +1037,21 @@ local function applyPose(rig: TrackedRig, offsets: { [string]: CFrame }, alpha: 
 	end
 end
 
+function R15Animator.ApplySurfacePin(character: Model, pinCF: CFrame?)
+	R15Animator.BindCharacter(character)
+	local rig = rigs[character]
+	if not rig then
+		return
+	end
+	clearRigActionsForPin(rig)
+	if pinCF and rig.RootPart.Parent then
+		rig.RootPart.AssemblyLinearVelocity = Vector3.zero
+		rig.RootPart.AssemblyAngularVelocity = Vector3.zero
+		rig.RootPart.CFrame = pinCF
+	end
+	applyPose(rig, AnimationPacks.BrawlerBase.SurfacePinned(), 1)
+end
+
 local function lerpPoseTables(a: { [string]: CFrame }, b: { [string]: CFrame }, t: number, outPose: { [string]: CFrame }?): { [string]: CFrame }
 	local result: { [string]: CFrame } = outPose or {}
 	for _, spec in JOINT_SPECS do
@@ -1399,6 +1429,12 @@ function R15Animator.Start()
 				refreshJoints(rig)
 			end
 
+			if character:GetAttribute("SurfacePinned") == true then
+				clearRigActionsForPin(rig)
+				applyPose(rig, AnimationPacks.BrawlerBase.SurfacePinned(), 1)
+				continue
+			end
+
 			if character:GetAttribute("PhysicsRagdoll") == true then
 				rig.ActionName = nil
 				rig.ActionStartPose = nil
@@ -1427,6 +1463,7 @@ function R15Animator.Start()
 		for character, rig in rigs do
 			if character.Parent
 				and rig.Humanoid.Health > 0
+				and character:GetAttribute("SurfacePinned") ~= true
 				and rig.GrabOriginCF
 				and now < rig.ActionEnd
 			then

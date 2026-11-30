@@ -93,6 +93,8 @@ local NO_COLLIDE_PAIRS: { { string } } = {
 type PinRecord = {
 	PrevAnchored: boolean,
 	Normal: Vector3,
+	PrevPlatformStand: boolean,
+	PrevAutoRotate: boolean,
 }
 
 local activeRecords: { [Model]: RagdollRecord } = {}
@@ -167,10 +169,10 @@ function RagdollService.ClearPin(character: Model)
 	pinnedRecords[character] = nil
 
 	local root = character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	local hum = character:FindFirstChildOfClass("Humanoid")
 	if root and root.Parent then
 		root.Anchored = rec.PrevAnchored
 		local n = rec.Normal
-		local hum = character:FindFirstChildOfClass("Humanoid")
 		local hip = if hum then hum.HipHeight else 2.0
 		if math.abs(n.Y) < 0.55 then
 			root.CFrame = root.CFrame + n * 0.9
@@ -202,6 +204,13 @@ function RagdollService.ClearPin(character: Model)
 			end
 			root.AssemblyLinearVelocity = Vector3.new(0, 4, 0)
 		end
+	end
+
+	if hum and hum.Parent and not activeRecords[character] then
+		hum.AutoRotate = rec.PrevAutoRotate
+		hum.PlatformStand = rec.PrevPlatformStand
+		hum:SetStateEnabled(Enum.HumanoidStateType.GettingUp, true)
+		hum:ChangeState(Enum.HumanoidStateType.GettingUp)
 	end
 end
 
@@ -381,8 +390,14 @@ function RagdollService.PinToSurface(
 	pinnedRecords[character] = {
 		PrevAnchored = false,
 		Normal = n,
+		PrevPlatformStand = humanoid.PlatformStand,
+		PrevAutoRotate = humanoid.AutoRotate,
 	}
 	character:SetAttribute("SurfacePinned", true)
+	humanoid:SetStateEnabled(Enum.HumanoidStateType.GettingUp, false)
+	humanoid.PlatformStand = true
+	humanoid.AutoRotate = false
+	humanoid:ChangeState(Enum.HumanoidStateType.Physics)
 	root.CFrame = pinCF
 	root.Anchored = true
 	root.AssemblyLinearVelocity = Vector3.zero

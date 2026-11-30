@@ -512,7 +512,7 @@ function CombatUtils.SlamAndPinTarget(
 		table.insert(ex, attacker)
 	end
 	local rp = buildWorldSurfaceRayParams(ex)
-	local floorHit = Workspace:Raycast(targetRoot.Position + Vector3.new(0, 4.0, 0), Vector3.new(0, -10.5, 0), rp)
+	local floorHit = Workspace:Raycast(targetRoot.Position + Vector3.new(0, 4.0, 0), Vector3.new(0, -12.0, 0), rp)
 	if floorHit and floorHit.Instance and floorHit.Instance.CanCollide then
 		CombatUtils.PinTargetToSurface(
 			attacker,

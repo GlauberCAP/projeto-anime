@@ -475,6 +475,29 @@ function BrawlerBase.GuardBroken(_j: any, now: number): PoseMap
 	}
 end
 
+-- Pose totalmente estática em forma de estrela (braços e pernas bem abertos) ao ficar preso em paredes ou chão
+local SURFACE_PINNED_POSE: PoseMap = {
+	Root = CFrame.identity,
+	Waist = CFrame.identity,
+	Neck = BrawlerBase.AnglesDeg(-6, 0, 0),
+	RightShoulder = BrawlerBase.AnglesDeg(0, 0, 118),
+	RightElbow = CFrame.identity,
+	RightWrist = CFrame.identity,
+	LeftShoulder = BrawlerBase.AnglesDeg(0, 0, -118),
+	LeftElbow = CFrame.identity,
+	LeftWrist = CFrame.identity,
+	RightHip = BrawlerBase.AnglesDeg(0, 0, 28),
+	RightKnee = CFrame.identity,
+	RightAnkle = CFrame.identity,
+	LeftHip = BrawlerBase.AnglesDeg(0, 0, -28),
+	LeftKnee = CFrame.identity,
+	LeftAnkle = CFrame.identity,
+}
+
+function BrawlerBase.SurfacePinned(): PoseMap
+	return SURFACE_PINNED_POSE
+end
+
 function BrawlerBase.GetM1Keyframes(_j: any, step: number): (PoseMap, PoseMap, PoseMap, PoseMap)
 	local neutralGuard: PoseMap = {
 		Root = CFrame.new(0, -0.14, 0) * BrawlerBase.AnglesDeg(-4, 18, 0),

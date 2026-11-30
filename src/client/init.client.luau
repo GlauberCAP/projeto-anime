@@ -2288,13 +2288,9 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 		local surfColor = if typeof(data.SurfaceColor) == "Color3" then data.SurfaceColor :: Color3 else nil
 		local surfMat = if typeof(data.SurfaceMaterial) == "EnumItem" then data.SurfaceMaterial :: Enum.Material else nil
 
-		if data.Target == localPlayer.Character and typeof(data.PinCFrame) == "CFrame" then
-			local lRoot = (data.Target :: Model):FindFirstChild("HumanoidRootPart") :: BasePart?
-			if lRoot then
-				lRoot.AssemblyLinearVelocity = Vector3.zero
-				lRoot.AssemblyAngularVelocity = Vector3.zero
-				lRoot.CFrame = data.PinCFrame :: CFrame
-			end
+		if typeof(data.Target) == "Instance" and data.Target:IsA("Model") then
+			local pinCF = if typeof(data.PinCFrame) == "CFrame" then data.PinCFrame :: CFrame else nil
+			R15Animator.ApplySurfacePin(data.Target :: Model, pinCF)
 		end
 
 		CombatSFX.PlayExplosion(pos, true, "None", 0.74)
@@ -2686,8 +2682,8 @@ RunService.RenderStepped:Connect(function()
 		end
 	end
 
-	-- Impede girar o corpo com ShiftLock quando travado em animações/grabs ou em Ragdoll físico
-	if character:GetAttribute("PhysicsRagdoll") == true then
+	-- Impede girar o corpo com ShiftLock quando travado em animações/grabs, em Ragdoll ou preso em superfície
+	if character:GetAttribute("PhysicsRagdoll") == true or character:GetAttribute("SurfacePinned") == true then
 		humanoid.AutoRotate = false
 		humanoid.PlatformStand = true
 		return
@@ -2855,6 +2851,21 @@ local function bindCharacter(character: Model)
 					rootP.AssemblyAngularVelocity = Vector3.zero
 					rootP.CFrame = CFrame.lookAt(rootP.Position + Vector3.new(0, 0.8, 0), rootP.Position + Vector3.new(0, 0.8, 0) + dir)
 				end
+				humanoid.PlatformStand = false
+				humanoid:SetStateEnabled(Enum.HumanoidStateType.GettingUp, true)
+				humanoid:ChangeState(Enum.HumanoidStateType.GettingUp)
+			end
+		end)
+		character:GetAttributeChangedSignal("SurfacePinned"):Connect(function()
+			if not character.Parent or not humanoid.Parent or humanoid.Health <= 0 then
+				return
+			end
+			if character:GetAttribute("SurfacePinned") == true then
+				humanoid:SetStateEnabled(Enum.HumanoidStateType.GettingUp, false)
+				humanoid.PlatformStand = true
+				humanoid.AutoRotate = false
+				humanoid:ChangeState(Enum.HumanoidStateType.Physics)
+			elseif character:GetAttribute("PhysicsRagdoll") ~= true then
 				humanoid.PlatformStand = false
 				humanoid:SetStateEnabled(Enum.HumanoidStateType.GettingUp, true)
 				humanoid:ChangeState(Enum.HumanoidStateType.GettingUp)
