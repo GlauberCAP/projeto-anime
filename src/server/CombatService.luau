@@ -21,6 +21,7 @@ local lastM1Clock: { [Model]: number } = {}
 local lastDashClock: { [Model]: number } = {}
 local spaceHeldByCharacter: { [Model]: boolean } = {}
 local airComboRouteByCharacter: { [Model]: boolean } = {}
+local hitPullTokens: { [Model]: number } = {}
 
 local function getRoot(character: Model): BasePart?
 	return character:FindFirstChild("HumanoidRootPart") :: BasePart?
@@ -28,6 +29,98 @@ end
 
 local function isPlayerOrClone(model: Model): boolean
 	return Players:GetPlayerFromCharacter(model) ~= nil or model:GetAttribute("IsShadowClone") == true
+end
+
+local function clearHitPlanePull(target: Model)
+	hitPullTokens[target] = (hitPullTokens[target] or 0) + 1
+	local root = getRoot(target)
+	if root then
+		local vf = root:FindFirstChild("M1PlanePullForce")
+		if vf then
+			vf:Destroy()
+		end
+		local att = root:FindFirstChild("M1PlanePullAtt")
+		if att then
+			att:Destroy()
+		end
+	end
+end
+
+-- Puxada gravitacional leve apenas no eixo Y de quem sofreu o soco M1 (sem travar X/Z nem impedir escape/repulsão)
+local function applyLightHitPlanePull(target: Model, targetRoot: BasePart, punchPlaneY: number)
+	local hum = target:FindFirstChildOfClass("Humanoid")
+	if not hum or hum.Health <= 0 or target:GetAttribute("GrabLocked") == true then
+		return
+	end
+	if StateManager.GetState(target) == Constants.States.Ragdolled then
+		return
+	end
+
+	local initialDeltaY = punchPlaneY - targetRoot.Position.Y
+	if hum.FloorMaterial ~= Enum.Material.Air and initialDeltaY <= 0.12 then
+		clearHitPlanePull(target)
+		return
+	end
+	if math.abs(initialDeltaY) > 7.5 then
+		return
+	end
+
+	local token = (hitPullTokens[target] or 0) + 1
+	hitPullTokens[target] = token
+
+	local att = targetRoot:FindFirstChild("M1PlanePullAtt") :: Attachment?
+	if not att or not att:IsA("Attachment") then
+		local newAtt = Instance.new("Attachment")
+		newAtt.Name = "M1PlanePullAtt"
+		newAtt.Position = Vector3.zero
+		newAtt.Parent = targetRoot
+		att = newAtt
+	end
+
+	local vf = targetRoot:FindFirstChild("M1PlanePullForce") :: VectorForce?
+	if not vf or not vf:IsA("VectorForce") then
+		local newVF = Instance.new("VectorForce")
+		newVF.Name = "M1PlanePullForce"
+		newVF.Attachment0 = att
+		newVF.ApplyAtCenterOfMass = true
+		newVF.RelativeTo = Enum.ActuatorRelativeTo.World
+		newVF.Parent = targetRoot
+		vf = newVF
+	end
+
+	task.spawn(function()
+		local started = os.clock()
+		while target.Parent and targetRoot.Parent and hitPullTokens[target] == token do
+			local elapsed = os.clock() - started
+			if elapsed >= 0.26 then
+				break
+			end
+			local curHum = target:FindFirstChildOfClass("Humanoid")
+			if not curHum or curHum.Health <= 0 or target:GetAttribute("GrabLocked") == true then
+				break
+			end
+			if StateManager.GetState(target) == Constants.States.Ragdolled then
+				break
+			end
+			local deltaY = punchPlaneY - targetRoot.Position.Y
+			if math.abs(deltaY) > 8.5 then
+				break
+			end
+			if deltaY < 0 and curHum.FloorMaterial ~= Enum.Material.Air then
+				break
+			end
+			local mass = if targetRoot.AssemblyMass > 0.5 then targetRoot.AssemblyMass else 18
+			local velY = targetRoot.AssemblyLinearVelocity.Y
+			local accelY = math.clamp(deltaY * 22 - velY * 5.5, -58, 58)
+			if vf and vf.Parent then
+				(vf :: VectorForce).Force = Vector3.new(0, mass * accelY, 0)
+			end
+			RunService.Heartbeat:Wait()
+		end
+		if hitPullTokens[target] == token then
+			clearHitPlanePull(target)
+		end
+	end)
 end
 
 local function applyKnockback(
@@ -252,7 +345,7 @@ local function executeAirUptiltRise(
 		local riseDist = measureCeilingClearance(attackerRoot, { attacker, target }, Constants.Combat.AirUptiltHeight)
 		attackerApexY = attackerRoot.Position.Y + riseDist
 	end
-	local targetApexY = attackerApexY - 0.3
+	local targetApexY = attackerApexY - 0.65
 	local attRiseDist = math.max(4.0, attackerApexY - attackerRoot.Position.Y)
 	local attRiseSpeed = math.max(66, attRiseDist / riseTime)
 	local tgtRiseDist = math.max(4.0, targetApexY - targetRoot.Position.Y)
@@ -436,6 +529,7 @@ function CombatService.ExecuteM1(character: Model, vfxRemote: RemoteEvent, isNpc
 			airComboRouteByCharacter[character] = nil
 			lastM1Clock[character] = nil
 			lastDashClock[character] = nil
+			hitPullTokens[character] = nil
 		end)
 	end
 
@@ -738,14 +832,17 @@ function CombatService.ExecuteM1(character: Model, vfxRemote: RemoteEvent, isNpc
 				)
 
 				local airActive = isAttackerAirborne or isTargetAirborne or inUptiltRoute
+				local punchPlaneY = currentRoot.Position.Y + Constants.Combat.M1HitboxOffset.Y
 				if airActive then
 					CombatUtils.SetAirSuspend(character, 0.92, true, 0.12)
 					CombatUtils.SetAirSuspend(target, 0.95, true, 0.12)
+					applyLightHitPlanePull(target, targetRoot, punchPlaneY)
 					applyKnockback(targetRoot, fwdUnit, if bfTriggered then 16 else 6, 0, 0.12, {
 						Ragdoll = false,
 						KeepAirSuspend = true,
 					})
 				else
+					applyLightHitPlanePull(target, targetRoot, punchPlaneY)
 					applyKnockback(
 						targetRoot,
 						knockDir,

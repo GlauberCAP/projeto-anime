@@ -66,6 +66,14 @@ function CombatUtils.ClearAirSuspend(character: Model)
 		if damp then
 			damp:Destroy()
 		end
+		local pullVF = root:FindFirstChild("M1PlanePullForce")
+		if pullVF then
+			pullVF:Destroy()
+		end
+		local pullAtt = root:FindFirstChild("M1PlanePullAtt")
+		if pullAtt then
+			pullAtt:Destroy()
+		end
 	end
 end
 
