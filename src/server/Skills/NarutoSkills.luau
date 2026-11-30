@@ -1066,12 +1066,13 @@ function NarutoSkills.ExecuteRasengan(
 		})
 
 		if tHum.Health <= 0 then
-			ctx.ApplyPush(tRoot, launchDir, 44, 16, 0.20)
+			ctx.ApplyPush(tRoot, launchDir, 44, 16, 0.20, true)
 			return
 		end
 
 		ctx.StateManager.SetState(hitTarget, ctx.Constants.States.Stunned, flyDur + wallSpinDur + 0.85)
 		hitTarget:SetAttribute("GrabLocked", true)
+		hitTarget:SetAttribute("CustomKnockbackAnim", true)
 		vfxRemote:FireAllClients("RasenganHitLaunch", {
 			Target = hitTarget,
 			Duration = flyDur,
@@ -1161,9 +1162,10 @@ function NarutoSkills.ExecuteRasengan(
 				end
 				hitTarget:SetAttribute("GrabLocked", nil)
 				if tRoot.Parent and tHum.Health > 0 then
-					ctx.ApplyPush(tRoot, Vector3.new(n.X, 0, n.Z).Unit, 16, 8, 0.14)
+					ctx.ApplyPush(tRoot, Vector3.new(n.X, 0, n.Z).Unit, 16, 8, 0.14, true)
 					ctx.StateManager.SetState(hitTarget, ctx.Constants.States.Stunned, 0.75)
 				end
+				hitTarget:SetAttribute("CustomKnockbackAnim", nil)
 				break
 			end
 
@@ -1181,9 +1183,10 @@ function NarutoSkills.ExecuteRasengan(
 			end
 			hitTarget:SetAttribute("GrabLocked", nil)
 			if tRoot.Parent and tHum.Health > 0 then
-				ctx.ApplyPush(tRoot, launchDir, 34, 12, 0.16)
+				ctx.ApplyPush(tRoot, launchDir, 34, 12, 0.16, true)
 				ctx.StateManager.SetState(hitTarget, ctx.Constants.States.Stunned, 0.65)
 			end
+			hitTarget:SetAttribute("CustomKnockbackAnim", nil)
 		end
 	end)
 end

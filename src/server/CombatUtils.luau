@@ -1,6 +1,9 @@
 --!strict
 
+local Debris = game:GetService("Debris")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Constants = require(Shared:WaitForChild("Constants"))
@@ -21,6 +24,202 @@ CombatUtils.DamageCategories = {
 }
 
 local lastSuperDodgeVfxAt: { [Model]: number } = {}
+local airSuspendTokens: { [Model]: number } = {}
+
+export type KnockbackOpts = {
+	Ragdoll: boolean?,
+	RagdollDuration: number?,
+	ForceBreak: boolean?,
+	KeepAirSuspend: boolean?,
+	PreserveAirOnLight: boolean?,
+}
+
+local function getCharacterMass(character: Model): number
+	local total = 0
+	for _, desc in character:GetDescendants() do
+		if desc:IsA("BasePart") and not desc.Massless then
+			total += desc.Mass
+		end
+	end
+	return math.max(1, total)
+end
+
+-- Remove a suspensão antigravidade do alvo (ex: ao encerrar combo aéreo, sofrer Slam, Ragdoll ou pousar)
+function CombatUtils.ClearAirSuspend(character: Model)
+	airSuspendTokens[character] = (airSuspendTokens[character] or 0) + 1
+	character:SetAttribute("AirSuspended", nil)
+	local root = character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if root then
+		local vf = root:FindFirstChild("AirSuspendForce")
+		if vf then
+			vf:Destroy()
+		end
+		local att = root:FindFirstChild("AirSuspendAtt")
+		if att then
+			att:Destroy()
+		end
+		local damp = root:FindFirstChild("AirVertDamp")
+		if damp then
+			damp:Destroy()
+		end
+	end
+end
+
+-- Cancela apenas a velocidade vertical (sem travar X/Z nem congelar o personagem contra forças externas)
+function CombatUtils.DampAirVertical(character: Model, onlyDownward: boolean?)
+	local root = character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if not root then
+		return
+	end
+	local vel = root.AssemblyLinearVelocity
+	if onlyDownward and vel.Y >= -1.5 then
+		return
+	end
+	local oldDamp = root:FindFirstChild("AirVertDamp")
+	if oldDamp then
+		oldDamp:Destroy()
+	end
+	local bv = Instance.new("BodyVelocity")
+	bv.Name = "AirVertDamp"
+	bv.MaxForce = Vector3.new(0, 8.5e4, 0)
+	bv.Velocity = Vector3.zero
+	bv.Parent = root
+	Debris:AddItem(bv, 0.06)
+end
+
+-- Mantém gravidade ZERO via VectorForce para combos aéreos sem prender X/Y/Z:
+-- explosões, projéteis e repulsões externas ainda movimentam o alvo livremente!
+function CombatUtils.SetAirSuspend(character: Model, duration: number, cancelFallVelocity: boolean?, startGraceSec: number?)
+	if not character.Parent or character:GetAttribute("GrabLocked") == true then
+		return
+	end
+	if StateManager.GetState(character) == Constants.States.Ragdolled then
+		return
+	end
+	local root = character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	local hum = character:FindFirstChildOfClass("Humanoid")
+	if not root or not hum or hum.Health <= 0 then
+		return
+	end
+
+	local token = (airSuspendTokens[character] or 0) + 1
+	airSuspendTokens[character] = token
+	character:SetAttribute("AirSuspended", true)
+
+	local att = root:FindFirstChild("AirSuspendAtt") :: Attachment?
+	if not att or not att:IsA("Attachment") then
+		att = Instance.new("Attachment")
+		att.Name = "AirSuspendAtt"
+		att.Position = Vector3.zero
+		att.Parent = root
+	end
+
+	local vf = root:FindFirstChild("AirSuspendForce") :: VectorForce?
+	if not vf or not vf:IsA("VectorForce") then
+		vf = Instance.new("VectorForce")
+		vf.Name = "AirSuspendForce"
+		vf.Attachment0 = att
+		vf.ApplyAtCenterOfMass = true
+		vf.RelativeTo = Enum.ActuatorRelativeTo.World
+		vf.Parent = root
+	end
+	vf.Force = Vector3.new(0, getCharacterMass(character) * Workspace.Gravity, 0)
+
+	if cancelFallVelocity then
+		CombatUtils.DampAirVertical(character, true)
+	end
+
+	local grace = startGraceSec or 0.20
+	task.spawn(function()
+		local started = os.clock()
+		while character.Parent and airSuspendTokens[character] == token do
+			local elapsed = os.clock() - started
+			if elapsed >= duration then
+				break
+			end
+			local curHum = character:FindFirstChildOfClass("Humanoid")
+			local curRoot = character:FindFirstChild("HumanoidRootPart") :: BasePart?
+			if not curHum or curHum.Health <= 0 or not curRoot then
+				break
+			end
+			if character:GetAttribute("GrabLocked") == true or StateManager.GetState(character) == Constants.States.Ragdolled then
+				break
+			end
+			if elapsed >= grace and curHum.FloorMaterial ~= Enum.Material.Air and curRoot.AssemblyLinearVelocity.Y <= 2.5 then
+				break
+			end
+			RunService.Heartbeat:Wait()
+		end
+
+		if airSuspendTokens[character] == token then
+			CombatUtils.ClearAirSuspend(character)
+		end
+	end)
+end
+
+-- Se o personagem está no ar ao aplicar ou receber golpe não-arremessador, suspende a gravidade sem congelá-lo
+function CombatUtils.SuspendInAirIfAirborne(character: Model, duration: number?, cancelFallVelocity: boolean?): boolean
+	if not character.Parent or character:GetAttribute("GrabLocked") == true then
+		return false
+	end
+	if StateManager.GetState(character) == Constants.States.Ragdolled then
+		return false
+	end
+	if character:GetAttribute("AirSuspended") == true or StateManager.IsCharacterAirborne(character) then
+		CombatUtils.SetAirSuspend(character, duration or 0.92, if cancelFallVelocity == nil then true else cancelFallVelocity, 0.16)
+		return true
+	end
+	return false
+end
+
+-- Aplica repulsão centralizada (com Ragdoll automático para golpes/skills com knockback forte e preservação de AirSuspend para hits leves no ar)
+function CombatUtils.ApplyKnockback(
+	targetRoot: BasePart,
+	direction: Vector3,
+	power: number,
+	upward: number,
+	duration: number?,
+	opts: KnockbackOpts?
+)
+	local target = targetRoot.Parent
+	local targetModel = if target and target:IsA("Model") then target else nil
+	local targetHum = if targetModel then targetModel:FindFirstChildOfClass("Humanoid") else nil
+
+	local shouldRagdoll = false
+	if targetModel and targetHum and targetHum.Health > 0 then
+		if targetModel:GetAttribute("GrabLocked") ~= true and targetModel:GetAttribute("CustomKnockbackAnim") ~= true then
+			if opts and opts.Ragdoll == true then
+				shouldRagdoll = true
+			elseif opts and opts.Ragdoll == false then
+				shouldRagdoll = false
+			else
+				shouldRagdoll = (power >= 30 or math.abs(upward) >= 12)
+			end
+		end
+	end
+
+	if shouldRagdoll and targetModel then
+		if not (opts and opts.KeepAirSuspend) then
+			CombatUtils.ClearAirSuspend(targetModel)
+		end
+		local ragdollDur = (opts and opts.RagdollDuration) or math.clamp(0.85 + power / 115, 0.90, 1.85)
+		local fb = if opts and opts.ForceBreak ~= nil then opts.ForceBreak else true
+		StateManager.SetState(targetModel, Constants.States.Ragdolled, ragdollDur, fb, direction)
+	elseif targetModel and (not opts or opts.PreserveAirOnLight ~= false) and not (opts and opts.KeepAirSuspend) then
+		if StateManager.GetState(targetModel) ~= Constants.States.Blocking and power < 30 and math.abs(upward) < 12 then
+			CombatUtils.SuspendInAirIfAirborne(targetModel, 0.92, true)
+		end
+	end
+
+	if power > 0 or upward ~= 0 then
+		local pushDir = if direction.Magnitude > 0.001 then direction.Unit else Vector3.zero
+		local bv = Instance.new("BodyVelocity")
+		bv.MaxForce = Vector3.new(1e5, 1e5, 1e5)
+		bv.Velocity = pushDir * power + Vector3.new(0, upward, 0)
+		bv.Parent = targetRoot
+		Debris:AddItem(bv, duration or 0.16)
+	end
+end
 
 function CombatUtils.GetDamageMultiplier(attacker: Model?): number
 	if not attacker then
@@ -372,6 +571,11 @@ function CombatUtils.ApplySkillStrike(
 	local up = opts.PushUp or 0
 	if horiz > 0 or up ~= 0 then
 		applyPushFn(tRoot, opts.PushDir, horiz, up, opts.PushDur or 0.18)
+	else
+		CombatUtils.SuspendInAirIfAirborne(target, 0.92, true)
+	end
+	if StateManager.GetState(attacker) == Constants.States.Attacking then
+		CombatUtils.SuspendInAirIfAirborne(attacker, 0.92, true)
 	end
 	vfxRemote:FireAllClients("SkillHit", {
 		Attacker = attacker,

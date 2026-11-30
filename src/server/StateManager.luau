@@ -6,6 +6,7 @@ local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Constants = require(Shared:WaitForChild("Constants"))
+local RagdollService = require(script.Parent:WaitForChild("RagdollService"))
 
 local StateManager = {}
 StateManager.BodyHeightStuds = 5.0
@@ -131,6 +132,7 @@ function StateManager.InitCharacter(character: Model, characterId: string?)
 
 	character.Destroying:Connect(function()
 		activeTimers[character] = nil
+		RagdollService.Disable(character)
 		if groundConn.Connected then
 			groundConn:Disconnect()
 		end
@@ -151,7 +153,19 @@ function StateManager.CanAct(character: Model): boolean
 	return state == Constants.States.Idle
 end
 
-function StateManager.SetState(character: Model, newState: string, duration: number?, forceBreak: boolean?)
+function StateManager.SetState(
+	character: Model,
+	newState: string,
+	duration: number?,
+	forceBreak: boolean?,
+	ragdollDir: Vector3?
+)
+	local prevState = StateManager.GetState(character)
+	-- Não deixa ticks leves (ex: beam/projétil contínuo sem forceBreak) levantarem um alvo que já está em Ragdoll no ar
+	if prevState == Constants.States.Ragdolled and newState == Constants.States.Stunned and not forceBreak then
+		newState = Constants.States.Ragdolled
+	end
+
 	-- Se o personagem está com SuperArmorHits ativo (ex: voo do Ataque Kaioken do Goku),
 	-- não interrompe por golpes comuns até receber 5 hits ou sofrer um golpe que quebre guarda (forceBreak = true) / Ragdolled.
 	if newState == Constants.States.Stunned and not forceBreak then
@@ -182,6 +196,12 @@ function StateManager.SetState(character: Model, newState: string, duration: num
 
 	character:SetAttribute("State", newState)
 
+	if newState == Constants.States.Ragdolled then
+		RagdollService.Enable(character, ragdollDir)
+	elseif prevState == Constants.States.Ragdolled or RagdollService.IsRagdolled(character) then
+		RagdollService.Disable(character)
+	end
+
 	if newState ~= Constants.States.Attacking then
 		if character:GetAttribute("SkillFreeAim") == true then
 			character:SetAttribute("SkillFreeAim", false)
@@ -197,24 +217,26 @@ function StateManager.SetState(character: Model, newState: string, duration: num
 
 	local humanoid = character:FindFirstChildOfClass("Humanoid")
 	if humanoid then
+		local m1LockUntil = character:GetAttribute("M1LockUntil")
+		local m1Locked = typeof(m1LockUntil) == "number" and os.clock() < m1LockUntil
 		if newState == Constants.States.Stunned or newState == Constants.States.Ragdolled then
 			humanoid.WalkSpeed = 2
 			humanoid.JumpPower = 0
 		elseif newState == Constants.States.Attacking then
 			humanoid.WalkSpeed = Constants.Movement.AttackWalkSpeed
-			humanoid.JumpPower = 50
+			humanoid.JumpPower = 0
 		elseif newState == Constants.States.Blocking then
 			humanoid.WalkSpeed = Constants.Movement.BlockWalkSpeed
 			humanoid.JumpPower = 0
 		elseif character:GetAttribute("YujiSprinting") == true then
 			humanoid.WalkSpeed = Constants.Movement.SprintSpeed * 2.0
-			humanoid.JumpPower = 50
+			humanoid.JumpPower = if m1Locked then 0 else 50
 		elseif character:GetAttribute("RasenganActive") == true then
 			humanoid.WalkSpeed = Constants.Movement.SprintSpeed * 1.30
-			humanoid.JumpPower = 50
+			humanoid.JumpPower = if m1Locked then 0 else 50
 		else
 			humanoid.WalkSpeed = Constants.Movement.WalkSpeed
-			humanoid.JumpPower = 50
+			humanoid.JumpPower = if m1Locked then 0 else 50
 		end
 	end
 

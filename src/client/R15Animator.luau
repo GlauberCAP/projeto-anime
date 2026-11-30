@@ -63,6 +63,7 @@ type TrackedRig = {
 	HitstopEnd: number,
 	HitstopFreezeAt: number,
 	ComboStep: number,
+	M1Variant: string,
 	DashDirection: string,
 	DoubleJumpDirection: string,
 	SkillId: string,
@@ -320,6 +321,7 @@ function R15Animator.BindCharacter(character: Model)
 		HitstopEnd = 0,
 		HitstopFreezeAt = 0,
 		ComboStep = 1,
+		M1Variant = "Normal",
 		DashDirection = "Forward",
 		DoubleJumpDirection = "Forward",
 		SkillId = "",
@@ -369,7 +371,7 @@ function R15Animator.TriggerHitstop(character: Model, duration: number)
 	end
 end
 
-function R15Animator.PlayM1(character: Model, comboStep: number)
+function R15Animator.PlayM1(character: Model, comboStep: number, variant: string?)
 	R15Animator.BindCharacter(character)
 	local rig = rigs[character]
 	if not rig then
@@ -406,7 +408,7 @@ function R15Animator.PlayM1(character: Model, comboStep: number)
 		NatsuVFX.SpawnM1Fire(character, comboStep)
 	end
 
-	local slashDelay = if isFinisher then 0.24 else 0.09
+	local slashDelay = if isFinisher then 0.19 else 0.07
 	task.delay(slashDelay, function()
 		if character.Parent then
 			if charId == "Dummy" then
@@ -436,10 +438,11 @@ function R15Animator.PlayM1(character: Model, comboStep: number)
 		return
 	end
 
-	local duration = if isFinisher then 0.76 else 0.48
+	local duration = if isFinisher then 0.66 else 0.36
 	rig.ActionStartPose = table.clone(rig.LastPose)
 	rig.ActionName = "M1"
 	rig.ComboStep = comboStep
+	rig.M1Variant = variant or "Normal"
 	rig.ActionDuration = duration
 	rig.ActionEnd = os.clock() + duration
 end
@@ -1228,18 +1231,23 @@ local function computeActionOffsets(rig: TrackedRig, now: number): { [string]: C
 		end
 	end
 
-	local guardPose, windupPose, peakPose, followPose = pack.GetM1Keyframes(rig.Joints, rig.ComboStep)
+	local guardPose, windupPose, peakPose, followPose
+	if rig.M1Variant == "Uptilt" or rig.M1Variant == "AirSlam" or rig.M1Variant == "HighLauncher" then
+		guardPose, windupPose, peakPose, followPose = AnimationPacks.BrawlerBase.GetAerialVariantKeyframes(rig.Joints, rig.M1Variant)
+	else
+		guardPose, windupPose, peakPose, followPose = pack.GetM1Keyframes(rig.Joints, rig.ComboStep)
+	end
 	local startPose = rig.ActionStartPose or guardPose
 
 	if rig.ComboStep >= Constants.Combat.MaxCombo then
-		if elapsed < 0.16 then
-			return lerpPoseTables(startPose, windupPose, pack.EaseOutCubic(elapsed / 0.16), rig.WorkPose)
-		elseif elapsed < 0.34 then
-			return lerpPoseTables(windupPose, peakPose, pack.EaseOutCubic((elapsed - 0.16) / 0.18), rig.WorkPose)
-		elseif elapsed < 0.59 then
-			return lerpPoseTables(peakPose, followPose, pack.EaseInOutSine((elapsed - 0.34) / 0.25), rig.WorkPose)
+		if elapsed < 0.13 then
+			return lerpPoseTables(startPose, windupPose, pack.EaseOutCubic(elapsed / 0.13), rig.WorkPose)
+		elseif elapsed < 0.26 then
+			return lerpPoseTables(windupPose, peakPose, pack.EaseOutCubic((elapsed - 0.13) / 0.13), rig.WorkPose)
+		elseif elapsed < 0.48 then
+			return lerpPoseTables(peakPose, followPose, pack.EaseInOutSine((elapsed - 0.26) / 0.22), rig.WorkPose)
 		else
-			return lerpPoseTables(followPose, guardPose, pack.EaseInOutSine(math.clamp((elapsed - 0.59) / (rig.ActionDuration - 0.59), 0, 1)), rig.WorkPose)
+			return lerpPoseTables(followPose, guardPose, pack.EaseInOutSine(math.clamp((elapsed - 0.48) / math.max(0.05, rig.ActionDuration - 0.48), 0, 1)), rig.WorkPose)
 		end
 	end
 
@@ -1279,13 +1287,13 @@ local function computeStateOffsets(rig: TrackedRig, now: number): { [string]: CF
 		return AnimationPacks.GokuStyle.GetSpeedDodgePose(rig.Joints, rig.DodgeSide, u)
 	end
 
+	local velocity = rig.RootPart.AssemblyLinearVelocity
+	local flatSpeed = Vector3.new(velocity.X, 0, velocity.Z).Magnitude
+
 	-- Arrancada Amaldiçoada do Yuji: sempre aplica animação fluida de corrida na velocidade 2x
 	if rig.Character:GetAttribute("YujiSprinting") == true then
 		return pack.Run(rig.Joints, now, math.max(flatSpeed, 48))
 	end
-
-	local velocity = rig.RootPart.AssemblyLinearVelocity
-	local flatSpeed = Vector3.new(velocity.X, 0, velocity.Z).Magnitude
 	local humState = rig.Humanoid:GetState()
 
 	local rasenganActive = (rig.Character:GetAttribute("RasenganActive") == true)
@@ -1389,6 +1397,16 @@ function R15Animator.Start()
 
 			if rig.JointCount < #JOINT_SPECS then
 				refreshJoints(rig)
+			end
+
+			if character:GetAttribute("PhysicsRagdoll") == true then
+				rig.ActionName = nil
+				local rootSpec = rig.Joints.Root
+				if rootSpec then
+					rootSpec.Joint.C0 = rootSpec.OriginalC0
+					rootSpec.Joint.Transform = CFrame.identity
+				end
+				continue
 			end
 
 			local actionOffsets = computeActionOffsets(rig, now)

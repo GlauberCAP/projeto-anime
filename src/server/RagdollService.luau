@@ -1,0 +1,288 @@
+--!strict
+
+local Workspace = game:GetService("Workspace")
+
+local RagdollService = {}
+
+type JointLimitSpec = {
+	Upper: number,
+	TwistL: number,
+	TwistU: number,
+}
+
+type RagdollRecord = {
+	DisabledMotors: { Motor6D },
+	CreatedInstances: { Instance },
+	SavedCanCollide: { { Part: BasePart, CanCollide: boolean } },
+	PrevPlatformStand: boolean,
+	PrevAutoRotate: boolean,
+	PrevRootCanCollide: boolean,
+}
+
+local JOINT_LIMITS: { [string]: JointLimitSpec } = {
+	Neck = { Upper = 38, TwistL = -35, TwistU = 35 },
+	Waist = { Upper = 34, TwistL = -25, TwistU = 25 },
+	RightShoulder = { Upper = 75, TwistL = -45, TwistU = 65 },
+	RightElbow = { Upper = 65, TwistL = -10, TwistU = 10 },
+	RightWrist = { Upper = 28, TwistL = -15, TwistU = 15 },
+	LeftShoulder = { Upper = 75, TwistL = -65, TwistU = 45 },
+	LeftElbow = { Upper = 65, TwistL = -10, TwistU = 10 },
+	LeftWrist = { Upper = 28, TwistL = -15, TwistU = 15 },
+	RightHip = { Upper = 65, TwistL = -35, TwistU = 35 },
+	RightKnee = { Upper = 55, TwistL = -10, TwistU = 10 },
+	RightAnkle = { Upper = 28, TwistL = -15, TwistU = 15 },
+	LeftHip = { Upper = 65, TwistL = -35, TwistU = 35 },
+	LeftKnee = { Upper = 55, TwistL = -10, TwistU = 10 },
+	LeftAnkle = { Upper = 28, TwistL = -15, TwistU = 15 },
+}
+
+local COLLIDE_PARTS: { [string]: boolean } = {
+	Head = true,
+	UpperTorso = true,
+	LowerTorso = true,
+	RightUpperArm = true,
+	RightLowerArm = true,
+	LeftUpperArm = true,
+	LeftLowerArm = true,
+	RightUpperLeg = true,
+	RightLowerLeg = true,
+	LeftUpperLeg = true,
+	LeftLowerLeg = true,
+}
+
+local NO_COLLIDE_PAIRS: { { string } } = {
+	{ "UpperTorso", "LowerTorso" },
+	{ "UpperTorso", "Head" },
+	{ "LowerTorso", "Head" },
+	{ "UpperTorso", "RightUpperArm" },
+	{ "UpperTorso", "LeftUpperArm" },
+	{ "LowerTorso", "RightUpperLeg" },
+	{ "LowerTorso", "LeftUpperLeg" },
+	{ "UpperTorso", "RightUpperLeg" },
+	{ "UpperTorso", "LeftUpperLeg" },
+	{ "RightUpperArm", "RightLowerArm" },
+	{ "LeftUpperArm", "LeftLowerArm" },
+	{ "RightUpperLeg", "RightLowerLeg" },
+	{ "LeftUpperLeg", "LeftLowerLeg" },
+}
+
+local activeRecords: { [Model]: RagdollRecord } = {}
+
+local function getRigAttachments(motor: Motor6D, record: RagdollRecord): (Attachment?, Attachment?)
+	local p0 = motor.Part0
+	local p1 = motor.Part1
+	if not p0 or not p1 then
+		return nil, nil
+	end
+
+	local attName = motor.Name .. "RigAttachment"
+	local att0 = p0:FindFirstChild(attName)
+	local att1 = p1:FindFirstChild(attName)
+
+	local a0: Attachment? = if att0 and att0:IsA("Attachment") then att0 else nil
+	local a1: Attachment? = if att1 and att1:IsA("Attachment") then att1 else nil
+
+	if not a0 then
+		local temp0 = Instance.new("Attachment")
+		temp0.Name = "RagdollTempAtt0_" .. motor.Name
+		temp0.CFrame = motor.C0
+		temp0.Parent = p0
+		table.insert(record.CreatedInstances, temp0)
+		a0 = temp0
+	end
+	if not a1 then
+		local temp1 = Instance.new("Attachment")
+		temp1.Name = "RagdollTempAtt1_" .. motor.Name
+		temp1.CFrame = motor.C1
+		temp1.Parent = p1
+		table.insert(record.CreatedInstances, temp1)
+		a1 = temp1
+	end
+
+	return a0, a1
+end
+
+local function buildRecoveryRayParams(character: Model): RaycastParams
+	local rp = RaycastParams.new()
+	rp.FilterType = Enum.RaycastFilterType.Exclude
+	local exclude: { Instance } = { character }
+	for _, child in Workspace:GetChildren() do
+		if child:IsA("Model") and child:FindFirstChildOfClass("Humanoid") then
+			table.insert(exclude, child)
+		elseif child.Name == "AnimeVFX" or child.Name == "VFX" or child.Name == "HitboxDebug" then
+			table.insert(exclude, child)
+		end
+	end
+	rp.FilterDescendantsInstances = exclude
+	rp.RespectCanCollide = true
+	return rp
+end
+
+function RagdollService.IsRagdolled(character: Model): boolean
+	return activeRecords[character] ~= nil or character:GetAttribute("PhysicsRagdoll") == true
+end
+
+function RagdollService.ApplyTumble(character: Model, dir: Vector3?)
+	local root = character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if not root or not dir or dir.Magnitude < 0.05 then
+		return
+	end
+	local u = dir.Unit
+	-- Impulso angular proporcional ao knockback faz o corpo capotar naturalmente durante a repulsão
+	local spinAxis = Vector3.new(u.Z * 1.1, (math.random() - 0.5) * 0.65, -u.X * 1.1)
+	if spinAxis.Magnitude > 0.01 then
+		root.AssemblyAngularVelocity = spinAxis.Unit * (8.5 + math.random() * 4.5)
+	end
+end
+
+function RagdollService.Enable(character: Model, tumbleDir: Vector3?)
+	local humanoid = character:FindFirstChildOfClass("Humanoid")
+	local root = character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if not humanoid or not root or humanoid.Health <= 0 then
+		return
+	end
+
+	if activeRecords[character] then
+		character:SetAttribute("PhysicsRagdoll", true)
+		RagdollService.ApplyTumble(character, tumbleDir)
+		return
+	end
+
+	local record: RagdollRecord = {
+		DisabledMotors = {},
+		CreatedInstances = {},
+		SavedCanCollide = {},
+		PrevPlatformStand = humanoid.PlatformStand,
+		PrevAutoRotate = humanoid.AutoRotate,
+		PrevRootCanCollide = root.CanCollide,
+	}
+	activeRecords[character] = record
+	character:SetAttribute("PhysicsRagdoll", true)
+
+	-- Mantém LowerTorso.Root ativo para o HumanoidRootPart acompanhar o torso (câmera, hitbox e impactos no chão)
+	local lowerTorso = character:FindFirstChild("LowerTorso")
+	if lowerTorso then
+		local rootJoint = lowerTorso:FindFirstChild("Root")
+		if rootJoint and rootJoint:IsA("Motor6D") then
+			rootJoint.Transform = CFrame.identity
+		end
+	end
+
+	for _, desc in character:GetDescendants() do
+		if desc:IsA("Motor6D") then
+			local limitSpec = JOINT_LIMITS[desc.Name]
+			if limitSpec then
+				local a0, a1 = getRigAttachments(desc, record)
+				if a0 and a1 then
+					local socket = Instance.new("BallSocketConstraint")
+					socket.Name = "RagdollSocket_" .. desc.Name
+					socket.Attachment0 = a0
+					socket.Attachment1 = a1
+					socket.LimitsEnabled = true
+					socket.UpperAngle = limitSpec.Upper
+					socket.TwistLimitsEnabled = true
+					socket.TwistLowerAngle = limitSpec.TwistL
+					socket.TwistUpperAngle = limitSpec.TwistU
+					socket.MaxFrictionTorque = 8
+					socket.Parent = desc.Parent
+					table.insert(record.CreatedInstances, socket)
+
+					desc.Transform = CFrame.identity
+					desc.Enabled = false
+					table.insert(record.DisabledMotors, desc)
+				end
+			end
+		elseif desc:IsA("BasePart") then
+			if desc == root then
+				root.CanCollide = false
+			elseif COLLIDE_PARTS[desc.Name] then
+				table.insert(record.SavedCanCollide, {
+					Part = desc,
+					CanCollide = desc.CanCollide,
+				})
+				desc.CanCollide = true
+			end
+		end
+	end
+
+	for _, pair in NO_COLLIDE_PAIRS do
+		local p0 = character:FindFirstChild(pair[1])
+		local p1 = character:FindFirstChild(pair[2])
+		if p0 and p0:IsA("BasePart") and p1 and p1:IsA("BasePart") then
+			local nc = Instance.new("NoCollisionConstraint")
+			nc.Name = "RagdollNoCollide_" .. pair[1] .. "_" .. pair[2]
+			nc.Part0 = p0
+			nc.Part1 = p1
+			nc.Parent = root
+			table.insert(record.CreatedInstances, nc)
+		end
+	end
+
+	humanoid:SetStateEnabled(Enum.HumanoidStateType.GettingUp, false)
+	humanoid.PlatformStand = true
+	humanoid.AutoRotate = false
+	humanoid:ChangeState(Enum.HumanoidStateType.Physics)
+
+	RagdollService.ApplyTumble(character, tumbleDir)
+end
+
+function RagdollService.Disable(character: Model)
+	character:SetAttribute("PhysicsRagdoll", nil)
+	local record = activeRecords[character]
+	if not record then
+		return
+	end
+	activeRecords[character] = nil
+
+	for _, inst in record.CreatedInstances do
+		if inst and inst.Parent then
+			inst:Destroy()
+		end
+	end
+
+	for _, saved in record.SavedCanCollide do
+		if saved.Part and saved.Part.Parent then
+			saved.Part.CanCollide = saved.CanCollide
+		end
+	end
+
+	local root = character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if root and root.Parent then
+		root.CanCollide = record.PrevRootCanCollide
+	end
+
+	for _, motor in record.DisabledMotors do
+		if motor and motor.Parent then
+			motor.Transform = CFrame.identity
+			motor.Enabled = true
+		end
+	end
+
+	local humanoid = character:FindFirstChildOfClass("Humanoid")
+	if humanoid and humanoid.Parent and humanoid.Health > 0 then
+		if root and root.Parent then
+			local look = root.CFrame.LookVector
+			local flatLook = Vector3.new(look.X, 0, look.Z)
+			local dir = if flatLook.Magnitude > 0.05 then flatLook.Unit else Vector3.new(0, 0, -1)
+
+			local targetPos = root.Position + Vector3.new(0, 1.2, 0)
+			local floorRay = Workspace:Raycast(root.Position + Vector3.new(0, 3.5, 0), Vector3.new(0, -10, 0), buildRecoveryRayParams(character))
+			if floorRay then
+				local minStandY = floorRay.Position.Y + root.Size.Y * 0.5 + humanoid.HipHeight + 0.15
+				targetPos = Vector3.new(root.Position.X, math.max(root.Position.Y, minStandY), root.Position.Z)
+			end
+
+			root.AssemblyAngularVelocity = Vector3.zero
+			local curVel = root.AssemblyLinearVelocity
+			root.AssemblyLinearVelocity = Vector3.new(curVel.X * 0.25, math.max(0, curVel.Y * 0.25), curVel.Z * 0.25)
+			root.CFrame = CFrame.lookAt(targetPos, targetPos + dir)
+		end
+
+		humanoid.AutoRotate = true
+		humanoid.PlatformStand = false
+		humanoid:SetStateEnabled(Enum.HumanoidStateType.GettingUp, true)
+		humanoid:ChangeState(Enum.HumanoidStateType.GettingUp)
+	end
+end
+
+return RagdollService

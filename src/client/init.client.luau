@@ -39,6 +39,8 @@ local noCooldowns = false
 local showDamageNumbers = true
 local showHitboxes = false
 local m1BufferUntil = 0
+local lastLocalM1Clock = 0
+local isSpaceHeld = false
 local isBlockHeld = false
 local isWindowFocused = true
 local lastBlockSyncAt = 0
@@ -303,6 +305,54 @@ local function updateSprintSpeed()
 		else
 			humanoid.WalkSpeed = if isSprinting then Constants.Movement.SprintSpeed else Constants.Movement.WalkSpeed
 		end
+	end
+end
+
+local function isM1JumpSuppressed(character: Model?): boolean
+	if not character then
+		return false
+	end
+	if (os.clock() - lastLocalM1Clock) <= 0.72 then
+		return true
+	end
+	local lockUntil = character:GetAttribute("M1LockUntil")
+	if typeof(lockUntil) == "number" and os.clock() < lockUntil then
+		return true
+	end
+	local state = (character:GetAttribute("State") :: string?) or Constants.States.Idle
+	if state == Constants.States.Attacking
+		or state == Constants.States.Blocking
+		or state == Constants.States.Stunned
+		or state == Constants.States.Ragdolled
+	then
+		return true
+	end
+	return false
+end
+
+local function syncLocalJumpSuppression()
+	local character, humanoid = getCharacterAndHumanoid()
+	if not character or not humanoid or humanoid.Health <= 0 then
+		return
+	end
+	if character:GetAttribute("PhysicsRagdoll") == true then
+		humanoid.Jump = false
+		return
+	end
+	local suppressed = isM1JumpSuppressed(character)
+	local jumpingEnabled = humanoid:GetStateEnabled(Enum.HumanoidStateType.Jumping)
+	if suppressed then
+		if jumpingEnabled then
+			humanoid:SetStateEnabled(Enum.HumanoidStateType.Jumping, false)
+		end
+		humanoid.Jump = false
+		humanoid.JumpPower = 0
+	else
+		if not jumpingEnabled then
+			humanoid:SetStateEnabled(Enum.HumanoidStateType.Jumping, true)
+		end
+		local gokuExhausted = character:GetAttribute("GokuExhausted") == true
+		humanoid.JumpPower = if gokuExhausted then 0 else 50
 	end
 end
 
@@ -802,7 +852,8 @@ end
 combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [string]: any })
 	if eventType == "M1Swing" and typeof(data.Attacker) == "Instance" and data.Attacker:IsA("Model") then
 		local step = (data.ComboStep :: number?) or 1
-		R15Animator.PlayM1(data.Attacker, step)
+		local variant = data.Variant :: string?
+		R15Animator.PlayM1(data.Attacker, step, variant)
 		local attRoot = data.Attacker:FindFirstChild("HumanoidRootPart") :: BasePart?
 		if attRoot then
 			local attCharId = data.Attacker:GetAttribute("CharacterId") :: string?
@@ -811,13 +862,12 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 			local isSword = (not isDummy) and (attCfg.AttackSoundStyle == "Slash")
 			local isFinisher = step >= Constants.Combat.MaxCombo
 			if isFinisher then
-				-- O finalizador tem 0.28s de preparação antes do golpe; evita silêncio no início do movimento
 				if isSword then
 					CombatSFX.PlaySwordDraw(attRoot.Position, "None")
 				else
 					CombatSFX.PlayGuardRaise(attRoot.Position)
 				end
-				task.delay(0.14, function()
+				task.delay(0.11, function()
 					if attRoot.Parent then
 						CombatSFX.PlaySwing(attRoot.Position, isSword, true, "None")
 						if attCharId == "Natsu" then
@@ -1966,6 +2016,81 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 		R15Animator.PlayFloorFlip(originCF, slabColor, slabMat, (data.Distance :: number?) or 34, (data.Duration :: number?) or 0.85)
 		shakeCamera(1.2)
 		kickFOV(9, 0.28)
+	elseif eventType == "AirUptilt" then
+		local att = if typeof(data.Attacker) == "Instance" and data.Attacker:IsA("Model") then data.Attacker else nil
+		local tgt = if typeof(data.Target) == "Instance" and data.Target:IsA("Model") then data.Target else nil
+		local localChar = localPlayer.Character
+		if localChar and (att == localChar or tgt == localChar) then
+			local hum = localChar:FindFirstChildOfClass("Humanoid")
+			if hum and hum.Health > 0 then
+				hum:ChangeState(Enum.HumanoidStateType.Freefall)
+			end
+		end
+		local attRoot = if att then att:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
+		local tgtRoot = if tgt then tgt:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
+		if attRoot then
+			CombatSFX.PlayJump(attRoot.Position, true)
+			AnimeVFX.SpawnShockwaveRing(CFrame.new(attRoot.Position - Vector3.new(0, 2.0, 0)), 1.0, 6.2, 0.65, Color3.fromRGB(220, 240, 255), 0.28)
+			AnimeVFX.SpawnDustBurst(attRoot.Position - Vector3.new(0, 2.3, 0), nil, 5)
+		end
+		if tgtRoot then
+			AnimeVFX.SpawnShockwaveRing(CFrame.new(tgtRoot.Position - Vector3.new(0, 1.5, 0)), 1.1, 7.2, 0.75, Color3.fromRGB(255, 240, 180), 0.30)
+			AnimeVFX.SpawnSparkShards(tgtRoot.Position, 6, Color3.fromRGB(255, 255, 255), Color3.fromRGB(165, 225, 255), 22, 0.55, -0.35)
+		end
+	elseif eventType == "AirSlamStart" then
+		local tgt = if typeof(data.Target) == "Instance" and data.Target:IsA("Model") then data.Target else nil
+		local tgtRoot = if tgt then tgt:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
+		if tgtRoot then
+			CombatSFX.PlayDash(tgtRoot.Position, "None")
+			AnimeVFX.SpawnShockwaveRing(CFrame.new(tgtRoot.Position) * CFrame.Angles(math.rad(65), 0, 0), 1.2, 7.6, 0.85, Color3.fromRGB(255, 210, 130), 0.28)
+			AnimeVFX.SpawnSparkShards(tgtRoot.Position, 7, Color3.fromRGB(255, 255, 255), Color3.fromRGB(255, 185, 95), 26, 0.60, 0.2)
+		end
+	elseif eventType == "AirLauncher" then
+		local tgt = if typeof(data.Target) == "Instance" and data.Target:IsA("Model") then data.Target else nil
+		local att = if typeof(data.Attacker) == "Instance" and data.Attacker:IsA("Model") then data.Attacker else nil
+		local tgtRoot = if tgt then tgt:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
+		if tgtRoot then
+			CombatSFX.PlayJump(tgtRoot.Position, true)
+			AnimeVFX.SpawnShockwaveRing(CFrame.new(tgtRoot.Position - Vector3.new(0, 1.8, 0)), 1.4, 9.6, 0.95, Color3.fromRGB(255, 235, 160), 0.34)
+			AnimeVFX.SpawnShockwaveRing(CFrame.new(tgtRoot.Position + Vector3.new(0, 1.2, 0)), 1.0, 6.8, 0.70, Color3.fromRGB(255, 255, 255), 0.26)
+			AnimeVFX.SpawnDustBurst(tgtRoot.Position - Vector3.new(0, 2.3, 0), nil, 7)
+			AnimeVFX.SpawnSparkShards(tgtRoot.Position, 9, Color3.fromRGB(255, 255, 255), Color3.fromRGB(255, 195, 95), 34, 0.65, -0.5)
+		end
+		if att == localPlayer.Character or tgt == localPlayer.Character then
+			shakeCamera(0.85)
+			kickFOV(6, 0.20)
+		end
+	elseif eventType == "GroundSlamImpact" and typeof(data.Position) == "Vector3" then
+		local pos = data.Position :: Vector3
+		local normal = if typeof(data.Normal) == "Vector3" and (data.Normal :: Vector3).Magnitude > 0.1
+			then (data.Normal :: Vector3).Unit
+			else Vector3.new(0, 1, 0)
+		local surfColor = if typeof(data.SurfaceColor) == "Color3" then data.SurfaceColor :: Color3 else nil
+		local surfMat = if typeof(data.SurfaceMaterial) == "EnumItem" then data.SurfaceMaterial :: Enum.Material else nil
+
+		CombatSFX.PlayExplosion(pos, true, "None", 0.74)
+		AnimeVFX.SpawnSurfaceCrater(pos, normal, 6.2, 10, surfColor, surfMat)
+		AnimeVFX.SpawnSurfaceDustBurst(pos, normal, Color3.fromRGB(220, 215, 205), 8)
+
+		local refAxis = if math.abs(normal:Dot(Vector3.yAxis)) > 0.96 then Vector3.xAxis else Vector3.yAxis
+		local tangA = normal:Cross(refAxis).Unit
+		local tangB = normal:Cross(tangA).Unit
+		local ringCF = CFrame.lookAt(pos + normal * 0.16, pos + normal * 0.16 + tangA, normal)
+		AnimeVFX.SpawnShockwaveRing(ringCF, 1.4, 13.5, 1.0, Color3.fromRGB(255, 225, 165), 0.34)
+		AnimeVFX.SpawnShockwaveRing(ringCF, 1.0, 9.2, 0.75, Color3.fromRGB(255, 255, 255), 0.24)
+		AnimeVFX.SpawnSparkShards(pos + normal * 0.6, 10, Color3.fromRGB(255, 255, 255), Color3.fromRGB(255, 195, 110), 30, 0.75, 0.35)
+
+		for c = 1, 4 do
+			local ang = ((c - 1) / 4) * math.pi * 2 + 0.35
+			local cDir = tangA * math.cos(ang) + tangB * math.sin(ang)
+			AnimeVFX.SpawnSurfaceCrack(pos, normal, cDir, 9.5, Color3.fromRGB(255, 185, 95))
+		end
+
+		local localRoot = if localPlayer.Character then localPlayer.Character:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
+		if (data.Attacker == localPlayer.Character) or (data.Target == localPlayer.Character) or (localRoot and (localRoot.Position - pos).Magnitude <= 55) then
+			shakeCamera(1.05)
+			kickFOV(7, 0.22)
+		end
 	elseif eventType == "DebugHitbox" then
 		spawnDebugHitbox(data)
 	elseif eventType == "ClearDebugHitbox" and typeof(data.AttachTo) == "Instance" and typeof(data.Tag) == "string" then
@@ -2030,6 +2155,10 @@ UserInputService.WindowFocusReleased:Connect(function()
 		isBlockHeld = false
 		syncBlockingState(true)
 	end
+	if isSpaceHeld then
+		isSpaceHeld = false
+		combatActionRemote:FireServer("SpaceHold", false)
+	end
 end)
 
 UserInputService.WindowFocused:Connect(function()
@@ -2056,15 +2185,26 @@ UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessed: 
 			combatActionRemote:FireServer("BlackFlashTrigger")
 			return
 		end
+		lastLocalM1Clock = now
+		syncLocalJumpSuppression()
+		local spaceNow = isSpaceHeld or UserInputService:IsKeyDown(Enum.KeyCode.Space)
 		local state = if character then (character:GetAttribute("State") :: string?) else nil
-		if state == Constants.States.Idle or state == nil then
+		local canDashM1 = character ~= nil
+			and state == Constants.States.Dashing
+			and character:GetAttribute("DashDirection") == "Forward"
+		if state == Constants.States.Idle or state == nil or canDashM1 then
 			m1BufferUntil = 0
-			combatActionRemote:FireServer("M1")
+			combatActionRemote:FireServer("M1", { SpaceHeld = spaceNow })
 		else
-			m1BufferUntil = os.clock() + 0.22
+			m1BufferUntil = os.clock() + 0.24
 		end
 	elseif input.KeyCode == Enum.KeyCode.Space then
-		if not gameProcessed then
+		isSpaceHeld = true
+		combatActionRemote:FireServer("SpaceHold", true)
+		local character = localPlayer.Character
+		if isM1JumpSuppressed(character) then
+			syncLocalJumpSuppression()
+		elseif not gameProcessed then
 			tryDoubleJump()
 		end
 	elseif input.KeyCode == Enum.KeyCode.F then
@@ -2117,7 +2257,10 @@ UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessed: 
 end)
 
 UserInputService.InputEnded:Connect(function(input: InputObject)
-	if input.KeyCode == Enum.KeyCode.F then
+	if input.KeyCode == Enum.KeyCode.Space then
+		isSpaceHeld = false
+		combatActionRemote:FireServer("SpaceHold", false)
+	elseif input.KeyCode == Enum.KeyCode.F then
 		if isBlockHeld then
 			isBlockHeld = false
 			syncBlockingState(true)
@@ -2148,6 +2291,7 @@ end)
 -- Atualiza rotação do personagem: mira 3D livre ao usar habilidade no ar, e ShiftLock (C) no plano horizontal
 RunService.RenderStepped:Connect(function()
 	syncBlockingState(false)
+	syncLocalJumpSuppression()
 
 	if isShiftLock and UserInputService.MouseBehavior ~= Enum.MouseBehavior.LockCenter then
 		UserInputService.MouseBehavior = Enum.MouseBehavior.LockCenter
@@ -2331,6 +2475,7 @@ end)
 
 local function onStateChanged()
 	updateSprintSpeed()
+	syncLocalJumpSuppression()
 	local character = localPlayer.Character
 	if not character then
 		return
@@ -2343,7 +2488,8 @@ local function onStateChanged()
 		end
 		if os.clock() <= m1BufferUntil then
 			m1BufferUntil = 0
-			combatActionRemote:FireServer("M1")
+			local spaceNow = isSpaceHeld or UserInputService:IsKeyDown(Enum.KeyCode.Space)
+			combatActionRemote:FireServer("M1", { SpaceHeld = spaceNow })
 		end
 	end
 end
@@ -2355,6 +2501,10 @@ function tryDoubleJump()
 
 	local character, humanoid = getCharacterAndHumanoid()
 	if not character or not humanoid or humanoid.Health <= 0 then
+		return
+	end
+
+	if isM1JumpSuppressed(character) then
 		return
 	end
 
@@ -2405,6 +2555,7 @@ local function bindCharacter(character: Model)
 	isBlockHeld = isWindowFocused and not UserInputService:GetFocusedTextBox() and UserInputService:IsKeyDown(Enum.KeyCode.F)
 	airToken += 1
 	character:GetAttributeChangedSignal("State"):Connect(onStateChanged)
+	character:GetAttributeChangedSignal("M1LockUntil"):Connect(syncLocalJumpSuppression)
 	character:GetAttributeChangedSignal("RasenganActive"):Connect(updateSprintSpeed)
 	character:GetAttributeChangedSignal("YujiSprinting"):Connect(updateSprintSpeed)
 	character:GetAttributeChangedSignal("GokuExhausted"):Connect(updateSprintSpeed)
@@ -2415,6 +2566,28 @@ local function bindCharacter(character: Model)
 	character:WaitForChild("UpperTorso", 5)
 	character:WaitForChild("HumanoidRootPart", 5)
 	if humanoid then
+		character:GetAttributeChangedSignal("PhysicsRagdoll"):Connect(function()
+			if not character.Parent or not humanoid.Parent or humanoid.Health <= 0 then
+				return
+			end
+			if character:GetAttribute("PhysicsRagdoll") == true then
+				humanoid:SetStateEnabled(Enum.HumanoidStateType.GettingUp, false)
+				humanoid.PlatformStand = true
+				humanoid:ChangeState(Enum.HumanoidStateType.Physics)
+			else
+				local rootP = character:FindFirstChild("HumanoidRootPart") :: BasePart?
+				if rootP then
+					local look = rootP.CFrame.LookVector
+					local flatLook = Vector3.new(look.X, 0, look.Z)
+					local dir = if flatLook.Magnitude > 0.05 then flatLook.Unit else Vector3.new(0, 0, -1)
+					rootP.AssemblyAngularVelocity = Vector3.zero
+					rootP.CFrame = CFrame.lookAt(rootP.Position + Vector3.new(0, 0.8, 0), rootP.Position + Vector3.new(0, 0.8, 0) + dir)
+				end
+				humanoid.PlatformStand = false
+				humanoid:SetStateEnabled(Enum.HumanoidStateType.GettingUp, true)
+				humanoid:ChangeState(Enum.HumanoidStateType.GettingUp)
+			end
+		end)
 		attachCameraToHumanoid(humanoid)
 		R15Animator.BindCharacter(character)
 		updateSprintSpeed()

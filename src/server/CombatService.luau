@@ -19,6 +19,8 @@ local CombatService = {}
 
 local lastM1Clock: { [Model]: number } = {}
 local lastDashClock: { [Model]: number } = {}
+local spaceHeldByCharacter: { [Model]: boolean } = {}
+local airComboRouteByCharacter: { [Model]: boolean } = {}
 
 local function getRoot(character: Model): BasePart?
 	return character:FindFirstChild("HumanoidRootPart") :: BasePart?
@@ -28,12 +30,248 @@ local function isPlayerOrClone(model: Model): boolean
 	return Players:GetPlayerFromCharacter(model) ~= nil or model:GetAttribute("IsShadowClone") == true
 end
 
-local function applyKnockback(targetRoot: BasePart, direction: Vector3, power: number, upward: number)
-	local bodyVelocity = Instance.new("BodyVelocity")
-	bodyVelocity.MaxForce = Vector3.new(1e5, 1e5, 1e5)
-	bodyVelocity.Velocity = direction * power + Vector3.new(0, upward, 0)
-	bodyVelocity.Parent = targetRoot
-	Debris:AddItem(bodyVelocity, 0.18)
+local function applyKnockback(
+	targetRoot: BasePart,
+	direction: Vector3,
+	power: number,
+	upward: number,
+	duration: number?,
+	opts: CombatUtils.KnockbackOpts?
+)
+	CombatUtils.ApplyKnockback(targetRoot, direction, power, upward, duration, opts)
+end
+
+local function buildWorldRayParams(extraExclude: { Instance }?): RaycastParams
+	local rp = RaycastParams.new()
+	rp.FilterType = Enum.RaycastFilterType.Exclude
+	local exclude: { Instance } = {}
+	if extraExclude then
+		for _, inst in extraExclude do
+			table.insert(exclude, inst)
+		end
+	end
+	for _, child in Workspace:GetChildren() do
+		if child:IsA("Model") and child:FindFirstChildOfClass("Humanoid") then
+			table.insert(exclude, child)
+		elseif child.Name == "AnimeVFX" or child.Name == "VFX" or child.Name == "HitboxDebug" then
+			table.insert(exclude, child)
+		end
+	end
+	rp.FilterDescendantsInstances = exclude
+	rp.RespectCanCollide = true
+	return rp
+end
+
+local function measureCeilingClearance(root: BasePart, excludeModels: { Model }, desiredRise: number): number
+	local ex: { Instance } = {}
+	for _, m in excludeModels do
+		table.insert(ex, m)
+	end
+	local rp = buildWorldRayParams(ex)
+	local startOrigin = root.Position + Vector3.new(0, 2.2, 0)
+	local hit = Workspace:Raycast(startOrigin, Vector3.new(0, desiredRise + 5.0, 0), rp)
+	if hit then
+		return math.max(5.5, hit.Distance - 3.6)
+	end
+	return desiredRise
+end
+
+local function getNearestAssistTarget(attacker: Model, root: BasePart, maxRange: number): Model?
+	local flatLook = Vector3.new(root.CFrame.LookVector.X, 0, root.CFrame.LookVector.Z)
+	if flatLook.Magnitude < 0.05 then
+		return nil
+	end
+	local lookUnit = flatLook.Unit
+
+	local overlap = OverlapParams.new()
+	overlap.FilterType = Enum.RaycastFilterType.Exclude
+	overlap.FilterDescendantsInstances = { attacker }
+	local parts = Workspace:GetPartBoundsInRadius(root.Position + lookUnit * (maxRange * 0.45), maxRange, overlap)
+
+	local best: Model? = nil
+	local bestDist = math.huge
+	local seen: { [Model]: boolean } = {}
+	for _, part in parts do
+		local model = part:FindFirstAncestorOfClass("Model")
+		if model and not seen[model] and CombatUtils.IsHostileTarget(attacker, model) then
+			seen[model] = true
+			local hum = model:FindFirstChildOfClass("Humanoid")
+			local tRoot = getRoot(model)
+			if hum and hum.Health > 0 and tRoot and not model:GetAttribute("GrabLocked") then
+				local delta = tRoot.Position - root.Position
+				if math.abs(delta.Y) <= 7.0 then
+					local flat = Vector3.new(delta.X, 0, delta.Z)
+					local dist = flat.Magnitude
+					if dist <= maxRange and dist > 0.25 then
+						local dot = flat.Unit:Dot(lookUnit)
+						if dot >= 0.42 and dist < bestDist then
+							bestDist = dist
+							best = model
+						end
+					elseif dist <= 0.25 and dist < bestDist then
+						bestDist = dist
+						best = model
+					end
+				end
+			end
+		end
+	end
+	return best
+end
+
+local function monitorGroundSlamImpact(
+	attacker: Model,
+	target: Model,
+	targetRoot: BasePart,
+	slamDir: Vector3,
+	vfxRemote: RemoteEvent
+)
+	task.spawn(function()
+		local rp = buildWorldRayParams({ attacker, target })
+		local started = os.clock()
+		local prevPos = targetRoot.Position
+		local prevVelY = targetRoot.AssemblyLinearVelocity.Y
+		local impacted = false
+
+		while target.Parent and targetRoot.Parent and not impacted do
+			local elapsed = os.clock() - started
+			if elapsed >= 1.45 then
+				break
+			end
+			local hum = target:FindFirstChildOfClass("Humanoid")
+			if not hum then
+				break
+			end
+
+			local curPos = targetRoot.Position
+			local vel = targetRoot.AssemblyLinearVelocity
+			local seg = curPos - prevPos
+
+			local res: RaycastResult? = nil
+			if seg.Magnitude > 0.05 then
+				res = Workspace:Raycast(prevPos, seg + seg.Unit * 2.2, rp)
+			end
+			if not res and vel.Magnitude > 8 then
+				res = Workspace:Raycast(curPos, vel.Unit * math.clamp(vel.Magnitude * 0.045, 2.8, 6.0), rp)
+			end
+			if not res then
+				res = Workspace:Raycast(curPos, Vector3.new(0, -3.5, 0), rp)
+			end
+
+			local speedDropBounce = elapsed >= 0.06 and prevVelY < -24 and vel.Y > -4
+			if (res and elapsed >= 0.03) or (hum.FloorMaterial ~= Enum.Material.Air and elapsed >= 0.05) or speedDropBounce then
+				local finalRes = res or Workspace:Raycast(curPos + Vector3.new(0, 3, 0), Vector3.new(0, -14, 0), rp)
+				local hitPos = if finalRes then finalRes.Position else curPos - Vector3.new(0, 2.5, 0)
+				local hitNormal = if finalRes then finalRes.Normal else Vector3.new(0, 1, 0)
+				local surfColor = if finalRes then finalRes.Instance.Color else Color3.fromRGB(115, 118, 128)
+				local surfMat = if finalRes then finalRes.Instance.Material else Enum.Material.Concrete
+
+				-- Ricochete visual e sonoro ao estatelar no chão/parede
+				local bounceBV = Instance.new("BodyVelocity")
+				bounceBV.MaxForce = Vector3.new(1.5e4, 8e4, 1.5e4)
+				bounceBV.Velocity = Vector3.new(vel.X * 0.35, 22, vel.Z * 0.35) + hitNormal * 12
+				bounceBV.Parent = targetRoot
+				Debris:AddItem(bounceBV, 0.08)
+
+				if hum.Health > 0 then
+					hum:TakeDamage(4)
+				end
+
+				vfxRemote:FireAllClients("GroundSlamImpact", {
+					Position = hitPos,
+					Normal = hitNormal,
+					SurfaceColor = surfColor,
+					SurfaceMaterial = surfMat,
+					Target = target,
+					Attacker = attacker,
+					ImpactDir = slamDir,
+				})
+				impacted = true
+				break
+			end
+
+			prevPos = curPos
+			prevVelY = vel.Y
+			RunService.Heartbeat:Wait()
+		end
+	end)
+end
+
+local function executeAirUptiltRise(
+	attacker: Model,
+	attackerRoot: BasePart,
+	target: Model,
+	targetRoot: BasePart,
+	flatFwd: Vector3,
+	vfxRemote: RemoteEvent,
+	liftAttackerToo: boolean
+)
+	local riseDist = measureCeilingClearance(attackerRoot, { attacker, target }, Constants.Combat.AirUptiltHeight)
+	local riseTime = 0.22
+	local attRiseSpeed = riseDist / riseTime
+	local deltaY = targetRoot.Position.Y - attackerRoot.Position.Y
+	local tgtRiseDist = math.max(5.0, riseDist - deltaY)
+	local tgtRiseSpeed = tgtRiseDist / riseTime
+
+	local tgtHum = target:FindFirstChildOfClass("Humanoid")
+	if tgtHum and tgtHum.Health > 0 then
+		tgtHum:ChangeState(Enum.HumanoidStateType.Freefall)
+	end
+	CombatUtils.SetAirSuspend(target, 1.30, false, 0.34)
+
+	local oldTgtRise = targetRoot:FindFirstChild("UptiltRiseBV")
+	if oldTgtRise then
+		oldTgtRise:Destroy()
+	end
+	local desiredTgtPos = attackerRoot.Position + flatFwd * 3.8
+	local toSpotXZ = Vector3.new(desiredTgtPos.X - targetRoot.Position.X, 0, desiredTgtPos.Z - targetRoot.Position.Z)
+	local maxAlignSpeed = 24
+	local alignVelXZ = if toSpotXZ.Magnitude > 0.2
+		then toSpotXZ.Unit * math.min(maxAlignSpeed, toSpotXZ.Magnitude / riseTime)
+		else Vector3.zero
+
+	local tgtRiseBV = Instance.new("BodyVelocity")
+	tgtRiseBV.Name = "UptiltRiseBV"
+	tgtRiseBV.MaxForce = Vector3.new(3.5e4, 1e5, 3.5e4)
+	tgtRiseBV.Velocity = Vector3.new(alignVelXZ.X, tgtRiseSpeed, alignVelXZ.Z)
+	tgtRiseBV.Parent = targetRoot
+	Debris:AddItem(tgtRiseBV, riseTime)
+
+	if liftAttackerToo then
+		local attHum = attacker:FindFirstChildOfClass("Humanoid")
+		if attHum and attHum.Health > 0 then
+			attHum:ChangeState(Enum.HumanoidStateType.Freefall)
+		end
+		CombatUtils.SetAirSuspend(attacker, 1.25, false, 0.34)
+
+		local oldAttRise = attackerRoot:FindFirstChild("UptiltRiseBV")
+		if oldAttRise then
+			oldAttRise:Destroy()
+		end
+		local attRiseBV = Instance.new("BodyVelocity")
+		attRiseBV.Name = "UptiltRiseBV"
+		attRiseBV.MaxForce = Vector3.new(1.5e4, 1e5, 1.5e4)
+		attRiseBV.Velocity = Vector3.new(flatFwd.X * 6, attRiseSpeed, flatFwd.Z * 6)
+		attRiseBV.Parent = attackerRoot
+		Debris:AddItem(attRiseBV, riseTime)
+
+		vfxRemote:FireAllClients("AirUptilt", {
+			Attacker = attacker,
+			Target = target,
+			RiseTime = riseTime,
+			AttackerRiseSpeed = attRiseSpeed,
+			TargetRiseSpeed = tgtRiseSpeed,
+		})
+	end
+
+	task.delay(riseTime + 0.01, function()
+		if attacker.Parent and liftAttackerToo then
+			CombatUtils.DampAirVertical(attacker, false)
+		end
+		if target.Parent then
+			CombatUtils.DampAirVertical(target, false)
+		end
+	end)
 end
 
 local function queryHitbox(attacker: Model, size: Vector3, offset: Vector3, vfxRemote: RemoteEvent, isFinisher: boolean): { Model }
@@ -75,14 +313,47 @@ local function queryHitbox(attacker: Model, size: Vector3, offset: Vector3, vfxR
 	return hits
 end
 
-function CombatService.ExecuteM1(character: Model, vfxRemote: RemoteEvent, isNpc: boolean?)
-	if not StateManager.CanAct(character) or character:GetAttribute("GrabLocked") or character:GetAttribute("RasenganActive") then
+function CombatService.SetSpaceHeld(player: Player, isHeld: boolean)
+	local character = player.Character
+	if not character then
+		return
+	end
+	spaceHeldByCharacter[character] = isHeld
+end
+
+function CombatService.ExecuteM1(character: Model, vfxRemote: RemoteEvent, isNpc: boolean?, isSpaceHeld: boolean?)
+	local hum = character:FindFirstChildOfClass("Humanoid")
+	if not hum or hum.Health <= 0 then
+		return
+	end
+	local curState = StateManager.GetState(character)
+	local canDashStrike = not isNpc
+		and curState == Constants.States.Dashing
+		and character:GetAttribute("DashDirection") == "Forward"
+		and (os.clock() - (lastDashClock[character] or 0)) >= 0.12
+	if (not canDashStrike and curState ~= Constants.States.Idle)
+		or (not StateManager.CanAct(character) and not canDashStrike)
+		or character:GetAttribute("GrabLocked")
+		or character:GetAttribute("RasenganActive")
+	then
 		return
 	end
 
 	local root = getRoot(character)
 	if not root then
 		return
+	end
+
+	if canDashStrike then
+		for _, child in root:GetChildren() do
+			if child:IsA("BodyVelocity") then
+				child:Destroy()
+			end
+		end
+	end
+
+	if isSpaceHeld ~= nil then
+		spaceHeldByCharacter[character] = isSpaceHeld
 	end
 
 	local now = os.clock()
@@ -94,6 +365,22 @@ function CombatService.ExecuteM1(character: Model, vfxRemote: RemoteEvent, isNpc
 	local combo = (character:GetAttribute("Combo") :: number?) or 0
 	if now - prevM1 > Constants.Combat.ComboResetTime then
 		combo = 0
+		airComboRouteByCharacter[character] = nil
+	end
+	if character:GetAttribute("AirComboCleanupHook") ~= true then
+		character:SetAttribute("AirComboCleanupHook", true)
+		character:GetAttributeChangedSignal("State"):Connect(function()
+			local st = StateManager.GetState(character)
+			if st == Constants.States.Stunned or st == Constants.States.Ragdolled then
+				airComboRouteByCharacter[character] = nil
+			end
+		end)
+		character.Destroying:Connect(function()
+			spaceHeldByCharacter[character] = nil
+			airComboRouteByCharacter[character] = nil
+			lastM1Clock[character] = nil
+			lastDashClock[character] = nil
+		end)
 	end
 
 	combo += 1
@@ -110,6 +397,7 @@ function CombatService.ExecuteM1(character: Model, vfxRemote: RemoteEvent, isNpc
 		task.delay(Constants.Combat.ComboResetTime, function()
 			if character.Parent and lastM1Clock[character] == now then
 				character:SetAttribute("Combo", 0)
+				airComboRouteByCharacter[character] = nil
 			end
 		end)
 	end
@@ -121,19 +409,58 @@ function CombatService.ExecuteM1(character: Model, vfxRemote: RemoteEvent, isNpc
 		character:SetAttribute("YujiSprinting", false)
 	end
 
+	local pressingSpaceStart = (isSpaceHeld == true) or (spaceHeldByCharacter[character] == true)
+	local inUptiltStart = airComboRouteByCharacter[character] == true
+	local isAttackerAirStart = (character:GetAttribute("AirSuspended") == true) or StateManager.IsCharacterAirborne(character)
+	local swingVariant = "Normal"
+	if not isNpc and not wasYujiSprinting then
+		if (comboStep == 1 or comboStep == 2) and pressingSpaceStart and not inUptiltStart and not isAttackerAirStart then
+			swingVariant = "Uptilt"
+		elseif isFinisher and (inUptiltStart or isAttackerAirStart) then
+			swingVariant = "AirSlam"
+		elseif isFinisher and pressingSpaceStart and not inUptiltStart and not isAttackerAirStart then
+			swingVariant = "HighLauncher"
+		end
+	end
+
 	local attackDuration = if isFinisher then Constants.Combat.M1Endlag else Constants.Combat.M1Cooldown
+	local lockDuration = if isFinisher then attackDuration else (attackDuration + 0.34)
+	character:SetAttribute("M1LockUntil", now + lockDuration)
 	StateManager.SetState(character, Constants.States.Attacking, attackDuration)
 
-	-- Jogador avança um pouco; na Arrancada do Yuji [4], dá um dash rápido para frente antes do soco
+	task.delay(lockDuration + 0.02, function()
+		if character.Parent and lastM1Clock[character] == now then
+			character:SetAttribute("M1LockUntil", nil)
+			if StateManager.GetState(character) == Constants.States.Idle then
+				local h = character:FindFirstChildOfClass("Humanoid")
+				if h and h.Health > 0 then
+					h.JumpPower = 50
+				end
+			end
+		end
+	end)
+
+	-- Assistência sutil de alinhamento + avanço do M1 para encaixar combos corpo a corpo com precisão
 	if not isNpc then
+		if character:GetAttribute("RotationLocked") ~= true then
+			local assistTarget = getNearestAssistTarget(character, root, 7.2)
+			local tRoot = if assistTarget then getRoot(assistTarget) else nil
+			if tRoot then
+				local flatT = Vector3.new(tRoot.Position.X, root.Position.Y, tRoot.Position.Z)
+				if (flatT - root.Position).Magnitude > 0.35 then
+					root.CFrame = CFrame.lookAt(root.Position, flatT)
+				end
+			end
+		end
+
 		local flatLook = Vector3.new(root.CFrame.LookVector.X, 0, root.CFrame.LookVector.Z)
 		if flatLook.Magnitude > 0.05 then
 			local lunge = Instance.new("BodyVelocity")
 			lunge.MaxForce = Vector3.new(5.5e4, 0, 5.5e4)
-			local spd = if wasYujiSprinting then 64 elseif isFinisher then 22 else 7
+			local spd = if wasYujiSprinting then 64 elseif isFinisher then 22 else 11
 			lunge.Velocity = flatLook.Unit * spd
 			lunge.Parent = root
-			Debris:AddItem(lunge, if wasYujiSprinting then 0.16 else 0.1)
+			Debris:AddItem(lunge, if wasYujiSprinting then 0.16 else 0.10)
 		end
 	end
 
@@ -141,6 +468,7 @@ function CombatService.ExecuteM1(character: Model, vfxRemote: RemoteEvent, isNpc
 		Attacker = character,
 		ComboStep = comboStep,
 		Finisher = isFinisher,
+		Variant = swingVariant,
 	})
 	if wasYujiSprinting then
 		vfxRemote:FireAllClients("Dash", {
@@ -149,7 +477,7 @@ function CombatService.ExecuteM1(character: Model, vfxRemote: RemoteEvent, isNpc
 		})
 	end
 
-	local hitDelay = if isFinisher then 0.28 elseif wasYujiSprinting then 0.13 else 0.10
+	local hitDelay = if isFinisher then 0.22 elseif wasYujiSprinting then 0.11 else 0.08
 	task.delay(hitDelay, function()
 		if not character.Parent or StateManager.GetState(character) ~= Constants.States.Attacking then
 			return
@@ -161,11 +489,22 @@ function CombatService.ExecuteM1(character: Model, vfxRemote: RemoteEvent, isNpc
 
 		local isYuji = character:GetAttribute("CharacterId") == "Yuji"
 		local damageMult = CombatUtils.GetDamageMultiplier(character)
+		local pressingSpace = (isSpaceHeld == true)
+			or (spaceHeldByCharacter[character] == true)
+			or swingVariant == "Uptilt"
+			or swingVariant == "HighLauncher"
+		local inUptiltRoute = airComboRouteByCharacter[character] == true
+		local isAttackerAirborne = (character:GetAttribute("AirSuspended") == true) or StateManager.IsCharacterAirborne(character)
+		local flatFwdRaw = Vector3.new(currentRoot.CFrame.LookVector.X, 0, currentRoot.CFrame.LookVector.Z)
+		local fwdUnit = if flatFwdRaw.Magnitude > 0.05 then flatFwdRaw.Unit else Vector3.new(0, 0, -1)
 
 		local hits = CombatUtils.SortAndFilterDefenseBarriers(
 			currentRoot.Position,
 			queryHitbox(character, Constants.Combat.M1HitboxSize, Constants.Combat.M1HitboxOffset, vfxRemote, isFinisher)
 		)
+
+		local didUptilt = false
+		local didAirSlam = false
 		for _, target in hits do
 			CombatUtils.NotifyDefenseCloneHit(target, if isFinisher then 0.25 else nil)
 			local targetHumanoid = target:FindFirstChildOfClass("Humanoid")
@@ -184,7 +523,6 @@ function CombatService.ExecuteM1(character: Model, vfxRemote: RemoteEvent, isNpc
 
 			if CombatUtils.IsBlockingAttack(currentRoot, target, targetRoot) then
 				local blockedDmg = CombatUtils.ApplyBlockedDamage(targetHumanoid, damage, isFinisher)
-				-- Apenas o 5º ataque do M1 quebra defesa (sem repulsão: o inimigo fica parado no lugar)
 				if isFinisher then
 					targetRoot.AssemblyLinearVelocity = Vector3.zero
 					StateManager.SetState(target, Constants.States.Stunned, 1.5, true)
@@ -204,7 +542,6 @@ function CombatService.ExecuteM1(character: Model, vfxRemote: RemoteEvent, isNpc
 				continue
 			end
 
-			-- M1s do Yuji têm 5% de chance de Fulgor Negro (2x dano), ou 15% quando vindo da Corrida [4]
 			local bfTriggered = false
 			if isYuji then
 				local bfChance = if wasYujiSprinting then 0.15 else 0.05
@@ -214,42 +551,181 @@ function CombatService.ExecuteM1(character: Model, vfxRemote: RemoteEvent, isNpc
 				end
 			end
 
-			local stun = if isFinisher then Constants.Combat.M1FinisherStun else Constants.Combat.M1StunDuration
 			targetHumanoid:TakeDamage(damage)
-			StateManager.SetState(target, Constants.States.Stunned, if bfTriggered then math.max(stun, 0.72) else stun, isFinisher)
+			local isTargetAirborne = (target:GetAttribute("AirSuspended") == true) or StateManager.IsCharacterAirborne(target)
+			local targetWasRagdolled = StateManager.GetState(target) == Constants.States.Ragdolled
 
-			if bfTriggered then
-				applyKnockback(targetRoot, knockDir, if isFinisher then 68 else 26, if isFinisher then 22 else 8)
-				vfxRemote:FireAllClients("BlackFlashHit", {
-					Attacker = character,
-					Target = target,
-					Damage = damage,
-					Critical = true,
-				})
-			else
-				if isFinisher then
-					applyKnockback(targetRoot, knockDir, 55, 18)
-				else
-					applyKnockback(targetRoot, knockDir, 5, 0)
-				end
+			-- 1) Combo Aéreo #1: segurar Espaço no 1º ou 2º M1 ergue atacante + inimigo à altura do pulo duplo
+			if not isNpc and (comboStep == 1 or comboStep == 2) and pressingSpace and not inUptiltRoute and not isAttackerAirborne and not wasYujiSprinting then
+				airComboRouteByCharacter[character] = true
+				StateManager.SetState(target, Constants.States.Stunned, 0.88, targetWasRagdolled)
+				executeAirUptiltRise(character, currentRoot, target, targetRoot, fwdUnit, vfxRemote, not didUptilt)
+				didUptilt = true
 
 				vfxRemote:FireAllClients("M1Hit", {
 					Attacker = character,
 					Target = target,
 					Damage = damage,
-					Finisher = isFinisher,
+					Finisher = false,
+					Uptilt = true,
 				})
+				if bfTriggered then
+					vfxRemote:FireAllClients("BlackFlashHit", {
+						Attacker = character,
+						Target = target,
+						Damage = damage,
+						Critical = true,
+					})
+				end
+			-- 2) Final do 1º Combo Aéreo (5º M1 no ar): Slam diagonal para o chão com Ragdoll + impacto
+			elseif isFinisher and (inUptiltRoute or isAttackerAirborne or isTargetAirborne or didAirSlam) then
+				airComboRouteByCharacter[character] = nil
+				if not didAirSlam then
+					didAirSlam = true
+					CombatUtils.SetAirSuspend(character, 0.42, true, 0.08)
+				end
+				local slamDir = (fwdUnit * 0.60 + Vector3.new(0, -0.80, 0)).Unit
+				applyKnockback(targetRoot, slamDir, 86, 0, 0.22, {
+					Ragdoll = true,
+					RagdollDuration = 1.50,
+					ForceBreak = true,
+				})
+				monitorGroundSlamImpact(character, target, targetRoot, slamDir, vfxRemote)
+
+				if bfTriggered then
+					vfxRemote:FireAllClients("BlackFlashHit", {
+						Attacker = character,
+						Target = target,
+						Damage = damage,
+						Critical = true,
+					})
+				else
+					vfxRemote:FireAllClients("M1Hit", {
+						Attacker = character,
+						Target = target,
+						Damage = damage,
+						Finisher = true,
+						AirSlam = true,
+					})
+				end
+				vfxRemote:FireAllClients("AirSlamStart", {
+					Attacker = character,
+					Target = target,
+				})
+			-- 3) 2º Combo Aéreo (segurar Espaço do 3º em diante -> 5º M1 lança o alvo ao dobro da altura em Ragdoll, ficando no chão)
+			elseif isFinisher and not inUptiltRoute and not isAttackerAirborne and not isNpc and pressingSpace then
+				airComboRouteByCharacter[character] = nil
+				local launchDir = (fwdUnit * 0.12 + Vector3.new(0, 0.992, 0)).Unit
+				applyKnockback(targetRoot, launchDir, 98, 0, 0.16, {
+					Ragdoll = true,
+					RagdollDuration = 1.70,
+					ForceBreak = true,
+				})
+				if bfTriggered then
+					vfxRemote:FireAllClients("BlackFlashHit", {
+						Attacker = character,
+						Target = target,
+						Damage = damage,
+						Critical = true,
+					})
+				else
+					vfxRemote:FireAllClients("M1Hit", {
+						Attacker = character,
+						Target = target,
+						Damage = damage,
+						Finisher = true,
+						HighLauncher = true,
+					})
+				end
+				vfxRemote:FireAllClients("AirLauncher", {
+					Attacker = character,
+					Target = target,
+				})
+			-- 4) Finisher normal no chão (5º M1 comum -> repulsão forte com Ragdoll)
+			elseif isFinisher then
+				airComboRouteByCharacter[character] = nil
+				applyKnockback(
+					targetRoot,
+					knockDir,
+					if bfTriggered then 68 else 56,
+					if bfTriggered then 22 else 18,
+					0.20,
+					{ Ragdoll = true, RagdollDuration = 1.25, ForceBreak = true }
+				)
+				if bfTriggered then
+					vfxRemote:FireAllClients("BlackFlashHit", {
+						Attacker = character,
+						Target = target,
+						Damage = damage,
+						Critical = true,
+					})
+				else
+					vfxRemote:FireAllClients("M1Hit", {
+						Attacker = character,
+						Target = target,
+						Damage = damage,
+						Finisher = true,
+					})
+				end
+			-- 5) M1 normal #1..#4 (no chão ou estendendo combo no ar): Stun firme + gravidade 0 se no ar
+			else
+				local stun = Constants.Combat.M1StunDuration
+				StateManager.SetState(
+					target,
+					Constants.States.Stunned,
+					if bfTriggered then math.max(stun, 0.78) else stun,
+					targetWasRagdolled
+				)
+
+				local airActive = isAttackerAirborne or isTargetAirborne or inUptiltRoute
+				if airActive then
+					CombatUtils.SetAirSuspend(character, 0.92, true, 0.12)
+					CombatUtils.SetAirSuspend(target, 0.95, true, 0.12)
+					applyKnockback(targetRoot, knockDir, if bfTriggered then 16 else 6, 0, 0.12, {
+						Ragdoll = false,
+						KeepAirSuspend = true,
+					})
+				else
+					applyKnockback(
+						targetRoot,
+						knockDir,
+						if bfTriggered then 24 else 7,
+						if bfTriggered then 6 else 0,
+						0.14,
+						{ Ragdoll = false }
+					)
+				end
+
+				if bfTriggered then
+					vfxRemote:FireAllClients("BlackFlashHit", {
+						Attacker = character,
+						Target = target,
+						Damage = damage,
+						Critical = true,
+					})
+				else
+					vfxRemote:FireAllClients("M1Hit", {
+						Attacker = character,
+						Target = target,
+						Damage = damage,
+						Finisher = false,
+					})
+				end
 			end
+		end
+
+		if isFinisher then
+			airComboRouteByCharacter[character] = nil
 		end
 	end)
 end
 
-function CombatService.HandleM1(player: Player, vfxRemote: RemoteEvent)
+function CombatService.HandleM1(player: Player, vfxRemote: RemoteEvent, isSpaceHeld: boolean?)
 	local character = player.Character
 	if not character or character:GetAttribute("RasenganActive") then
 		return
 	end
-	CombatService.ExecuteM1(character, vfxRemote, false)
+	CombatService.ExecuteM1(character, vfxRemote, false, isSpaceHeld)
 end
 
 function CombatService.SetBlocking(player: Player, isBlocking: boolean)
@@ -707,10 +1183,11 @@ function CombatService.SpawnTrainingDummy(position: Vector3, mode: string?, vfxR
 										end
 										if tRoot.Parent then
 											tRoot.Anchored = false
-											applyKnockback(tRoot, aimDir, 44, 16)
-										end
-										if tHum.Parent and tHum.Health > 0 then
-											StateManager.SetState(hitTarget, Constants.States.Stunned, 0.95)
+											applyKnockback(tRoot, aimDir, 44, 16, 0.18, {
+												Ragdoll = true,
+												RagdollDuration = 1.15,
+												ForceBreak = true,
+											})
 										end
 									end
 									if elapsed >= totalDur then

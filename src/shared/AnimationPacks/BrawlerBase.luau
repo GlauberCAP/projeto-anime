@@ -720,6 +720,173 @@ function BrawlerBase.GetM1Keyframes(_j: any, step: number): (PoseMap, PoseMap, P
 	end
 end
 
+function BrawlerBase.GetAerialVariantKeyframes(_j: any, variant: string): (PoseMap, PoseMap, PoseMap, PoseMap)
+	if variant == "Uptilt" then
+		local guard: PoseMap = {
+			Root = CFrame.new(0, -0.22, 0) * BrawlerBase.AnglesDeg(-12, 24, 0),
+			Waist = BrawlerBase.AnglesDeg(-10, -18, 0),
+			Neck = BrawlerBase.AnglesDeg(-10, 6, 0),
+			RightShoulder = BrawlerBase.AnglesDeg(28, 12, 16),
+			RightElbow = BrawlerBase.ElbowBend(82),
+			LeftShoulder = BrawlerBase.AnglesDeg(24, 0, -24),
+			LeftElbow = BrawlerBase.ElbowBend(70),
+			RightHip = BrawlerBase.AnglesDeg(-28, 0, 8),
+			RightKnee = BrawlerBase.KneeBend(48),
+			LeftHip = BrawlerBase.AnglesDeg(18, 0, -8),
+			LeftKnee = BrawlerBase.KneeBend(42),
+		}
+		local windup: PoseMap = {
+			Root = CFrame.new(0, -0.34, 0.08) * BrawlerBase.AnglesDeg(-18, -28, 0),
+			Waist = BrawlerBase.AnglesDeg(-16, -24, 6),
+			Neck = BrawlerBase.AnglesDeg(-14, 24, 0),
+			RightShoulder = BrawlerBase.AnglesDeg(-34, -18, 22),
+			RightElbow = BrawlerBase.ElbowBend(96),
+			LeftShoulder = BrawlerBase.AnglesDeg(46, 0, -24),
+			LeftElbow = BrawlerBase.ElbowBend(54),
+			RightHip = BrawlerBase.AnglesDeg(-38, 0, 10),
+			RightKnee = BrawlerBase.KneeBend(68),
+			LeftHip = BrawlerBase.AnglesDeg(24, 0, -10),
+			LeftKnee = BrawlerBase.KneeBend(58),
+		}
+		local peak: PoseMap = {
+			Root = CFrame.new(0, 0.14, -0.20) * BrawlerBase.AnglesDeg(16, 26, -6),
+			Waist = BrawlerBase.AnglesDeg(18, 22, -6),
+			Neck = BrawlerBase.AnglesDeg(24, -22, 0),
+			RightShoulder = BrawlerBase.AnglesDeg(158, 10, 12),
+			RightElbow = BrawlerBase.ElbowBend(18),
+			LeftShoulder = BrawlerBase.AnglesDeg(-28, 0, -34),
+			LeftElbow = BrawlerBase.ElbowBend(68),
+			RightHip = BrawlerBase.AnglesDeg(28, 0, 6),
+			RightKnee = BrawlerBase.KneeBend(28),
+			LeftHip = BrawlerBase.AnglesDeg(-24, 0, -8),
+			LeftKnee = BrawlerBase.KneeBend(52),
+		}
+		local follow: PoseMap = {
+			Root = CFrame.new(0, 0.06, -0.10) * BrawlerBase.AnglesDeg(8, 16, 0),
+			Waist = BrawlerBase.AnglesDeg(10, 14, 0),
+			Neck = BrawlerBase.AnglesDeg(14, -12, 0),
+			RightShoulder = BrawlerBase.AnglesDeg(115, 0, 18),
+			RightElbow = BrawlerBase.ElbowBend(42),
+			LeftShoulder = BrawlerBase.AnglesDeg(22, 0, -22),
+			LeftElbow = BrawlerBase.ElbowBend(74),
+			RightHip = BrawlerBase.AnglesDeg(16, 0, 6),
+			RightKnee = BrawlerBase.KneeBend(34),
+			LeftHip = BrawlerBase.AnglesDeg(-12, 0, -6),
+			LeftKnee = BrawlerBase.KneeBend(44),
+		}
+		return guard, windup, peak, follow
+	elseif variant == "AirSlam" then
+		local guard: PoseMap = {
+			Root = CFrame.new(0, 0.10, 0) * BrawlerBase.AnglesDeg(12, 0, 0),
+			Waist = BrawlerBase.AnglesDeg(14, 0, 0),
+			Neck = BrawlerBase.AnglesDeg(-20, 0, 0),
+			RightShoulder = BrawlerBase.AnglesDeg(140, -14, 18),
+			RightElbow = BrawlerBase.ElbowBend(46),
+			LeftShoulder = BrawlerBase.AnglesDeg(140, 14, -18),
+			LeftElbow = BrawlerBase.ElbowBend(46),
+			RightHip = BrawlerBase.AnglesDeg(28, 0, 8),
+			RightKnee = BrawlerBase.KneeBend(68),
+			LeftHip = BrawlerBase.AnglesDeg(18, 0, -8),
+			LeftKnee = BrawlerBase.KneeBend(62),
+		}
+		local windup: PoseMap = {
+			Root = CFrame.new(0, 0.18, 0.12) * BrawlerBase.AnglesDeg(22, 0, 0),
+			Waist = BrawlerBase.AnglesDeg(24, 0, 0),
+			Neck = BrawlerBase.AnglesDeg(-22, 0, 0),
+			RightShoulder = BrawlerBase.AnglesDeg(166, -18, 10),
+			RightElbow = BrawlerBase.ElbowBend(28),
+			LeftShoulder = BrawlerBase.AnglesDeg(166, 18, -10),
+			LeftElbow = BrawlerBase.ElbowBend(28),
+			RightHip = BrawlerBase.AnglesDeg(36, 0, 10),
+			RightKnee = BrawlerBase.KneeBend(80),
+			LeftHip = BrawlerBase.AnglesDeg(24, 0, -10),
+			LeftKnee = BrawlerBase.KneeBend(74),
+		}
+		local peak: PoseMap = {
+			Root = CFrame.new(0, -0.06, -0.34) * BrawlerBase.AnglesDeg(-34, 0, 0),
+			Waist = BrawlerBase.AnglesDeg(-32, 0, 0),
+			Neck = BrawlerBase.AnglesDeg(26, 0, 0),
+			RightShoulder = BrawlerBase.AnglesDeg(44, -16, 10),
+			RightElbow = BrawlerBase.ElbowBend(12),
+			LeftShoulder = BrawlerBase.AnglesDeg(44, 16, -10),
+			LeftElbow = BrawlerBase.ElbowBend(12),
+			RightHip = BrawlerBase.AnglesDeg(-18, 0, 10),
+			RightKnee = BrawlerBase.KneeBend(24),
+			LeftHip = BrawlerBase.AnglesDeg(24, 0, -10),
+			LeftKnee = BrawlerBase.KneeBend(42),
+		}
+		local follow: PoseMap = {
+			Root = CFrame.new(0, -0.08, -0.26) * BrawlerBase.AnglesDeg(-24, 0, 0),
+			Waist = BrawlerBase.AnglesDeg(-22, 0, 0),
+			Neck = BrawlerBase.AnglesDeg(18, 0, 0),
+			RightShoulder = BrawlerBase.AnglesDeg(32, -12, 12),
+			RightElbow = BrawlerBase.ElbowBend(26),
+			LeftShoulder = BrawlerBase.AnglesDeg(32, 12, -12),
+			LeftElbow = BrawlerBase.ElbowBend(26),
+			RightHip = BrawlerBase.AnglesDeg(-8, 0, 8),
+			RightKnee = BrawlerBase.KneeBend(28),
+			LeftHip = BrawlerBase.AnglesDeg(16, 0, -8),
+			LeftKnee = BrawlerBase.KneeBend(34),
+		}
+		return guard, windup, peak, follow
+	end
+
+	-- HighLauncher (Uppercut explosivo mantendo os pés no chão)
+	local guard: PoseMap = {
+		Root = CFrame.new(0, -0.26, 0) * BrawlerBase.AnglesDeg(-14, 28, 0),
+		Waist = BrawlerBase.AnglesDeg(-14, -22, 0),
+		Neck = BrawlerBase.AnglesDeg(-12, 8, 0),
+		RightShoulder = BrawlerBase.AnglesDeg(-24, 0, 20),
+		RightElbow = BrawlerBase.ElbowBend(96),
+		LeftShoulder = BrawlerBase.AnglesDeg(36, 0, -24),
+		LeftElbow = BrawlerBase.ElbowBend(68),
+		RightHip = BrawlerBase.AnglesDeg(-34, 0, 12),
+		RightKnee = BrawlerBase.KneeBend(58),
+		LeftHip = BrawlerBase.AnglesDeg(22, 0, -10),
+		LeftKnee = BrawlerBase.KneeBend(48),
+	}
+	local windup: PoseMap = {
+		Root = CFrame.new(0, -0.44, 0.14) * BrawlerBase.AnglesDeg(-24, -36, 8),
+		Waist = BrawlerBase.AnglesDeg(-22, -28, 8),
+		Neck = BrawlerBase.AnglesDeg(-16, 30, 0),
+		RightShoulder = BrawlerBase.AnglesDeg(-48, -22, 26),
+		RightElbow = BrawlerBase.ElbowBend(104),
+		LeftShoulder = BrawlerBase.AnglesDeg(48, 0, -28),
+		LeftElbow = BrawlerBase.ElbowBend(56),
+		RightHip = BrawlerBase.AnglesDeg(-46, 0, 14),
+		RightKnee = BrawlerBase.KneeBend(78),
+		LeftHip = BrawlerBase.AnglesDeg(30, 0, -12),
+		LeftKnee = BrawlerBase.KneeBend(68),
+	}
+	local peak: PoseMap = {
+		Root = CFrame.new(0, 0.10, -0.28) * BrawlerBase.AnglesDeg(22, 34, -8),
+		Waist = BrawlerBase.AnglesDeg(24, 28, -8),
+		Neck = BrawlerBase.AnglesDeg(32, -28, 0),
+		RightShoulder = BrawlerBase.AnglesDeg(168, 12, 10),
+		RightElbow = BrawlerBase.ElbowBend(10),
+		LeftShoulder = BrawlerBase.AnglesDeg(-42, 0, -36),
+		LeftElbow = BrawlerBase.ElbowBend(74),
+		RightHip = BrawlerBase.AnglesDeg(24, 0, 8),
+		RightKnee = BrawlerBase.KneeBend(18),
+		LeftHip = BrawlerBase.AnglesDeg(-28, 0, -8),
+		LeftKnee = BrawlerBase.KneeBend(38),
+	}
+	local follow: PoseMap = {
+		Root = CFrame.new(0, 0.02, -0.18) * BrawlerBase.AnglesDeg(12, 20, -4),
+		Waist = BrawlerBase.AnglesDeg(12, 18, 0),
+		Neck = BrawlerBase.AnglesDeg(20, -18, 0),
+		RightShoulder = BrawlerBase.AnglesDeg(132, 6, 16),
+		RightElbow = BrawlerBase.ElbowBend(34),
+		LeftShoulder = BrawlerBase.AnglesDeg(-24, 0, -26),
+		LeftElbow = BrawlerBase.ElbowBend(68),
+		RightHip = BrawlerBase.AnglesDeg(14, 0, 8),
+		RightKnee = BrawlerBase.KneeBend(24),
+		LeftHip = BrawlerBase.AnglesDeg(-18, 0, -8),
+		LeftKnee = BrawlerBase.KneeBend(28),
+	}
+	return guard, windup, peak, follow
+end
+
 function BrawlerBase.GetSkillKeyframes(_j: any, skillId: string, now: number): (PoseMap, PoseMap, PoseMap)
 	-- Retorna (prep = mãos na boca puxando ar, channel = cuspindo fogo contínuo, recovery = abaixando braços)
 	if skillId == "Roar" then

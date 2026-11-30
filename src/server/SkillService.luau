@@ -68,12 +68,15 @@ local function safeLookAt(origin: Vector3, dir: Vector3): CFrame
 	return CFrame.lookAt(origin, origin + unit, up)
 end
 
-local function applyPush(targetRoot: BasePart, dir: Vector3, power: number, upward: number, duration: number?)
-	local bv = Instance.new("BodyVelocity")
-	bv.MaxForce = Vector3.new(1e5, 1e5, 1e5)
-	bv.Velocity = dir * power + Vector3.new(0, upward, 0)
-	bv.Parent = targetRoot
-	Debris:AddItem(bv, duration or 0.09)
+local function applyPush(targetRoot: BasePart, dir: Vector3, power: number, upward: number, duration: number?, noRagdoll: boolean?)
+	CombatUtils.ApplyKnockback(
+		targetRoot,
+		dir,
+		power,
+		upward,
+		duration,
+		if noRagdoll then { Ragdoll = false } else nil
+	)
 end
 
 -- Mecânica padrão do projeto: no chão a mira fica presa no plano horizontal;

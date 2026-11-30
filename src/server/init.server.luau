@@ -80,7 +80,13 @@ end
 
 combatActionRemote.OnServerEvent:Connect(function(player: Player, action: string, payload: any)
 	if action == "M1" then
-		CombatService.HandleM1(player, combatVfxRemote)
+		local spaceHeld = if typeof(payload) == "table"
+			then payload.SpaceHeld == true
+			elseif typeof(payload) == "boolean" then payload
+			else nil
+		CombatService.HandleM1(player, combatVfxRemote, spaceHeld)
+	elseif action == "SpaceHold" then
+		CombatService.SetSpaceHeld(player, payload == true)
 	elseif action == "Block" then
 		CombatService.SetBlocking(player, payload == true)
 	elseif action == "Dash" and typeof(payload) == "Vector3" then

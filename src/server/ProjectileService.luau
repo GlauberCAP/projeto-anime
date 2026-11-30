@@ -235,6 +235,8 @@ local function applyDefaultTargetHit(proj: ActiveProjectile, target: Model, hitP
 	StateManager.SetState(target, Constants.States.Stunned, proj.StunDuration, proj.GuardBreak)
 	if proj.PushHoriz > 0 or proj.PushUp ~= 0 then
 		proj.ApplyPushFn(tRoot, proj.Dir, proj.PushHoriz, proj.PushUp, proj.PushDur)
+	else
+		CombatUtils.SuspendInAirIfAirborne(target, 0.90, true)
 	end
 	proj.VfxRemote:FireAllClients("SkillHit", {
 		Attacker = proj.Owner,
