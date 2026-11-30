@@ -475,15 +475,15 @@ function BrawlerBase.GuardBroken(_j: any, now: number): PoseMap
 	}
 end
 
--- Pose totalmente estática em forma de estrela (braços e pernas bem abertos) ao ficar preso em paredes ou chão
+-- Pose totalmente estática com braços em T pose e pernas abertas ao ficar preso em paredes ou chão
 local SURFACE_PINNED_POSE: PoseMap = {
 	Root = CFrame.identity,
 	Waist = CFrame.identity,
 	Neck = BrawlerBase.AnglesDeg(-6, 0, 0),
-	RightShoulder = BrawlerBase.AnglesDeg(0, 0, 118),
+	RightShoulder = BrawlerBase.AnglesDeg(0, 0, 90),
 	RightElbow = CFrame.identity,
 	RightWrist = CFrame.identity,
-	LeftShoulder = BrawlerBase.AnglesDeg(0, 0, -118),
+	LeftShoulder = BrawlerBase.AnglesDeg(0, 0, -90),
 	LeftElbow = CFrame.identity,
 	LeftWrist = CFrame.identity,
 	RightHip = BrawlerBase.AnglesDeg(0, 0, 28),

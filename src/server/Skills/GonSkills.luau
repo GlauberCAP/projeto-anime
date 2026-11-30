@@ -64,7 +64,7 @@ function GonSkills.ExecuteJajankenRock(
 		local aimDir = ctx.GetSkillAimDirection(character, cast)
 		local horizDir = flatUnit(aimDir, latestRoot.CFrame.LookVector)
 		latestRoot.CFrame = ctx.SafeLookAt(latestRoot.Position, latestRoot.Position + horizDir)
-		ctx.ApplyPush(latestRoot, horizDir, 40, 0, 0.14)
+		ctx.ApplyPush(latestRoot, horizDir, 40, 0, 0.14, true)
 
 		local impactPos = latestRoot.Position + horizDir * 5.2
 		vfxRemote:FireAllClients("JajankenRockImpact", {
