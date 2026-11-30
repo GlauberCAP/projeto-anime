@@ -201,6 +201,9 @@ local function monitorServerUptiltClimb(
 	model: Model,
 	root: BasePart,
 	bv: BodyVelocity,
+	baseVX: number,
+	baseVZ: number,
+	maxClimbSpeed: number,
 	targetApexY: number,
 	maxTime: number
 )
@@ -208,18 +211,23 @@ local function monitorServerUptiltClimb(
 		local started = os.clock()
 		while model.Parent and root.Parent and bv.Parent do
 			local elapsed = os.clock() - started
-			if root.Position.Y >= targetApexY - 0.35 or elapsed >= maxTime then
+			local remY = targetApexY - root.Position.Y
+			if remY <= 0.20 or elapsed >= maxTime then
 				break
 			end
 			if StateManager.GetState(model) == Constants.States.Ragdolled then
 				break
 			end
+			bv.Velocity = Vector3.new(baseVX, math.clamp(remY * 16, 10, maxClimbSpeed), baseVZ)
 			RunService.Heartbeat:Wait()
 		end
 		if bv.Parent then
 			bv:Destroy()
 		end
 		if model.Parent and root.Parent and StateManager.GetState(model) ~= Constants.States.Ragdolled then
+			if root.Position.Y > targetApexY + 0.25 then
+				root.CFrame = root.CFrame + Vector3.new(0, targetApexY - root.Position.Y, 0)
+			end
 			local curVel = root.AssemblyLinearVelocity
 			root.AssemblyLinearVelocity = Vector3.new(curVel.X * 0.35, 0, curVel.Z * 0.35)
 			CombatUtils.DampAirVertical(model, false)
@@ -238,19 +246,20 @@ local function executeAirUptiltRise(
 	sharedApexY: number?
 ): number
 	local riseTime = 0.22
-	local targetApexY = sharedApexY
-	if not targetApexY then
+	local attackerApexY = sharedApexY
+	if not attackerApexY then
 		local riseDist = measureCeilingClearance(attackerRoot, { attacker, target }, Constants.Combat.AirUptiltHeight)
-		targetApexY = attackerRoot.Position.Y + riseDist
+		attackerApexY = attackerRoot.Position.Y + riseDist
 	end
-	local attRiseDist = math.max(5.0, targetApexY - attackerRoot.Position.Y)
-	local attRiseSpeed = attRiseDist / riseTime
+	local targetApexY = attackerApexY - 0.4
+	local attRiseDist = math.max(5.0, attackerApexY - attackerRoot.Position.Y)
+	local attRiseSpeed = math.max(78, attRiseDist / riseTime)
 	local tgtRiseDist = math.max(5.0, targetApexY - targetRoot.Position.Y)
-	local tgtRiseSpeed = tgtRiseDist / riseTime
+	local tgtRiseSpeed = math.max(76, tgtRiseDist / riseTime)
 
 	local tgtHum = target:FindFirstChildOfClass("Humanoid")
 	local targetIsPlayer = Players:GetPlayerFromCharacter(target) ~= nil
-	CombatUtils.SetAirSuspend(target, 1.40, false, 0.45)
+	CombatUtils.SetAirSuspend(target, 1.45, false, 0.48)
 
 	if not targetIsPlayer then
 		if tgtHum and tgtHum.Health > 0 then
@@ -272,13 +281,13 @@ local function executeAirUptiltRise(
 		tgtRiseBV.MaxForce = Vector3.new(3.5e4, 1e5, 3.5e4)
 		tgtRiseBV.Velocity = Vector3.new(alignVelXZ.X, tgtRiseSpeed, alignVelXZ.Z)
 		tgtRiseBV.Parent = targetRoot
-		monitorServerUptiltClimb(target, targetRoot, tgtRiseBV, targetApexY, riseTime + 0.14)
+		monitorServerUptiltClimb(target, targetRoot, tgtRiseBV, alignVelXZ.X, alignVelXZ.Z, tgtRiseSpeed, targetApexY, riseTime + 0.16)
 	end
 
 	if liftAttackerToo then
 		local attHum = attacker:FindFirstChildOfClass("Humanoid")
 		local attackerIsPlayer = Players:GetPlayerFromCharacter(attacker) ~= nil
-		CombatUtils.SetAirSuspend(attacker, 1.40, false, 0.45)
+		CombatUtils.SetAirSuspend(attacker, 1.45, false, 0.48)
 
 		if not attackerIsPlayer then
 			if attHum and attHum.Health > 0 then
@@ -293,13 +302,14 @@ local function executeAirUptiltRise(
 			attRiseBV.MaxForce = Vector3.new(0, 1e5, 0)
 			attRiseBV.Velocity = Vector3.new(0, attRiseSpeed, 0)
 			attRiseBV.Parent = attackerRoot
-			monitorServerUptiltClimb(attacker, attackerRoot, attRiseBV, targetApexY, riseTime + 0.14)
+			monitorServerUptiltClimb(attacker, attackerRoot, attRiseBV, 0, 0, attRiseSpeed, attackerApexY, riseTime + 0.16)
 		end
 
 		vfxRemote:FireAllClients("AirUptilt", {
 			Attacker = attacker,
 			Target = target,
-			TargetApexY = targetApexY,
+			TargetApexY = attackerApexY,
+			VictimApexY = targetApexY,
 			RiseTime = riseTime,
 			AttackerRiseSpeed = attRiseSpeed,
 			TargetRiseSpeed = tgtRiseSpeed,
@@ -308,14 +318,15 @@ local function executeAirUptiltRise(
 		vfxRemote:FireAllClients("AirUptilt", {
 			Attacker = attacker,
 			Target = target,
-			TargetApexY = targetApexY,
+			TargetApexY = attackerApexY,
+			VictimApexY = targetApexY,
 			RiseTime = riseTime,
 			AttackerRiseSpeed = attRiseSpeed,
 			TargetRiseSpeed = tgtRiseSpeed,
 		})
 	end
 
-	return targetApexY
+	return attackerApexY
 end
 
 local function queryHitbox(attacker: Model, size: Vector3, offset: Vector3, vfxRemote: RemoteEvent, isFinisher: boolean): { Model }
@@ -542,9 +553,12 @@ function CombatService.ExecuteM1(character: Model, vfxRemote: RemoteEvent, isNpc
 		local flatFwdRaw = Vector3.new(currentRoot.CFrame.LookVector.X, 0, currentRoot.CFrame.LookVector.Z)
 		local fwdUnit = if flatFwdRaw.Magnitude > 0.05 then flatFwdRaw.Unit else Vector3.new(0, 0, -1)
 
+		local m1BoxSize = if inUptiltRoute or isAttackerAirborne
+			then Vector3.new(6.2, 7.4, 6.8)
+			else Constants.Combat.M1HitboxSize
 		local hits = CombatUtils.SortAndFilterDefenseBarriers(
 			currentRoot.Position,
-			queryHitbox(character, Constants.Combat.M1HitboxSize, Constants.Combat.M1HitboxOffset, vfxRemote, isFinisher)
+			queryHitbox(character, m1BoxSize, Constants.Combat.M1HitboxOffset, vfxRemote, isFinisher)
 		)
 
 		local didUptilt = false
@@ -632,7 +646,7 @@ function CombatService.ExecuteM1(character: Model, vfxRemote: RemoteEvent, isNpc
 				local slamDir = (fwdUnit * 0.60 + Vector3.new(0, -0.80, 0)).Unit
 				applyKnockback(targetRoot, slamDir, 86, 0, 0.22, {
 					Ragdoll = true,
-					RagdollDuration = 1.50,
+					RagdollDuration = 2.50,
 					ForceBreak = true,
 				})
 				monitorGroundSlamImpact(character, target, targetRoot, slamDir, vfxRemote)
@@ -663,7 +677,7 @@ function CombatService.ExecuteM1(character: Model, vfxRemote: RemoteEvent, isNpc
 				targetRoot.AssemblyLinearVelocity = Vector3.zero
 				applyKnockback(targetRoot, Vector3.new(0, 1, 0), 0, 98, 0.16, {
 					Ragdoll = true,
-					RagdollDuration = 1.65,
+					RagdollDuration = 2.65,
 					ForceBreak = true,
 				})
 				if bfTriggered then
@@ -695,7 +709,7 @@ function CombatService.ExecuteM1(character: Model, vfxRemote: RemoteEvent, isNpc
 					if bfTriggered then 68 else 56,
 					if bfTriggered then 22 else 18,
 					0.20,
-					{ Ragdoll = true, RagdollDuration = 1.25, ForceBreak = true }
+					{ Ragdoll = true, RagdollDuration = 2.25, ForceBreak = true }
 				)
 				if bfTriggered then
 					vfxRemote:FireAllClients("BlackFlashHit", {
@@ -1230,7 +1244,7 @@ function CombatService.SpawnTrainingDummy(position: Vector3, mode: string?, vfxR
 											tRoot.Anchored = false
 											applyKnockback(tRoot, aimDir, 44, 16, 0.18, {
 												Ragdoll = true,
-												RagdollDuration = 1.15,
+												RagdollDuration = 2.15,
 												ForceBreak = true,
 											})
 										end

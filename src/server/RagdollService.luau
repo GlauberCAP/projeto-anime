@@ -20,20 +20,33 @@ type RagdollRecord = {
 }
 
 local JOINT_LIMITS: { [string]: JointLimitSpec } = {
-	Neck = { Upper = 38, TwistL = -35, TwistU = 35 },
-	Waist = { Upper = 34, TwistL = -25, TwistU = 25 },
-	RightShoulder = { Upper = 75, TwistL = -45, TwistU = 65 },
-	RightElbow = { Upper = 65, TwistL = -10, TwistU = 10 },
-	RightWrist = { Upper = 28, TwistL = -15, TwistU = 15 },
-	LeftShoulder = { Upper = 75, TwistL = -65, TwistU = 45 },
-	LeftElbow = { Upper = 65, TwistL = -10, TwistU = 10 },
-	LeftWrist = { Upper = 28, TwistL = -15, TwistU = 15 },
-	RightHip = { Upper = 65, TwistL = -35, TwistU = 35 },
-	RightKnee = { Upper = 55, TwistL = -10, TwistU = 10 },
-	RightAnkle = { Upper = 28, TwistL = -15, TwistU = 15 },
-	LeftHip = { Upper = 65, TwistL = -35, TwistU = 35 },
-	LeftKnee = { Upper = 55, TwistL = -10, TwistU = 10 },
-	LeftAnkle = { Upper = 28, TwistL = -15, TwistU = 15 },
+	Neck = { Upper = 55, TwistL = -45, TwistU = 45 },
+	Waist = { Upper = 55, TwistL = -40, TwistU = 40 },
+	RightShoulder = { Upper = 115, TwistL = -90, TwistU = 90 },
+	RightElbow = { Upper = 95, TwistL = -25, TwistU = 25 },
+	RightWrist = { Upper = 50, TwistL = -30, TwistU = 30 },
+	LeftShoulder = { Upper = 115, TwistL = -90, TwistU = 90 },
+	LeftElbow = { Upper = 95, TwistL = -25, TwistU = 25 },
+	LeftWrist = { Upper = 50, TwistL = -30, TwistU = 30 },
+	RightHip = { Upper = 105, TwistL = -55, TwistU = 55 },
+	RightKnee = { Upper = 95, TwistL = -20, TwistU = 20 },
+	RightAnkle = { Upper = 45, TwistL = -25, TwistU = 25 },
+	LeftHip = { Upper = 105, TwistL = -55, TwistU = 55 },
+	LeftKnee = { Upper = 95, TwistL = -20, TwistU = 20 },
+	LeftAnkle = { Upper = 45, TwistL = -25, TwistU = 25 },
+}
+
+local FLOPPY_LIMBS: { string } = {
+	"Head",
+	"UpperTorso",
+	"LeftUpperArm",
+	"LeftLowerArm",
+	"RightUpperArm",
+	"RightLowerArm",
+	"LeftUpperLeg",
+	"LeftLowerLeg",
+	"RightUpperLeg",
+	"RightLowerLeg",
 }
 
 local COLLIDE_PARTS: { [string]: boolean } = {
@@ -56,6 +69,12 @@ local NO_COLLIDE_PAIRS: { { string } } = {
 	{ "LowerTorso", "Head" },
 	{ "UpperTorso", "RightUpperArm" },
 	{ "UpperTorso", "LeftUpperArm" },
+	{ "LowerTorso", "RightUpperArm" },
+	{ "LowerTorso", "LeftUpperArm" },
+	{ "LowerTorso", "RightLowerArm" },
+	{ "LowerTorso", "LeftLowerArm" },
+	{ "Head", "RightUpperArm" },
+	{ "Head", "LeftUpperArm" },
 	{ "LowerTorso", "RightUpperLeg" },
 	{ "LowerTorso", "LeftUpperLeg" },
 	{ "UpperTorso", "RightUpperLeg" },
@@ -64,6 +83,8 @@ local NO_COLLIDE_PAIRS: { { string } } = {
 	{ "LeftUpperArm", "LeftLowerArm" },
 	{ "RightUpperLeg", "RightLowerLeg" },
 	{ "LeftUpperLeg", "LeftLowerLeg" },
+	{ "RightUpperLeg", "LeftUpperLeg" },
+	{ "RightLowerLeg", "LeftLowerLeg" },
 }
 
 local activeRecords: { [Model]: RagdollRecord } = {}
@@ -122,9 +143,26 @@ function RagdollService.IsRagdolled(character: Model): boolean
 	return activeRecords[character] ~= nil or character:GetAttribute("PhysicsRagdoll") == true
 end
 
+local function applyLimbDangleImpulse(character: Model)
+	for _, limbName in FLOPPY_LIMBS do
+		local limb = character:FindFirstChild(limbName)
+		if limb and limb:IsA("BasePart") then
+			limb.AssemblyAngularVelocity = Vector3.new(
+				(math.random() - 0.5) * 18,
+				(math.random() - 0.5) * 14,
+				(math.random() - 0.5) * 18
+			)
+		end
+	end
+end
+
 function RagdollService.ApplyTumble(character: Model, dir: Vector3?)
 	local root = character:FindFirstChild("HumanoidRootPart") :: BasePart?
-	if not root or not dir or dir.Magnitude < 0.05 then
+	if not root then
+		return
+	end
+	applyLimbDangleImpulse(character)
+	if not dir or dir.Magnitude < 0.05 then
 		return
 	end
 	local u = dir.Unit
@@ -191,7 +229,8 @@ function RagdollService.Enable(character: Model, tumbleDir: Vector3?)
 					socket.TwistLimitsEnabled = true
 					socket.TwistLowerAngle = limitSpec.TwistL
 					socket.TwistUpperAngle = limitSpec.TwistU
-					socket.MaxFrictionTorque = 8
+					socket.MaxFrictionTorque = 0
+					socket.Restitution = 0.25
 					socket.Parent = desc.Parent
 					table.insert(record.CreatedInstances, socket)
 

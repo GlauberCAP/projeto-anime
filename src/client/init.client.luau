@@ -866,12 +866,7 @@ local function syncClientTempAirSuspend(character: Model, root: BasePart)
 		return
 	end
 
-	local totalMass = 0
-	for _, desc in character:GetDescendants() do
-		if desc:IsA("BasePart") and not desc.Massless then
-			totalMass += desc.Mass
-		end
-	end
+	local mass = if root.AssemblyMass > 0.5 then root.AssemblyMass else 18
 
 	local att: Attachment
 	if tempAtt and tempAtt:IsA("Attachment") then
@@ -896,7 +891,7 @@ local function syncClientTempAirSuspend(character: Model, root: BasePart)
 		newVF.Parent = root
 		vf = newVF
 	end
-	vf.Force = Vector3.new(0, math.max(1, totalMass) * Workspace.Gravity, 0)
+	vf.Force = Vector3.new(0, mass * Workspace.Gravity, 0)
 end
 
 local function runClientUptiltRise(character: Model, apexY: number, riseSpeed: number, riseTime: number)
@@ -915,20 +910,20 @@ local function runClientUptiltRise(character: Model, apexY: number, riseSpeed: n
 	end
 
 	-- Descola os pés do chão no dono da física para evitar que o estado Running prenda o jogador no piso
-	root.CFrame = root.CFrame + Vector3.new(0, 0.75, 0)
+	root.CFrame = root.CFrame + Vector3.new(0, 0.85, 0)
 	hum:ChangeState(Enum.HumanoidStateType.Freefall)
 	syncClientTempAirSuspend(character, root)
 
 	local needDist = math.max(2.0, apexY - root.Position.Y)
 	local clampedTime = math.max(0.12, riseTime)
-	local computedSpeed = math.clamp(math.max(riseSpeed, needDist / clampedTime), 45, 130)
+	local computedSpeed = math.clamp(math.max(riseSpeed, needDist / clampedTime), 58, 130)
 
 	local curVel = root.AssemblyLinearVelocity
 	root.AssemblyLinearVelocity = Vector3.new(curVel.X * 0.4, computedSpeed, curVel.Z * 0.4)
 
 	local bv = Instance.new("BodyVelocity")
 	bv.Name = "ClientUptiltRiseBV"
-	bv.MaxForce = Vector3.new(0, 1.2e5, 0)
+	bv.MaxForce = Vector3.new(0, 1.4e5, 0)
 	bv.Velocity = Vector3.new(0, computedSpeed, 0)
 	bv.Parent = root
 
@@ -939,9 +934,11 @@ local function runClientUptiltRise(character: Model, apexY: number, riseSpeed: n
 				break
 			end
 			local elapsed = os.clock() - started
-			if root.Position.Y >= apexY - 0.35 or elapsed >= clampedTime + 0.14 then
+			local remY = apexY - root.Position.Y
+			if remY <= 0.20 or elapsed >= clampedTime + 0.24 then
 				break
 			end
+			bv.Velocity = Vector3.new(0, math.clamp(remY * 16, 12, computedSpeed), 0)
 			local st = hum:GetState()
 			if st == Enum.HumanoidStateType.Running or st == Enum.HumanoidStateType.Landed then
 				hum:ChangeState(Enum.HumanoidStateType.Freefall)
@@ -953,9 +950,13 @@ local function runClientUptiltRise(character: Model, apexY: number, riseSpeed: n
 		if bv.Parent then
 			bv:Destroy()
 		end
-		if character.Parent and root.Parent and hum.Parent and hum.Health > 0 then
+		if character.Parent and root.Parent and hum.Parent and hum.Health > 0 and clientUptiltToken == myToken then
 			local endVel = root.AssemblyLinearVelocity
 			if character:GetAttribute("PhysicsRagdoll") ~= true then
+				local diffY = apexY - root.Position.Y
+				if math.abs(diffY) > 0.25 and diffY > -2.5 and diffY < 4.5 then
+					root.CFrame = root.CFrame + Vector3.new(0, diffY, 0)
+				end
 				root.AssemblyLinearVelocity = Vector3.new(endVel.X * 0.35, 0, endVel.Z * 0.35)
 			end
 			syncClientTempAirSuspend(character, root)
@@ -2147,11 +2148,12 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 		local localChar = localPlayer.Character
 		local riseTime = (data.RiseTime :: number?) or 0.22
 		local apexY = data.TargetApexY :: number?
+		local victimApexY = (data.VictimApexY :: number?) or apexY
 		if localChar and apexY then
 			if att == localChar then
 				runClientUptiltRise(localChar, apexY, (data.AttackerRiseSpeed :: number?) or 82, riseTime)
-			elseif tgt == localChar then
-				runClientUptiltRise(localChar, apexY, (data.TargetRiseSpeed :: number?) or 82, riseTime)
+			elseif tgt == localChar and victimApexY then
+				runClientUptiltRise(localChar, victimApexY, (data.TargetRiseSpeed :: number?) or 82, riseTime)
 			end
 		elseif localChar and (att == localChar or tgt == localChar) then
 			local hum = localChar:FindFirstChildOfClass("Humanoid")
@@ -2588,7 +2590,13 @@ RunService.RenderStepped:Connect(function()
 		end
 	end
 
-	-- Impede girar o corpo com ShiftLock quando travado em animações/grabs (Natsu Skill 3, Yuji Skill 3, etc.)
+	-- Impede girar o corpo com ShiftLock quando travado em animações/grabs ou em Ragdoll físico
+	if character:GetAttribute("PhysicsRagdoll") == true then
+		humanoid.AutoRotate = false
+		humanoid.PlatformStand = true
+		return
+	end
+
 	if character:GetAttribute("RotationLocked") == true
 		or character:GetAttribute("GrabLocked") == true
 		or root.Anchored
@@ -2714,7 +2722,29 @@ local function bindCharacter(character: Model)
 			if character:GetAttribute("PhysicsRagdoll") == true then
 				humanoid:SetStateEnabled(Enum.HumanoidStateType.GettingUp, false)
 				humanoid.PlatformStand = true
+				humanoid.AutoRotate = false
 				humanoid:ChangeState(Enum.HumanoidStateType.Physics)
+				for _, limbName in {
+					"Head",
+					"UpperTorso",
+					"LeftUpperArm",
+					"LeftLowerArm",
+					"RightUpperArm",
+					"RightLowerArm",
+					"LeftUpperLeg",
+					"LeftLowerLeg",
+					"RightUpperLeg",
+					"RightLowerLeg",
+				} do
+					local limb = character:FindFirstChild(limbName)
+					if limb and limb:IsA("BasePart") then
+						limb.AssemblyAngularVelocity = Vector3.new(
+							(math.random() - 0.5) * 18,
+							(math.random() - 0.5) * 14,
+							(math.random() - 0.5) * 18
+						)
+					end
+				end
 			else
 				local rootP = character:FindFirstChild("HumanoidRootPart") :: BasePart?
 				if rootP then

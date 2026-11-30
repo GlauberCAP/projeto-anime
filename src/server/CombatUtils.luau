@@ -35,6 +35,10 @@ export type KnockbackOpts = {
 }
 
 local function getCharacterMass(character: Model): number
+	local root = character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if root and root.AssemblyMass > 0.5 then
+		return root.AssemblyMass
+	end
 	local total = 0
 	for _, desc in character:GetDescendants() do
 		if desc:IsA("BasePart") and not desc.Massless then
@@ -148,6 +152,10 @@ function CombatUtils.SetAirSuspend(character: Model, duration: number, cancelFal
 			if elapsed >= grace and curHum.FloorMaterial ~= Enum.Material.Air and curRoot.AssemblyLinearVelocity.Y <= 2.5 then
 				break
 			end
+			local curVF = curRoot:FindFirstChild("AirSuspendForce")
+			if curVF and curVF:IsA("VectorForce") then
+				curVF.Force = Vector3.new(0, getCharacterMass(character) * Workspace.Gravity, 0)
+			end
 			RunService.Heartbeat:Wait()
 		end
 
@@ -202,7 +210,7 @@ function CombatUtils.ApplyKnockback(
 		if not (opts and opts.KeepAirSuspend) then
 			CombatUtils.ClearAirSuspend(targetModel)
 		end
-		local ragdollDur = (opts and opts.RagdollDuration) or math.clamp(0.85 + power / 115, 0.90, 1.85)
+		local ragdollDur = (opts and opts.RagdollDuration) or math.clamp(1.85 + power / 115, 1.90, 2.85)
 		local fb = if opts and opts.ForceBreak ~= nil then opts.ForceBreak else true
 		StateManager.SetState(targetModel, Constants.States.Ragdolled, ragdollDur, fb, direction)
 	elseif targetModel and (not opts or opts.PreserveAirOnLight ~= false) and not (opts and opts.KeepAirSuspend) then
