@@ -36,6 +36,7 @@ Constants.Combat = {
 	M1HitboxOffset = Vector3.new(0, 0, -3.6),
 	AirUptiltHeight = 14.5,
 	AirLauncherHeight = 38.0,
+	EnablePhysicsRagdoll = false,
 	BlockDamageMultiplier = 0.2,
 }
 

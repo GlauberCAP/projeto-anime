@@ -261,9 +261,18 @@ function NarutoSkills.ExecuteUzumakiBarrage(
 						targetRoot.AssemblyLinearVelocity = Vector3.zero
 					elseif not victimReleased then
 						victimReleased = true
-						unlockTgt()
 						if targetRoot.Parent then
-							ctx.ApplyPush(targetRoot, flatFwd, 48, 16, 0.2)
+							targetRoot.CFrame = ctx.GrabPaths.GetUzumakiBarrageVictimCFrame(originCF, finisherTime, victimStartCF, totalDur, groundDropY)
+							targetRoot.AssemblyLinearVelocity = Vector3.zero
+						end
+						unlockTgt()
+						if hitTarget.Parent and targetRoot.Parent and targetHumanoid.Parent and targetHumanoid.Health > 0 then
+							targetRoot.AssemblyLinearVelocity = Vector3.zero
+							ctx.CombatUtils.SlamAndPinTarget(character, hitTarget, targetRoot, vfxRemote, {
+								PinDuration = 1.65,
+								PeelDuration = 0.35,
+								BonusImpactDamage = 0,
+							})
 						end
 					end
 
@@ -1159,13 +1168,30 @@ function NarutoSkills.ExecuteRasengan(
 
 				if tRoot.Parent then
 					tRoot.Anchored = prevAnchored
+					tRoot.AssemblyLinearVelocity = Vector3.zero
 				end
-				hitTarget:SetAttribute("GrabLocked", nil)
-				if tRoot.Parent and tHum.Health > 0 then
-					ctx.ApplyPush(tRoot, Vector3.new(n.X, 0, n.Z).Unit, 16, 8, 0.14, true)
-					ctx.StateManager.SetState(hitTarget, ctx.Constants.States.Stunned, 0.75)
+				if hitTarget.Parent then
+					hitTarget:SetAttribute("GrabLocked", nil)
+					hitTarget:SetAttribute("CustomKnockbackAnim", nil)
 				end
-				hitTarget:SetAttribute("CustomKnockbackAnim", nil)
+				if hitTarget.Parent and tRoot.Parent and tHum.Parent and tHum.Health > 0 then
+					ctx.CombatUtils.PinTargetToSurface(
+						character,
+						hitTarget,
+						tRoot,
+						wallHit.Position,
+						n,
+						wallHit.Instance.Color,
+						wallHit.Instance.Material,
+						{
+							PinDuration = 1.65,
+							PeelDuration = 0.35,
+							BonusImpactDamage = 0,
+							SkipImpactVFX = true,
+							VfxRemote = vfxRemote,
+						}
+					)
+				end
 				break
 			end
 

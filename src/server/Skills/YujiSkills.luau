@@ -414,9 +414,14 @@ function YujiSkills.ExecuteManjiKick(
 			end
 
 			targetHumanoid:TakeDamage(skill.Damage)
-			ctx.StateManager.SetState(target, ctx.Constants.States.Stunned, 1.05, true)
-			local launchDir = (Vector3.new(aimDir.X, 0, aimDir.Z).Unit * 0.72 + Vector3.new(0, 0.68, 0)).Unit
-			ctx.ApplyPush(targetRoot, launchDir, 68, 22, 0.24)
+			if targetHumanoid.Health > 0 then
+				targetRoot.AssemblyLinearVelocity = Vector3.zero
+				ctx.CombatUtils.SlamAndPinTarget(character, target, targetRoot, vfxRemote, {
+					PinDuration = 1.60,
+					PeelDuration = 0.35,
+					BonusImpactDamage = 0,
+				})
+			end
 
 			vfxRemote:FireAllClients("SkillHit", {
 				Attacker = character,
@@ -718,10 +723,13 @@ function YujiSkills.ExecuteCursedRush(
 
 					if targetHumanoid.Parent and targetHumanoid.Health > 0 then
 						applyRushPunch(18, true)
-						ctx.StateManager.SetState(hitTarget, ctx.Constants.States.Stunned, 1.25)
-						if targetRoot.Parent then
-							local blastDir = (originCF.LookVector * 0.88 + Vector3.new(0, 0.36, 0)).Unit
-							ctx.ApplyPush(targetRoot, blastDir, 86, 22, 0.26)
+						if targetRoot.Parent and targetHumanoid.Health > 0 then
+							targetRoot.AssemblyLinearVelocity = Vector3.zero
+							ctx.CombatUtils.SlamAndPinTarget(character, hitTarget, targetRoot, vfxRemote, {
+								PinDuration = 1.65,
+								PeelDuration = 0.35,
+								BonusImpactDamage = 0,
+							})
 						end
 					end
 				elseif targetRoot.Parent then

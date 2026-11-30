@@ -1,6 +1,9 @@
 --!strict
 
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
+
+local Constants = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Constants"))
 
 local RagdollService = {}
 
@@ -167,18 +170,35 @@ function RagdollService.ClearPin(character: Model)
 	if root and root.Parent then
 		root.Anchored = rec.PrevAnchored
 		local n = rec.Normal
+		local hum = character:FindFirstChildOfClass("Humanoid")
+		local hip = if hum then hum.HipHeight else 2.0
 		if math.abs(n.Y) < 0.55 then
 			root.CFrame = root.CFrame + n * 0.9
+			if not activeRecords[character] then
+				local look = root.CFrame.LookVector
+				local flat = Vector3.new(look.X, 0, look.Z)
+				local dir = if flat.Magnitude > 0.05 then flat.Unit else n
+				root.CFrame = CFrame.lookAt(root.Position, root.Position + Vector3.new(dir.X, 0, dir.Z))
+				root.AssemblyAngularVelocity = Vector3.zero
+			end
 			root.AssemblyLinearVelocity = n * 8 + Vector3.new(0, 4, 0)
 		else
-			local hum = character:FindFirstChildOfClass("Humanoid")
-			local hip = if hum then hum.HipHeight else 2.0
 			local floorRay = Workspace:Raycast(root.Position + Vector3.new(0, 4.0, 0), Vector3.new(0, -10, 0), buildRecoveryRayParams(character))
+			local standPos = root.Position
 			if floorRay then
-				local minY = floorRay.Position.Y + root.Size.Y * 0.5 + hip * 0.65
-				if root.Position.Y < minY then
-					root.CFrame = CFrame.new(root.Position.X, minY, root.Position.Z) * root.CFrame.Rotation
+				local minY = floorRay.Position.Y + root.Size.Y * 0.5 + (if activeRecords[character] then hip * 0.65 else hip + 0.15)
+				if standPos.Y < minY then
+					standPos = Vector3.new(standPos.X, minY, standPos.Z)
 				end
+			end
+			if not activeRecords[character] then
+				local look = root.CFrame.UpVector
+				local flat = Vector3.new(look.X, 0, look.Z)
+				local dir = if flat.Magnitude > 0.05 then flat.Unit else Vector3.new(0, 0, -1)
+				root.CFrame = CFrame.lookAt(standPos, standPos + dir)
+				root.AssemblyAngularVelocity = Vector3.zero
+			else
+				root.CFrame = CFrame.new(standPos) * root.CFrame.Rotation
 			end
 			root.AssemblyLinearVelocity = Vector3.new(0, 4, 0)
 		end
@@ -224,6 +244,9 @@ function RagdollService.ApplyTumble(character: Model, dir: Vector3?)
 end
 
 function RagdollService.Enable(character: Model, tumbleDir: Vector3?)
+	if not Constants.Combat.EnablePhysicsRagdoll then
+		return
+	end
 	local humanoid = character:FindFirstChildOfClass("Humanoid")
 	local root = character:FindFirstChild("HumanoidRootPart") :: BasePart?
 	if not humanoid or not root or humanoid.Health <= 0 then
@@ -334,7 +357,7 @@ function RagdollService.PinToSurface(
 	end
 
 	RagdollService.ClearPin(character)
-	if not RagdollService.IsRagdolled(character) then
+	if Constants.Combat.EnablePhysicsRagdoll and not RagdollService.IsRagdolled(character) then
 		RagdollService.Enable(character)
 	end
 
@@ -364,7 +387,9 @@ function RagdollService.PinToSurface(
 	root.Anchored = true
 	root.AssemblyLinearVelocity = Vector3.zero
 	root.AssemblyAngularVelocity = Vector3.zero
-	applyLimbDangleImpulse(character)
+	if Constants.Combat.EnablePhysicsRagdoll then
+		applyLimbDangleImpulse(character)
+	end
 
 	local pinSec = pinDuration or 1.60
 	task.delay(pinSec, function()

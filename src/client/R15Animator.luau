@@ -1275,7 +1275,7 @@ local function computeStateOffsets(rig: TrackedRig, now: number): { [string]: CF
 		if rig.Character:GetAttribute("GokuExhausted") == true then
 			return (pack.GetExhaustedPose or AnimationPacks.GokuStyle.GetExhaustedPose)(rig.Joints, now)
 		end
-		if now < rig.GuardBrokenEnd then
+		if rig.Character:GetAttribute("SurfacePinned") == true or now < rig.GuardBrokenEnd then
 			return pack.GuardBroken(rig.Joints, now)
 		end
 		return pack.Stunned(rig.Joints, now)

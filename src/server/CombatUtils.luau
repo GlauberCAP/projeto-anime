@@ -55,6 +55,15 @@ export type SurfaceImpactOpts = {
 	VfxRemote: RemoteEvent?,
 }
 
+export type SurfacePinOpts = {
+	PinDuration: number?,
+	PeelDuration: number?,
+	BonusImpactDamage: number?,
+	SkipImpactVFX: boolean?,
+	VfxRemote: RemoteEvent?,
+	ImpactDir: Vector3?,
+}
+
 local function getVfxRemote(): RemoteEvent?
 	if cachedVfxRemote and cachedVfxRemote.Parent then
 		return cachedVfxRemote
@@ -245,6 +254,60 @@ function CombatUtils.SuspendInAirIfAirborne(character: Model, duration: number?,
 	return false
 end
 
+-- Prende imediatamente o alvo na superfície atingida (parede ou chão), gerando cratera e dano bônus
+function CombatUtils.PinTargetToSurface(
+	attacker: Model?,
+	target: Model,
+	targetRoot: BasePart,
+	hitPos: Vector3,
+	hitNormal: Vector3,
+	surfColor: Color3?,
+	surfMaterial: Enum.Material?,
+	opts: SurfacePinOpts?
+): CFrame?
+	local hum = target:FindFirstChildOfClass("Humanoid")
+	if not hum or hum.Health <= 0 then
+		return nil
+	end
+	if target:GetAttribute("GrabLocked") == true or target:GetAttribute("CustomKnockbackAnim") == true then
+		return nil
+	end
+
+	surfaceImpactTokens[target] = (surfaceImpactTokens[target] or 0) + 1
+	CombatUtils.ClearAirSuspend(target)
+	for _, child in targetRoot:GetChildren() do
+		if child:IsA("BodyVelocity") then
+			child:Destroy()
+		end
+	end
+
+	local pinDuration = (opts and opts.PinDuration) or 1.60
+	local peelDuration = (opts and opts.PeelDuration) or 0.40
+	local bonusDamage = if opts and opts.BonusImpactDamage ~= nil then opts.BonusImpactDamage else 0
+	local vfxRemote = (opts and opts.VfxRemote) or getVfxRemote()
+
+	StateManager.SetState(target, Constants.States.Ragdolled, pinDuration + peelDuration, true)
+	local pinCF = RagdollService.PinToSurface(target, hitPos, hitNormal, pinDuration, peelDuration)
+	if bonusDamage > 0 and hum.Health > 0 then
+		hum:TakeDamage(bonusDamage)
+	end
+
+	if vfxRemote and not (opts and opts.SkipImpactVFX) then
+		vfxRemote:FireAllClients("GroundSlamImpact", {
+			Position = hitPos,
+			Normal = hitNormal,
+			SurfaceColor = surfColor or Color3.fromRGB(115, 118, 128),
+			SurfaceMaterial = surfMaterial or Enum.Material.Concrete,
+			Target = target,
+			Attacker = attacker,
+			ImpactDir = (opts and opts.ImpactDir) or -hitNormal,
+			PinCFrame = pinCF,
+			BonusDamage = bonusDamage,
+		})
+	end
+	return pinCF
+end
+
 -- Monitora colisões de alta velocidade ou quedas pesadas contra paredes e chão,
 -- gerando efeitos de impacto (cratera/rachadura) e prendendo o inimigo na superfície por alguns segundos
 function CombatUtils.MonitorSurfaceImpact(
@@ -344,32 +407,22 @@ function CombatUtils.MonitorSurfaceImpact(
 			end
 
 			if chosenHit then
-				surfaceImpactTokens[target] = token + 1
-				for _, child in targetRoot:GetChildren() do
-					if child:IsA("BodyVelocity") then
-						child:Destroy()
-					end
-				end
-
-				StateManager.SetState(target, Constants.States.Ragdolled, pinDuration + peelDuration, true)
-				local pinCF = RagdollService.PinToSurface(target, chosenHit.Position, chosenHit.Normal, pinDuration, peelDuration)
-				if bonusDamage > 0 and hum.Health > 0 then
-					hum:TakeDamage(bonusDamage)
-				end
-
-				if vfxRemote then
-					vfxRemote:FireAllClients("GroundSlamImpact", {
-						Position = chosenHit.Position,
-						Normal = chosenHit.Normal,
-						SurfaceColor = chosenHit.Instance.Color,
-						SurfaceMaterial = chosenHit.Instance.Material,
-						Target = target,
-						Attacker = attacker,
+				CombatUtils.PinTargetToSurface(
+					attacker,
+					target,
+					targetRoot,
+					chosenHit.Position,
+					chosenHit.Normal,
+					chosenHit.Instance.Color,
+					chosenHit.Instance.Material,
+					{
+						PinDuration = pinDuration,
+						PeelDuration = peelDuration,
+						BonusImpactDamage = bonusDamage,
+						VfxRemote = vfxRemote,
 						ImpactDir = initialDir,
-						PinCFrame = pinCF,
-						BonusDamage = bonusDamage,
-					})
-				end
+					}
+				)
 				break
 			end
 
@@ -444,6 +497,56 @@ function CombatUtils.ApplyKnockback(
 			VfxRemote = opts and opts.VfxRemote,
 		})
 	end
+end
+
+-- Derruba/crava o alvo diretamente no chão abaixo da sua posição (ou lança reto para baixo se estiver alto no ar)
+function CombatUtils.SlamAndPinTarget(
+	attacker: Model?,
+	target: Model,
+	targetRoot: BasePart,
+	vfxRemote: RemoteEvent?,
+	opts: SurfacePinOpts?
+)
+	local ex: { Instance } = { target }
+	if attacker and attacker.Parent then
+		table.insert(ex, attacker)
+	end
+	local rp = buildWorldSurfaceRayParams(ex)
+	local floorHit = Workspace:Raycast(targetRoot.Position + Vector3.new(0, 4.0, 0), Vector3.new(0, -10.5, 0), rp)
+	if floorHit and floorHit.Instance and floorHit.Instance.CanCollide then
+		CombatUtils.PinTargetToSurface(
+			attacker,
+			target,
+			targetRoot,
+			floorHit.Position,
+			floorHit.Normal,
+			floorHit.Instance.Color,
+			floorHit.Instance.Material,
+			{
+				PinDuration = opts and opts.PinDuration,
+				PeelDuration = opts and opts.PeelDuration,
+				BonusImpactDamage = opts and opts.BonusImpactDamage,
+				SkipImpactVFX = opts and opts.SkipImpactVFX,
+				VfxRemote = vfxRemote,
+				ImpactDir = Vector3.new(0, -1, 0),
+			}
+		)
+		return
+	end
+
+	targetRoot.AssemblyLinearVelocity = Vector3.zero
+	CombatUtils.ApplyKnockback(targetRoot, Vector3.new(0, -1, 0), 0, -78, 0.22, {
+		Ragdoll = true,
+		RagdollDuration = 2.10,
+		ForceBreak = true,
+		AllowGroundImpact = true,
+		AllowWallImpact = true,
+		PinDuration = (opts and opts.PinDuration) or 1.60,
+		PeelDuration = (opts and opts.PeelDuration) or 0.40,
+		BonusImpactDamage = if opts and opts.BonusImpactDamage ~= nil then opts.BonusImpactDamage else 0,
+		Attacker = attacker,
+		VfxRemote = vfxRemote,
+	})
 end
 
 function CombatUtils.GetDamageMultiplier(attacker: Model?): number
