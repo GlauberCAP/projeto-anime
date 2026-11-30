@@ -850,9 +850,14 @@ local function isSlashStyle(styleValue: string?, attacker: Instance?): boolean
 end
 
 local clientUptiltToken = 0
+local localAirSuspendUntil = 0
 
 local function syncClientTempAirSuspend(character: Model, root: BasePart)
-	local suspended = character:GetAttribute("AirSuspended") == true
+	local suspended = character:GetAttribute("AirSuspended") == true or os.clock() < localAirSuspendUntil
+	if character:GetAttribute("PhysicsRagdoll") == true or character:GetAttribute("GrabLocked") == true then
+		suspended = false
+		localAirSuspendUntil = 0
+	end
 	local serverForce = root:FindFirstChild("AirSuspendForce")
 	local tempForce = root:FindFirstChild("ClientTempAirSuspend")
 	local tempAtt = root:FindFirstChild("ClientTempAirSuspendAtt")
@@ -903,6 +908,7 @@ local function runClientUptiltRise(character: Model, apexY: number, riseSpeed: n
 
 	clientUptiltToken += 1
 	local myToken = clientUptiltToken
+	localAirSuspendUntil = os.clock() + 1.45
 
 	local oldBV = root:FindFirstChild("ClientUptiltRiseBV")
 	if oldBV then
@@ -910,20 +916,20 @@ local function runClientUptiltRise(character: Model, apexY: number, riseSpeed: n
 	end
 
 	-- Descola os pés do chão no dono da física para evitar que o estado Running prenda o jogador no piso
-	root.CFrame = root.CFrame + Vector3.new(0, 0.85, 0)
+	root.CFrame = root.CFrame + Vector3.new(0, 0.90, 0)
 	hum:ChangeState(Enum.HumanoidStateType.Freefall)
 	syncClientTempAirSuspend(character, root)
 
 	local needDist = math.max(2.0, apexY - root.Position.Y)
 	local clampedTime = math.max(0.12, riseTime)
-	local computedSpeed = math.clamp(math.max(riseSpeed, needDist / clampedTime), 58, 130)
+	local computedSpeed = math.clamp(math.max(riseSpeed, needDist / clampedTime), 64, 130)
 
 	local curVel = root.AssemblyLinearVelocity
 	root.AssemblyLinearVelocity = Vector3.new(curVel.X * 0.4, computedSpeed, curVel.Z * 0.4)
 
 	local bv = Instance.new("BodyVelocity")
 	bv.Name = "ClientUptiltRiseBV"
-	bv.MaxForce = Vector3.new(0, 1.4e5, 0)
+	bv.MaxForce = Vector3.new(0, 2.5e5, 0)
 	bv.Velocity = Vector3.new(0, computedSpeed, 0)
 	bv.Parent = root
 
@@ -935,10 +941,10 @@ local function runClientUptiltRise(character: Model, apexY: number, riseSpeed: n
 			end
 			local elapsed = os.clock() - started
 			local remY = apexY - root.Position.Y
-			if remY <= 0.20 or elapsed >= clampedTime + 0.24 then
+			if remY <= 0.18 or elapsed >= clampedTime + 0.24 then
 				break
 			end
-			bv.Velocity = Vector3.new(0, math.clamp(remY * 16, 12, computedSpeed), 0)
+			bv.Velocity = Vector3.new(0, math.clamp(remY * 18, 14, computedSpeed), 0)
 			local st = hum:GetState()
 			if st == Enum.HumanoidStateType.Running or st == Enum.HumanoidStateType.Landed then
 				hum:ChangeState(Enum.HumanoidStateType.Freefall)
@@ -954,7 +960,7 @@ local function runClientUptiltRise(character: Model, apexY: number, riseSpeed: n
 			local endVel = root.AssemblyLinearVelocity
 			if character:GetAttribute("PhysicsRagdoll") ~= true then
 				local diffY = apexY - root.Position.Y
-				if math.abs(diffY) > 0.25 and diffY > -2.5 and diffY < 4.5 then
+				if math.abs(diffY) > 0.20 and diffY > -4.0 and diffY < 16.0 then
 					root.CFrame = root.CFrame + Vector3.new(0, diffY, 0)
 				end
 				root.AssemblyLinearVelocity = Vector3.new(endVel.X * 0.35, 0, endVel.Z * 0.35)
@@ -2151,9 +2157,9 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 		local victimApexY = (data.VictimApexY :: number?) or apexY
 		if localChar and apexY then
 			if att == localChar then
-				runClientUptiltRise(localChar, apexY, (data.AttackerRiseSpeed :: number?) or 82, riseTime)
+				runClientUptiltRise(localChar, apexY, (data.AttackerRiseSpeed :: number?) or 66, riseTime)
 			elseif tgt == localChar and victimApexY then
-				runClientUptiltRise(localChar, victimApexY, (data.TargetRiseSpeed :: number?) or 82, riseTime)
+				runClientUptiltRise(localChar, victimApexY, (data.TargetRiseSpeed :: number?) or 66, riseTime)
 			end
 		elseif localChar and (att == localChar or tgt == localChar) then
 			local hum = localChar:FindFirstChildOfClass("Humanoid")
@@ -2704,6 +2710,11 @@ local function bindCharacter(character: Model)
 	isBlockHeld = isWindowFocused and not UserInputService:GetFocusedTextBox() and UserInputService:IsKeyDown(Enum.KeyCode.F)
 	airToken += 1
 	character:GetAttributeChangedSignal("State"):Connect(onStateChanged)
+	character:GetAttributeChangedSignal("AirSuspended"):Connect(function()
+		if character:GetAttribute("AirSuspended") ~= true then
+			localAirSuspendUntil = 0
+		end
+	end)
 	character:GetAttributeChangedSignal("M1LockUntil"):Connect(syncLocalJumpSuppression)
 	character:GetAttributeChangedSignal("RasenganActive"):Connect(updateSprintSpeed)
 	character:GetAttributeChangedSignal("YujiSprinting"):Connect(updateSprintSpeed)

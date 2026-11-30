@@ -225,8 +225,9 @@ local function monitorServerUptiltClimb(
 			bv:Destroy()
 		end
 		if model.Parent and root.Parent and StateManager.GetState(model) ~= Constants.States.Ragdolled then
-			if root.Position.Y > targetApexY + 0.25 then
-				root.CFrame = root.CFrame + Vector3.new(0, targetApexY - root.Position.Y, 0)
+			local diffY = targetApexY - root.Position.Y
+			if math.abs(diffY) > 0.20 and diffY > -4.0 and diffY < 5.0 then
+				root.CFrame = root.CFrame + Vector3.new(0, diffY, 0)
 			end
 			local curVel = root.AssemblyLinearVelocity
 			root.AssemblyLinearVelocity = Vector3.new(curVel.X * 0.35, 0, curVel.Z * 0.35)
@@ -251,11 +252,11 @@ local function executeAirUptiltRise(
 		local riseDist = measureCeilingClearance(attackerRoot, { attacker, target }, Constants.Combat.AirUptiltHeight)
 		attackerApexY = attackerRoot.Position.Y + riseDist
 	end
-	local targetApexY = attackerApexY - 0.4
-	local attRiseDist = math.max(5.0, attackerApexY - attackerRoot.Position.Y)
-	local attRiseSpeed = math.max(78, attRiseDist / riseTime)
-	local tgtRiseDist = math.max(5.0, targetApexY - targetRoot.Position.Y)
-	local tgtRiseSpeed = math.max(76, tgtRiseDist / riseTime)
+	local targetApexY = attackerApexY - 0.3
+	local attRiseDist = math.max(4.0, attackerApexY - attackerRoot.Position.Y)
+	local attRiseSpeed = math.max(66, attRiseDist / riseTime)
+	local tgtRiseDist = math.max(4.0, targetApexY - targetRoot.Position.Y)
+	local tgtRiseSpeed = math.max(64, tgtRiseDist / riseTime)
 
 	local tgtHum = target:FindFirstChildOfClass("Humanoid")
 	local targetIsPlayer = Players:GetPlayerFromCharacter(target) ~= nil
@@ -740,7 +741,7 @@ function CombatService.ExecuteM1(character: Model, vfxRemote: RemoteEvent, isNpc
 				if airActive then
 					CombatUtils.SetAirSuspend(character, 0.92, true, 0.12)
 					CombatUtils.SetAirSuspend(target, 0.95, true, 0.12)
-					applyKnockback(targetRoot, knockDir, if bfTriggered then 16 else 6, 0, 0.12, {
+					applyKnockback(targetRoot, fwdUnit, if bfTriggered then 16 else 6, 0, 0.12, {
 						Ragdoll = false,
 						KeepAirSuspend = true,
 					})
