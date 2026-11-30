@@ -852,15 +852,15 @@ function CombatService.ExecuteM1(character: Model, vfxRemote: RemoteEvent, isNpc
 					Attacker = character,
 					Target = target,
 				})
-			-- 4) Finisher normal no chão (5º M1 comum -> repulsão forte com Ragdoll)
+			-- 4) Finisher normal no chão (5º M1 comum -> repulsão curta na distância das skills com dash para combo extender)
 			elseif isFinisher then
 				airComboRouteByCharacter[character] = nil
 				applyKnockback(
 					targetRoot,
-					knockDir,
-					if bfTriggered then 68 else 56,
-					if bfTriggered then 22 else 18,
-					0.20,
+					fwdUnit,
+					if bfTriggered then 38 else 32,
+					if bfTriggered then 14 else 12,
+					0.15,
 					{ Ragdoll = true, RagdollDuration = 2.25, ForceBreak = true }
 				)
 				if bfTriggered then
