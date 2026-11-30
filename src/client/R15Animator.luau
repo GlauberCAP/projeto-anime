@@ -1401,10 +1401,13 @@ function R15Animator.Start()
 
 			if character:GetAttribute("PhysicsRagdoll") == true then
 				rig.ActionName = nil
-				local rootSpec = rig.Joints.Root
-				if rootSpec then
-					rootSpec.Joint.C0 = rootSpec.OriginalC0
-					rootSpec.Joint.Transform = CFrame.identity
+				rig.ActionStartPose = nil
+				rig.GrabOriginCF = nil
+				table.clear(rig.LastPose)
+				local rootJoint = rig.Joints.Root
+				if rootJoint and rootJoint.Parent then
+					local animJoint: any = rootJoint
+					animJoint.Transform = CFrame.identity
 				end
 				continue
 			end
