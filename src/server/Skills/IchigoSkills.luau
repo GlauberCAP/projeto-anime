@@ -220,7 +220,11 @@ function IchigoSkills.ExecuteGetsugaTensho(
 				PushHoriz = 52,
 				PushUp = 16,
 				PushDur = 0.18,
-				CheckWorld = false,
+				CheckWorld = true,
+				BreakTier = "Shatter",
+				PierceDestructible = true,
+				MaxWallPierces = 6,
+				CarveRadius = 6.2,
 				VfxRemote = vfxRemote,
 				ApplyPushFn = ctx.ApplyPush,
 				OnHitTarget = function(target: Model, hitPos: Vector3): boolean
@@ -319,12 +323,26 @@ function IchigoSkills.ExecuteGetsugaGround(
 		local boxSize = Vector3.new(blastRadius * 2, 20, blastRadius * 2)
 		local boxCF = CFrame.new(center)
 		ctx.HitboxDebugger.EmitBox(vfxRemote, boxCF, boxSize, Color3.fromRGB(65, 195, 255), 0.28)
+		if ctx.DestructionService then
+			ctx.DestructionService.TriggerImpact({
+				Position = center,
+				Radius = blastRadius * 0.58,
+				Power = 86,
+				Tier = "Heavy",
+				Cause = "GetsugaGround",
+				Attacker = character,
+				VfxRemote = vfxRemote,
+			})
+		end
 
 		local candidates = ctx.CombatUtils.SortAndFilterDefenseBarriers(center, ctx.CollectModelsInOrientedBox(character, boxCF, boxSize))
 		for _, target in candidates do
 			local hum = target:FindFirstChildOfClass("Humanoid")
 			local tRoot = getRoot(target)
 			if not hum or hum.Health <= 0 or not tRoot or target:GetAttribute("GrabLocked") then
+				continue
+			end
+			if not ctx.CombatUtils.HasWorldLineOfSight(center, tRoot.Position, { character, target }) then
 				continue
 			end
 

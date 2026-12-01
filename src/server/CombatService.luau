@@ -1439,6 +1439,9 @@ function CombatService.SpawnTrainingDummy(position: Vector3, mode: string?, vfxR
 									PushUp = 0,
 									PushDur = 0.18,
 									CheckWorld = true,
+									BreakTier = "Light",
+									PierceDestructible = false,
+									CarveRadius = 2.6,
 									VfxRemote = vfxRemote,
 									ApplyPushFn = function(tRoot, pDir, horiz, up)
 										applyKnockback(tRoot, pDir, horiz, up)

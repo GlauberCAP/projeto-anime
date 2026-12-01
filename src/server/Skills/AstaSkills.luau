@@ -246,7 +246,11 @@ function AstaSkills.ExecuteBlackSlash(
 				PushHoriz = 46,
 				PushUp = 14,
 				PushDur = 0.18,
-				CheckWorld = false,
+				CheckWorld = true,
+				BreakTier = "Shatter",
+				PierceDestructible = true,
+				MaxWallPierces = 5,
+				CarveRadius = 5.4,
 				VfxRemote = vfxRemote,
 				ApplyPushFn = ctx.ApplyPush,
 				OnReflect = function(defender, reflectOrigin, reflectDir, nextReflect, originalLauncher)

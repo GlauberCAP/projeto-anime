@@ -193,7 +193,6 @@ function ArenaBuilder.Build()
 	for _, spec in destructibleBlocks do
 		local block = makeStaticPart(arena, spec.Name, spec.Size, CFrame.new(spec.Pos), spec.Color, spec.Mat, true, true)
 		block:SetAttribute("Destructible", true)
-		block:SetAttribute("MinBreakTier", "Light")
 		block:SetAttribute("VoxelMinSize", 2.8)
 		CollectionService:AddTag(block, Constants.Destruction.Tag)
 	end

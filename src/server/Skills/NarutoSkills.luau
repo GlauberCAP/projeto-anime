@@ -1550,6 +1550,9 @@ local function runBlockableProjectile(
 		StickEvent: string?,
 		StickDuration: number?,
 		IsRed: boolean?,
+		BreakTier: string?,
+		PierceDestructible: boolean?,
+		CarveRadius: number?,
 	},
 	vfxRemote: RemoteEvent
 )
@@ -1582,6 +1585,9 @@ local function runBlockableProjectile(
 		PushDur = 0.18,
 		BlockPushHoriz = 16,
 		CheckWorld = true,
+		BreakTier = opts.BreakTier or "None",
+		PierceDestructible = opts.PierceDestructible == true,
+		CarveRadius = opts.CarveRadius or 2.8,
 		VfxRemote = vfxRemote,
 		ApplyPushFn = ctx.ApplyPush,
 		OnHitTarget = function(target: Model, curPos: Vector3): boolean
@@ -1879,6 +1885,9 @@ function NarutoSkills.ExecuteFuumaShuriken(
 				StickEvent = "FuumaProjStick",
 				StickDuration = 0.50,
 				IsRed = isRed,
+				BreakTier = "Light",
+				PierceDestructible = false,
+				CarveRadius = 2.8,
 			}, vfxRemote)
 
 			task.delay(throwRec, function()
@@ -2344,6 +2353,8 @@ function NarutoSkills.ExecuteFuumaShuriken(
 						PushUp = 8,
 						EndEvent = "FuumaKunaiEnd",
 						HeavyHit = false,
+						BreakTier = "None",
+						PierceDestructible = false,
 					}, vfxRemote)
 
 					task.delay(kRec, function()

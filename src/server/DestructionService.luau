@@ -155,7 +155,7 @@ local function registerPart(inst: Instance)
 	local hpAttr = inst:GetAttribute("DestructionHP")
 	local maxHp = if typeof(hpAttr) == "number" and hpAttr > 0 then hpAttr else 1
 	local minTierAttr = inst:GetAttribute("MinBreakTier")
-	local minTier = if typeof(minTierAttr) == "string" then minTierAttr else "Light"
+	local minTier = if typeof(minTierAttr) == "string" then minTierAttr else CombatData.GetMaterialBreakTier(inst.Material)
 	local voxelAttr = inst:GetAttribute("VoxelMinSize")
 	local voxelSize = if typeof(voxelAttr) == "number" and voxelAttr >= 1.6
 		then voxelAttr
@@ -416,9 +416,11 @@ function DestructionService.TriggerImpact(req: DestructionImpactRequest): number
 
 		if not touchedRoots[rec] then
 			touchedRoots[rec] = true
-			local lastHit = lastImpactAtByRoot[rec] or 0
-			if (now - lastHit) < Constants.Destruction.ImpactCooldown then
-				continue
+			if not req.IgnoreCooldown then
+				local lastHit = lastImpactAtByRoot[rec] or 0
+				if (now - lastHit) < Constants.Destruction.ImpactCooldown then
+					continue
+				end
 			end
 			lastImpactAtByRoot[rec] = now
 
@@ -513,6 +515,54 @@ function DestructionService.TriggerImpact(req: DestructionImpactRequest): number
 	end
 
 	return totalBrokenBlocks
+end
+
+function DestructionService.CanPartBreak(part: BasePart, reqTier: string?): boolean
+	DestructionService.Init()
+	local tier = reqTier or "None"
+	local reqRank = CombatData.DestructionTierRank[tier] or 0
+	if reqRank <= 0 then
+		return false
+	end
+	local rec = rootRecords[part] or remnantToRoot[part]
+	if not rec then
+		return false
+	end
+	local minRank = CombatData.DestructionTierRank[rec.MinTier] or 2
+	return reqRank >= minRank
+end
+
+function DestructionService.TryProjectileBreak(
+	hitPart: BasePart,
+	hitPos: Vector3,
+	hitNormal: Vector3,
+	dir: Vector3,
+	opts: {
+		Tier: string?,
+		Radius: number,
+		Power: number,
+		Cause: string?,
+		Attacker: Model?,
+		VfxRemote: RemoteEvent?,
+	}
+): (boolean, number)
+	local tier = opts.Tier or "None"
+	if not DestructionService.CanPartBreak(hitPart, tier) then
+		return false, 0
+	end
+	local broken = DestructionService.TriggerImpact({
+		Position = hitPos,
+		Normal = hitNormal,
+		Direction = dir,
+		Radius = opts.Radius,
+		Power = opts.Power,
+		Tier = tier :: CombatData.DestructionTier,
+		Cause = opts.Cause,
+		Attacker = opts.Attacker,
+		VfxRemote = opts.VfxRemote,
+		IgnoreCooldown = true,
+	})
+	return broken > 0, broken
 end
 
 return DestructionService

@@ -101,6 +101,16 @@ local function buildWorldSurfaceRayParams(extraExclude: { Instance }?): RaycastP
 	return rp
 end
 
+function CombatUtils.HasWorldLineOfSight(fromPos: Vector3, toPos: Vector3, extraExclude: { Instance }?): boolean
+	local delta = toPos - fromPos
+	if delta.Magnitude < 0.15 then
+		return true
+	end
+	local rp = buildWorldSurfaceRayParams(extraExclude)
+	local hit = Workspace:Raycast(fromPos, delta, rp)
+	return hit == nil or not hit.Instance.CanCollide
+end
+
 local function getCharacterMass(character: Model): number
 	local root = character:FindFirstChild("HumanoidRootPart") :: BasePart?
 	if root and root.AssemblyMass > 0.5 then

@@ -27,6 +27,13 @@ local function makeVFXFolder(): Folder
 	return folder
 end
 
+local function makeSubFolder(name: string): Folder
+	local sub = Instance.new("Folder")
+	sub.Name = name
+	sub.Parent = makeVFXFolder()
+	return sub
+end
+
 local function makePart(name: string, size: Vector3, color: Color3, transparency: number, shape: Enum.PartType?): Part
 	local p = Instance.new("Part")
 	p.Name = name
@@ -84,14 +91,14 @@ function GokuVFX.StopKiShot(projId: string, hitPos: Vector3?)
 end
 
 function GokuVFX.SpawnKiShot(startPos: Vector3, aimDir: Vector3, distance: number, duration: number, isKaioken: boolean, projId: string?)
-	local folder = makeVFXFolder()
+	local shotFolder = makeSubFolder("KiShotVFX")
 	local dir = if aimDir.Magnitude > 0.01 then aimDir.Unit else Vector3.new(0, 0, -1)
 	local outerCol = if isKaioken then KAI_RED else KI_GOLD
 
 	local core = makePart("KiOrbCore", Vector3.new(1.2, 1.2, 1.2), KI_CORE, 0.05, Enum.PartType.Ball)
 	local shell = makePart("KiOrbShell", Vector3.new(1.85, 1.85, 1.85), outerCol, 0.35, Enum.PartType.Ball)
-	core.Parent = folder
-	shell.Parent = folder
+	core.Parent = shotFolder
+	shell.Parent = shotFolder
 
 	AnimeVFX.SpawnShockwaveRing(CFrame.lookAt(startPos, startPos + dir) * CFrame.Angles(math.rad(90), 0, 0), 0.6, 2.8, 0.38, outerCol, 0.18)
 
@@ -108,8 +115,9 @@ function GokuVFX.SpawnKiShot(startPos: Vector3, aimDir: Vector3, distance: numbe
 			activeKiShots[projId] = nil
 		end
 		conn:Disconnect()
-		core:Destroy()
-		shell:Destroy()
+		if shotFolder.Parent then
+			shotFolder:Destroy()
+		end
 		if hitPos then
 			AnimeVFX.SpawnCelBurst(hitPos, 1.0, 4.8, KI_CORE, outerCol, 0.22, 10)
 			AnimeVFX.SpawnSparkShards(hitPos, 6, KI_CORE, outerCol, 28, 0.36, 0.06)
@@ -156,7 +164,7 @@ end
 
 function GokuVFX.SpawnKamehamehaCharge(character: Model, maxHold: number, isStopped: () -> boolean)
 	task.spawn(function()
-		local folder = makeVFXFolder()
+		local chargeFolder = makeSubFolder("KameChargeVFX")
 		local core = makePart("KameChargeCore", Vector3.new(0.8, 0.8, 0.8), KI_CORE, 0.05, Enum.PartType.Ball)
 		local shell = makePart("KameChargeShell", Vector3.new(1.3, 1.3, 1.3), KI_CYAN, 0.32, Enum.PartType.Ball)
 		local glow = Instance.new("PointLight")
@@ -164,8 +172,8 @@ function GokuVFX.SpawnKamehamehaCharge(character: Model, maxHold: number, isStop
 		glow.Range = 16
 		glow.Brightness = 2.6
 		glow.Parent = core
-		core.Parent = folder
-		shell.Parent = folder
+		core.Parent = chargeFolder
+		shell.Parent = chargeFolder
 
 		local start = os.clock()
 		local lastArc = 0
@@ -197,13 +205,24 @@ function GokuVFX.SpawnKamehamehaCharge(character: Model, maxHold: number, isStop
 			RunService.RenderStepped:Wait()
 		end
 
-		if folder.Parent then
-			folder:Destroy()
+		if chargeFolder.Parent then
+			chargeFolder:Destroy()
 		end
 	end)
 end
 
-function GokuVFX.SpawnKamehameha(character: Model, originPos: Vector3, aimDir: Vector3, chargeTime: number, range: number, beamDuration: number, scaleMult: number?, exactDiam: number?)
+function GokuVFX.SpawnKamehameha(
+	character: Model,
+	originPos: Vector3,
+	aimDir: Vector3,
+	chargeTime: number,
+	range: number,
+	beamDuration: number,
+	scaleMult: number?,
+	exactDiam: number?,
+	wallStopPos: Vector3?,
+	wallStopNormal: Vector3?
+)
 	local scale = scaleMult or 1.0
 	local rightHand = (character:FindFirstChild("RightHand") or character:FindFirstChild("HumanoidRootPart")) :: BasePart?
 	if chargeTime > 0.02 and rightHand then
@@ -211,15 +230,15 @@ function GokuVFX.SpawnKamehameha(character: Model, originPos: Vector3, aimDir: V
 		AnimeVFX.SpawnLightningArcs(rightHand.Position, 4, KI_CORE, KI_CYAN, 2.6, 0.09, chargeTime)
 	end
 
-	task.delay(chargeTime, function()
+	local function spawnBeamBody()
 		if not character.Parent then
 			return
 		end
-		local folder = makeVFXFolder()
+		local beamFolder = makeSubFolder("KameBeamVFX")
 		local dir = if aimDir.Magnitude > 0.01 then aimDir.Unit else Vector3.new(0, 0, -1)
-		-- Usa exatamente o originPos sincronizado com a hitbox do servidor
+		local safeRange = math.max(2.0, range)
 		local beamStart = originPos
-		local beamCenter = beamStart + dir * (range * 0.5)
+		local beamCenter = beamStart + dir * (safeRange * 0.5)
 		local beamCF = CFrame.lookAt(beamCenter, beamCenter + dir) * CFrame.Angles(0, math.rad(90), 0)
 
 		local outerDiam = exactDiam or (3.9 + 6.4 * scale)
@@ -227,9 +246,9 @@ function GokuVFX.SpawnKamehameha(character: Model, originPos: Vector3, aimDir: V
 		local innerDiam = outerDiam * 0.42
 		local muzDiam = outerDiam * 0.95
 
-		local innerCyl = makePart("KameCore", Vector3.new(range, innerDiam, innerDiam), Color3.fromRGB(255, 255, 255), 0.0, Enum.PartType.Cylinder)
-		local midCyl = makePart("KameMid", Vector3.new(range, midDiam, midDiam), KI_CORE, 0.16, Enum.PartType.Cylinder)
-		local outerCyl = makePart("KameOuter", Vector3.new(range, outerDiam, outerDiam), KI_CYAN, 0.42, Enum.PartType.Cylinder)
+		local innerCyl = makePart("KameCore", Vector3.new(safeRange, innerDiam, innerDiam), Color3.fromRGB(255, 255, 255), 0.0, Enum.PartType.Cylinder)
+		local midCyl = makePart("KameMid", Vector3.new(safeRange, midDiam, midDiam), KI_CORE, 0.16, Enum.PartType.Cylinder)
+		local outerCyl = makePart("KameOuter", Vector3.new(safeRange, outerDiam, outerDiam), KI_CYAN, 0.42, Enum.PartType.Cylinder)
 		local muzzle = makePart("KameMuzzle", Vector3.new(muzDiam, muzDiam, muzDiam), KI_CORE, 0.14, Enum.PartType.Ball)
 		local muzzleGlow = makePart("KameMuzzleOuter", Vector3.new(muzDiam * 1.45, muzDiam * 1.45, muzDiam * 1.45), KI_CYAN, 0.46, Enum.PartType.Ball)
 		local beamLight = Instance.new("PointLight")
@@ -243,17 +262,25 @@ function GokuVFX.SpawnKamehameha(character: Model, originPos: Vector3, aimDir: V
 		outerCyl.CFrame = beamCF
 		muzzle.CFrame = CFrame.new(beamStart)
 		muzzleGlow.CFrame = CFrame.new(beamStart)
-		innerCyl.Parent = folder
-		midCyl.Parent = folder
-		outerCyl.Parent = folder
-		muzzle.Parent = folder
-		muzzleGlow.Parent = folder
+		innerCyl.Parent = beamFolder
+		midCyl.Parent = beamFolder
+		outerCyl.Parent = beamFolder
+		muzzle.Parent = beamFolder
+		muzzleGlow.Parent = beamFolder
 
 		local lookRay = CFrame.lookAt(beamStart, beamStart + dir)
 		AnimeVFX.PlayImpactFrame(Color3.fromRGB(165, 235, 255), 0.055, false)
 		AnimeVFX.SpawnCelBurst(beamStart, 1.8 * scale, 9.5 * scale, KI_CORE, KI_CYAN, 0.34, 16)
 		AnimeVFX.SpawnShockwaveRing(lookRay * CFrame.Angles(math.rad(90), 0, 0), 1.4, 8.5 * scale + 3.0, 1.1, KI_CYAN, 0.36)
 		AnimeVFX.SpawnDustBurst(beamStart - Vector3.new(0, 2.2, 0), nil, 8)
+
+		if wallStopPos then
+			local wNorm = wallStopNormal or -dir
+			local wallRot = CFrame.lookAt(wallStopPos, wallStopPos + wNorm) * CFrame.Angles(math.rad(90), 0, 0)
+			AnimeVFX.SpawnCelBurst(wallStopPos, 1.6 * scale, 9.0 * scale, KI_CORE, KI_CYAN, 0.36, 14)
+			AnimeVFX.SpawnShockwaveRing(wallRot, 1.2, outerDiam * 1.35, 1.1, KI_CYAN, 0.34)
+			AnimeVFX.SpawnSparkShards(wallStopPos, 10, KI_CORE, KI_CYAN, 32, 0.48, 0.20)
+		end
 
 		local startClock = os.clock()
 		local lastRing = 0
@@ -263,7 +290,9 @@ function GokuVFX.SpawnKamehameha(character: Model, originPos: Vector3, aimDir: V
 			local p = math.clamp(elapsed / beamDuration, 0, 1)
 			if p >= 1 then
 				conn:Disconnect()
-				folder:Destroy()
+				if beamFolder.Parent then
+					beamFolder:Destroy()
+				end
 				return
 			end
 			local pulse = 1 + math.sin(elapsed * 46) * 0.11
@@ -271,9 +300,9 @@ function GokuVFX.SpawnKamehameha(character: Model, originPos: Vector3, aimDir: V
 			local rIn = innerDiam * pulse * shrink
 			local rMid = midDiam * pulse * shrink
 			local rOut = outerDiam * pulse * shrink
-			innerCyl.Size = Vector3.new(range, math.max(0.15, rIn), math.max(0.15, rIn))
-			midCyl.Size = Vector3.new(range, math.max(0.2, rMid), math.max(0.2, rMid))
-			outerCyl.Size = Vector3.new(range, math.max(0.25, rOut), math.max(0.25, rOut))
+			innerCyl.Size = Vector3.new(safeRange, math.max(0.15, rIn), math.max(0.15, rIn))
+			midCyl.Size = Vector3.new(safeRange, math.max(0.2, rMid), math.max(0.2, rMid))
+			outerCyl.Size = Vector3.new(safeRange, math.max(0.25, rOut), math.max(0.25, rOut))
 			outerCyl.Transparency = 0.42 + 0.58 * (1 - shrink)
 			midCyl.Transparency = 0.16 + 0.84 * (1 - shrink)
 			innerCyl.Transparency = 0.0 + 1.0 * (1 - shrink)
@@ -283,12 +312,23 @@ function GokuVFX.SpawnKamehameha(character: Model, originPos: Vector3, aimDir: V
 
 			if (elapsed - lastRing) >= 0.14 and p < 0.82 then
 				lastRing = elapsed
-				local ringPos = beamStart + dir * ((elapsed * 28) % math.max(10, range * 0.72))
+				local span = math.max(4, safeRange * 0.78)
+				local ringPos = beamStart + dir * ((elapsed * 28) % span)
 				AnimeVFX.SpawnShockwaveRing(CFrame.lookAt(ringPos, ringPos + dir) * CFrame.Angles(math.rad(90), 0, 0), rIn * 0.9, rOut * 1.55, 0.7, KI_CYAN, 0.22)
-				AnimeVFX.SpawnLightningArcs(beamStart + dir * (math.random() * range * 0.6), 2, KI_CORE, KI_CYAN, rOut * 0.65, 0.14, 0.16)
+				AnimeVFX.SpawnLightningArcs(beamStart + dir * (math.random() * safeRange * 0.65), 2, KI_CORE, KI_CYAN, rOut * 0.65, 0.14, 0.16)
+				if wallStopPos then
+					local wNorm = wallStopNormal or -dir
+					AnimeVFX.SpawnShockwaveRing(CFrame.lookAt(wallStopPos, wallStopPos + wNorm) * CFrame.Angles(math.rad(90), 0, 0), 0.9, rOut * 1.2, 0.7, KI_CYAN, 0.22)
+				end
 			end
 		end)
-	end)
+	end
+
+	if chargeTime <= 0.01 then
+		spawnBeamBody()
+	else
+		task.delay(chargeTime, spawnBeamBody)
+	end
 end
 
 -- Aura contínua vermelha ardente do Kaioken (10s)
@@ -434,7 +474,7 @@ function GokuVFX.SpawnTeleportFlash(fromPos: Vector3, toPos: Vector3)
 end
 
 function GokuVFX.SpawnSpiritBomb(character: Model, chargeTime: number, startPos: Vector3, impactPos: Vector3, travelTime: number)
-	local folder = makeVFXFolder()
+	local bombFolder = makeSubFolder("SpiritBombVFX")
 	local root = character:FindFirstChild("HumanoidRootPart") :: BasePart?
 	local orbPos = if root then (root.Position + Vector3.new(0, 10.5, 0)) else (startPos + Vector3.new(0, 10.5, 0))
 
@@ -442,8 +482,8 @@ function GokuVFX.SpawnSpiritBomb(character: Model, chargeTime: number, startPos:
 	local shell = makePart("SpiritShell", Vector3.new(2.2, 2.2, 2.2), KI_CYAN, 0.34, Enum.PartType.Ball)
 	core.Position = orbPos
 	shell.Position = orbPos
-	core.Parent = folder
-	shell.Parent = folder
+	core.Parent = bombFolder
+	shell.Parent = bombFolder
 
 	local startClock = os.clock()
 	local lastSpark = 0
@@ -475,8 +515,9 @@ function GokuVFX.SpawnSpiritBomb(character: Model, chargeTime: number, startPos:
 		end
 
 		conn:Disconnect()
-		core:Destroy()
-		shell:Destroy()
+		if bombFolder.Parent then
+			bombFolder:Destroy()
+		end
 
 		-- Detonação colossal da Genki Dama
 		AnimeVFX.PlayImpactFrame(KI_CYAN, 0.085, true)

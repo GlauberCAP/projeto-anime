@@ -1646,8 +1646,10 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 		local dur = (data.Duration :: number?) or 2.0
 		local scaleMult = data.ScaleMult :: number?
 		local exactDiam = data.BeamDiam :: number?
+		local wallStopPos = if typeof(data.WallStopPos) == "Vector3" then data.WallStopPos else nil
+		local wallStopNormal = if typeof(data.WallStopNormal) == "Vector3" then data.WallStopNormal else nil
 		CombatSFX.StopLoop(data.Attacker, "KamehamehaCharge", 0.05)
-		R15Animator.PlayKamehameha(data.Attacker, originPos, data.AimDir :: Vector3, chargeTime, range, dur, scaleMult, exactDiam)
+		R15Animator.PlayKamehameha(data.Attacker, originPos, data.AimDir :: Vector3, chargeTime, range, dur, scaleMult, exactDiam, wallStopPos, wallStopNormal)
 		local function launchBeamAudio()
 			CombatSFX.PlayExplosion(originPos, true, "Energy")
 			CombatSFX.StartLoop("KamehamehaBeam", data.Attacker, "EnergyBeamLoop", originPos, dur, 0.78, 0.96)

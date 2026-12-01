@@ -47,6 +47,10 @@ export type ProjectileOpts = {
 	PushDur: number?,
 	BlockPushHoriz: number?,
 	CheckWorld: boolean?,
+	BreakTier: string?,
+	PierceDestructible: boolean?,
+	MaxWallPierces: number?,
+	CarveRadius: number?,
 	IgnoreTargets: { [Model]: boolean }?,
 	VfxRemote: RemoteEvent,
 	ApplyPushFn: (BasePart, Vector3, number, number, number) -> (),
@@ -84,6 +88,10 @@ type ActiveProjectile = {
 	PushDur: number,
 	BlockPushHoriz: number,
 	CheckWorld: boolean,
+	BreakTier: string,
+	PierceDestructible: boolean,
+	WallPiercesLeft: number,
+	CarveRadius: number,
 	IgnoreTargets: { [Model]: boolean },
 	HitTargets: { [Model]: boolean },
 	DodgedTargets: { [Model]: boolean },
@@ -113,8 +121,10 @@ local function isWorldGeometry(inst: Instance): boolean
 	end
 	local cur: Instance? = inst.Parent
 	while cur and cur ~= Workspace do
-		if cur.Name == "VFX" or cur.Name == "Terrain" then
-			return cur.Name == "Terrain"
+		if cur.Name == "VFX" or cur.Name == "AnimeVFXFolder" or cur.Name == "AnimeVFXPool" or cur.Name == "HitboxDebug" then
+			return false
+		elseif cur.Name == "Terrain" then
+			return true
 		end
 		cur = cur.Parent
 	end
@@ -131,7 +141,7 @@ local function raycastWorldSegment(fromPos: Vector3, dirVec: Vector3): RaycastRe
 	for _, m in Workspace:GetChildren() do
 		if m:IsA("Model") and m:FindFirstChildOfClass("Humanoid") then
 			table.insert(ignore, m)
-		elseif m:IsA("Folder") and m.Name == "VFX" then
+		elseif m.Name == "VFX" or m.Name == "AnimeVFXFolder" or m.Name == "AnimeVFXPool" or m.Name == "HitboxDebug" then
 			table.insert(ignore, m)
 		end
 	end
@@ -274,7 +284,9 @@ local function collectCandidateTargets(proj: ActiveProjectile, boxCF: CFrame, bo
 					local evasiveImmune = model:GetAttribute("EvasiveIFrameUntil")
 					local isImmune = typeof(evasiveImmune) == "number" and os.clock() < evasiveImmune
 					if tHum and tHum.Health > 0 and tRoot and not model:GetAttribute("GrabLocked") and not isImmune then
-						table.insert(raw, model)
+						if not proj.CheckWorld or CombatUtils.HasWorldLineOfSight(proj.Pos, tRoot.Position, { proj.Owner, model }) then
+							table.insert(raw, model)
+						end
 					end
 				end
 			end
@@ -320,6 +332,10 @@ function ProjectileService.Spawn(opts: ProjectileOpts): string
 		PushDur = opts.PushDur or 0.18,
 		BlockPushHoriz = opts.BlockPushHoriz or 0,
 		CheckWorld = opts.CheckWorld ~= false,
+		BreakTier = opts.BreakTier or "None",
+		PierceDestructible = opts.PierceDestructible == true,
+		WallPiercesLeft = opts.MaxWallPierces or (if opts.PierceDestructible then 5 else 0),
+		CarveRadius = opts.CarveRadius or math.clamp(math.max(opts.HitboxSize.X, opts.HitboxSize.Y) * 0.52, 3.6, 6.2),
 		IgnoreTargets = opts.IgnoreTargets or {},
 		HitTargets = {},
 		DodgedTargets = {},
@@ -406,30 +422,49 @@ local function stepOneProjectile(proj: ActiveProjectile, dt: number, emitDebug: 
 	local nextPos = proj.Pos + proj.Dir * stepDist
 
 	if proj.CheckWorld then
-		local worldHit = raycastWorldSegment(proj.LastPos, nextPos - proj.LastPos)
-		if worldHit then
-			if proj.Damage >= 6 then
-				DestructionService.TriggerImpact({
-					Position = worldHit.Position,
-					Normal = worldHit.Normal,
-					Direction = proj.Dir,
-					Radius = if proj.Damage >= 16 or proj.GuardBreak then 6.2 else 4.2,
-					Power = math.clamp(proj.Damage * 3.5, 35, 95),
-					Tier = if proj.Damage >= 14 or proj.GuardBreak then "Heavy" else "Light",
-					Cause = proj.SkillId,
-					Attacker = proj.Owner,
-					VfxRemote = proj.VfxRemote,
-				})
+		local segOrigin = proj.LastPos
+		local segRemaining = nextPos - segOrigin
+		local pierceSteps = 0
+		while segRemaining.Magnitude > 0.001 and pierceSteps < 4 do
+			local worldHit = raycastWorldSegment(segOrigin, segRemaining)
+			if not worldHit then
+				break
 			end
-			if proj.OnHitWorld then
-				local stop = proj.OnHitWorld(worldHit.Position, worldHit.Normal, proj)
-				if stop ~= false then
+			pierceSteps += 1
+			local hitPart = worldHit.Instance
+			local broke = false
+			if proj.BreakTier ~= "None" then
+				broke = DestructionService.TryProjectileBreak(
+					hitPart,
+					worldHit.Position + proj.Dir * 1.2,
+					worldHit.Normal,
+					proj.Dir,
+					{
+						Tier = proj.BreakTier,
+						Radius = proj.CarveRadius,
+						Power = math.clamp(proj.Damage * 3.8, 42, 105),
+						Cause = proj.SkillId,
+						Attacker = proj.Owner,
+						VfxRemote = proj.VfxRemote,
+					}
+				)
+			end
+			if broke and proj.PierceDestructible and proj.WallPiercesLeft > 0 then
+				proj.WallPiercesLeft -= 1
+				segOrigin = worldHit.Position + proj.Dir * 0.35
+				segRemaining = nextPos - segOrigin
+			else
+				if proj.OnHitWorld then
+					local stop = proj.OnHitWorld(worldHit.Position, worldHit.Normal, proj)
+					if stop ~= false then
+						cancelProjectileVisual(proj, worldHit.Position, "WorldHit")
+						return
+					end
+				else
 					cancelProjectileVisual(proj, worldHit.Position, "WorldHit")
 					return
 				end
-			else
-				cancelProjectileVisual(proj, worldHit.Position, "WorldHit")
-				return
+				break
 			end
 		end
 	end

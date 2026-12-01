@@ -220,7 +220,7 @@ function GokuSkills.ExecuteMeteorFlurry(
 				ctx.CombatUtils.NotifyDefenseCloneHit(target, if isFinal then 0.15 else (tickInterval + 0.18))
 				if ctx.CombatUtils.IsBlockingAttack(latestRoot, target, tRoot) then
 					local bDmg = ctx.CombatUtils.ApplyBlockedDamage(hum, appliedDmg, false)
-					ctx.ApplyPush(tRoot, keepDir, moveSpeed * 1.22, 0, tickInterval + 0.04)
+					ctx.ApplyPush(tRoot, keepDir, moveSpeed * 1.22, 0, tickInterval + 0.04, true)
 					vfxRemote:FireAllClients("BlockedHit", {
 						Attacker = character,
 						Target = target,
@@ -233,7 +233,7 @@ function GokuSkills.ExecuteMeteorFlurry(
 					if isFinal then
 						ctx.ApplyPush(tRoot, flatDir, 60, 18, 0.22)
 					else
-						ctx.ApplyPush(tRoot, keepDir, moveSpeed * 1.22, 0, tickInterval + 0.04)
+						ctx.ApplyPush(tRoot, keepDir, moveSpeed * 1.22, 0, tickInterval + 0.04, true)
 					end
 					vfxRemote:FireAllClients("SkillHit", {
 						Attacker = character,
@@ -628,6 +628,77 @@ function GokuSkills.ExecuteKaiokenAssault(
 	end)
 end
 
+local function resolveBeamVsWorld(
+	ctx: any,
+	attacker: Model,
+	origin: Vector3,
+	aimDir: Vector3,
+	fullRange: number,
+	beamDiam: number,
+	chargeFrac: number,
+	vfxRemote: RemoteEvent
+): (number, Vector3?, Vector3?)
+	local exclude: { Instance } = { attacker }
+	for _, child in Workspace:GetChildren() do
+		if child:IsA("Model") and child:FindFirstChildOfClass("Humanoid") then
+			table.insert(exclude, child)
+		elseif child.Name == "AnimeVFX" or child.Name == "AnimeVFXFolder" or child.Name == "AnimeVFXPool" or child.Name == "VFX" or child.Name == "HitboxDebug" then
+			table.insert(exclude, child)
+		end
+	end
+	local rp = RaycastParams.new()
+	rp.FilterType = Enum.RaycastFilterType.Exclude
+	rp.FilterDescendantsInstances = exclude
+	rp.RespectCanCollide = true
+
+	local dir = if aimDir.Magnitude > 0.01 then aimDir.Unit else Vector3.new(0, 0, -1)
+	local curOrigin = origin
+	local traveled = 0
+	for _ = 1, 10 do
+		local remaining = fullRange - traveled
+		if remaining <= 0.5 then
+			break
+		end
+		local hit = Workspace:Raycast(curOrigin, dir * remaining, rp)
+		if not hit then
+			break
+		end
+		if not hit.Instance.CanCollide then
+			traveled += hit.Distance + 0.25
+			curOrigin = hit.Position + dir * 0.25
+			continue
+		end
+
+		local broke = false
+		if ctx.DestructionService and ctx.DestructionService.TryProjectileBreak then
+			broke = ctx.DestructionService.TryProjectileBreak(
+				hit.Instance,
+				hit.Position + dir * 1.4,
+				hit.Normal,
+				dir,
+				{
+					Tier = "Shatter",
+					Radius = math.max(5.2, beamDiam * 0.65),
+					Power = 95 + 35 * chargeFrac,
+					Cause = "Kamehameha",
+					Attacker = attacker,
+					VfxRemote = vfxRemote,
+				}
+			)
+		end
+
+		if broke then
+			traveled += hit.Distance + 0.45
+			curOrigin = hit.Position + dir * 0.45
+		else
+			local clamped = math.max(2.5, (hit.Position - origin):Dot(dir))
+			return clamped, hit.Position, hit.Normal
+		end
+	end
+
+	return fullRange, nil, nil
+end
+
 -- 3: Kamehameha (Segurável até 3s escalando dano e tamanho da hitbox; o feixe/laser dura SEMPRE 2s)
 function GokuSkills.ExecuteKamehameha(
 	ctx: any,
@@ -646,7 +717,7 @@ function GokuSkills.ExecuteKamehameha(
 	local maxCharge = 3.0
 	local beamDuration = 2.0 -- Duração fixa de 2 segundos para o laser
 	local recoveryTime = 0.24
-	local maxTotal = maxCharge + beamDuration + recoveryTime
+	local maxTotal = maxCharge + beamDuration + recoveryTime + 0.45
 
 	local cast = ctx.BeginCast(player, character, "Kamehameha", slotIndex, skill.Cooldown, maxTotal, initialAimDir)
 	ctx.StartCooldown(player, skill.Id, slotIndex, skill.Cooldown, vfxRemote)
@@ -691,7 +762,7 @@ function GokuSkills.ExecuteKamehameha(
 
 		local mult = ctx.CombatUtils.GetDamageMultiplier(character)
 		local totalDamage = (16 + 32 * chargeFrac) * mult
-		local beamRange = 38 + 34 * chargeFrac
+		local fullRange = 38 + 34 * chargeFrac
 		local beamDiam = 4.2 + 8.8 * chargeFrac
 		local scaleMult = 0.55 + 1.15 * chargeFrac
 
@@ -702,6 +773,17 @@ function GokuSkills.ExecuteKamehameha(
 		local fixedAim = ctx.GetSkillAimDirection(character, cast)
 		local fixedStart = curRoot.Position + fixedAim * 2.4 + Vector3.new(0, 0.25, 0)
 		curRoot.CFrame = ctx.SafeLookAt(curRoot.Position, safeFlatDir(fixedAim))
+
+		local beamRange, wallStopPos, wallStopNormal = resolveBeamVsWorld(
+			ctx,
+			character,
+			fixedStart,
+			fixedAim,
+			fullRange,
+			beamDiam,
+			chargeFrac,
+			vfxRemote
+		)
 
 		local fixedBeamCF = CFrame.lookAt(fixedStart + fixedAim * (beamRange * 0.5), fixedStart + fixedAim * beamRange)
 		local boxSize = Vector3.new(beamDiam, beamDiam, beamRange)
@@ -716,6 +798,8 @@ function GokuSkills.ExecuteKamehameha(
 			Duration = beamDuration,
 			ScaleMult = scaleMult,
 			BeamDiam = beamDiam,
+			WallStopPos = wallStopPos,
+			WallStopNormal = wallStopNormal,
 		})
 
 		local beamStartClock = os.clock()
@@ -736,6 +820,9 @@ function GokuSkills.ExecuteKamehameha(
 				local hum = target:FindFirstChildOfClass("Humanoid")
 				local tRoot = getRoot(target)
 				if not hum or hum.Health <= 0 or not tRoot or target:GetAttribute("GrabLocked") then
+					continue
+				end
+				if not ctx.CombatUtils.HasWorldLineOfSight(fixedStart, tRoot.Position, { character, target }) then
 					continue
 				end
 				if ctx.CombatUtils.TryTriggerSuperSpeedDodge(blockOrigin, target, vfxRemote, false) then

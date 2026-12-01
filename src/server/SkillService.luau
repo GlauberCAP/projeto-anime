@@ -15,6 +15,7 @@ local CombatService = require(script.Parent:WaitForChild("CombatService"))
 local ProjectileService = require(script.Parent:WaitForChild("ProjectileService"))
 local RigBuilder = require(script.Parent:WaitForChild("RigBuilder"))
 local HitboxDebugger = require(script.Parent:WaitForChild("HitboxDebugger"))
+local DestructionService = require(script.Parent:WaitForChild("DestructionService"))
 local YujiSkills = require(script.Parent:WaitForChild("Skills"):WaitForChild("YujiSkills"))
 local AstaSkills = require(script.Parent:WaitForChild("Skills"):WaitForChild("AstaSkills"))
 local GokuSkills = require(script.Parent:WaitForChild("Skills"):WaitForChild("GokuSkills"))
@@ -431,6 +432,9 @@ local function executeRoar(
 				local targetHumanoid = target:FindFirstChildOfClass("Humanoid")
 				local targetRoot = target:FindFirstChild("HumanoidRootPart") :: BasePart?
 				if not targetHumanoid or not targetRoot then
+					continue
+				end
+				if not CombatUtils.HasWorldLineOfSight(mouthPos, targetRoot.Position, { character, target }) then
 					continue
 				end
 
@@ -1539,6 +1543,7 @@ local skillCtx = {
 	CombatService = CombatService,
 	ProjectileService = ProjectileService,
 	HitboxDebugger = HitboxDebugger,
+	DestructionService = DestructionService,
 	IsSlotHeld = function(player: Player, slotIndex: number): boolean
 		local map = slotHeld[player]
 		return map ~= nil and map[slotIndex] == true

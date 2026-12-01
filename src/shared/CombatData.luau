@@ -28,6 +28,7 @@ export type DestructionImpactRequest = {
 	Cause: string?,
 	Attacker: Model?,
 	VfxRemote: RemoteEvent?,
+	IgnoreCooldown: boolean?,
 }
 
 export type DestructionProfile = {
@@ -44,6 +45,44 @@ CombatData.DestructionTierRank = {
 	Heavy = 2,
 	Shatter = 3,
 } :: { [string]: number }
+
+-- Dureza padrão por material do cenário (determina o nível mínimo de golpe/projétil necessário para quebrar)
+local MATERIAL_BREAK_TIER: { [Enum.Material]: DestructionTier } = {
+	[Enum.Material.Glass] = "Light",
+	[Enum.Material.Ice] = "Light",
+	[Enum.Material.Wood] = "Light",
+	[Enum.Material.WoodPlanks] = "Light",
+	[Enum.Material.Fabric] = "Light",
+	[Enum.Material.Grass] = "Light",
+	[Enum.Material.LeafyGrass] = "Light",
+	[Enum.Material.Sand] = "Light",
+	[Enum.Material.Snow] = "Light",
+	[Enum.Material.Plastic] = "Light",
+	[Enum.Material.SmoothPlastic] = "Light",
+	[Enum.Material.Slate] = "Heavy",
+	[Enum.Material.Brick] = "Heavy",
+	[Enum.Material.Cobblestone] = "Heavy",
+	[Enum.Material.Granite] = "Heavy",
+	[Enum.Material.Limestone] = "Heavy",
+	[Enum.Material.Sandstone] = "Heavy",
+	[Enum.Material.Asphalt] = "Heavy",
+	[Enum.Material.Pavement] = "Heavy",
+	[Enum.Material.Rock] = "Heavy",
+	[Enum.Material.Basalt] = "Heavy",
+	[Enum.Material.CrackedLava] = "Heavy",
+	[Enum.Material.Plaster] = "Heavy",
+	[Enum.Material.Concrete] = "Heavy",
+	[Enum.Material.Metal] = "Shatter",
+	[Enum.Material.DiamondPlate] = "Shatter",
+	[Enum.Material.CorrodedMetal] = "Shatter",
+	[Enum.Material.Foil] = "Shatter",
+	[Enum.Material.ForceField] = "Shatter",
+	[Enum.Material.Marble] = "Shatter",
+}
+
+function CombatData.GetMaterialBreakTier(material: Enum.Material): DestructionTier
+	return MATERIAL_BREAK_TIER[material] or "Heavy"
+end
 
 -- Tabela de Frame Data para os 5 golpes base do M1 (estilo Battlegrounds responsivo)
 CombatData.M1Steps = {

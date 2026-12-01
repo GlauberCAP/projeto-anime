@@ -758,8 +758,19 @@ function R15Animator.PlayKamehamehaCharge(character: Model, maxHold: number)
 	end)
 end
 
-function R15Animator.PlayKamehameha(character: Model, originPos: Vector3, aimDir: Vector3, chargeTime: number, range: number, beamDuration: number, scaleMult: number?, exactDiam: number?)
-	GokuVFX.SpawnKamehameha(character, originPos, aimDir, chargeTime, range, beamDuration, scaleMult, exactDiam)
+function R15Animator.PlayKamehameha(
+	character: Model,
+	originPos: Vector3,
+	aimDir: Vector3,
+	chargeTime: number,
+	range: number,
+	beamDuration: number,
+	scaleMult: number?,
+	exactDiam: number?,
+	wallStopPos: Vector3?,
+	wallStopNormal: Vector3?
+)
+	GokuVFX.SpawnKamehameha(character, originPos, aimDir, chargeTime, range, beamDuration, scaleMult, exactDiam, wallStopPos, wallStopNormal)
 end
 
 function R15Animator.PlayKaiokenStart(character: Model, duration: number)

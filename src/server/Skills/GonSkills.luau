@@ -184,6 +184,9 @@ function GonSkills.ExecuteJajankenPaper(
 				PushDur = 0.20,
 				BlockPushHoriz = 18,
 				CheckWorld = true,
+				BreakTier = "Heavy",
+				PierceDestructible = false,
+				CarveRadius = 5.4,
 				VfxRemote = vfxRemote,
 				ApplyPushFn = ctx.ApplyPush,
 				OnHitTarget = function(hitTarget: Model, hitPos: Vector3): boolean
@@ -409,6 +412,18 @@ function GonSkills.ExecuteFloorFlip(
 		local waveBoxSize = Vector3.new(14, 11, flipDistance)
 		local waveBoxCF = CFrame.lookAt(originPos, originPos + horizDir) * CFrame.new(0, 1.8, -flipDistance * 0.5)
 		ctx.HitboxDebugger.EmitBox(vfxRemote, waveBoxCF, waveBoxSize, Color3.fromRGB(255, 190, 55), 0.28)
+		if ctx.DestructionService then
+			ctx.DestructionService.TriggerImpact({
+				Position = originPos + horizDir * (flipDistance * 0.45),
+				Direction = horizDir,
+				Radius = 11.5,
+				Power = 90,
+				Tier = "Heavy",
+				Cause = "FloorFlip",
+				Attacker = character,
+				VfxRemote = vfxRemote,
+			})
+		end
 
 		local hitMap: { [Model]: boolean } = {}
 		local launchDir = (horizDir * 0.65 + Vector3.new(0, 0.76, 0)).Unit
@@ -422,6 +437,10 @@ function GonSkills.ExecuteFloorFlip(
 				local hits = ctx.CombatUtils.SortAndFilterDefenseBarriers(originPos, rawHits)
 				for _, target in hits do
 					if hitMap[target] then
+						continue
+					end
+					local tRoot = getRoot(target)
+					if tRoot and not ctx.CombatUtils.HasWorldLineOfSight(originPos + Vector3.new(0, 1.5, 0), tRoot.Position, { character, target }) then
 						continue
 					end
 					if ctx.CombatUtils.ApplySkillStrike(ctx.ApplyPush, character, target, curRoot, vfxRemote, {
