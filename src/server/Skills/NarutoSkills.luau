@@ -1995,14 +1995,14 @@ function NarutoSkills.ExecuteFuumaShuriken(
 		local flySpeed = 84
 		local maxRange = 76
 		local maxFlyDur = maxRange / flySpeed
-		launchRoot.CFrame = ctx.SafeLookAt(launchRoot.Position, launchRoot.Position + flyDir)
+		launchRoot.CFrame = ctx.SafeLookAt(launchRoot.Position, flyDir)
 
 		local flightGyro = Instance.new("BodyGyro")
 		flightGyro.Name = "FuumaFlightGyro"
 		flightGyro.MaxTorque = Vector3.new(1e6, 1e6, 1e6)
 		flightGyro.P = 4.5e4
 		flightGyro.D = 900
-		flightGyro.CFrame = ctx.SafeLookAt(launchRoot.Position, launchRoot.Position + flyDir)
+		flightGyro.CFrame = ctx.SafeLookAt(launchRoot.Position, flyDir)
 		flightGyro.Parent = launchRoot
 
 		local flightBV = Instance.new("BodyVelocity")

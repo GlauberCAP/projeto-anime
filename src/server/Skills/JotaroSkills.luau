@@ -61,7 +61,7 @@ function JotaroSkills.ExecuteStarFinger(
 
 		local aimDir = ctx.GetSkillAimDirection(character, cast)
 		local horizDir = flatUnit(aimDir, latestRoot.CFrame.LookVector)
-		latestRoot.CFrame = ctx.SafeLookAt(latestRoot.Position, latestRoot.Position + horizDir)
+		latestRoot.CFrame = ctx.SafeLookAt(latestRoot.Position, horizDir)
 
 		vfxRemote:FireAllClients("StarFinger", {
 			Character = character,
@@ -172,7 +172,7 @@ function JotaroSkills.ExecuteStarBreaker(
 
 		local aimDir = ctx.GetSkillAimDirection(character, cast)
 		local horizDir = flatUnit(aimDir, latestRoot.CFrame.LookVector)
-		latestRoot.CFrame = ctx.SafeLookAt(latestRoot.Position, latestRoot.Position + horizDir)
+		latestRoot.CFrame = ctx.SafeLookAt(latestRoot.Position, horizDir)
 		ctx.ApplyPush(latestRoot, horizDir, 24, 0, 0.12)
 
 		local boxSize = Vector3.new(11, 8.5, 14)
@@ -250,7 +250,7 @@ function JotaroSkills.ExecuteOraBarrage(
 
 		local startAim = ctx.GetSkillAimDirection(character, cast)
 		local startHoriz = flatUnit(startAim, latestRoot.CFrame.LookVector)
-		latestRoot.CFrame = ctx.SafeLookAt(latestRoot.Position, latestRoot.Position + startHoriz)
+		latestRoot.CFrame = ctx.SafeLookAt(latestRoot.Position, startHoriz)
 
 		vfxRemote:FireAllClients("OraBarrage", {
 			Character = character,
@@ -279,7 +279,7 @@ function JotaroSkills.ExecuteOraBarrage(
 			if curRoot then
 				local aimDir = ctx.GetSkillAimDirection(character, cast)
 				local horizDir = flatUnit(aimDir, curRoot.CFrame.LookVector)
-				curRoot.CFrame = ctx.SafeLookAt(curRoot.Position, curRoot.Position + horizDir)
+				curRoot.CFrame = ctx.SafeLookAt(curRoot.Position, horizDir)
 
 				local boxCF = CFrame.lookAt(curRoot.Position, curRoot.Position + aimDir) * CFrame.new(0, 0.3, -7)
 				local rawHits = ctx.CollectModelsInOrientedBox(character, boxCF, boxSize)
@@ -370,7 +370,7 @@ function JotaroSkills.ExecuteStarInhale(
 
 		local startAim = ctx.GetSkillAimDirection(character, cast)
 		local startHoriz = flatUnit(startAim, latestRoot.CFrame.LookVector)
-		latestRoot.CFrame = ctx.SafeLookAt(latestRoot.Position, latestRoot.Position + startHoriz)
+		latestRoot.CFrame = ctx.SafeLookAt(latestRoot.Position, startHoriz)
 
 		vfxRemote:FireAllClients("StarInhale", {
 			Character = character,
@@ -401,7 +401,7 @@ function JotaroSkills.ExecuteStarInhale(
 			if curRoot then
 				local aimDir = ctx.GetSkillAimDirection(character, cast)
 				local horizDir = flatUnit(aimDir, curRoot.CFrame.LookVector)
-				curRoot.CFrame = ctx.SafeLookAt(curRoot.Position, curRoot.Position + horizDir)
+				curRoot.CFrame = ctx.SafeLookAt(curRoot.Position, horizDir)
 
 				local pullFocus = curRoot.Position + horizDir * 4.5 + Vector3.new(0, 0.2, 0)
 				local boxCF = CFrame.lookAt(curRoot.Position, curRoot.Position + horizDir) * CFrame.new(0, 0.4, -inhaleRange * 0.5)

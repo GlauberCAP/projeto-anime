@@ -63,7 +63,7 @@ function GonSkills.ExecuteJajankenRock(
 
 		local aimDir = ctx.GetSkillAimDirection(character, cast)
 		local horizDir = flatUnit(aimDir, latestRoot.CFrame.LookVector)
-		latestRoot.CFrame = ctx.SafeLookAt(latestRoot.Position, latestRoot.Position + horizDir)
+		latestRoot.CFrame = ctx.SafeLookAt(latestRoot.Position, horizDir)
 		ctx.ApplyPush(latestRoot, horizDir, 40, 0, 0.14, true)
 
 		local impactPos = latestRoot.Position + horizDir * 5.2
@@ -145,7 +145,7 @@ function GonSkills.ExecuteJajankenPaper(
 
 		local aimDir = ctx.GetSkillAimDirection(character, cast)
 		local horizDir = flatUnit(aimDir, latestRoot.CFrame.LookVector)
-		latestRoot.CFrame = ctx.SafeLookAt(latestRoot.Position, latestRoot.Position + horizDir)
+		latestRoot.CFrame = ctx.SafeLookAt(latestRoot.Position, horizDir)
 
 		local startPos = latestRoot.Position + aimDir * 2.8 + Vector3.new(0, 0.3, 0)
 
@@ -288,7 +288,7 @@ function GonSkills.ExecuteJajankenScissors(
 
 		local aimDir = ctx.GetSkillAimDirection(character, cast)
 		local horizDir = flatUnit(aimDir, latestRoot.CFrame.LookVector)
-		latestRoot.CFrame = ctx.SafeLookAt(latestRoot.Position, latestRoot.Position + horizDir)
+		latestRoot.CFrame = ctx.SafeLookAt(latestRoot.Position, horizDir)
 		ctx.ApplyPush(latestRoot, horizDir, 28, 0, 0.12, true)
 
 		local boxSize = Vector3.new(15.5, 6.8, 13.5)
@@ -373,7 +373,7 @@ function GonSkills.ExecuteFloorFlip(
 
 		local aimDir = ctx.GetSkillAimDirection(character, cast)
 		local horizDir = flatUnit(aimDir, latestRoot.CFrame.LookVector)
-		latestRoot.CFrame = ctx.SafeLookAt(latestRoot.Position, latestRoot.Position + horizDir)
+		latestRoot.CFrame = ctx.SafeLookAt(latestRoot.Position, horizDir)
 
 		-- Amostra cor e material reais do piso sob o Gon para erguer um pedaço coerente da arena
 		local rayParams = RaycastParams.new()

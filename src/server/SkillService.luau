@@ -62,6 +62,7 @@ local function getCharacterConfig(character: Model): any
 	return require(CharactersFolder:WaitForChild("Natsu"))
 end
 
+-- Orienta 'origin' na direção 'dir' (2º parâmetro é vetor direção, nunca posição alvo)
 local function safeLookAt(origin: Vector3, dir: Vector3): CFrame
 	local unit = if dir.Magnitude > 0.01 then dir.Unit else Vector3.new(0, 0, -1)
 	local up = if math.abs(unit.Y) > 0.96 then Vector3.new(0, 0, -1) else Vector3.new(0, 1, 0)

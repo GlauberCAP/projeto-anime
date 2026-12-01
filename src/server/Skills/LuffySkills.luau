@@ -61,7 +61,7 @@ function LuffySkills.ExecuteGomuPistol(
 
 		local aimDir = ctx.GetSkillAimDirection(character, cast)
 		local horizDir = flatUnit(aimDir, latestRoot.CFrame.LookVector)
-		latestRoot.CFrame = ctx.SafeLookAt(latestRoot.Position, latestRoot.Position + horizDir)
+		latestRoot.CFrame = ctx.SafeLookAt(latestRoot.Position, horizDir)
 
 		vfxRemote:FireAllClients("GomuPistol", {
 			Character = character,
@@ -164,7 +164,7 @@ function LuffySkills.ExecuteGomuBazooka(
 
 		local aimDir = ctx.GetSkillAimDirection(character, cast)
 		local horizDir = flatUnit(aimDir, latestRoot.CFrame.LookVector)
-		latestRoot.CFrame = ctx.SafeLookAt(latestRoot.Position, latestRoot.Position + horizDir)
+		latestRoot.CFrame = ctx.SafeLookAt(latestRoot.Position, horizDir)
 		ctx.ApplyPush(latestRoot, horizDir, 28, 0, 0.14)
 
 		vfxRemote:FireAllClients("GomuBazookaSlam", {
@@ -247,7 +247,7 @@ function LuffySkills.ExecuteGomuGatling(
 
 		local startAim = ctx.GetSkillAimDirection(character, cast)
 		local startHoriz = flatUnit(startAim, latestRoot.CFrame.LookVector)
-		latestRoot.CFrame = ctx.SafeLookAt(latestRoot.Position, latestRoot.Position + startHoriz)
+		latestRoot.CFrame = ctx.SafeLookAt(latestRoot.Position, startHoriz)
 
 		vfxRemote:FireAllClients("GomuGatling", {
 			Character = character,
@@ -276,7 +276,7 @@ function LuffySkills.ExecuteGomuGatling(
 			if curRoot then
 				local aimDir = ctx.GetSkillAimDirection(character, cast)
 				local horizDir = flatUnit(aimDir, curRoot.CFrame.LookVector)
-				curRoot.CFrame = ctx.SafeLookAt(curRoot.Position, curRoot.Position + horizDir)
+				curRoot.CFrame = ctx.SafeLookAt(curRoot.Position, horizDir)
 
 				local boxCF = CFrame.lookAt(curRoot.Position, curRoot.Position + aimDir) * CFrame.new(0, 0.3, -10.5)
 				local rawHits = ctx.CollectModelsInOrientedBox(character, boxCF, boxSize)
