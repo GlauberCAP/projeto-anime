@@ -289,7 +289,7 @@ function GonSkills.ExecuteJajankenScissors(
 		local aimDir = ctx.GetSkillAimDirection(character, cast)
 		local horizDir = flatUnit(aimDir, latestRoot.CFrame.LookVector)
 		latestRoot.CFrame = ctx.SafeLookAt(latestRoot.Position, latestRoot.Position + horizDir)
-		ctx.ApplyPush(latestRoot, horizDir, 28, 0, 0.12)
+		ctx.ApplyPush(latestRoot, horizDir, 28, 0, 0.12, true)
 
 		local boxSize = Vector3.new(15.5, 6.8, 13.5)
 		local boxCF = CFrame.lookAt(latestRoot.Position, latestRoot.Position + horizDir) * CFrame.new(0, 0.3, -6.5)

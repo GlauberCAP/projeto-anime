@@ -56,6 +56,22 @@ local function makeRing(parent: Instance, name: string, centerPos: Vector3, radi
 end
 
 function ArenaBuilder.Build()
+	-- Mantém toda SpawnLocation intangível e invisível (evita degrau sólido e deslize no centro da arena)
+	for _, obj in Workspace:GetDescendants() do
+		if obj:IsA("SpawnLocation") then
+			obj.Anchored = true
+			obj.CanCollide = false
+			obj.CanQuery = false
+			obj.CanTouch = false
+			obj.Transparency = 1
+			for _, child in obj:GetDescendants() do
+				if child:IsA("Decal") or child:IsA("Texture") then
+					child.Transparency = 1
+				end
+			end
+		end
+	end
+
 	local existing = Workspace:FindFirstChild("BattleArena")
 	if existing then
 		existing:Destroy()

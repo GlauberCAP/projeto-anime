@@ -477,8 +477,9 @@ function CombatUtils.ApplyKnockback(
 
 	local pushDir = if direction.Magnitude > 0.001 then direction.Unit else Vector3.zero
 	if power > 0 or upward ~= 0 then
+		local hasVertical = (upward ~= 0) or (math.abs(pushDir.Y) > 0.02)
 		local bv = Instance.new("BodyVelocity")
-		bv.MaxForce = Vector3.new(1e5, 1e5, 1e5)
+		bv.MaxForce = Vector3.new(1e5, if hasVertical then 1e5 else 0, 1e5)
 		bv.Velocity = pushDir * power + Vector3.new(0, upward, 0)
 		bv.Parent = targetRoot
 		Debris:AddItem(bv, duration or 0.16)

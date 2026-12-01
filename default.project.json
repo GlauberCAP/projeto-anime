@@ -45,6 +45,10 @@
         "$className": "SpawnLocation",
         "$properties": {
           "Anchored": true,
+          "CanCollide": false,
+          "CanQuery": false,
+          "CanTouch": false,
+          "Transparency": 1,
           "Color": [0.16, 0.17, 0.22],
           "Material": "SmoothPlastic",
           "Position": [0, 0.5, 0],
