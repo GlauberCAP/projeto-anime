@@ -14,9 +14,11 @@ local SkillService = require(script:WaitForChild("SkillService"))
 local RigBuilder = require(script:WaitForChild("RigBuilder"))
 local HitboxDebugger = require(script:WaitForChild("HitboxDebugger"))
 local ArenaBuilder = require(script:WaitForChild("ArenaBuilder"))
+local DestructionService = require(script:WaitForChild("DestructionService"))
 
 -- Constrói arena de combate estática e otimizada (sem obstáculos no centro)
 ArenaBuilder.Build()
+DestructionService.Init()
 task.spawn(RigBuilder.PrewarmStandTemplates)
 
 -- Garante que todos os jogadores usem nosso Rig R15 padronizado (pronto para seleção de personagens e skins)
@@ -93,6 +95,9 @@ combatActionRemote.OnServerEvent:Connect(function(player: Player, action: string
 		if not SkillService.TryConsumeOrbitDash(player, payload, combatVfxRemote) then
 			CombatService.HandleDash(player, payload, combatVfxRemote)
 		end
+	elseif action == "Evasive" then
+		local moveDir = if typeof(payload) == "Vector3" then payload else Vector3.zero
+		CombatService.HandleEvasive(player, moveDir, combatVfxRemote)
 	elseif action == "DoubleJump" and player.Character then
 		local flipDir = if payload == "Back" then "Back" else "Forward"
 		combatVfxRemote:FireAllClients("DoubleJump", { Character = player.Character, Direction = flipDir })

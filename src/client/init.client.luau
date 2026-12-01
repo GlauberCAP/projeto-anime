@@ -39,6 +39,8 @@ local noCooldowns = false
 local showDamageNumbers = true
 local showHitboxes = false
 local m1BufferUntil = 0
+local dashBufferUntil = 0
+local dashBufferDir = Vector3.zero
 local lastLocalM1Clock = 0
 local isSpaceHeld = false
 local isBlockHeld = false
@@ -422,15 +424,18 @@ local function shakeCamera(intensity: number)
 	end
 
 	task.spawn(function()
-		for i = 1, 4 do
-			local decay = (5 - i) / 4
+		for i = 1, 5 do
+			if not humanoid.Parent then
+				return
+			end
+			local decay = ((6 - i) / 5) ^ 1.35
 			humanoid.CameraOffset = getBaseCameraOffset()
 				+ Vector3.new(
 					(math.random() - 0.5) * intensity * decay,
 					(math.random() - 0.5) * intensity * decay,
-					0
+					(math.random() - 0.5) * intensity * decay * 0.45
 				)
-			task.wait(0.025)
+			task.wait(0.018)
 		end
 		if humanoid.Parent then
 			humanoid.CameraOffset = getBaseCameraOffset()
@@ -1075,12 +1080,18 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 		end
 	elseif eventType == "M1Hit" and typeof(data.Target) == "Instance" and data.Target:IsA("Model") then
 		local isFinisher = data.Finisher == true
-		local hitstop = if isFinisher then 0.085 else 0.045
+		local hitstop = (data.Hitstop :: number?) or (if isFinisher then 0.085 else 0.045)
 		local attackerModel = if typeof(data.Attacker) == "Instance" and data.Attacker:IsA("Model") then data.Attacker else nil
 		if attackerModel then
 			R15Animator.TriggerHitstop(attackerModel, hitstop)
 		end
 		R15Animator.TriggerHitstop(data.Target, hitstop)
+		R15Animator.PlayHitReaction(
+			data.Target,
+			(data.HitReaction :: string?) or (if data.AirSlam then "HitDown" elseif data.Uptilt or data.HighLauncher then "HitUppercut" else "HitGut"),
+			if isFinisher then 0.36 else 0.25,
+			true
+		)
 
 		if not isFinisher and data.Uptilt ~= true then
 			local localChar = localPlayer.Character
@@ -1138,6 +1149,7 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 	elseif eventType == "BlockedHit" and typeof(data.Target) == "Instance" and data.Target:IsA("Model") then
 		spawnHitEffect(data.Target, Color3.fromRGB(110, 190, 255), false)
 		AnimeVFX.SpawnBlockShield(data.Target, false)
+		R15Animator.PlayHitReaction(data.Target, "BlockRecoil", 0.20, false)
 		if typeof(data.Attacker) == "Instance" and data.Attacker:IsA("Model") and data.SkillId == "ShunpoStrike" then
 			lastShunpoCutAt[data.Attacker] = os.clock()
 		end
@@ -1153,14 +1165,20 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 		if (data.Attacker == localPlayer.Character or isOwnClone) and typeof(data.Damage) == "number" then
 			spawnDamageNumber(data.Target, data.Damage :: number, Color3.fromRGB(135, 205, 255), false)
 		end
+		if data.Attacker == localPlayer.Character or data.Target == localPlayer.Character then
+			shakeCamera(0.28)
+		end
 	elseif eventType == "Dash" and typeof(data.Character) == "Instance" and data.Character:IsA("Model") then
 		R15Animator.PlayDash(data.Character, (data.Direction :: string?) or "Forward")
 		local dashRoot = data.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
 		if dashRoot then
 			CombatSFX.PlayDash(dashRoot.Position, nil)
+			if data.DashCancel == true then
+				AnimeVFX.SpawnShockwaveRing(dashRoot.CFrame, 0.8, 5.4, 0.6, Color3.fromRGB(255, 255, 255), 0.22)
+			end
 		end
 		if data.Character == localPlayer.Character then
-			kickFOV(6, 0.26)
+			kickFOV(if data.DashCancel then 7 else 6, 0.26)
 			AnimeVFX.FlashSpeedLines(getActiveConfig().AccentColor, 0.22, 0.45)
 		end
 	elseif eventType == "DoubleJump" and typeof(data.Character) == "Instance" and data.Character:IsA("Model") then
@@ -2324,6 +2342,51 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 			shakeCamera(1.05)
 			kickFOV(7, 0.22)
 		end
+	elseif eventType == "M1Clash" and typeof(data.Position) == "Vector3" then
+		local pos = data.Position :: Vector3
+		local clashCol = Color3.fromRGB(255, 220, 115)
+		AnimeVFX.SpawnClashSparks(pos, clashCol)
+		CombatSFX.PlayClash(pos)
+		if typeof(data.Attacker) == "Instance" and data.Attacker:IsA("Model") then
+			R15Animator.TriggerHitstop(data.Attacker, 0.08)
+			R15Animator.PlayHitReaction(data.Attacker, "BlockRecoil", 0.24, true)
+		end
+		if typeof(data.Target) == "Instance" and data.Target:IsA("Model") then
+			R15Animator.TriggerHitstop(data.Target, 0.08)
+			R15Animator.PlayHitReaction(data.Target, "BlockRecoil", 0.24, true)
+		end
+		if data.Attacker == localPlayer.Character or data.Target == localPlayer.Character then
+			shakeCamera(0.85)
+			kickFOV(6, 0.18)
+			AnimeVFX.PlayImpactFrame(clashCol, 0.035, false)
+			if typeof(data.Target) == "Instance" and data.Target:IsA("Model") then
+				spawnDamageNumber(data.Target, 0, clashCol, true, "CLASH!")
+			end
+		end
+	elseif eventType == "Evasive" and typeof(data.Character) == "Instance" and data.Character:IsA("Model") then
+		R15Animator.PlayEvasive(data.Character, (data.Direction :: string?) or "Back")
+		local pos = if typeof(data.Position) == "Vector3" then data.Position :: Vector3 else nil
+		if pos then
+			CombatSFX.PlayEvasive(pos)
+		end
+		if data.Character == localPlayer.Character then
+			kickFOV(8, 0.24)
+			shakeCamera(0.55)
+			AnimeVFX.FlashSpeedLines(Color3.fromRGB(165, 235, 255), 0.24, 0.55)
+			if pos then
+				spawnDamageNumber(data.Character, 0, Color3.fromRGB(165, 235, 255), false, "EVASIVE")
+			end
+		end
+	elseif eventType == "WorldDestruction" and typeof(data.Position) == "Vector3" and typeof(data.Chunks) == "table" then
+		local pos = data.Position :: Vector3
+		AnimeVFX.SpawnWorldDestruction(pos, data.Chunks)
+		CombatSFX.PlayDestruction(pos, data.Power :: number?)
+		local localRoot = if localPlayer.Character then localPlayer.Character:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
+		if localRoot and (localRoot.Position - pos).Magnitude <= 50 then
+			shakeCamera(0.82)
+		end
+	elseif eventType == "WorldRestore" and typeof(data.Position) == "Vector3" then
+		AnimeVFX.SpawnDustBurst(data.Position :: Vector3, Color3.fromRGB(190, 220, 255), 4)
 	elseif eventType == "DebugHitbox" then
 		spawnDebugHitbox(data)
 	elseif eventType == "ClearDebugHitbox" and typeof(data.AttachTo) == "Instance" and typeof(data.Tag) == "string" then
@@ -2429,7 +2492,7 @@ UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessed: 
 			m1BufferUntil = 0
 			combatActionRemote:FireServer("M1", { SpaceHeld = spaceNow })
 		else
-			m1BufferUntil = os.clock() + 0.24
+			m1BufferUntil = os.clock() + Constants.Combat.InputBufferWindow
 		end
 	elseif input.KeyCode == Enum.KeyCode.Space then
 		isSpaceHeld = true
@@ -2451,7 +2514,25 @@ UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessed: 
 			return
 		end
 		local moveDir = if humanoid then humanoid.MoveDirection else Vector3.zero
-		combatActionRemote:FireServer("Dash", moveDir)
+		local state = if character then (character:GetAttribute("State") :: string?) else nil
+		local isPinned = character ~= nil and character:GetAttribute("SurfacePinned") == true
+		if state == Constants.States.Stunned or state == Constants.States.Ragdolled or isPinned then
+			dashBufferUntil = 0
+			combatActionRemote:FireServer("Evasive", moveDir)
+		elseif character ~= nil and state == Constants.States.Attacking then
+			local now = os.clock()
+			local cancelAt = character:GetAttribute("M1DashCancelAt")
+			if character:GetAttribute("M1Attacking") == true and typeof(cancelAt) == "number" and now >= cancelAt then
+				dashBufferUntil = 0
+				combatActionRemote:FireServer("Dash", moveDir)
+			else
+				dashBufferDir = moveDir
+				dashBufferUntil = now + Constants.Combat.InputBufferWindow
+			end
+		else
+			dashBufferUntil = 0
+			combatActionRemote:FireServer("Dash", moveDir)
+		end
 	elseif input.KeyCode == Enum.KeyCode.LeftShift then
 		if sprintToggleMode then
 			isSprinting = not isSprinting
@@ -2525,6 +2606,26 @@ end)
 RunService.RenderStepped:Connect(function()
 	syncBlockingState(false)
 	syncLocalJumpSuppression()
+
+	local activeChar, activeHum = getCharacterAndHumanoid()
+	if dashBufferUntil > 0 and activeChar then
+		local now = os.clock()
+		if now <= dashBufferUntil then
+			local st = (activeChar:GetAttribute("State") :: string?) or Constants.States.Idle
+			local cancelAt = activeChar:GetAttribute("M1DashCancelAt")
+			local canM1Cancel = st == Constants.States.Attacking
+				and activeChar:GetAttribute("M1Attacking") == true
+				and typeof(cancelAt) == "number"
+				and now >= cancelAt
+			if st == Constants.States.Idle or st == Constants.States.Blocking or canM1Cancel then
+				dashBufferUntil = 0
+				local dir = if activeHum and activeHum.MoveDirection.Magnitude > 0.05 then activeHum.MoveDirection else dashBufferDir
+				combatActionRemote:FireServer("Dash", dir)
+			end
+		else
+			dashBufferUntil = 0
+		end
+	end
 
 	if isShiftLock and UserInputService.MouseBehavior ~= Enum.MouseBehavior.LockCenter then
 		UserInputService.MouseBehavior = Enum.MouseBehavior.LockCenter
@@ -2727,6 +2828,13 @@ local function onStateChanged()
 			syncBlockingState(true)
 			return
 		end
+		if os.clock() <= dashBufferUntil then
+			dashBufferUntil = 0
+			local _, hum = getCharacterAndHumanoid()
+			local dir = if hum and hum.MoveDirection.Magnitude > 0.05 then hum.MoveDirection else dashBufferDir
+			combatActionRemote:FireServer("Dash", dir)
+			return
+		end
 		if os.clock() <= m1BufferUntil then
 			m1BufferUntil = 0
 			local spaceNow = isSpaceHeld or UserInputService:IsKeyDown(Enum.KeyCode.Space)
@@ -2786,6 +2894,8 @@ end
 local function bindCharacter(character: Model)
 	canDoubleJump = false
 	hasDoubleJumped = false
+	m1BufferUntil = 0
+	dashBufferUntil = 0
 	blackFlashWindowUntil = 0
 	blackFlashWatchUntil = 0
 	table.clear(heldSkillSlots)

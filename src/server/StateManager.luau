@@ -206,6 +206,11 @@ function StateManager.SetState(
 	record.StateToken += 1
 	local currentToken = record.StateToken
 
+	character:SetAttribute("M1Attacking", nil)
+	character:SetAttribute("M1DashCancelAt", nil)
+	if newState ~= Constants.States.Stunned and newState ~= Constants.States.Ragdolled then
+		character:SetAttribute("GuardBrokenUntil", nil)
+	end
 	character:SetAttribute("State", newState)
 
 	if newState == Constants.States.Ragdolled then

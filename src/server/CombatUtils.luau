@@ -9,6 +9,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Constants = require(Shared:WaitForChild("Constants"))
 local StateManager = require(script.Parent:WaitForChild("StateManager"))
 local RagdollService = require(script.Parent:WaitForChild("RagdollService"))
+local DestructionService = require(script.Parent:WaitForChild("DestructionService"))
 
 local CombatUtils = {}
 
@@ -254,6 +255,12 @@ function CombatUtils.SuspendInAirIfAirborne(character: Model, duration: number?,
 	return false
 end
 
+function CombatUtils.CancelSurfaceMonitor(target: Model)
+	surfaceImpactTokens[target] = (surfaceImpactTokens[target] or 0) + 1
+	RagdollService.ClearPin(target)
+	CombatUtils.ClearAirSuspend(target)
+end
+
 -- Prende imediatamente o alvo na superfície atingida (parede ou chão), gerando cratera e dano bônus
 function CombatUtils.PinTargetToSurface(
 	attacker: Model?,
@@ -291,6 +298,19 @@ function CombatUtils.PinTargetToSurface(
 	if bonusDamage > 0 and hum.Health > 0 then
 		hum:TakeDamage(bonusDamage)
 	end
+
+	local impactDir = (opts and opts.ImpactDir) or -hitNormal
+	DestructionService.TriggerImpact({
+		Position = hitPos,
+		Normal = hitNormal,
+		Direction = impactDir,
+		Radius = 3.5,
+		Power = 62,
+		Tier = "Heavy",
+		Cause = "SurfacePin",
+		Attacker = attacker,
+		VfxRemote = vfxRemote,
+	})
 
 	if vfxRemote and not (opts and opts.SkipImpactVFX) then
 		vfxRemote:FireAllClients("GroundSlamImpact", {
@@ -859,6 +879,10 @@ function CombatUtils.ApplySkillStrike(
 	if not hum or hum.Health <= 0 or not tRoot or target:GetAttribute("GrabLocked") then
 		return false
 	end
+	local evasiveImmune = target:GetAttribute("EvasiveIFrameUntil")
+	if typeof(evasiveImmune) == "number" and os.clock() < evasiveImmune then
+		return false
+	end
 
 	if CombatUtils.TryTriggerSuperSpeedDodge(originRef, target, vfxRemote, opts.IsAreaAttack) then
 		return false
@@ -874,6 +898,7 @@ function CombatUtils.ApplySkillStrike(
 		if opts.GuardBreak then
 			tRoot.AssemblyLinearVelocity = Vector3.zero
 			local blockedDmg = CombatUtils.ApplyBlockedDamage(hum, finalDamage, true)
+			target:SetAttribute("GuardBrokenUntil", os.clock() + 1.5)
 			StateManager.SetState(target, Constants.States.Stunned, 1.5, true)
 			vfxRemote:FireAllClients("GuardBreak", {
 				Attacker = attacker,
@@ -906,6 +931,18 @@ function CombatUtils.ApplySkillStrike(
 	end
 	if StateManager.GetState(attacker) == Constants.States.Attacking then
 		CombatUtils.SuspendInAirIfAirborne(attacker, 0.92, true)
+	end
+	if opts.Heavy or opts.GuardBreak then
+		DestructionService.TriggerImpact({
+			Position = tRoot.Position,
+			Direction = opts.PushDir,
+			Radius = if opts.Heavy then 6.2 else 4.5,
+			Power = if opts.Heavy then 76 else 54,
+			Tier = if opts.GuardBreak then "Heavy" else "Light",
+			Cause = opts.SkillId,
+			Attacker = attacker,
+			VfxRemote = vfxRemote,
+		})
 	end
 	vfxRemote:FireAllClients("SkillHit", {
 		Attacker = attacker,

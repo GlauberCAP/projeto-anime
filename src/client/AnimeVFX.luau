@@ -1202,4 +1202,105 @@ function AnimeVFX.SpawnAfterimage(character: Model, tintColor: Color3, duration:
 	})
 end
 
+-- Fagulhas e ondas de choque ao colidir dois golpes M1 (M1 Clash)
+function AnimeVFX.SpawnClashSparks(pos: Vector3, accentColor: Color3?)
+	startScheduler()
+	local edge = accentColor or Color3.fromRGB(255, 215, 110)
+	local core = Color3.fromRGB(255, 252, 240)
+	local baseCF = CFrame.new(pos)
+	AnimeVFX.SpawnShockwaveRing(baseCF * CFrame.Angles(math.rad(90), 0, 0), 0.7, 6.2, 0.85, edge, 0.24)
+	AnimeVFX.SpawnShockwaveRing(baseCF * CFrame.Angles(0, math.rad(45), math.rad(35)), 0.6, 5.4, 0.6, core, 0.20)
+	AnimeVFX.SpawnSparkShards(pos, 12, core, edge, 30, 0.72, 0.25)
+	AnimeVFX.SpawnDustBurst(pos - Vector3.new(0, 1.8, 0), Color3.fromRGB(220, 224, 232), 6)
+end
+
+-- Explosão nítida de evasiva (Ragdoll Cancel / Escape)
+function AnimeVFX.SpawnEvasiveBurst(character: Model, accentColor: Color3?)
+	startScheduler()
+	local root = character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if not root then
+		return
+	end
+	local col = accentColor or Color3.fromRGB(165, 235, 255)
+	local origin = root.Position
+	AnimeVFX.SpawnShockwaveRing(root.CFrame * CFrame.Angles(math.rad(90), 0, 0), 0.9, 6.8, 0.8, col, 0.26)
+	AnimeVFX.SpawnShockwaveRing(root.CFrame, 0.7, 5.2, 0.55, Color3.fromRGB(255, 255, 255), 0.22)
+	AnimeVFX.SpawnSparkShards(origin, 10, Color3.fromRGB(255, 255, 255), col, 24, 0.65, 0.15)
+	AnimeVFX.SpawnDustBurst(origin - Vector3.new(0, 2.0, 0), Color3.fromRGB(225, 238, 250), 6)
+
+	task.spawn(function()
+		for i = 1, 3 do
+			if not character.Parent then
+				break
+			end
+			AnimeVFX.SpawnAfterimage(character, col, 0.22)
+			if i < 3 then
+				task.wait(0.06)
+			end
+		end
+	end)
+end
+
+-- Destroços 3D balísticos pooled para destruição de cenário estilo Jujutsu Shenanigans
+function AnimeVFX.SpawnWorldDestruction(
+	pos: Vector3,
+	chunks: { { Pos: Vector3, Size: Vector3, Color: Color3, Material: Enum.Material, Vel: Vector3 } }
+)
+	startScheduler()
+	AnimeVFX.SpawnDustBurst(pos, Color3.fromRGB(190, 194, 204), 8)
+	if #activeTasks >= MAX_ACTIVE_EFFECTS then
+		return
+	end
+
+	local floorY = math.max(0.25, pos.Y - 3.0)
+	local count = math.min(#chunks, 14)
+	for i = 1, count do
+		if #activeTasks >= MAX_ACTIVE_EFFECTS then
+			break
+		end
+		local ch = chunks[i]
+		local sz = Vector3.new(
+			math.clamp(ch.Size.X, 0.6, 3.8),
+			math.clamp(ch.Size.Y, 0.6, 3.8),
+			math.clamp(ch.Size.Z, 0.6, 3.8)
+		)
+		local col = ch.Color or Color3.fromRGB(120, 125, 138)
+		local mat = ch.Material or Enum.Material.Concrete
+		local rock = acquirePart("Block", sz, col, mat, 0.04)
+		local p0 = ch.Pos
+		local v0 = ch.Vel
+		local rot0 = CFrame.Angles(math.random() * 6.28, math.random() * 6.28, math.random() * 6.28)
+		local spinX = (math.random() - 0.5) * 14
+		local spinY = (math.random() - 0.5) * 14
+		local spinZ = (math.random() - 0.5) * 14
+		local dur = 0.85 + math.random() * 0.35
+		rock.CFrame = CFrame.new(p0) * rot0
+
+		table.insert(activeTasks, {
+			Start = os.clock(),
+			Duration = dur,
+			Update = function(elapsed: number, p: number)
+				local g = 92
+				local curPos = Vector3.new(
+					p0.X + v0.X * elapsed,
+					p0.Y + v0.Y * elapsed - 0.5 * g * elapsed * elapsed,
+					p0.Z + v0.Z * elapsed
+				)
+				if curPos.Y < floorY then
+					curPos = Vector3.new(curPos.X, floorY, curPos.Z)
+				end
+				local rot = rot0 * CFrame.Angles(spinX * elapsed, spinY * elapsed, spinZ * elapsed)
+				local scale = if p > 0.72 then math.clamp((1 - p) / 0.28, 0.05, 1) else 1
+				rock.Size = sz * scale
+				rock.Transparency = if p > 0.75 then 0.04 + 0.96 * ((p - 0.75) / 0.25) else 0.04
+				rock.CFrame = CFrame.new(curPos) * rot
+				return true
+			end,
+			Cleanup = function()
+				releasePart("Block", rock)
+			end,
+		})
+	end
+end
+
 return AnimeVFX

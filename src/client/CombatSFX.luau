@@ -648,4 +648,26 @@ function CombatSFX.PlayBlackFlash(pos: Vector3, isCrit: boolean)
 	})
 end
 
+-- Choque frontal entre dois M1s (faísca metálica + impacto seco)
+function CombatSFX.PlayClash(pos: Vector3)
+	playKey("SwordMetalHit", pos, 0.78, 1.24)
+	playKey("SwordSliceHit", pos, 0.52, 1.32)
+	playKey("PunchHeavy", pos, 0.58, 1.12)
+end
+
+-- Evasiva / Ragdoll Cancel: explosão rápida de deslocamento de ar e impulso
+function CombatSFX.PlayEvasive(pos: Vector3)
+	playKey("DashWind", pos, 0.72, 1.42)
+	playKey("AirWhoosh", pos, 0.56, 1.24)
+	playKey("GuardRaise", pos, 0.42, 1.32)
+end
+
+-- Quebra de estruturas e destroços do cenário (grave pesado + estilhaços)
+function CombatSFX.PlayDestruction(pos: Vector3, power: number?)
+	local scale = math.clamp((power or 60) / 80, 0.55, 1.15)
+	playKey("PunchBag4", pos, 0.62 * scale, 0.56, true)
+	playKey("ExplosionImpact", pos, 0.42 * scale, 0.78)
+	playKey("GlassBreak1", pos, 0.28 * scale, 0.74)
+end
+
 return CombatSFX

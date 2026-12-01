@@ -9,6 +9,7 @@ local Constants = require(Shared:WaitForChild("Constants"))
 local StateManager = require(script.Parent:WaitForChild("StateManager"))
 local CombatUtils = require(script.Parent:WaitForChild("CombatUtils"))
 local HitboxDebugger = require(script.Parent:WaitForChild("HitboxDebugger"))
+local DestructionService = require(script.Parent:WaitForChild("DestructionService"))
 
 -- Sistema centralizado de projéteis do jogo.
 -- Gerencia:
@@ -211,6 +212,7 @@ local function applyDefaultTargetHit(proj: ActiveProjectile, target: Model, hitP
 		local blockedDmg = CombatUtils.ApplyBlockedDamage(tHum, finalDmg, proj.GuardBreak)
 		if proj.GuardBreak then
 			tRoot.AssemblyLinearVelocity = Vector3.zero
+			target:SetAttribute("GuardBrokenUntil", os.clock() + 1.5)
 			StateManager.SetState(target, Constants.States.Stunned, 1.5, true)
 			proj.VfxRemote:FireAllClients("GuardBreak", {
 				Attacker = proj.Owner,
@@ -269,7 +271,9 @@ local function collectCandidateTargets(proj: ActiveProjectile, boxCF: CFrame, bo
 				if valid then
 					local tHum = model:FindFirstChildOfClass("Humanoid")
 					local tRoot = model:FindFirstChild("HumanoidRootPart") :: BasePart?
-					if tHum and tHum.Health > 0 and tRoot and not model:GetAttribute("GrabLocked") then
+					local evasiveImmune = model:GetAttribute("EvasiveIFrameUntil")
+					local isImmune = typeof(evasiveImmune) == "number" and os.clock() < evasiveImmune
+					if tHum and tHum.Health > 0 and tRoot and not model:GetAttribute("GrabLocked") and not isImmune then
 						table.insert(raw, model)
 					end
 				end
@@ -404,6 +408,19 @@ local function stepOneProjectile(proj: ActiveProjectile, dt: number, emitDebug: 
 	if proj.CheckWorld then
 		local worldHit = raycastWorldSegment(proj.LastPos, nextPos - proj.LastPos)
 		if worldHit then
+			if proj.Damage >= 6 then
+				DestructionService.TriggerImpact({
+					Position = worldHit.Position,
+					Normal = worldHit.Normal,
+					Direction = proj.Dir,
+					Radius = if proj.Damage >= 16 or proj.GuardBreak then 6.2 else 4.2,
+					Power = math.clamp(proj.Damage * 3.5, 35, 95),
+					Tier = if proj.Damage >= 14 or proj.GuardBreak then "Heavy" else "Light",
+					Cause = proj.SkillId,
+					Attacker = proj.Owner,
+					VfxRemote = proj.VfxRemote,
+				})
+			end
 			if proj.OnHitWorld then
 				local stop = proj.OnHitWorld(worldHit.Position, worldHit.Normal, proj)
 				if stop ~= false then

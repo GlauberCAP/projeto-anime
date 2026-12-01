@@ -38,6 +38,23 @@ Constants.Combat = {
 	AirLauncherHeight = 38.0,
 	EnablePhysicsRagdoll = false,
 	BlockDamageMultiplier = 0.2,
+	-- Padrões fluidos base (Buffer, Dash Cancel, Evasiva, Clash)
+	InputBufferWindow = 0.22,
+	M1DashCancelDelay = 0.15,
+	EvasiveCooldown = 12.0,
+	EvasiveBurstSpeed = 64,
+	EvasiveDuration = 0.30,
+	ClashWindow = 0.14,
+	ClashKnockback = 24,
+}
+
+Constants.Destruction = {
+	Tag = "Destructible",
+	MinVoxelSize = 2.8,
+	MaxSubBlocksPerPart = 44,
+	MaxDebrisPerImpact = 14,
+	RespawnDelay = 18.0,
+	ImpactCooldown = 0.08,
 }
 
 Constants.Remotes = {

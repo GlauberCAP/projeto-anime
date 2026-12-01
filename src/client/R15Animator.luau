@@ -71,6 +71,9 @@ type TrackedRig = {
 	SkillStopped: boolean,
 	RasenganActiveUntil: number?,
 	GuardBrokenEnd: number,
+	HitReactionKind: string?,
+	HitReactionStart: number,
+	HitReactionEnd: number,
 	GrabOriginCF: CFrame?,
 	VictimStartCF: CFrame?,
 	GrabTotalDuration: number?,
@@ -271,6 +274,9 @@ local function clearRigActionsForPin(rig: TrackedRig)
 	rig.GrabTotalDuration = nil
 	rig.ActionEnd = 0
 	rig.GuardBrokenEnd = 0
+	rig.HitReactionKind = nil
+	rig.HitReactionStart = 0
+	rig.HitReactionEnd = 0
 end
 
 function R15Animator.BindCharacter(character: Model)
@@ -337,6 +343,9 @@ function R15Animator.BindCharacter(character: Model)
 		SkillWindup = 0.28,
 		SkillStopped = false,
 		GuardBrokenEnd = 0,
+		HitReactionKind = nil,
+		HitReactionStart = 0,
+		HitReactionEnd = 0,
 		GrabOriginCF = nil,
 		VictimStartCF = nil,
 		GrabTotalDuration = nil,
@@ -492,6 +501,44 @@ function R15Animator.PlayDash(character: Model, direction: string)
 	rig.DashDirection = dir
 	rig.ActionDuration = duration
 	rig.ActionEnd = os.clock() + duration
+end
+
+function R15Animator.PlayHitReaction(character: Model, variant: string, duration: number?, cancelCurrentAction: boolean?)
+	R15Animator.BindCharacter(character)
+	local rig = rigs[character]
+	if not rig then
+		return
+	end
+	local now = os.clock()
+	rig.HitReactionKind = variant
+	rig.HitReactionStart = now
+	rig.HitReactionEnd = now + (duration or 0.28)
+	if cancelCurrentAction ~= false and (rig.ActionName == "M1" or rig.ActionName == "Dash") then
+		rig.ActionName = nil
+		rig.ActionStartPose = nil
+	end
+end
+
+function R15Animator.PlayEvasive(character: Model, direction: string?)
+	R15Animator.BindCharacter(character)
+	local rig = rigs[character]
+	if not rig then
+		return
+	end
+
+	local dir = direction or "Back"
+	local duration = Constants.Combat.EvasiveDuration
+	rig.ActionStartPose = table.clone(rig.LastPose)
+	rig.ActionName = "Dash"
+	rig.DashDirection = dir
+	rig.ActionDuration = duration
+	rig.ActionEnd = os.clock() + duration
+	rig.HitReactionKind = nil
+	rig.GuardBrokenEnd = 0
+
+	local config = getCharacterConfig(character)
+	local accent = if config and config.AccentColor then config.AccentColor else Color3.fromRGB(165, 235, 255)
+	AnimeVFX.SpawnEvasiveBurst(character, accent)
 end
 
 function R15Animator.PlayDoubleJump(character: Model, direction: string?)
@@ -1297,7 +1344,15 @@ local function computeStateOffsets(rig: TrackedRig, now: number): { [string]: CF
 	local state = (rig.Character:GetAttribute("State") :: string?) or Constants.States.Idle
 
 	if state == Constants.States.Blocking then
-		return pack.Block(rig.Joints)
+		local blockPose = pack.Block(rig.Joints)
+		if rig.HitReactionKind == "BlockRecoil" and now < rig.HitReactionEnd then
+			local dur = math.max(0.05, rig.HitReactionEnd - rig.HitReactionStart)
+			local u = math.clamp((now - rig.HitReactionStart) / dur, 0, 1)
+			local recoilPose = AnimationPacks.BrawlerBase.GetHitReactionPose(rig.Joints, "BlockRecoil", now)
+			local alpha = if u < 0.24 then pack.EaseOutCubic(u / 0.24) else (1 - pack.EaseInOutSine((u - 0.24) / 0.76))
+			return lerpPoseTables(blockPose, recoilPose, alpha, rig.WorkPose)
+		end
+		return blockPose
 	elseif state == Constants.States.Dashing then
 		local dashDir = (rig.Character:GetAttribute("DashDirection") :: string?) or "Forward"
 		return pack.Dash(rig.Joints, dashDir)
@@ -1308,7 +1363,15 @@ local function computeStateOffsets(rig: TrackedRig, now: number): { [string]: CF
 		if now < rig.GuardBrokenEnd then
 			return pack.GuardBroken(rig.Joints, now)
 		end
-		return pack.Stunned(rig.Joints, now)
+		local baseStun = pack.Stunned(rig.Joints, now)
+		if rig.HitReactionKind and rig.HitReactionKind ~= "BlockRecoil" and now < rig.HitReactionEnd then
+			local dur = math.max(0.05, rig.HitReactionEnd - rig.HitReactionStart)
+			local u = math.clamp((now - rig.HitReactionStart) / dur, 0, 1)
+			local reactPose = AnimationPacks.BrawlerBase.GetHitReactionPose(rig.Joints, rig.HitReactionKind, now)
+			local alpha = if u < 0.18 then pack.EaseOutCubic(u / 0.18) else (1 - pack.EaseInOutSine((u - 0.18) / 0.82))
+			return lerpPoseTables(baseStun, reactPose, alpha, rig.WorkPose)
+		end
+		return baseStun
 	end
 
 	-- Esquiva lateral da Velocidade Máxima do Goku (sobrepõe pose em deslocamento sem travar movimento)

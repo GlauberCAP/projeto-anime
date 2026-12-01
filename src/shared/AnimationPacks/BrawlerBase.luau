@@ -498,6 +498,98 @@ function BrawlerBase.SurfacePinned(): PoseMap
 	return SURFACE_PINNED_POSE
 end
 
+function BrawlerBase.GetHitReactionPose(_j: any, variant: string, now: number): PoseMap
+	local micro = math.sin(now * 26) * 2.5
+	if variant == "HitRight" then
+		return {
+			Root = CFrame.new(0, -0.10, 0.08) * BrawlerBase.AnglesDeg(8, 22, -8),
+			Waist = BrawlerBase.AnglesDeg(12, 26, -12),
+			Neck = BrawlerBase.AnglesDeg(18, 32, -16),
+			RightShoulder = BrawlerBase.AnglesDeg(-18, 0, 48),
+			RightElbow = BrawlerBase.ElbowBend(44),
+			LeftShoulder = BrawlerBase.AnglesDeg(-10, 0, -28),
+			LeftElbow = BrawlerBase.ElbowBend(36),
+			RightHip = BrawlerBase.AnglesDeg(14, 0, 8),
+			RightKnee = BrawlerBase.KneeBend(26),
+			LeftHip = BrawlerBase.AnglesDeg(-8, 0, -8),
+			LeftKnee = BrawlerBase.KneeBend(18),
+		}
+	elseif variant == "HitLeft" then
+		return {
+			Root = CFrame.new(0, -0.10, 0.08) * BrawlerBase.AnglesDeg(8, -22, 8),
+			Waist = BrawlerBase.AnglesDeg(12, -26, 12),
+			Neck = BrawlerBase.AnglesDeg(18, -32, 16),
+			RightShoulder = BrawlerBase.AnglesDeg(-10, 0, 28),
+			RightElbow = BrawlerBase.ElbowBend(36),
+			LeftShoulder = BrawlerBase.AnglesDeg(-18, 0, -48),
+			LeftElbow = BrawlerBase.ElbowBend(44),
+			RightHip = BrawlerBase.AnglesDeg(-8, 0, 8),
+			RightKnee = BrawlerBase.KneeBend(18),
+			LeftHip = BrawlerBase.AnglesDeg(14, 0, -8),
+			LeftKnee = BrawlerBase.KneeBend(26),
+		}
+	elseif variant == "HitUppercut" then
+		return {
+			Root = CFrame.new(0, 0.06, 0.12) * BrawlerBase.AnglesDeg(-16, micro, 0),
+			Waist = BrawlerBase.AnglesDeg(-20, -micro, 0),
+			Neck = BrawlerBase.AnglesDeg(36, 0, 0),
+			RightShoulder = BrawlerBase.AnglesDeg(22, 0, 44),
+			RightElbow = BrawlerBase.ElbowBend(38),
+			LeftShoulder = BrawlerBase.AnglesDeg(22, 0, -44),
+			LeftElbow = BrawlerBase.ElbowBend(38),
+			RightHip = BrawlerBase.AnglesDeg(-10, 0, 6),
+			RightKnee = BrawlerBase.KneeBend(14),
+			LeftHip = BrawlerBase.AnglesDeg(-6, 0, -6),
+			LeftKnee = BrawlerBase.KneeBend(12),
+		}
+	elseif variant == "HitDown" then
+		return {
+			Root = CFrame.new(0, -0.22, 0.10) * BrawlerBase.AnglesDeg(26, micro, 0),
+			Waist = BrawlerBase.AnglesDeg(24, 0, 0),
+			Neck = BrawlerBase.AnglesDeg(22, 0, 0),
+			RightShoulder = BrawlerBase.AnglesDeg(-34, 0, 52),
+			RightElbow = BrawlerBase.ElbowBend(24),
+			LeftShoulder = BrawlerBase.AnglesDeg(-34, 0, -52),
+			LeftElbow = BrawlerBase.ElbowBend(24),
+			RightHip = BrawlerBase.AnglesDeg(34, 0, 12),
+			RightKnee = BrawlerBase.KneeBend(46),
+			LeftHip = BrawlerBase.AnglesDeg(34, 0, -12),
+			LeftKnee = BrawlerBase.KneeBend(46),
+		}
+	elseif variant == "BlockRecoil" then
+		return {
+			Root = CFrame.new(0, -0.28, 0.18) * BrawlerBase.AnglesDeg(-10, 8, 0),
+			Waist = BrawlerBase.AnglesDeg(-14, -8, 0),
+			Neck = BrawlerBase.AnglesDeg(16, 0, 0),
+			RightShoulder = BrawlerBase.AnglesDeg(98, 30, -34),
+			RightElbow = BrawlerBase.ElbowBend(104),
+			RightWrist = BrawlerBase.AnglesDeg(12, 16, 0),
+			LeftShoulder = BrawlerBase.AnglesDeg(94, -30, 34),
+			LeftElbow = BrawlerBase.ElbowBend(104),
+			LeftWrist = BrawlerBase.AnglesDeg(12, -16, 0),
+			RightHip = BrawlerBase.AnglesDeg(22, 0, 8),
+			RightKnee = BrawlerBase.KneeBend(34),
+			LeftHip = BrawlerBase.AnglesDeg(-18, 0, -8),
+			LeftKnee = BrawlerBase.KneeBend(28),
+		}
+	end
+
+	-- "HitGut": dobrado ao meio absorvendo impacto frontal forte
+	return {
+		Root = CFrame.new(0, -0.18, 0.16) * BrawlerBase.AnglesDeg(16, micro, 0),
+		Waist = BrawlerBase.AnglesDeg(32, -micro * 0.5, 0),
+		Neck = BrawlerBase.AnglesDeg(20, 0, 0),
+		RightShoulder = BrawlerBase.AnglesDeg(42, 20, 18),
+		RightElbow = BrawlerBase.ElbowBend(78),
+		LeftShoulder = BrawlerBase.AnglesDeg(42, -20, -18),
+		LeftElbow = BrawlerBase.ElbowBend(78),
+		RightHip = BrawlerBase.AnglesDeg(-14, 0, 6),
+		RightKnee = BrawlerBase.KneeBend(28),
+		LeftHip = BrawlerBase.AnglesDeg(-10, 0, -6),
+		LeftKnee = BrawlerBase.KneeBend(24),
+	}
+end
+
 function BrawlerBase.GetM1Keyframes(_j: any, step: number): (PoseMap, PoseMap, PoseMap, PoseMap)
 	local neutralGuard: PoseMap = {
 		Root = CFrame.new(0, -0.14, 0) * BrawlerBase.AnglesDeg(-4, 18, 0),

@@ -2,7 +2,12 @@
 
 -- Construtor estático da Arena de Combate Anime (geometria ancorada, sem custo por frame e livre de obstáculos no centro).
 
+local CollectionService = game:GetService("CollectionService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Constants = require(Shared:WaitForChild("Constants"))
 
 local ArenaBuilder = {}
 
@@ -176,6 +181,21 @@ function ArenaBuilder.Build()
 		makeStaticPart(arena, "PillarRoof_" .. tostring(i), Vector3.new(13.6, 1.8, 5.4), lookCenter * CFrame.new(0, 24.6, 0), Color3.fromRGB(22, 24, 32), Enum.Material.Slate, true, false)
 		makeStaticPart(arena, "PillarRoofAccent_" .. tostring(i), Vector3.new(14.0, 0.35, 5.8), lookCenter * CFrame.new(0, 23.6, 0), accentCol, Enum.Material.Neon, false, false)
 		makeStaticPart(arena, "PillarTrim_" .. tostring(i), Vector3.new(1.8, 17, 0.22), lookCenter * CFrame.new(0, 12.2, -2.04), accentCol, Enum.Material.Neon, false, false)
+	end
+
+	-- Estruturas destrutíveis de treino (JJS-style Voxel Carving): pilares e paredes nas laterais para testar destruição de cenário
+	local destructibleBlocks = {
+		{ Name = "DestructiblePillar_W", Size = Vector3.new(8, 14, 8), Pos = Vector3.new(-34, 7.1, -18), Color = Color3.fromRGB(66, 70, 86), Mat = Enum.Material.Concrete },
+		{ Name = "DestructiblePillar_E", Size = Vector3.new(8, 14, 8), Pos = Vector3.new(34, 7.1, -18), Color = Color3.fromRGB(66, 70, 86), Mat = Enum.Material.Concrete },
+		{ Name = "DestructibleWall_SW", Size = Vector3.new(14, 10, 4.5), Pos = Vector3.new(-24, 5.1, 36), Color = Color3.fromRGB(58, 63, 78), Mat = Enum.Material.Slate },
+		{ Name = "DestructibleWall_SE", Size = Vector3.new(14, 10, 4.5), Pos = Vector3.new(24, 5.1, 36), Color = Color3.fromRGB(58, 63, 78), Mat = Enum.Material.Slate },
+	}
+	for _, spec in destructibleBlocks do
+		local block = makeStaticPart(arena, spec.Name, spec.Size, CFrame.new(spec.Pos), spec.Color, spec.Mat, true, true)
+		block:SetAttribute("Destructible", true)
+		block:SetAttribute("MinBreakTier", "Light")
+		block:SetAttribute("VoxelMinSize", 2.8)
+		CollectionService:AddTag(block, Constants.Destruction.Tag)
 	end
 end
 

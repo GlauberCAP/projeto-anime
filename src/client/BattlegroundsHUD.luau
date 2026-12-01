@@ -666,9 +666,9 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 	controlsHint.Name = "ControlsHint"
 	controlsHint.AnchorPoint = Vector2.new(0.5, 1)
 	controlsHint.Position = UDim2.new(0.5, 0, 1, -10)
-	controlsHint.Size = UDim2.fromOffset(480, 18)
+	controlsHint.Size = UDim2.fromOffset(520, 18)
 	controlsHint.BackgroundTransparency = 1
-	controlsHint.Text = "M1 Golpe  •  F Block  •  Q Dash  •  Shift Correr  •  C Câmera  •  2x Espaço Pulo"
+	controlsHint.Text = "M1 Golpe  •  F Block  •  Q Dash / Evasiva  •  Shift Correr  •  C Câmera  •  2x Espaço Pulo"
 	controlsHint.TextColor3 = PALETTE.TextMain
 	controlsHint.TextTransparency = 0.24
 	controlsHint.TextStrokeColor3 = PALETTE.InkBorder
