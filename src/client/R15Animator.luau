@@ -4,6 +4,7 @@ local ContentProvider = game:GetService("ContentProvider")
 local Debris = game:GetService("Debris")
 local RunService = game:GetService("RunService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Constants = require(Shared:WaitForChild("Constants"))
@@ -55,6 +56,12 @@ type TrackedRig = {
 	JointCount: number,
 	LastPose: { [string]: CFrame },
 	WorkPose: { [string]: CFrame },
+	ScratchPoseA: { [string]: CFrame },
+	ScratchPoseB: { [string]: CFrame },
+	ScratchPoseC: { [string]: CFrame },
+	ExitFromPose: { [string]: CFrame },
+	ExitBlendStart: number,
+	ExitBlendEnd: number,
 	ActionStartPose: { [string]: CFrame }?,
 	Tracks: { [string]: AnimationTrack },
 	ActionName: string?,
@@ -66,6 +73,8 @@ type TrackedRig = {
 	M1Variant: string,
 	DashDirection: string,
 	DoubleJumpDirection: string,
+	WallHopSide: string,
+	ParryIsSword: boolean,
 	SkillId: string,
 	SkillWindup: number,
 	SkillStopped: boolean,
@@ -81,6 +90,19 @@ type TrackedRig = {
 	DodgeEnd: number?,
 	DodgeDuration: number?,
 	DodgeSide: string?,
+	LocoPhase: number,
+	TurnShufflePhase: number,
+	SmoothedLocalDir: Vector3,
+	SmoothedFlatSpeed: number,
+	PrevFlatSpeed: number,
+	PrevYaw: number,
+	SmoothedYawRate: number,
+	WasAirborne: boolean,
+	PeakFallSpeed: number,
+	LandStart: number,
+	LandStrength: number,
+	StopPlantStart: number,
+	StopPlantStrength: number,
 	RunningSound: Sound?,
 	DefaultRunningVolume: number,
 	LoggedCount: boolean,
@@ -273,10 +295,22 @@ local function clearRigActionsForPin(rig: TrackedRig)
 	rig.GrabOriginCF = nil
 	rig.GrabTotalDuration = nil
 	rig.ActionEnd = 0
+	rig.ExitBlendEnd = 0
 	rig.GuardBrokenEnd = 0
 	rig.HitReactionKind = nil
 	rig.HitReactionStart = 0
 	rig.HitReactionEnd = 0
+	rig.LandStrength = 0
+	rig.StopPlantStrength = 0
+end
+
+local function beginExitCrossfade(rig: TrackedRig, now: number, duration: number)
+	for _, spec in JOINT_SPECS do
+		local k = spec.Key
+		rig.ExitFromPose[k] = rig.LastPose[k] or CFrame.identity
+	end
+	rig.ExitBlendStart = now
+	rig.ExitBlendEnd = now + duration
 end
 
 function R15Animator.BindCharacter(character: Model)
@@ -317,6 +351,9 @@ function R15Animator.BindCharacter(character: Model)
 		end
 	end)
 
+	local initLook = root.CFrame.LookVector
+	local initYaw = math.atan2(-initLook.X, -initLook.Z)
+
 	local rig: TrackedRig = {
 		Character = character,
 		Humanoid = humanoid,
@@ -328,6 +365,12 @@ function R15Animator.BindCharacter(character: Model)
 		JointCount = 0,
 		LastPose = {},
 		WorkPose = {},
+		ScratchPoseA = {},
+		ScratchPoseB = {},
+		ScratchPoseC = {},
+		ExitFromPose = {},
+		ExitBlendStart = 0,
+		ExitBlendEnd = 0,
 		ActionStartPose = nil,
 		Tracks = {},
 		ActionName = nil,
@@ -339,6 +382,8 @@ function R15Animator.BindCharacter(character: Model)
 		M1Variant = "Normal",
 		DashDirection = "Forward",
 		DoubleJumpDirection = "Forward",
+		WallHopSide = "Front",
+		ParryIsSword = false,
 		SkillId = "",
 		SkillWindup = 0.28,
 		SkillStopped = false,
@@ -350,6 +395,19 @@ function R15Animator.BindCharacter(character: Model)
 		VictimStartCF = nil,
 		GrabTotalDuration = nil,
 		GrabDropY = nil,
+		LocoPhase = 0,
+		TurnShufflePhase = 0,
+		SmoothedLocalDir = Vector3.new(0, 0, -1),
+		SmoothedFlatSpeed = 0,
+		PrevFlatSpeed = 0,
+		PrevYaw = initYaw,
+		SmoothedYawRate = 0,
+		WasAirborne = false,
+		PeakFallSpeed = 0,
+		LandStart = 0,
+		LandStrength = 0,
+		StopPlantStart = 0,
+		StopPlantStrength = 0,
 		RunningSound = nil,
 		DefaultRunningVolume = 0.65,
 		LoggedCount = false,
@@ -560,6 +618,55 @@ function R15Animator.PlayDoubleJump(character: Model, direction: string?)
 	rig.DoubleJumpDirection = direction or "Forward"
 	rig.ActionDuration = 0.54
 	rig.ActionEnd = os.clock() + 0.54
+end
+
+function R15Animator.PlayWallHop(character: Model, wallNormal: Vector3?)
+	R15Animator.BindCharacter(character)
+	local rig = rigs[character]
+	if not rig then
+		return
+	end
+
+	local side = "Front"
+	if wallNormal and wallNormal.Magnitude > 0.05 and rig.RootPart.Parent then
+		local towardWall = -Vector3.new(wallNormal.X, 0, wallNormal.Z)
+		if towardWall.Magnitude > 0.05 then
+			local localToward = rig.RootPart.CFrame:VectorToObjectSpace(towardWall.Unit)
+			if math.abs(localToward.X) > math.abs(localToward.Z) * 1.05 then
+				side = if localToward.X > 0 then "Right" else "Left"
+			else
+				side = if localToward.Z <= 0.25 then "Front" else "Back"
+			end
+		end
+	end
+
+	playDoubleJumpSound(character)
+	rig.ActionStartPose = table.clone(rig.LastPose)
+	rig.ActionName = "WallHop"
+	rig.WallHopSide = side
+	rig.ActionDuration = 0.48
+	rig.ActionEnd = os.clock() + 0.48
+end
+
+function R15Animator.PlayParry(character: Model, isSword: boolean?)
+	R15Animator.BindCharacter(character)
+	local rig = rigs[character]
+	if not rig then
+		return
+	end
+
+	local swordFlag = isSword == true
+	if isSword == nil then
+		local cfg = getCharacterConfig(character)
+		swordFlag = cfg ~= nil and cfg.AttackSoundStyle == "Slash"
+	end
+
+	rig.HitReactionKind = nil
+	rig.ActionStartPose = table.clone(rig.LastPose)
+	rig.ActionName = "Parry"
+	rig.ParryIsSword = swordFlag
+	rig.ActionDuration = 0.34
+	rig.ActionEnd = os.clock() + 0.34
 end
 
 function R15Animator.PlaySkill(character: Model, skillId: string, duration: number, windup: number)
@@ -1125,6 +1232,286 @@ local function lerpPoseTables(a: { [string]: CFrame }, b: { [string]: CFrame }, 
 	return result
 end
 
+local LOWER_BODY_KEYS = {
+	"RightHip",
+	"RightKnee",
+	"RightAnkle",
+	"LeftHip",
+	"LeftKnee",
+	"LeftAnkle",
+}
+
+local UPPER_BODY_KEYS = {
+	"Waist",
+	"Neck",
+	"RightShoulder",
+	"RightElbow",
+	"RightWrist",
+	"LeftShoulder",
+	"LeftElbow",
+	"LeftWrist",
+}
+
+local function copyPoseInto(src: { [string]: CFrame }, dst: { [string]: CFrame }): { [string]: CFrame }
+	for _, spec in JOINT_SPECS do
+		local k = spec.Key
+		dst[k] = src[k] or CFrame.identity
+	end
+	return dst
+end
+
+local function layerUpperOverLower(
+	lowerPose: { [string]: CFrame },
+	upperPose: { [string]: CFrame },
+	rootUpperAlpha: number,
+	outPose: { [string]: CFrame }
+): { [string]: CFrame }
+	local lowerRoot = lowerPose.Root or CFrame.identity
+	local upperRoot = upperPose.Root or CFrame.identity
+	outPose.Root = lowerRoot:Lerp(upperRoot, rootUpperAlpha)
+	for _, k in LOWER_BODY_KEYS do
+		outPose[k] = lowerPose[k] or CFrame.identity
+	end
+	for _, k in UPPER_BODY_KEYS do
+		outPose[k] = upperPose[k] or CFrame.identity
+	end
+	return outPose
+end
+
+local function blendLowerBodyInto(
+	basePose: { [string]: CFrame },
+	legPose: { [string]: CFrame },
+	alpha: number,
+	outPose: { [string]: CFrame }
+): { [string]: CFrame }
+	copyPoseInto(basePose, outPose)
+	for _, k in LOWER_BODY_KEYS do
+		local a = basePose[k] or CFrame.identity
+		local b = legPose[k] or CFrame.identity
+		outPose[k] = a:Lerp(b, alpha)
+	end
+	return outPose
+end
+
+local function updateRigKinematics(rig: TrackedRig, dt: number, now: number)
+	local clampedDt = math.clamp(dt, 1 / 240, 0.12)
+	local vel = rig.RootPart.AssemblyLinearVelocity
+	local flatVel = Vector3.new(vel.X, 0, vel.Z)
+	local flatSpeed = flatVel.Magnitude
+
+	local spdAlpha = 1 - math.exp(-clampedDt * 20)
+	rig.SmoothedFlatSpeed += (flatSpeed - rig.SmoothedFlatSpeed) * spdAlpha
+
+	local humState = rig.Humanoid:GetState()
+	local airborne = humState == Enum.HumanoidStateType.Jumping or humState == Enum.HumanoidStateType.Freefall
+
+	-- Detecta frenagem brusca saindo de corrida para gerar absorção natural nos joelhos
+	if not airborne and not rig.ActionName and rig.PrevFlatSpeed > 17.5 and flatSpeed < 5.5 and (rig.PrevFlatSpeed - flatSpeed) > 7.5 then
+		rig.StopPlantStart = now
+		rig.StopPlantStrength = math.clamp((rig.PrevFlatSpeed - 14) / 18, 0.28, 0.82)
+	end
+	rig.PrevFlatSpeed = flatSpeed
+
+	-- Direção local suavizada em relação ao HumanoidRootPart (-Z = Frente, +Z = Trás, +X = Direita, -X = Esquerda)
+	if flatSpeed > 0.55 then
+		local localVel = rig.RootPart.CFrame:VectorToObjectSpace(flatVel)
+		local flatLocal = Vector3.new(localVel.X, 0, localVel.Z)
+		if flatLocal.Magnitude > 0.05 then
+			local targetDir = flatLocal.Unit
+			local dirAlpha = 1 - math.exp(-clampedDt * 16)
+			local nextDir = rig.SmoothedLocalDir:Lerp(targetDir, dirAlpha)
+			if nextDir.Magnitude > 0.01 then
+				rig.SmoothedLocalDir = nextDir.Unit
+			end
+		end
+	end
+
+	-- Fase contínua de passada (elimina pulos/travadas nas pernas ao acelerar, frear ou alternar Walk/Run)
+	local bBase = AnimationPacks.BrawlerBase
+	local runAlpha = bBase.SmoothStep((rig.SmoothedFlatSpeed - 16.5) / 5.5)
+	local walkCadence = 6.3 * math.clamp(rig.SmoothedFlatSpeed / 16, 0.45, 1.18)
+	local runCadence = 13.8 * math.clamp(rig.SmoothedFlatSpeed / 24, 0.80, 1.35)
+	local cadence = walkCadence + (runCadence - walkCadence) * runAlpha
+	if rig.SmoothedFlatSpeed > 0.35 then
+		rig.LocoPhase = (rig.LocoPhase + clampedDt * cadence) % (math.pi * 200)
+	end
+
+	-- Velocidade angular (yawRate) para inclinação centrípeta em curvas e pivô de pés parado no ShiftLock
+	local look = rig.RootPart.CFrame.LookVector
+	local yaw = math.atan2(-look.X, -look.Z)
+	local dYaw = math.atan2(math.sin(yaw - rig.PrevYaw), math.cos(yaw - rig.PrevYaw))
+	rig.PrevYaw = yaw
+	local rawYawRate = math.clamp(dYaw / clampedDt, -10, 10)
+	local yawAlpha = 1 - math.exp(-clampedDt * 14)
+	rig.SmoothedYawRate += (rawYawRate - rig.SmoothedYawRate) * yawAlpha
+
+	if rig.SmoothedFlatSpeed <= 1.2 and math.abs(rig.SmoothedYawRate) > 0.85 then
+		rig.TurnShufflePhase = (rig.TurnShufflePhase + clampedDt * math.min(9.5, math.abs(rig.SmoothedYawRate) * 2.4)) % (math.pi * 200)
+	end
+
+	-- Detecta aterrissagem vindo do ar para aplicar compressão dinâmica de pouso nos joelhos/tronco
+	if airborne then
+		rig.WasAirborne = true
+		rig.PeakFallSpeed = math.min(rig.PeakFallSpeed, vel.Y)
+	elseif rig.WasAirborne then
+		rig.WasAirborne = false
+		if rig.PeakFallSpeed < -13.5 then
+			rig.LandStart = now
+			rig.LandStrength = math.clamp((-rig.PeakFallSpeed - 11.5) / 50, 0.26, 1.0)
+		end
+		rig.PeakFallSpeed = 0
+	end
+end
+
+local function computeDirectionalGroundPose(
+	rig: TrackedRig,
+	pack: any,
+	now: number,
+	speedOverride: number?
+): { [string]: CFrame }
+	local bBase = AnimationPacks.BrawlerBase
+	local spd = speedOverride or rig.SmoothedFlatSpeed
+	local moveAlpha = bBase.SmoothStep((spd - 0.38) / 3.2)
+
+	if moveAlpha <= 0.005 then
+		local idlePose = pack.Idle(rig.Joints, now)
+		local yawRate = rig.SmoothedYawRate
+		if math.abs(yawRate) > 0.95 then
+			local turnAmt = math.clamp((math.abs(yawRate) - 0.95) / 5.5, 0, 1)
+			local out = copyPoseInto(idlePose, rig.ScratchPoseB)
+			local s = math.sin(rig.TurnShufflePhase)
+			local c = math.cos(rig.TurnShufflePhase)
+			local lagYaw = math.clamp(-yawRate * 1.6, -8, 8)
+			out.Waist = (out.Waist or CFrame.identity) * bBase.AnglesDeg(0, lagYaw, 0)
+			out.Neck = (out.Neck or CFrame.identity) * bBase.AnglesDeg(0, -lagYaw * 0.75, 0)
+			out.RightHip = (out.RightHip or CFrame.identity) * bBase.AnglesDeg(s * 9 * turnAmt, 0, math.max(0, c) * 4 * turnAmt)
+			out.RightKnee = (out.RightKnee or CFrame.identity) * bBase.KneeBend(math.max(0, s) * 18 * turnAmt)
+			out.LeftHip = (out.LeftHip or CFrame.identity) * bBase.AnglesDeg(-s * 9 * turnAmt, 0, -math.max(0, -c) * 4 * turnAmt)
+			out.LeftKnee = (out.LeftKnee or CFrame.identity) * bBase.KneeBend(math.max(0, -s) * 18 * turnAmt)
+			return out
+		end
+		return idlePose
+	end
+
+	local runAlpha = bBase.SmoothStep((spd - 16.5) / 5.5)
+	local walkPose = pack.Walk(rig.Joints, now, spd, rig.LocoPhase)
+	local fwdPose: { [string]: CFrame }
+	if runAlpha <= 0.01 then
+		fwdPose = walkPose
+	elseif runAlpha >= 0.99 then
+		fwdPose = pack.Run(rig.Joints, now, spd, rig.LocoPhase)
+	else
+		fwdPose = lerpPoseTables(walkPose, pack.Run(rig.Joints, now, spd, rig.LocoPhase), runAlpha, rig.ScratchPoseA)
+	end
+
+	local dir = rig.SmoothedLocalDir
+	local fwdComp = -dir.Z
+	local strafeComp = dir.X
+
+	local dirPose: { [string]: CFrame }
+	if fwdComp >= 0.965 then
+		dirPose = fwdPose
+	else
+		local longPose = if fwdComp >= 0
+			then fwdPose
+			else bBase.WalkBackward(rig.Joints, rig.LocoPhase, runAlpha)
+		local latPose = if strafeComp >= 0
+			then bBase.StrafeRight(rig.Joints, rig.LocoPhase, runAlpha)
+			else bBase.StrafeLeft(rig.Joints, rig.LocoPhase, runAlpha)
+
+		local latWeight = math.atan2(math.abs(strafeComp), math.max(0.0001, math.abs(fwdComp))) / (math.pi * 0.5)
+		dirPose = lerpPoseTables(longPose, latPose, latWeight, rig.ScratchPoseB)
+
+		-- Preserva a empunhadura lateral da espada (Asta / Ichigo) ao andar para os lados ou para trás no ShiftLock
+		if rig.Config and rig.Config.AttackSoundStyle == "Slash" then
+			local swordBlend = (1 - math.max(0, fwdComp)) * 0.82
+			if swordBlend > 0.02 then
+				dirPose.RightShoulder = (dirPose.RightShoulder or CFrame.identity):Lerp(walkPose.RightShoulder or CFrame.identity, swordBlend)
+				dirPose.RightElbow = (dirPose.RightElbow or CFrame.identity):Lerp(walkPose.RightElbow or CFrame.identity, swordBlend)
+				dirPose.RightWrist = (dirPose.RightWrist or CFrame.identity):Lerp(walkPose.RightWrist or CFrame.identity, swordBlend)
+			end
+		end
+	end
+
+	if moveAlpha < 0.995 then
+		return lerpPoseTables(pack.Idle(rig.Joints, now), dirPose, moveAlpha, rig.ScratchPoseB)
+	end
+	return dirPose
+end
+
+local function applySecondaryBodyMotion(
+	rig: TrackedRig,
+	basePose: { [string]: CFrame },
+	now: number
+): { [string]: CFrame }
+	local bBase = AnimationPacks.BrawlerBase
+	local hasLand = (now - rig.LandStart) < 0.24 and rig.LandStrength > 0.01
+	local hasStop = (now - rig.StopPlantStart) < 0.20 and rig.StopPlantStrength > 0.01
+	local hasBank = rig.SmoothedFlatSpeed > 3.2 and math.abs(rig.SmoothedYawRate) > 0.14
+	if not hasLand and not hasStop and not hasBank then
+		return basePose
+	end
+
+	local out = copyPoseInto(basePose, rig.ScratchPoseC)
+
+	-- 1. Inclinação centrípeta em curvas (banking proporcional à velocidade e rotação)
+	if hasBank then
+		local spdFactor = math.clamp(rig.SmoothedFlatSpeed / 24, 0, 1.25)
+		local bankDeg = math.clamp(rig.SmoothedYawRate * 1.45 * spdFactor, -9.5, 9.5)
+		local leadYaw = math.clamp(rig.SmoothedYawRate * 1.55 * spdFactor, -10, 10)
+		out.Root = (out.Root or CFrame.identity) * bBase.AnglesDeg(0, 0, bankDeg * 0.65)
+		out.Waist = (out.Waist or CFrame.identity) * bBase.AnglesDeg(0, leadYaw * 0.35, bankDeg * 0.55)
+		out.Neck = (out.Neck or CFrame.identity) * bBase.AnglesDeg(0, leadYaw * 0.65, -bankDeg * 0.45)
+	end
+
+	-- 2. Absorção elástica de impacto ao pousar no chão (funciona parado ou em corrida contínua)
+	if hasLand then
+		local u = math.clamp((now - rig.LandStart) / 0.24, 0, 1)
+		local env = if u < 0.26
+			then bBase.EaseOutCubic(u / 0.26)
+			else (1 - bBase.EaseInOutSine((u - 0.26) / 0.74))
+		local amp = env * rig.LandStrength
+		out.Root = CFrame.new(0, -0.30 * amp, 0) * (out.Root or CFrame.identity) * bBase.AnglesDeg(-6 * amp, 0, 0)
+		out.Waist = (out.Waist or CFrame.identity) * bBase.AnglesDeg(-10 * amp, 0, 0)
+		out.Neck = (out.Neck or CFrame.identity) * bBase.AnglesDeg(10 * amp, 0, 0)
+		out.RightHip = (out.RightHip or CFrame.identity) * bBase.AnglesDeg(22 * amp, 0, 3 * amp)
+		out.RightKnee = (out.RightKnee or CFrame.identity) * bBase.KneeBend(36 * amp)
+		out.RightAnkle = (out.RightAnkle or CFrame.identity) * bBase.AnglesDeg(12 * amp, 0, 0)
+		out.LeftHip = (out.LeftHip or CFrame.identity) * bBase.AnglesDeg(22 * amp, 0, -3 * amp)
+		out.LeftKnee = (out.LeftKnee or CFrame.identity) * bBase.KneeBend(36 * amp)
+		out.LeftAnkle = (out.LeftAnkle or CFrame.identity) * bBase.AnglesDeg(12 * amp, 0, 0)
+		out.RightShoulder = (out.RightShoulder or CFrame.identity) * bBase.AnglesDeg(6 * amp, 0, 10 * amp)
+		out.LeftShoulder = (out.LeftShoulder or CFrame.identity) * bBase.AnglesDeg(6 * amp, 0, -10 * amp)
+	end
+
+	-- 3. Frenagem atlética ao parar subitamente de correr
+	if hasStop then
+		local u = math.clamp((now - rig.StopPlantStart) / 0.20, 0, 1)
+		local env = if u < 0.28
+			then bBase.EaseOutCubic(u / 0.28)
+			else (1 - bBase.EaseInOutSine((u - 0.28) / 0.72))
+		local amp = env * rig.StopPlantStrength
+		out.Root = CFrame.new(0, -0.15 * amp, -0.05 * amp) * (out.Root or CFrame.identity) * bBase.AnglesDeg(4 * amp, 0, 0)
+		out.Waist = (out.Waist or CFrame.identity) * bBase.AnglesDeg(-6 * amp, 0, 0)
+		out.RightHip = (out.RightHip or CFrame.identity) * bBase.AnglesDeg(14 * amp, 0, 0)
+		out.RightKnee = (out.RightKnee or CFrame.identity) * bBase.KneeBend(22 * amp)
+		out.LeftHip = (out.LeftHip or CFrame.identity) * bBase.AnglesDeg(10 * amp, 0, 0)
+		out.LeftKnee = (out.LeftKnee or CFrame.identity) * bBase.KneeBend(18 * amp)
+	end
+
+	return out
+end
+
+local function computeLiveRecoveryPose(rig: TrackedRig, pack: any, now: number): { [string]: CFrame }
+	local humState = rig.Humanoid:GetState()
+	if humState == Enum.HumanoidStateType.Jumping or humState == Enum.HumanoidStateType.Freefall then
+		local vel = rig.RootPart.AssemblyLinearVelocity
+		local localFlat = rig.RootPart.CFrame:VectorToObjectSpace(Vector3.new(vel.X, 0, vel.Z))
+		return AnimationPacks.BrawlerBase.GetDynamicAirPose(rig.Joints, vel.Y, localFlat, now)
+	end
+	return computeDirectionalGroundPose(rig, pack, now)
+end
+
 local function computeActionOffsets(rig: TrackedRig, now: number): { [string]: CFrame }?
 	if not rig.ActionName then
 		return nil
@@ -1133,6 +1520,7 @@ local function computeActionOffsets(rig: TrackedRig, now: number): { [string]: C
 	if now < rig.HitstopEnd then
 		animClock = rig.HitstopFreezeAt
 	elseif now >= rig.ActionEnd then
+		beginExitCrossfade(rig, now, 0.13)
 		rig.ActionName = nil
 		rig.ActionStartPose = nil
 		rig.GrabOriginCF = nil
@@ -1184,8 +1572,26 @@ local function computeActionOffsets(rig: TrackedRig, now: number): { [string]: C
 		return AnimationPacks.NarutoStyle.GetRasenganVictimSpinPose(elapsed)
 	end
 
+	if rig.ActionName == "Parry" then
+		local bracePose, deflectPose, readyPose = AnimationPacks.BrawlerBase.GetParryKeyframes(rig.Joints, rig.ParryIsSword)
+		local startPose = rig.ActionStartPose or bracePose
+		if p < 0.16 then
+			return lerpPoseTables(startPose, bracePose, pack.EaseOutCubic(p / 0.16), rig.WorkPose)
+		elseif p < 0.46 then
+			return lerpPoseTables(bracePose, deflectPose, pack.EaseOutQuint((p - 0.16) / 0.30), rig.WorkPose)
+		elseif p < 0.76 then
+			return lerpPoseTables(deflectPose, readyPose, pack.EaseInOutCubic((p - 0.46) / 0.30), rig.WorkPose)
+		else
+			local endTarget = if (rig.Character:GetAttribute("State") == Constants.States.Blocking)
+				then pack.Block(rig.Joints, animClock)
+				else computeLiveRecoveryPose(rig, pack, animClock)
+			return lerpPoseTables(readyPose, endTarget, pack.EaseInOutSine((p - 0.76) / 0.24), rig.WorkPose)
+		end
+	end
+
 	local currentState = (rig.Character:GetAttribute("State") :: string?) or Constants.States.Idle
 	if currentState == Constants.States.Blocking then
+		beginExitCrossfade(rig, now, 0.10)
 		rig.ActionName = nil
 		rig.ActionStartPose = nil
 		return nil
@@ -1193,20 +1599,21 @@ local function computeActionOffsets(rig: TrackedRig, now: number): { [string]: C
 
 	if rig.ActionName == "SkillImpact" then
 		local impactPose = pack.GetSkillImpactPose(rig.Joints, rig.SkillId)
-		local idlePose = pack.Idle(rig.Joints, animClock)
-		local startPose = rig.ActionStartPose or idlePose
+		local recPose = computeLiveRecoveryPose(rig, pack, animClock)
+		local startPose = rig.ActionStartPose or recPose
 		if p < 0.22 then
 			return lerpPoseTables(startPose, impactPose, pack.EaseOutCubic(p / 0.22), rig.WorkPose)
 		elseif p < 0.72 then
 			return impactPose
 		else
-			return lerpPoseTables(impactPose, idlePose, pack.EaseInOutSine((p - 0.72) / 0.28), rig.WorkPose)
+			return lerpPoseTables(impactPose, recPose, pack.EaseInOutSine((p - 0.72) / 0.28), rig.WorkPose)
 		end
 	end
 
 	if rig.ActionName == "Skill" then
 		local state = (rig.Character:GetAttribute("State") :: string?) or Constants.States.Idle
 		if state == Constants.States.Stunned or state == Constants.States.Ragdolled then
+			beginExitCrossfade(rig, now, 0.08)
 			rig.ActionName = nil
 			rig.ActionStartPose = nil
 			return nil
@@ -1250,8 +1657,8 @@ local function computeActionOffsets(rig: TrackedRig, now: number): { [string]: C
 			return (pack.GetGomuWhipPose or AnimationPacks.LuffyStyle.GetGomuWhipPose)(rig.Joints, elapsed, rig.SkillWindup, rig.ActionDuration)
 		elseif rig.SkillId == "UzumakiBarrage" then
 			if rig.SkillStopped then
-				local idlePose = pack.Idle(rig.Joints, animClock)
-				return lerpPoseTables(rig.ActionStartPose or idlePose, idlePose, pack.EaseInOutSine(p), rig.WorkPose)
+				local recPose = computeLiveRecoveryPose(rig, pack, animClock)
+				return lerpPoseTables(rig.ActionStartPose or recPose, recPose, pack.EaseInOutSine(p), rig.WorkPose)
 			end
 			local approachFn = pack.GetUzumakiApproachPose or AnimationPacks.NarutoStyle.GetUzumakiApproachPose
 			return approachFn(rig.Joints, elapsed, rig.SkillWindup, rig.ActionDuration, animClock)
@@ -1266,8 +1673,8 @@ local function computeActionOffsets(rig: TrackedRig, now: number): { [string]: C
 		end
 
 		local prepPose, channelPose, recoveryPose = pack.GetSkillKeyframes(rig.Joints, rig.SkillId, animClock)
-		local idlePose = pack.Idle(rig.Joints, animClock)
-		local startPose = rig.ActionStartPose or idlePose
+		local endPose = computeLiveRecoveryPose(rig, pack, animClock)
+		local startPose = rig.ActionStartPose or endPose
 		local windup = rig.SkillWindup
 		local recoverStart = math.max(windup + 0.14, rig.ActionDuration - 0.22)
 
@@ -1283,21 +1690,44 @@ local function computeActionOffsets(rig: TrackedRig, now: number): { [string]: C
 			if u < 0.55 then
 				return lerpPoseTables(channelPose, recoveryPose, pack.EaseInOutSine(u / 0.55), rig.WorkPose)
 			end
-			return lerpPoseTables(recoveryPose, idlePose, pack.EaseInOutSine((u - 0.55) / 0.45), rig.WorkPose)
+			return lerpPoseTables(recoveryPose, endPose, pack.EaseInOutSine((u - 0.55) / 0.45), rig.WorkPose)
 		end
+	end
+
+	if rig.ActionName == "WallHop" then
+		local state = (rig.Character:GetAttribute("State") :: string?) or Constants.States.Idle
+		if state ~= Constants.States.Idle then
+			beginExitCrossfade(rig, now, 0.08)
+			rig.ActionName = nil
+			rig.ActionStartPose = nil
+			return nil
+		end
+
+		local hopPose = AnimationPacks.BrawlerBase.GetWallHopPose(rig.Joints, p, rig.WallHopSide)
+		if p < 0.12 and rig.ActionStartPose then
+			return lerpPoseTables(rig.ActionStartPose, hopPose, pack.EaseOutCubic(p / 0.12), rig.WorkPose)
+		elseif p > 0.84 then
+			local airTarget = computeLiveRecoveryPose(rig, pack, animClock)
+			return lerpPoseTables(hopPose, airTarget, pack.EaseInOutSine((p - 0.84) / 0.16), rig.WorkPose)
+		end
+		return hopPose
 	end
 
 	if rig.ActionName == "DoubleJump" then
 		local state = (rig.Character:GetAttribute("State") :: string?) or Constants.States.Idle
 		if state ~= Constants.States.Idle then
+			beginExitCrossfade(rig, now, 0.08)
 			rig.ActionName = nil
 			rig.ActionStartPose = nil
 			return nil
 		end
 
 		local flipPose = pack.DoubleJump(rig.Joints, p, rig.DoubleJumpDirection)
-		if p < 0.15 and rig.ActionStartPose then
-			return lerpPoseTables(rig.ActionStartPose, flipPose, pack.EaseOutCubic(p / 0.15), rig.WorkPose)
+		if p < 0.14 and rig.ActionStartPose then
+			return lerpPoseTables(rig.ActionStartPose, flipPose, pack.EaseOutCubic(p / 0.14), rig.WorkPose)
+		elseif p > 0.84 then
+			local airTarget = computeLiveRecoveryPose(rig, pack, animClock)
+			return lerpPoseTables(flipPose, airTarget, pack.EaseInOutSine((p - 0.84) / 0.16), rig.WorkPose)
 		end
 		return flipPose
 	end
@@ -1305,23 +1735,25 @@ local function computeActionOffsets(rig: TrackedRig, now: number): { [string]: C
 	if rig.ActionName == "Dash" then
 		local state = (rig.Character:GetAttribute("State") :: string?) or Constants.States.Idle
 		if state == Constants.States.Blocking or state == Constants.States.Stunned or state == Constants.States.Ragdolled then
+			beginExitCrossfade(rig, now, 0.09)
 			rig.ActionName = nil
 			rig.ActionStartPose = nil
 			return nil
 		end
 
 		local takeoffPose, midPose, landingPose = pack.GetDashKeyframes(rig.Joints, rig.DashDirection)
-		local idlePose = pack.Idle(rig.Joints, animClock)
-		local startPose = rig.ActionStartPose or idlePose
+		local endPose = computeLiveRecoveryPose(rig, pack, animClock)
+		local startPose = rig.ActionStartPose or endPose
 
 		if p < 0.16 then
 			return lerpPoseTables(startPose, takeoffPose, pack.EaseOutCubic(p / 0.16), rig.WorkPose)
-		elseif p < 0.62 then
-			return lerpPoseTables(takeoffPose, midPose, pack.EaseOutCubic((p - 0.16) / 0.46), rig.WorkPose)
-		elseif p < 0.84 then
-			return lerpPoseTables(midPose, landingPose, pack.EaseInOutCubic((p - 0.62) / 0.22), rig.WorkPose)
+		elseif p < 0.60 then
+			return lerpPoseTables(takeoffPose, midPose, pack.EaseOutCubic((p - 0.16) / 0.44), rig.WorkPose)
+		elseif p < 0.82 then
+			return lerpPoseTables(midPose, landingPose, pack.EaseInOutCubic((p - 0.60) / 0.22), rig.WorkPose)
 		else
-			return lerpPoseTables(landingPose, idlePose, pack.EaseInOutSine((p - 0.84) / 0.16), rig.WorkPose)
+			-- Transição direta da saída do Dash para corrida/andar/ar atual sem frear na pose parada
+			return lerpPoseTables(landingPose, endPose, pack.EaseInOutSine((p - 0.82) / 0.18), rig.WorkPose)
 		end
 	end
 
@@ -1333,27 +1765,44 @@ local function computeActionOffsets(rig: TrackedRig, now: number): { [string]: C
 	end
 	local startPose = rig.ActionStartPose or guardPose
 
+	local m1Pose: { [string]: CFrame }
 	if rig.ComboStep >= Constants.Combat.MaxCombo then
 		if elapsed < 0.13 then
-			return lerpPoseTables(startPose, windupPose, pack.EaseOutCubic(elapsed / 0.13), rig.WorkPose)
+			m1Pose = lerpPoseTables(startPose, windupPose, pack.EaseOutCubic(elapsed / 0.13), rig.WorkPose)
 		elseif elapsed < 0.26 then
-			return lerpPoseTables(windupPose, peakPose, pack.EaseOutCubic((elapsed - 0.13) / 0.13), rig.WorkPose)
+			m1Pose = lerpPoseTables(windupPose, peakPose, pack.EaseOutCubic((elapsed - 0.13) / 0.13), rig.WorkPose)
 		elseif elapsed < 0.48 then
-			return lerpPoseTables(peakPose, followPose, pack.EaseInOutSine((elapsed - 0.26) / 0.22), rig.WorkPose)
+			m1Pose = lerpPoseTables(peakPose, followPose, pack.EaseInOutSine((elapsed - 0.26) / 0.22), rig.WorkPose)
 		else
-			return lerpPoseTables(followPose, guardPose, pack.EaseInOutSine(math.clamp((elapsed - 0.48) / math.max(0.05, rig.ActionDuration - 0.48), 0, 1)), rig.WorkPose)
+			local endTarget = computeLiveRecoveryPose(rig, pack, animClock)
+			m1Pose = lerpPoseTables(followPose, endTarget, pack.EaseInOutSine(math.clamp((elapsed - 0.48) / math.max(0.05, rig.ActionDuration - 0.48), 0, 1)), rig.WorkPose)
 		end
+		return m1Pose
 	end
 
 	if p < 0.24 then
-		return lerpPoseTables(startPose, windupPose, pack.EaseOutCubic(p / 0.24), rig.WorkPose)
+		m1Pose = lerpPoseTables(startPose, windupPose, pack.EaseOutCubic(p / 0.24), rig.WorkPose)
 	elseif p < 0.46 then
-		return lerpPoseTables(windupPose, peakPose, pack.EaseOutQuint((p - 0.24) / 0.22), rig.WorkPose)
+		m1Pose = lerpPoseTables(windupPose, peakPose, pack.EaseOutQuint((p - 0.24) / 0.22), rig.WorkPose)
 	elseif p < 0.72 then
-		return lerpPoseTables(peakPose, followPose, pack.EaseInOutCubic((p - 0.46) / 0.26), rig.WorkPose)
+		m1Pose = lerpPoseTables(peakPose, followPose, pack.EaseInOutCubic((p - 0.46) / 0.26), rig.WorkPose)
 	else
-		return lerpPoseTables(followPose, guardPose, pack.EaseInOutSine((p - 0.72) / 0.28), rig.WorkPose)
+		local endTarget = computeLiveRecoveryPose(rig, pack, animClock)
+		m1Pose = lerpPoseTables(followPose, endTarget, pack.EaseInOutSine((p - 0.72) / 0.28), rig.WorkPose)
 	end
+
+	-- Passada viva nas pernas ao golpear M1 se movendo no chão (exceto nos chutes dedicados do Yuji M1-2 / M1-4)
+	if rig.M1Variant == "Normal" and not rig.WasAirborne and rig.SmoothedFlatSpeed > 1.8 then
+		local charId = rig.Character:GetAttribute("CharacterId")
+		local isDedicatedKick = (charId == "Yuji" and (rig.ComboStep == 2 or rig.ComboStep == 4))
+		if not isDedicatedKick then
+			local footworkPose = computeDirectionalGroundPose(rig, pack, animClock, math.min(rig.SmoothedFlatSpeed, 15))
+			local legWeight = math.clamp((rig.SmoothedFlatSpeed - 1.8) / 10, 0, 0.48)
+			return blendLowerBodyInto(m1Pose, footworkPose, legWeight, rig.ScratchPoseC)
+		end
+	end
+
+	return m1Pose
 end
 
 local function computeStateOffsets(rig: TrackedRig, now: number): { [string]: CFrame }
@@ -1361,15 +1810,21 @@ local function computeStateOffsets(rig: TrackedRig, now: number): { [string]: CF
 	local state = (rig.Character:GetAttribute("State") :: string?) or Constants.States.Idle
 
 	if state == Constants.States.Blocking then
-		local blockPose = pack.Block(rig.Joints)
+		local blockUpper = pack.Block(rig.Joints, now)
 		if rig.HitReactionKind == "BlockRecoil" and now < rig.HitReactionEnd then
 			local dur = math.max(0.05, rig.HitReactionEnd - rig.HitReactionStart)
 			local u = math.clamp((now - rig.HitReactionStart) / dur, 0, 1)
 			local recoilPose = AnimationPacks.BrawlerBase.GetHitReactionPose(rig.Joints, "BlockRecoil", now)
 			local alpha = if u < 0.24 then pack.EaseOutCubic(u / 0.24) else (1 - pack.EaseInOutSine((u - 0.24) / 0.76))
-			return lerpPoseTables(blockPose, recoilPose, alpha, rig.WorkPose)
+			blockUpper = lerpPoseTables(blockUpper, recoilPose, alpha, rig.ScratchPoseC)
 		end
-		return blockPose
+
+		-- Camada inferior de caminhada direcional caso esteja se movendo enquanto segura defesa [F]
+		if not rig.WasAirborne and rig.SmoothedFlatSpeed > 0.55 then
+			local lowerWalk = computeDirectionalGroundPose(rig, pack, now, math.min(rig.SmoothedFlatSpeed * 1.15, 14))
+			return layerUpperOverLower(lowerWalk, blockUpper, 0.45, rig.ScratchPoseC)
+		end
+		return blockUpper
 	elseif state == Constants.States.Dashing then
 		local dashDir = (rig.Character:GetAttribute("DashDirection") :: string?) or "Forward"
 		return pack.Dash(rig.Joints, dashDir)
@@ -1386,7 +1841,7 @@ local function computeStateOffsets(rig: TrackedRig, now: number): { [string]: CF
 			local u = math.clamp((now - rig.HitReactionStart) / dur, 0, 1)
 			local reactPose = AnimationPacks.BrawlerBase.GetHitReactionPose(rig.Joints, rig.HitReactionKind, now)
 			local alpha = if u < 0.18 then pack.EaseOutCubic(u / 0.18) else (1 - pack.EaseInOutSine((u - 0.18) / 0.82))
-			return lerpPoseTables(baseStun, reactPose, alpha, rig.WorkPose)
+			return lerpPoseTables(baseStun, reactPose, alpha, rig.ScratchPoseC)
 		end
 		return baseStun
 	end
@@ -1402,7 +1857,8 @@ local function computeStateOffsets(rig: TrackedRig, now: number): { [string]: CF
 
 	-- Arrancada Amaldiçoada do Yuji: sempre aplica animação fluida de corrida na velocidade 2x
 	if rig.Character:GetAttribute("YujiSprinting") == true then
-		return pack.Run(rig.Joints, now, math.max(flatSpeed, 48))
+		local sprintPose = pack.Run(rig.Joints, now, math.max(flatSpeed, 48), rig.LocoPhase)
+		return applySecondaryBodyMotion(rig, sprintPose, now)
 	end
 	local humState = rig.Humanoid:GetState()
 
@@ -1410,7 +1866,8 @@ local function computeStateOffsets(rig: TrackedRig, now: number): { [string]: CF
 		or (rig.RasenganActiveUntil ~= nil and now < rig.RasenganActiveUntil)
 	if rasenganActive then
 		if humState == Enum.HumanoidStateType.Jumping or humState == Enum.HumanoidStateType.Freefall then
-			local p = table.clone(pack.Jump(rig.Joints))
+			local localFlat = rig.RootPart.CFrame:VectorToObjectSpace(Vector3.new(velocity.X, 0, velocity.Z))
+			local p = copyPoseInto(AnimationPacks.BrawlerBase.GetDynamicAirPose(rig.Joints, velocity.Y, localFlat, now), rig.ScratchPoseC)
 			if flatSpeed > 2 then
 				local rootRot = (p.Root or CFrame.identity).Rotation
 				local waistRot = (p.Waist or CFrame.identity).Rotation
@@ -1424,22 +1881,25 @@ local function computeStateOffsets(rig: TrackedRig, now: number): { [string]: CF
 				p.RightWrist = armPose.RightWrist
 			end
 			return p
-		elseif flatSpeed > 2 then
-			return AnimationPacks.NarutoStyle.GetRasenganRunPose(rig.Joints, now, math.max(flatSpeed, 28))
+		elseif flatSpeed > 1.5 then
+			local rasRun = AnimationPacks.NarutoStyle.GetRasenganRunPose(rig.Joints, now, math.max(flatSpeed, 28))
+			-- Se estiver indo para os lados/trás no ShiftLock com Rasengan ativo, mantém as pernas direcionais sob o tronco do Rasengan
+			if -rig.SmoothedLocalDir.Z < 0.85 then
+				local lowerDir = computeDirectionalGroundPose(rig, pack, now, math.max(flatSpeed, 24))
+				return layerUpperOverLower(lowerDir, rasRun, 0.55, rig.ScratchPoseC)
+			end
+			return applySecondaryBodyMotion(rig, rasRun, now)
 		end
 		return AnimationPacks.NarutoStyle.GetRasenganIdlePose(rig.Joints, now)
 	end
 
 	if humState == Enum.HumanoidStateType.Jumping or humState == Enum.HumanoidStateType.Freefall then
-		return pack.Jump(rig.Joints)
-	elseif flatSpeed > 2 then
-		if flatSpeed > 20 then
-			return pack.Run(rig.Joints, now, flatSpeed)
-		end
-		return pack.Walk(rig.Joints, now, flatSpeed)
+		local localFlat = rig.RootPart.CFrame:VectorToObjectSpace(Vector3.new(velocity.X, 0, velocity.Z))
+		return AnimationPacks.BrawlerBase.GetDynamicAirPose(rig.Joints, velocity.Y, localFlat, now)
 	end
 
-	return pack.Idle(rig.Joints, now)
+	local groundPose = computeDirectionalGroundPose(rig, pack, now)
+	return applySecondaryBodyMotion(rig, groundPose, now)
 end
 
 local function updateFootstepSound(rig: TrackedRig)
@@ -1466,10 +1926,11 @@ local function updateFootstepSound(rig: TrackedRig)
 		return
 	end
 
-	running.Volume = rig.DefaultRunningVolume
 	local vel = rig.RootPart.AssemblyLinearVelocity
 	local flatSpeed = Vector3.new(vel.X, 0, vel.Z).Magnitude
-	running.PlaybackSpeed = if flatSpeed > 20 then 1.85 else 1.15
+	local speedScale = math.clamp(flatSpeed / 24, 0.35, 1.35)
+	running.Volume = rig.DefaultRunningVolume * math.clamp(flatSpeed / 12, 0.25, 1.0)
+	running.PlaybackSpeed = 0.85 + speedScale * 0.82
 end
 
 function R15Animator.Start()
@@ -1486,7 +1947,7 @@ function R15Animator.Start()
 	RunService.PreSimulation:Connect(function(dt: number)
 		local now = os.clock()
 		lodTick += 1
-		local stateAlpha = math.clamp(dt * 12, 0, 1)
+		local stateAlpha = math.clamp(1 - math.exp(-dt * 18), 0, 1)
 		local cam = Workspace.CurrentCamera
 		local camPos = if cam then cam.CFrame.Position else nil
 
@@ -1495,6 +1956,7 @@ function R15Animator.Start()
 				continue
 			end
 
+			local effectiveDt = dt
 			-- LOD leve para dezenas de personagens distantes fora de combate ativo
 			if camPos and not rig.ActionName then
 				local distSq = (rig.RootPart.Position - camPos)
@@ -1502,6 +1964,7 @@ function R15Animator.Start()
 					if lodTick % 3 ~= 0 then
 						continue
 					end
+					effectiveDt = dt * 3
 				end
 			end
 
@@ -1519,6 +1982,7 @@ function R15Animator.Start()
 				rig.ActionName = nil
 				rig.ActionStartPose = nil
 				rig.GrabOriginCF = nil
+				rig.ExitBlendEnd = 0
 				table.clear(rig.LastPose)
 				local rootJoint = rig.Joints.Root
 				if rootJoint and rootJoint.Parent then
@@ -1528,12 +1992,28 @@ function R15Animator.Start()
 				continue
 			end
 
+			updateRigKinematics(rig, effectiveDt, now)
+
 			local actionOffsets = computeActionOffsets(rig, now)
 			if actionOffsets then
 				applyPose(rig, actionOffsets, 1)
 			else
-				local isDodging = rig.DodgeEnd ~= nil and now < (rig.DodgeEnd :: number)
-				applyPose(rig, computeStateOffsets(rig, now), if isDodging then 1 else stateAlpha)
+				local targetStatePose = computeStateOffsets(rig, now)
+				if now < rig.ExitBlendEnd then
+					local span = math.max(0.02, rig.ExitBlendEnd - rig.ExitBlendStart)
+					local u = math.clamp((now - rig.ExitBlendStart) / span, 0, 1)
+					local crossfaded = lerpPoseTables(
+						rig.ExitFromPose,
+						targetStatePose,
+						AnimationPacks.BrawlerBase.EaseInOutSine(u),
+						rig.WorkPose
+					)
+					applyPose(rig, crossfaded, 1)
+				else
+					local isDodging = rig.DodgeEnd ~= nil and now < (rig.DodgeEnd :: number)
+					local alpha = if isDodging then 1 elseif effectiveDt ~= dt then math.clamp(1 - math.exp(-effectiveDt * 18), 0, 1) else stateAlpha
+					applyPose(rig, targetStatePose, alpha)
+				end
 			end
 		end
 	end)

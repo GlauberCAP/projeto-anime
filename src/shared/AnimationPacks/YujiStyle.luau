@@ -62,9 +62,9 @@ function YujiStyle.Idle(_j: any, now: number): PoseMap
 	}
 end
 
-function YujiStyle.Walk(_j: any, now: number, speed: number): PoseMap
+function YujiStyle.Walk(_j: any, now: number, speed: number, overridePhase: number?): PoseMap
 	local cadence = 6.8 * math.clamp(speed / 16, 0.5, 1.15)
-	local phase = now * cadence
+	local phase = if overridePhase ~= nil then overridePhase else (now * cadence)
 	local strideSin = math.sin(phase)
 	local strideCos = math.cos(phase)
 	local armWave = math.sin(phase - 0.22)
@@ -79,8 +79,8 @@ function YujiStyle.Walk(_j: any, now: number, speed: number): PoseMap
 	local bob = (1 - math.cos(phase * 2)) * 0.05 - 0.04
 
 	return {
-		Root = CFrame.new(0, bob, 0) * YujiStyle.AnglesDeg(-5, hipYaw, 0),
-		Waist = YujiStyle.AnglesDeg(-5, waistYaw, 0),
+		Root = CFrame.new(strideCos * 0.025, bob, 0) * YujiStyle.AnglesDeg(-5, hipYaw, strideCos * 1.8),
+		Waist = YujiStyle.AnglesDeg(-5, waistYaw, -strideCos * 1.8),
 		Neck = YujiStyle.AnglesDeg(8, -waistYaw * 0.5, 0),
 		RightShoulder = YujiStyle.AnglesDeg(-armWave * 22 + 6, 4, 4),
 		RightElbow = YujiStyle.ElbowBend(28 + math.max(0, -armWave) * 24),
@@ -90,17 +90,17 @@ function YujiStyle.Walk(_j: any, now: number, speed: number): PoseMap
 		LeftWrist = YujiStyle.AnglesDeg(0, -8, 0),
 		RightHip = YujiStyle.AnglesDeg(rightHip, 0, 2),
 		RightKnee = YujiStyle.KneeBend(rightKnee),
-		RightAnkle = YujiStyle.AnglesDeg(-strideSin * 12, 0, 0),
+		RightAnkle = YujiStyle.AnglesDeg(-strideSin * 12 + math.max(0, strideCos) * 8, 0, 0),
 		LeftHip = YujiStyle.AnglesDeg(leftHip, 0, -2),
 		LeftKnee = YujiStyle.KneeBend(leftKnee),
-		LeftAnkle = YujiStyle.AnglesDeg(strideSin * 12, 0, 0),
+		LeftAnkle = YujiStyle.AnglesDeg(strideSin * 12 + math.max(0, -strideCos) * 8, 0, 0),
 	}
 end
 
-function YujiStyle.Run(_j: any, now: number, speed: number): PoseMap
+function YujiStyle.Run(_j: any, now: number, speed: number, overridePhase: number?): PoseMap
 	-- Corrida explosiva estilo parkour/velocista com grande amplitude de joelhos
 	local cadence = 14.5 * math.clamp(speed / 24, 0.8, 1.35)
-	local phase = now * cadence
+	local phase = if overridePhase ~= nil then overridePhase else (now * cadence)
 	local legSin = math.sin(phase)
 	local legCos = math.cos(phase)
 	local armSin = math.sin(phase - 0.16)
@@ -120,8 +120,8 @@ function YujiStyle.Run(_j: any, now: number, speed: number): PoseMap
 	local bounce = -math.cos(phase * 2) * 0.13 - 0.14
 
 	return {
-		Root = CFrame.new(0, bounce, 0) * YujiStyle.AnglesDeg(-18, hipYaw, 0),
-		Waist = YujiStyle.AnglesDeg(-26, waistYaw, 0),
+		Root = CFrame.new(legCos * 0.035, bounce, 0) * YujiStyle.AnglesDeg(-18, hipYaw, legCos * 2.5),
+		Waist = YujiStyle.AnglesDeg(-26, waistYaw, -legCos * 2.5),
 		Neck = YujiStyle.AnglesDeg(38, -waistYaw * 0.6, 0),
 		RightShoulder = YujiStyle.AnglesDeg(rightShoulder, 10, 4),
 		RightElbow = YujiStyle.ElbowBend(rightElbow),
@@ -138,16 +138,18 @@ function YujiStyle.Run(_j: any, now: number, speed: number): PoseMap
 	}
 end
 
-function YujiStyle.Block(_j: any): PoseMap
+function YujiStyle.Block(_j: any, now: number?): PoseMap
 	-- Guarda fechada de Muay Thai / Kickboxing (antebraços verticais protegendo rosto e tronco)
+	local t = now or os.clock()
+	local breath = math.sin(t * 2.7)
 	return {
-		Root = CFrame.new(0, -0.24, 0.04) * YujiStyle.AnglesDeg(-8, 12, 0),
-		Waist = YujiStyle.AnglesDeg(-12, -12, 0),
-		Neck = YujiStyle.AnglesDeg(12, 0, 0),
-		RightShoulder = YujiStyle.AnglesDeg(86, 14, -12),
+		Root = CFrame.new(0, -0.24 + breath * 0.016, 0.04) * YujiStyle.AnglesDeg(-8, 12, 0),
+		Waist = YujiStyle.AnglesDeg(-12 + breath * 1.0, -12, 0),
+		Neck = YujiStyle.AnglesDeg(12 - breath * 0.8, 0, 0),
+		RightShoulder = YujiStyle.AnglesDeg(86 + breath * 1.4, 14, -12),
 		RightElbow = YujiStyle.ElbowBend(104),
 		RightWrist = YujiStyle.AnglesDeg(10, 12, 0),
-		LeftShoulder = YujiStyle.AnglesDeg(90, -14, 12),
+		LeftShoulder = YujiStyle.AnglesDeg(90 + breath * 1.4, -14, 12),
 		LeftElbow = YujiStyle.ElbowBend(104),
 		LeftWrist = YujiStyle.AnglesDeg(10, -12, 0),
 		RightHip = YujiStyle.AnglesDeg(20, 0, 7),

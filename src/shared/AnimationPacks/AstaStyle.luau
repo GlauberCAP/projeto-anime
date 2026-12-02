@@ -60,9 +60,9 @@ function AstaStyle.Idle(_j: any, now: number): PoseMap
 	}
 end
 
-function AstaStyle.Walk(_j: any, now: number, speed: number): PoseMap
+function AstaStyle.Walk(_j: any, now: number, speed: number, overridePhase: number?): PoseMap
 	local cadence = 6.4 * math.clamp(speed / 16, 0.5, 1.15)
-	local phase = now * cadence
+	local phase = if overridePhase ~= nil then overridePhase else (now * cadence)
 	local strideSin = math.sin(phase)
 	local strideCos = math.cos(phase)
 	local armWave = math.sin(phase - 0.25)
@@ -74,8 +74,8 @@ function AstaStyle.Walk(_j: any, now: number, speed: number): PoseMap
 	local bob = (1 - math.cos(phase * 2)) * 0.045 - 0.05
 
 	return {
-		Root = CFrame.new(0, bob, 0) * AstaStyle.AnglesDeg(-5, strideSin * 5, 0),
-		Waist = AstaStyle.AnglesDeg(-6, -strideSin * 8, 0),
+		Root = CFrame.new(strideCos * 0.025, bob, 0) * AstaStyle.AnglesDeg(-5, strideSin * 5, strideCos * 1.6),
+		Waist = AstaStyle.AnglesDeg(-6, -strideSin * 8, -strideCos * 1.6),
 		Neck = AstaStyle.AnglesDeg(9, strideSin * 4, 0),
 		-- Mantém a Danma apoiada diagonalmente para trás/lado sem encostar no chão
 		RightShoulder = AstaStyle.AnglesDeg(-24 - armWave * 10, -12, 16),
@@ -92,18 +92,18 @@ function AstaStyle.Walk(_j: any, now: number, speed: number): PoseMap
 	}
 end
 
-function AstaStyle.Run(_j: any, now: number, speed: number): PoseMap
+function AstaStyle.Run(_j: any, now: number, speed: number, overridePhase: number?): PoseMap
 	-- Corrida característica do Asta bem inclinado para frente arrastando a espada atrás
 	local cadence = 14.0 * math.clamp(speed / 24, 0.8, 1.35)
-	local phase = now * cadence
+	local phase = if overridePhase ~= nil then overridePhase else (now * cadence)
 	local legSin = math.sin(phase)
 	local legCos = math.cos(phase)
 	local armSin = math.sin(phase - 0.2)
 	local bounce = -math.cos(phase * 2) * 0.12 - 0.16
 
 	return {
-		Root = CFrame.new(0, bounce, 0) * AstaStyle.AnglesDeg(-22, legSin * 10, 0),
-		Waist = AstaStyle.AnglesDeg(-30, -armSin * 14, 0),
+		Root = CFrame.new(legCos * 0.03, bounce, 0) * AstaStyle.AnglesDeg(-22, legSin * 10, legCos * 2.2),
+		Waist = AstaStyle.AnglesDeg(-30, -armSin * 14, -legCos * 2.2),
 		Neck = AstaStyle.AnglesDeg(42, armSin * 8, 0),
 		RightShoulder = AstaStyle.AnglesDeg(-56 - armSin * 10, -18, 18),
 		RightElbow = AstaStyle.ElbowBend(34),
@@ -112,21 +112,25 @@ function AstaStyle.Run(_j: any, now: number, speed: number): PoseMap
 		LeftElbow = AstaStyle.ElbowBend(78 + (0.5 + 0.5 * armSin) * 34),
 		RightHip = AstaStyle.AnglesDeg(legSin * 50 + 14, 0, 3),
 		RightKnee = AstaStyle.KneeBend(20 + math.max(0, legCos) * 56 + math.max(0, -legSin) * 34),
+		RightAnkle = AstaStyle.AnglesDeg(-legSin * 18 + math.max(0, legCos) * 14, 0, 0),
 		LeftHip = AstaStyle.AnglesDeg(-legSin * 50 + 14, 0, -3),
 		LeftKnee = AstaStyle.KneeBend(20 + math.max(0, -legCos) * 56 + math.max(0, legSin) * 34),
+		LeftAnkle = AstaStyle.AnglesDeg(legSin * 18 + math.max(0, -legCos) * 14, 0, 0),
 	}
 end
 
-function AstaStyle.Block(_j: any): PoseMap
+function AstaStyle.Block(_j: any, now: number?): PoseMap
 	-- Ergue a lâmina larga da Danma na diagonal cobrindo o tronco e escora com a mão esquerda
+	local t = now or os.clock()
+	local breath = math.sin(t * 2.5)
 	return {
-		Root = CFrame.new(0, -0.22, 0.04) * AstaStyle.AnglesDeg(-6, 12, 0),
-		Waist = AstaStyle.AnglesDeg(-8, -12, 0),
-		Neck = AstaStyle.AnglesDeg(10, 0, 0),
-		RightShoulder = AstaStyle.AnglesDeg(64, 38, -22),
+		Root = CFrame.new(0, -0.22 + breath * 0.015, 0.04) * AstaStyle.AnglesDeg(-6, 12, 0),
+		Waist = AstaStyle.AnglesDeg(-8 + breath * 0.9, -12, 0),
+		Neck = AstaStyle.AnglesDeg(10 - breath * 0.7, 0, 0),
+		RightShoulder = AstaStyle.AnglesDeg(64 + breath * 1.2, 38, -22),
 		RightElbow = AstaStyle.ElbowBend(82),
 		RightWrist = AstaStyle.AnglesDeg(10, -24, 68),
-		LeftShoulder = AstaStyle.AnglesDeg(70, -30, 22),
+		LeftShoulder = AstaStyle.AnglesDeg(70 + breath * 1.2, -30, 22),
 		LeftElbow = AstaStyle.ElbowBend(96),
 		LeftWrist = AstaStyle.AnglesDeg(12, 16, 0),
 		RightHip = AstaStyle.AnglesDeg(20, 0, 7),

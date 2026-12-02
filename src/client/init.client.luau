@@ -33,6 +33,9 @@ local localPlayer = Players.LocalPlayer
 local isSprinting = false
 local sprintToggleMode = true -- true = Alternar com Shift (padrão), false = Segurar Shift
 local isShiftLock = false
+local smoothedCamOffset = Vector3.zero
+local shakeAmplitude = 0
+local landCamDip = 0
 local wasFreeAim = false
 local lastAimSyncClock = 0
 local noCooldowns = false
@@ -259,7 +262,6 @@ local function applyShiftLockVisuals()
 	local _, humanoid = getCharacterAndHumanoid()
 	if humanoid then
 		humanoid.AutoRotate = not isShiftLock
-		humanoid.CameraOffset = getBaseCameraOffset()
 	end
 	if hudController then
 		hudController.SyncOptions()
@@ -440,29 +442,7 @@ local function createBasicHUD()
 end
 
 local function shakeCamera(intensity: number)
-	local _, humanoid = getCharacterAndHumanoid()
-	if not humanoid then
-		return
-	end
-
-	task.spawn(function()
-		for i = 1, 5 do
-			if not humanoid.Parent then
-				return
-			end
-			local decay = ((6 - i) / 5) ^ 1.35
-			humanoid.CameraOffset = getBaseCameraOffset()
-				+ Vector3.new(
-					(math.random() - 0.5) * intensity * decay,
-					(math.random() - 0.5) * intensity * decay,
-					(math.random() - 0.5) * intensity * decay * 0.45
-				)
-			task.wait(0.018)
-		end
-		if humanoid.Parent then
-			humanoid.CameraOffset = getBaseCameraOffset()
-		end
-	end)
+	shakeAmplitude = math.max(shakeAmplitude, math.min(2.2, intensity))
 end
 
 local function spawnHitEffect(target: Model, color: Color3, isFinisher: boolean)
@@ -2462,12 +2442,12 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 		CombatSFX.PlayPerfectBlock(pos)
 		if targetChar then
 			R15Animator.TriggerHitstop(targetChar, 0.085)
-			R15Animator.PlayHitReaction(targetChar, "BlockRecoil", 0.22, false)
+			R15Animator.PlayParry(targetChar)
 			spawnDamageNumber(targetChar, 0, Color3.fromRGB(255, 224, 98), true, "PARRY!")
 		end
 		if attackerChar then
 			R15Animator.TriggerHitstop(attackerChar, 0.085)
-			R15Animator.PlayHitReaction(attackerChar, "HitGut", 0.30, true)
+			R15Animator.PlayHitReaction(attackerChar, "ParriedStagger", 0.38, true)
 		end
 		if targetChar == localPlayer.Character or attackerChar == localPlayer.Character then
 			shakeCamera(0.75)
@@ -2507,7 +2487,7 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 		local accent = if hopChar and hopChar == localPlayer.Character then getActiveConfig().AccentColor else Color3.fromRGB(210, 232, 255)
 		AnimeVFX.SpawnWallHopBurst(data.Position :: Vector3, data.Normal :: Vector3, accent)
 		if hopChar and hopChar ~= localPlayer.Character then
-			R15Animator.PlayDoubleJump(hopChar, "Forward")
+			R15Animator.PlayWallHop(hopChar, data.Normal :: Vector3)
 			CombatSFX.PlayJump(data.Position :: Vector3, true)
 		end
 	elseif eventType == "Elimination" then
@@ -2779,8 +2759,9 @@ UserInputService.InputEnded:Connect(function(input: InputObject)
 	end
 end)
 
--- Atualiza rotação do personagem: mira 3D livre ao usar habilidade no ar, e ShiftLock (C) no plano horizontal
-RunService.RenderStepped:Connect(function()
+-- Atualiza rotação do personagem: mira 3D livre ao usar habilidade no ar, câmera fluida e ShiftLock (C) no plano horizontal
+RunService.RenderStepped:Connect(function(dt: number)
+	local clampedDt = math.clamp(dt, 1 / 240, 0.10)
 	syncBlockingState(false)
 	syncLocalJumpSuppression()
 
@@ -2833,6 +2814,37 @@ RunService.RenderStepped:Connect(function()
 	local root = character:FindFirstChild("HumanoidRootPart") :: BasePart?
 	if not root then
 		return
+	end
+
+	-- Câmera dinâmica suave (transição fluida de ombro no ShiftLock + inclinação sutil lateral/corrida + pouso + shake unificado)
+	do
+		local vel = root.AssemblyLinearVelocity
+		local localVel = root.CFrame:VectorToObjectSpace(Vector3.new(vel.X, 0, vel.Z))
+		local flatSpd = Vector3.new(vel.X, 0, vel.Z).Magnitude
+		local strafeCamX = math.clamp(localVel.X * 0.009, -0.22, 0.22)
+		local sprintCamY = if flatSpd > 20 then -0.07 else 0
+		local targetBase = getBaseCameraOffset() + Vector3.new(strafeCamX, sprintCamY, 0)
+
+		smoothedCamOffset = smoothedCamOffset:Lerp(targetBase, 1 - math.exp(-clampedDt * 18))
+		landCamDip *= math.exp(-clampedDt * 16)
+		if math.abs(landCamDip) < 0.002 then
+			landCamDip = 0
+		end
+
+		local shakeVec = Vector3.zero
+		if shakeAmplitude > 0.01 then
+			shakeVec = Vector3.new(
+				(math.random() - 0.5) * shakeAmplitude,
+				(math.random() - 0.5) * shakeAmplitude,
+				(math.random() - 0.5) * shakeAmplitude * 0.45
+			)
+			shakeAmplitude *= math.exp(-clampedDt * 22)
+			if shakeAmplitude < 0.01 then
+				shakeAmplitude = 0
+			end
+		end
+
+		humanoid.CameraOffset = smoothedCamOffset + Vector3.new(0, landCamDip, 0) + shakeVec
 	end
 
 	syncClientTempAirSuspend(character, root)
@@ -3003,7 +3015,17 @@ RunService.RenderStepped:Connect(function()
 	local flatLook = Vector3.new(look.X, 0, look.Z)
 	if flatLook.Magnitude > 0.05 then
 		local pos = root.Position
-		root.CFrame = CFrame.lookAt(pos, pos + flatLook.Unit)
+		local targetCF = CFrame.lookAt(pos, pos + flatLook.Unit)
+		local snapAim = state == Constants.States.Attacking
+			or state == Constants.States.Dashing
+			or (os.clock() - lastLocalM1Clock) <= 0.16
+		if snapAim then
+			root.CFrame = targetCF
+		else
+			local curRot = root.CFrame.Rotation
+			local smoothAlpha = 1 - math.exp(-clampedDt * 30)
+			root.CFrame = CFrame.new(pos) * curRot:Lerp(targetCF.Rotation, smoothAlpha)
+		end
 	end
 end)
 
@@ -3092,7 +3114,9 @@ function tryDoubleJump()
 				local pushAway = wallHit.Normal * Constants.Parkour.WallHopAwayVelocity + probeDir.Unit * 8
 				root.AssemblyLinearVelocity = Vector3.new(pushAway.X, Constants.Parkour.WallHopUpVelocity, pushAway.Z)
 				CombatSFX.PlayJump(root.Position, true)
-				R15Animator.PlayDoubleJump(character, "Forward")
+				R15Animator.PlayWallHop(character, wallHit.Normal)
+				shakeCamera(0.28)
+				kickFOV(4.5, 0.18)
 				combatActionRemote:FireServer("WallHop", wallHit.Normal)
 				return
 			end
@@ -3253,13 +3277,14 @@ local function bindCharacter(character: Model)
 				or newState == Enum.HumanoidStateType.Running
 				or newState == Enum.HumanoidStateType.RunningNoPhysics
 			then
-				if newState == Enum.HumanoidStateType.Landed then
-					if rootPart and isAirborne then
-						local dropHeight = lastAirPeakY - rootPart.Position.Y
+				if rootPart and isAirborne then
+					local dropHeight = lastAirPeakY - rootPart.Position.Y
+					if dropHeight >= 1.8 or newState == Enum.HumanoidStateType.Landed then
 						CombatSFX.PlayLand(rootPart.Position, dropHeight >= 16 or hasDoubleJumped)
-					end
-					if hasDoubleJumped and rootPart then
-						AnimeVFX.SpawnDustBurst(rootPart.Position - Vector3.new(0, 2.3, 0), nil, 5)
+						landCamDip = math.min(landCamDip, -math.clamp(dropHeight * 0.015, 0.05, 0.26))
+						if dropHeight >= 15 or hasDoubleJumped then
+							AnimeVFX.SpawnDustBurst(rootPart.Position - Vector3.new(0, 2.3, 0), nil, 5)
+						end
 					end
 				end
 				isAirborne = false

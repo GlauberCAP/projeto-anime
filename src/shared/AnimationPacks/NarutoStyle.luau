@@ -57,26 +57,28 @@ function NarutoStyle.Idle(_j: any, now: number): PoseMap
 	}
 end
 
-function NarutoStyle.Run(_j: any, now: number, speed: number): PoseMap
+function NarutoStyle.Run(_j: any, now: number, speed: number, overridePhase: number?): PoseMap
 	-- Corrida icônica de ninja inclinado para frente com os dois braços jogados para trás
 	local cadence = 15.0 * math.clamp(speed / 24, 0.8, 1.35)
-	local phase = now * cadence
+	local phase = if overridePhase ~= nil then overridePhase else (now * cadence)
 	local legSin = math.sin(phase)
 	local legCos = math.cos(phase)
 	local bounce = -math.cos(phase * 2) * 0.12 - 0.18
 
 	return {
-		Root = CFrame.new(0, bounce, 0) * NarutoStyle.AnglesDeg(-28, legSin * 6, 0),
-		Waist = NarutoStyle.AnglesDeg(-32, 0, 0),
-		Neck = NarutoStyle.AnglesDeg(50, 0, 0),
-		RightShoulder = NarutoStyle.AnglesDeg(-62, -16, 18),
+		Root = CFrame.new(legCos * 0.03, bounce, 0) * NarutoStyle.AnglesDeg(-28, legSin * 6, legCos * 2.0),
+		Waist = NarutoStyle.AnglesDeg(-32, -legSin * 4, -legCos * 2.0),
+		Neck = NarutoStyle.AnglesDeg(50, legSin * 2, 0),
+		RightShoulder = NarutoStyle.AnglesDeg(-62 - legCos * 3, -16, 18),
 		RightElbow = NarutoStyle.ElbowBend(12),
-		LeftShoulder = NarutoStyle.AnglesDeg(-62, 16, -18),
+		LeftShoulder = NarutoStyle.AnglesDeg(-62 + legCos * 3, 16, -18),
 		LeftElbow = NarutoStyle.ElbowBend(12),
 		RightHip = NarutoStyle.AnglesDeg(legSin * 54 + 14, 0, 4),
 		RightKnee = NarutoStyle.KneeBend(22 + math.max(0, legCos) * 58 + math.max(0, -legSin) * 34),
+		RightAnkle = NarutoStyle.AnglesDeg(-legSin * 18 + math.max(0, legCos) * 14, 0, 0),
 		LeftHip = NarutoStyle.AnglesDeg(-legSin * 54 + 14, 0, -4),
 		LeftKnee = NarutoStyle.KneeBend(22 + math.max(0, -legCos) * 58 + math.max(0, legSin) * 34),
+		LeftAnkle = NarutoStyle.AnglesDeg(legSin * 18 + math.max(0, -legCos) * 14, 0, 0),
 	}
 end
 
