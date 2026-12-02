@@ -72,11 +72,11 @@ function JotaroStyle.GetSkillKeyframes(_j: any, skillId: string, now: number): (
 		return wind, point, idle
 	elseif skillId == "StarBreaker" or skillId == "OraBarrage" then
 		local commandPose: PoseMap = {
-			Root = CFrame.new(0, -0.10, 0) * JotaroStyle.AnglesDeg(-6, -14, 0),
-			Waist = JotaroStyle.AnglesDeg(-6, 22, 0),
-			Neck = JotaroStyle.AnglesDeg(8, -8, 0),
-			RightShoulder = JotaroStyle.AnglesDeg(90, 6, 0),
-			RightElbow = JotaroStyle.ElbowBend(6),
+			Root = CFrame.new(0, -0.10, 0) * JotaroStyle.AnglesDeg(-6, -18, 4),
+			Waist = JotaroStyle.AnglesDeg(-6, 22, -3),
+			Neck = JotaroStyle.AnglesDeg(12, -6, 0),
+			RightShoulder = JotaroStyle.AnglesDeg(90, -4, 4),
+			RightElbow = JotaroStyle.ElbowBend(4),
 			LeftShoulder = JotaroStyle.AnglesDeg(-14, 18, -14),
 			LeftElbow = JotaroStyle.ElbowBend(70),
 		}
@@ -98,6 +98,89 @@ function JotaroStyle.GetSkillKeyframes(_j: any, skillId: string, now: number): (
 		return brace, brace, idle
 	end
 	return idle, idle, idle
+end
+
+function JotaroStyle.GetOraBarragePose(_j: any, elapsed: number, windup: number?, totalDur: number?): PoseMap
+	local w = math.max(0.08, windup or 0.14)
+	local dur = math.max(w + 0.30, totalDur or 1.32)
+	local finStart = math.max(w + 0.18, dur - 0.28)
+
+	-- Fase 1: Pose JoJo puxando a aba do boné ("Yare Yare...") e engatilhando o braço direito
+	if elapsed < w then
+		local t = JotaroStyle.EaseOutCubic(math.clamp(elapsed / w, 0, 1))
+		return {
+			Root = CFrame.new(0, -0.09 * t, 0.08 * t) * JotaroStyle.AnglesDeg(-8 * t, -28 * t, 6 * t),
+			Waist = JotaroStyle.AnglesDeg(-4 * t, -18 * t, -4 * t),
+			Neck = JotaroStyle.AnglesDeg(16 * t, 34 * t, -3 * t),
+			RightShoulder = JotaroStyle.AnglesDeg(44 * t, 30 * t, -22 * t),
+			RightElbow = JotaroStyle.ElbowBend(94 * t),
+			RightWrist = JotaroStyle.AnglesDeg(-10 * t, 0, 0),
+			LeftShoulder = JotaroStyle.AnglesDeg(78 * t, 26 * t, -18 * t),
+			LeftElbow = JotaroStyle.ElbowBend(114 * t),
+			RightHip = JotaroStyle.AnglesDeg(-12 * t, 0, 8 * t),
+			RightKnee = JotaroStyle.KneeBend(22 * t),
+			LeftHip = JotaroStyle.AnglesDeg(16 * t, 0, -8 * t),
+			LeftKnee = JotaroStyle.KneeBend(18 * t),
+		}
+	end
+
+	-- Fase 3: Comando ascendente de finalização acompanhando o Uppercut do Star Platinum + retorno suave
+	if elapsed >= finStart then
+		local finSpan = math.max(0.12, dur - finStart)
+		local u = math.clamp((elapsed - finStart) / finSpan, 0, 1)
+		local slashPose: PoseMap = {
+			Root = CFrame.new(0, -0.10, -0.10) * JotaroStyle.AnglesDeg(-8, -20, 5),
+			Waist = JotaroStyle.AnglesDeg(-12, 30, -5),
+			Neck = JotaroStyle.AnglesDeg(4, -10, -2),
+			RightShoulder = JotaroStyle.AnglesDeg(122, -16, 16),
+			RightElbow = JotaroStyle.ElbowBend(6),
+			RightWrist = JotaroStyle.AnglesDeg(-12, 0, 0),
+			LeftShoulder = JotaroStyle.AnglesDeg(-18, 20, -16),
+			LeftElbow = JotaroStyle.ElbowBend(70),
+			RightHip = JotaroStyle.AnglesDeg(-12, 0, 8),
+			RightKnee = JotaroStyle.KneeBend(20),
+			LeftHip = JotaroStyle.AnglesDeg(18, 0, -8),
+			LeftKnee = JotaroStyle.KneeBend(16),
+		}
+		if u < 0.44 then
+			return slashPose
+		end
+		local recT = JotaroStyle.EaseInOutSine((u - 0.44) / 0.56)
+		local idle = JotaroStyle.Idle(nil, elapsed)
+		local out: PoseMap = {}
+		for k, cf in slashPose do
+			local target = idle[k] or CFrame.identity
+			out[k] = cf:Lerp(target, recT)
+		end
+		return out
+	end
+
+	-- Fase 2: Apontar icônico do Jotaro com vibração sutil da pressão do Stand e mão esquerda descendo do boné ao bolso
+	local tRush = elapsed - w
+	local snapT = JotaroStyle.EaseOutQuint(math.clamp(tRush / 0.09, 0, 1))
+	local hatToPocketT = JotaroStyle.EaseInOutCubic(math.clamp((tRush - 0.12) / 0.26, 0, 1))
+	local vib = math.sin(tRush * 44)
+	local sway = math.sin(tRush * 8.5)
+
+	local lShoulderPitch = 78 + (-16 - 78) * hatToPocketT
+	local lShoulderYaw = 26 + (18 - 26) * hatToPocketT
+	local lShoulderRoll = -18 + (-14 - (-18)) * hatToPocketT
+	local lElbowDeg = 114 + (68 - 114) * hatToPocketT
+
+	return {
+		Root = CFrame.new(0, -0.11, -0.06 * snapT) * JotaroStyle.AnglesDeg(-6, -24 + sway * 1.2, 5),
+		Waist = JotaroStyle.AnglesDeg(-6 + sway * 1.0, -18 + 44 * snapT + vib * 1.3, -4),
+		Neck = JotaroStyle.AnglesDeg(14, 34 - 40 * snapT + vib * 0.7, -3),
+		RightShoulder = JotaroStyle.AnglesDeg(44 + 48 * snapT + vib * 1.8, 30 - 34 * snapT + sway * 1.2, -22 + 26 * snapT),
+		RightElbow = JotaroStyle.ElbowBend(94 - 91 * snapT + math.abs(vib) * 2.0),
+		RightWrist = JotaroStyle.AnglesDeg(-6, 0, 0),
+		LeftShoulder = JotaroStyle.AnglesDeg(lShoulderPitch, lShoulderYaw, lShoulderRoll),
+		LeftElbow = JotaroStyle.ElbowBend(lElbowDeg),
+		RightHip = JotaroStyle.AnglesDeg(-12, 0, 8),
+		RightKnee = JotaroStyle.KneeBend(20),
+		LeftHip = JotaroStyle.AnglesDeg(16, 0, -8),
+		LeftKnee = JotaroStyle.KneeBend(16),
+	}
 end
 
 function JotaroStyle.GetSkillImpactPose(_j: any, skillId: string): PoseMap

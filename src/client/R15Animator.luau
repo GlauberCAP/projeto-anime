@@ -935,6 +935,10 @@ function R15Animator.PlayGomuBazookaSlam(character: Model, aimDir: Vector3, dura
 	LuffyVFX.SpawnGomuBazookaSlam(character, aimDir, duration)
 end
 
+function R15Animator.PlayGomuGatlingWindup(character: Model, windup: number, isStoppedFn: (() -> boolean)?)
+	LuffyVFX.SpawnGomuGatlingWindup(character, windup, isStoppedFn)
+end
+
 function R15Animator.PlayGomuGatling(character: Model, aimDir: Vector3, duration: number)
 	LuffyVFX.SpawnGomuGatling(character, aimDir, duration)
 end
@@ -1239,7 +1243,9 @@ local function computeActionOffsets(rig: TrackedRig, now: number): { [string]: C
 		elseif rig.SkillId == "ShunpoOrbit" then
 			return pack.GetShunpoOrbitPose(rig.Joints, animClock)
 		elseif rig.SkillId == "GomuGatling" then
-			return (pack.GetGomuGatlingPose or AnimationPacks.LuffyStyle.GetGomuGatlingPose)(rig.Joints, elapsed)
+			return (pack.GetGomuGatlingPose or AnimationPacks.LuffyStyle.GetGomuGatlingPose)(rig.Joints, elapsed, rig.SkillWindup, rig.ActionDuration)
+		elseif rig.SkillId == "OraBarrage" then
+			return (pack.GetOraBarragePose or AnimationPacks.JotaroStyle.GetOraBarragePose)(rig.Joints, elapsed, rig.SkillWindup, rig.ActionDuration)
 		elseif rig.SkillId == "GomuWhip" then
 			return (pack.GetGomuWhipPose or AnimationPacks.LuffyStyle.GetGomuWhipPose)(rig.Joints, elapsed, rig.SkillWindup, rig.ActionDuration)
 		elseif rig.SkillId == "UzumakiBarrage" then

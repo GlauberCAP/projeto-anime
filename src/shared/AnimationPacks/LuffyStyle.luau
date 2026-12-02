@@ -111,21 +111,86 @@ function LuffyStyle.GetSkillKeyframes(_j: any, skillId: string, now: number): (P
 	return idle, idle, idle
 end
 
-function LuffyStyle.GetGomuGatlingPose(_j: any, elapsed: number): PoseMap
-	local vib = math.sin(elapsed * 46)
-	local twist = math.sin(elapsed * 32)
+function LuffyStyle.GetGomuGatlingPose(_j: any, elapsed: number, windup: number?, totalDur: number?): PoseMap
+	local w = math.max(0.08, windup or 0.14)
+	local dur = math.max(w + 0.30, totalDur or 1.30)
+	local finStart = math.max(w + 0.16, dur - 0.26)
+
+	-- Fase 1: Puxada elástica dupla para trás (armazenando tensão nos dois braços antes da metralhadora)
+	if elapsed < w then
+		local t = LuffyStyle.EaseOutCubic(math.clamp(elapsed / w, 0, 1))
+		return {
+			Root = CFrame.new(0, -0.26 * t, 0.22 * t) * LuffyStyle.AnglesDeg(12 * t, 0, 0),
+			Waist = LuffyStyle.AnglesDeg(14 * t, 0, 0),
+			Neck = LuffyStyle.AnglesDeg(-10 * t, 0, 0),
+			RightShoulder = LuffyStyle.AnglesDeg(-68 * t, -18 * t, 28 * t),
+			RightElbow = LuffyStyle.ElbowBend(44 * t),
+			RightWrist = LuffyStyle.AnglesDeg(-18 * t, 0, 0),
+			LeftShoulder = LuffyStyle.AnglesDeg(-68 * t, 18 * t, -28 * t),
+			LeftElbow = LuffyStyle.ElbowBend(44 * t),
+			LeftWrist = LuffyStyle.AnglesDeg(-18 * t, 0, 0),
+			RightHip = LuffyStyle.AnglesDeg(-24 * t, 0, 12 * t),
+			RightKnee = LuffyStyle.KneeBend(42 * t),
+			LeftHip = LuffyStyle.AnglesDeg(26 * t, 0, -12 * t),
+			LeftKnee = LuffyStyle.KneeBend(38 * t),
+		}
+	end
+
+	-- Fase 3: Disparo duplo pesado no último tick + retorno elástico suave para o Idle
+	if elapsed >= finStart then
+		local finSpan = math.max(0.12, dur - finStart)
+		local u = math.clamp((elapsed - finStart) / finSpan, 0, 1)
+		local slamPose: PoseMap = {
+			Root = CFrame.new(0, -0.25, -0.32) * LuffyStyle.AnglesDeg(-26, 0, 0),
+			Waist = LuffyStyle.AnglesDeg(-20, 0, 0),
+			Neck = LuffyStyle.AnglesDeg(34, 0, 0),
+			RightShoulder = LuffyStyle.AnglesDeg(98, -6, -14),
+			RightElbow = LuffyStyle.ElbowBend(2),
+			RightWrist = LuffyStyle.AnglesDeg(-12, 0, -24),
+			LeftShoulder = LuffyStyle.AnglesDeg(98, 6, 14),
+			LeftElbow = LuffyStyle.ElbowBend(2),
+			LeftWrist = LuffyStyle.AnglesDeg(-12, 0, 24),
+			RightHip = LuffyStyle.AnglesDeg(32, 0, 10),
+			RightKnee = LuffyStyle.KneeBend(46),
+			LeftHip = LuffyStyle.AnglesDeg(-30, 0, -10),
+			LeftKnee = LuffyStyle.KneeBend(22),
+		}
+		if u < 0.42 then
+			return slamPose
+		end
+		local recT = LuffyStyle.EaseInOutSine((u - 0.42) / 0.58)
+		local idle = LuffyStyle.Idle(nil, elapsed)
+		local out: PoseMap = {}
+		for k, cf in slamPose do
+			local target = idle[k] or CFrame.identity
+			out[k] = cf:Lerp(target, recT)
+		end
+		return out
+	end
+
+	-- Fase 2: Rajada frenética multi-harmônica com pistão alternado de ombros/quadril/punhos
+	local tRush = elapsed - w
+	local p1 = math.sin(tRush * 58)
+	local p2 = math.sin(tRush * 37 + 1.1)
+	local p3 = math.cos(tRush * 43 + 0.5)
+	local rExt = (0.5 + 0.5 * p1) ^ 0.72
+	local lExt = (0.5 - 0.5 * p1) ^ 0.72
+	local kneeBounce = math.abs(p1) * 0.035
+
 	return {
-		Root = CFrame.new(0, -0.22, -0.14) * LuffyStyle.AnglesDeg(-18, twist * 14, 0),
-		Waist = LuffyStyle.AnglesDeg(-18, -twist * 18, 0),
-		Neck = LuffyStyle.AnglesDeg(28, twist * 6, 0),
-		RightShoulder = LuffyStyle.AnglesDeg(86 + vib * 14, -10, 14),
-		RightElbow = LuffyStyle.ElbowBend(24 + vib * 16),
-		LeftShoulder = LuffyStyle.AnglesDeg(86 - vib * 14, 10, -14),
-		LeftElbow = LuffyStyle.ElbowBend(24 - vib * 16),
-		RightHip = LuffyStyle.AnglesDeg(-24, 0, 10),
-		RightKnee = LuffyStyle.KneeBend(40),
-		LeftHip = LuffyStyle.AnglesDeg(28, 0, -10),
-		LeftKnee = LuffyStyle.KneeBend(36),
+		Root = CFrame.new(0, -0.26 + kneeBounce, -0.18 + p1 * 0.04) * LuffyStyle.AnglesDeg(-22, -p1 * 16, p2 * 4),
+		Waist = LuffyStyle.AnglesDeg(-16 + p3 * 4, p1 * 24, -p1 * 6),
+		Neck = LuffyStyle.AnglesDeg(32, -p1 * 8, 0),
+		RightShoulder = LuffyStyle.AnglesDeg(28 + rExt * 78 + p2 * 16, -8 + p3 * 12, 18 - rExt * 24),
+		RightElbow = LuffyStyle.ElbowBend(84 - rExt * 80),
+		RightWrist = LuffyStyle.AnglesDeg(-8, 0, -rExt * 28),
+		LeftShoulder = LuffyStyle.AnglesDeg(28 + lExt * 78 - p2 * 16, 8 + p3 * 12, -18 + lExt * 24),
+		LeftElbow = LuffyStyle.ElbowBend(84 - lExt * 80),
+		LeftWrist = LuffyStyle.AnglesDeg(-8, 0, lExt * 28),
+		RightHip = LuffyStyle.AnglesDeg(-26 + p1 * 6, 0, 12),
+		RightKnee = LuffyStyle.KneeBend(44 - kneeBounce * 80),
+		LeftHip = LuffyStyle.AnglesDeg(30 - p1 * 6, 0, -12),
+		LeftKnee = LuffyStyle.KneeBend(38 - kneeBounce * 60),
 	}
 end
 

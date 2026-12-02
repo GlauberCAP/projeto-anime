@@ -1375,7 +1375,12 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 					CombatSFX.PlaySwing(p, false, true, "Wind")
 				end)
 			elseif skillId == "GomuGatling" then
-				CombatSFX.StartLoop("GomuGatling", data.Character, "AirWhooshLoop", castRoot, dur, 0.52, 1.35, isCharInterrupted)
+				CombatSFX.PlayGuardRaise(castRoot.Position)
+				R15Animator.PlayGomuGatlingWindup(data.Character, windup, isCharInterrupted)
+				CombatSFX.StartLoop("GomuGatling", data.Character, "AirWhooshLoop", castRoot, dur, 0.56, 1.38, isCharInterrupted)
+				playAt(windup + 0.94, function(p)
+					CombatSFX.PlaySwing(p, false, true, "Wind")
+				end)
 			elseif skillId == "GomuWhip" then
 				CombatSFX.PlayCharge(castRoot.Position, "Wind")
 				playAt(windup, function(p)
@@ -1389,7 +1394,11 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 					CombatSFX.PlaySwing(p, false, true, "Energy")
 				end)
 			elseif skillId == "OraBarrage" then
-				CombatSFX.StartLoop("OraBarrage", data.Character, "WindGustLoop", castRoot, dur, 0.54, 1.32, isCharInterrupted)
+				CombatSFX.PlayCharge(castRoot.Position, "Energy")
+				CombatSFX.StartLoop("OraBarrage", data.Character, "WindGustLoop", castRoot, dur, 0.58, 1.36, isCharInterrupted)
+				playAt(windup + 0.94, function(p)
+					CombatSFX.PlaySwing(p, false, true, "Energy")
+				end)
 			elseif skillId == "StarInhale" then
 				CombatSFX.StartLoop("StarInhale", data.Character, "WindGustLoop", castRoot, dur, 0.62, 0.72, isCharInterrupted)
 
@@ -2196,7 +2205,26 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 		and typeof(data.Character) == "Instance" and data.Character:IsA("Model")
 		and typeof(data.AimDir) == "Vector3"
 	then
-		R15Animator.PlayGomuGatling(data.Character, data.AimDir :: Vector3, (data.Duration :: number?) or 1.08)
+		local dur = (data.Duration :: number?) or 1.08
+		local castChar = data.Character :: Model
+		R15Animator.PlayGomuGatling(castChar, data.AimDir :: Vector3, dur)
+		if castChar == localPlayer.Character then
+			AnimeVFX.FlashSpeedLines(Color3.fromRGB(245, 248, 255), math.min(0.85, dur * 0.8), 0.30)
+			task.spawn(function()
+				local t0 = os.clock()
+				while (os.clock() - t0) < math.max(0.1, dur - 0.16) do
+					if not castChar.Parent or castChar:GetAttribute("State") ~= Constants.States.Attacking then
+						return
+					end
+					shakeCamera(0.22)
+					task.wait(0.11)
+				end
+				if castChar.Parent and castChar:GetAttribute("State") == Constants.States.Attacking then
+					shakeCamera(0.88)
+					kickFOV(7.5, 0.24)
+				end
+			end)
+		end
 	elseif eventType == "StarFinger"
 		and typeof(data.Character) == "Instance" and data.Character:IsA("Model")
 		and typeof(data.AimDir) == "Vector3"
@@ -2218,7 +2246,26 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 		and typeof(data.Character) == "Instance" and data.Character:IsA("Model")
 		and typeof(data.AimDir) == "Vector3"
 	then
-		R15Animator.PlayOraBarrage(data.Character, data.AimDir :: Vector3, (data.Duration :: number?) or 1.10)
+		local dur = (data.Duration :: number?) or 1.10
+		local castChar = data.Character :: Model
+		R15Animator.PlayOraBarrage(castChar, data.AimDir :: Vector3, dur)
+		if castChar == localPlayer.Character then
+			AnimeVFX.FlashSpeedLines(Color3.fromRGB(205, 145, 255), math.min(0.88, dur * 0.82), 0.34)
+			task.spawn(function()
+				local t0 = os.clock()
+				while (os.clock() - t0) < math.max(0.1, dur - 0.17) do
+					if not castChar.Parent or castChar:GetAttribute("State") ~= Constants.States.Attacking then
+						return
+					end
+					shakeCamera(0.25)
+					task.wait(0.10)
+				end
+				if castChar.Parent and castChar:GetAttribute("State") == Constants.States.Attacking then
+					shakeCamera(0.95)
+					kickFOV(8.5, 0.26)
+				end
+			end)
+		end
 	elseif eventType == "StarInhale"
 		and typeof(data.Character) == "Instance" and data.Character:IsA("Model")
 		and typeof(data.AimDir) == "Vector3"
