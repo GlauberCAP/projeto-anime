@@ -670,4 +670,26 @@ function CombatSFX.PlayDestruction(pos: Vector3, power: number?)
 	playKey("GlassBreak1", pos, 0.28 * scale, 0.74)
 end
 
+-- Bloqueio Perfeito / Parry (ressoar metálico limpo e brilhante)
+function CombatSFX.PlayPerfectBlock(pos: Vector3)
+	playKey("SwordMetalHit", pos, 0.84, 1.44)
+	playKey("GuardRaise", pos, 0.52, 1.28)
+	playKey("EnergyWhoosh", pos, 0.46, 1.35)
+end
+
+-- Ativação do Modo Despertar [G] (descarga intensa de aura + impacto)
+function CombatSFX.PlayAwakening(pos: Vector3)
+	playKey("EnergyCharge", pos, 0.82, 0.96)
+	playKey("EnergyPressure", pos, 0.78, 0.92)
+	playKey("ExplosionImpact", pos, 0.58, 0.88)
+	playKey("ElectricBurst", pos, 0.52, 1.06)
+end
+
+-- Confirmação sonora de Eliminação / K.O.
+function CombatSFX.PlayElimination(pos: Vector3)
+	playKey("PunchHeavy", pos, 0.76, 0.88)
+	playKey("SwordMetalHit", pos, 0.54, 0.78)
+	playKey("EnergyWhoosh", pos, 0.50, 1.16)
+end
+
 return CombatSFX

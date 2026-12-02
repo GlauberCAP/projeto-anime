@@ -21,17 +21,20 @@ export type Callbacks = {
 	GetConfig: () -> any,
 	SelectCharacter: (charId: string, skinId: string) -> (),
 	UseSkill: (slotIndex: number, isPressed: boolean) -> (),
+	TriggerAwaken: () -> (),
 	ToggleSprintMode: () -> boolean,
 	ToggleShiftLock: () -> boolean,
 	ToggleNoCooldown: () -> boolean,
 	ToggleDamageNumbers: () -> boolean,
 	ToggleHitboxes: () -> boolean,
+	TogglePerformanceMode: () -> boolean,
 	GetStates: () -> {
 		SprintToggleMode: boolean,
 		ShiftLock: boolean,
 		NoCooldowns: boolean,
 		DamageNumbers: boolean,
 		ShowHitboxes: boolean,
+		PerformanceMode: boolean,
 	},
 }
 
@@ -45,7 +48,14 @@ export type HUDController = {
 	ShowBlackFlashPrompt: (duration: number) -> (),
 	ShowBlackFlashArmed: () -> (),
 	RegisterComboHit: (damage: number, accentOverride: Color3?) -> (),
+	UpdateVitals: (hp: number, maxHp: number, awakening: number, isAwakened: boolean, rankTitle: string?, level: number?) -> (),
+	UpdateMobilityCooldowns: (dashLeft: number, dashTotal: number, evasiveLeft: number, evasiveTotal: number) -> (),
+	SyncProgression: (data: any) -> (),
+	ShowToast: (title: string, subtitle: string?, accentOverride: Color3?) -> (),
+	ShowAwakeningCutIn: (awakeningName: string, accentColor: Color3) -> (),
+	PushKillFeed: (killerName: string, victimName: string, moveName: string, streak: number, isSelfKiller: boolean, siphonHeal: number, xpGained: number) -> (),
 	ToggleCharacterMenu: () -> (),
+	ToggleQuestMenu: () -> (),
 	ClosePopovers: () -> (),
 }
 
@@ -104,6 +114,9 @@ local function repositionRobloxChat()
 
 		pcall(function()
 			StarterGui:SetCore("ChatWindowPosition", UDim2.new(0, 14, 1, -220))
+		end)
+		pcall(function()
+			StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.Health, false)
 		end)
 	end)
 end
@@ -245,7 +258,7 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 	topLeftDock.Name = "TopLeftActions"
 	topLeftDock.AnchorPoint = Vector2.new(0, 0)
 	topLeftDock.Position = UDim2.fromOffset(14, 62)
-	topLeftDock.Size = UDim2.fromOffset(120, 34)
+	topLeftDock.Size = UDim2.fromOffset(196, 34)
 	topLeftDock.BackgroundTransparency = 1
 	topLeftDock.ZIndex = 12
 	topLeftDock.Parent = screenGui
@@ -307,6 +320,43 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 	fightersAccent.BackgroundColor3 = callbacks.GetConfig().AccentColor
 	fightersAccent.BorderSizePixel = 0
 	fightersAccent.Parent = fightersBtn
+
+	local questsBtn = Instance.new("TextButton")
+	questsBtn.Name = "QuestsButton"
+	questsBtn.Size = UDim2.fromOffset(66, 34)
+	questsBtn.BackgroundColor3 = PALETTE.SlotBg
+	questsBtn.BackgroundTransparency = 0.1
+	questsBtn.Text = ""
+	questsBtn.AutoButtonColor = false
+	questsBtn.Selectable = false
+	questsBtn.ClipsDescendants = true
+	questsBtn.LayoutOrder = 3
+	questsBtn.Parent = topLeftDock
+	addCorner(questsBtn, 4)
+	addOutline(questsBtn, PALETTE.InkBorder, 1.5, 0)
+
+	local questStar = Instance.new("Frame")
+	questStar.AnchorPoint = Vector2.new(0, 0.5)
+	questStar.Position = UDim2.new(0, 10, 0.5, 0)
+	questStar.Size = UDim2.fromOffset(11, 11)
+	questStar.Rotation = 45
+	questStar.BackgroundColor3 = PALETTE.AlertGold
+	questStar.BorderSizePixel = 0
+	questStar.Parent = questsBtn
+	addCorner(questStar, 2)
+
+	local questKeyLabel = Instance.new("TextLabel")
+	questKeyLabel.Position = UDim2.fromOffset(27, 0)
+	questKeyLabel.Size = UDim2.new(1, -31, 1, 0)
+	questKeyLabel.BackgroundTransparency = 1
+	questKeyLabel.Text = "[J] XP"
+	questKeyLabel.TextColor3 = PALETTE.TextMain
+	questKeyLabel.TextStrokeColor3 = PALETTE.InkBorder
+	questKeyLabel.TextStrokeTransparency = 0.35
+	questKeyLabel.Font = Enum.Font.GothamBlack
+	questKeyLabel.TextSize = 10
+	questKeyLabel.TextXAlignment = Enum.TextXAlignment.Left
+	questKeyLabel.Parent = questsBtn
 
 	-- =========================================================================
 	-- SKILLS NA VERTICAL (Canto Inferior Direito)
@@ -597,7 +647,7 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 	local bfBanner = Instance.new("TextLabel")
 	bfBanner.Name = "BlackFlashBanner"
 	bfBanner.AnchorPoint = Vector2.new(0.5, 1)
-	bfBanner.Position = UDim2.new(0.5, 0, 1, -46)
+	bfBanner.Position = UDim2.new(0.5, 0, 1, -116)
 	bfBanner.Size = UDim2.fromOffset(360, 28)
 	bfBanner.BackgroundColor3 = PALETTE.PanelBg
 	bfBanner.BackgroundTransparency = 0.35
@@ -665,10 +715,10 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 	local controlsHint = Instance.new("TextLabel")
 	controlsHint.Name = "ControlsHint"
 	controlsHint.AnchorPoint = Vector2.new(0.5, 1)
-	controlsHint.Position = UDim2.new(0.5, 0, 1, -10)
-	controlsHint.Size = UDim2.fromOffset(520, 18)
+	controlsHint.Position = UDim2.new(0.5, 0, 1, -6)
+	controlsHint.Size = UDim2.fromOffset(620, 16)
 	controlsHint.BackgroundTransparency = 1
-	controlsHint.Text = "M1 Golpe  •  F Block  •  Q Dash / Evasiva  •  Shift Correr  •  C Câmera  •  2x Espaço Pulo"
+	controlsHint.Text = "M1 Golpe  •  F Block/Parry  •  Q Dash/Evasiva  •  G Despertar  •  J Missões  •  2x Espaço Pulo/Wall-Hop"
 	controlsHint.TextColor3 = PALETTE.TextMain
 	controlsHint.TextTransparency = 0.24
 	controlsHint.TextStrokeColor3 = PALETTE.InkBorder
@@ -677,6 +727,253 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 	controlsHint.TextSize = 11
 	controlsHint.ZIndex = 5
 	controlsHint.Parent = screenGui
+
+	-- =========================================================================
+	-- BARRA CENTRAL DE VIDA, DESPERTAR [G] & INDICADORES DE DASH/EVASIVA
+	-- =========================================================================
+	local vitalsCluster = Instance.new("Frame")
+	vitalsCluster.Name = "VitalsCluster"
+	vitalsCluster.AnchorPoint = Vector2.new(0.5, 1)
+	vitalsCluster.Position = UDim2.new(0.5, 0, 1, -25)
+	vitalsCluster.Size = UDim2.fromOffset(304, 74)
+	vitalsCluster.BackgroundTransparency = 1
+	vitalsCluster.ZIndex = 8
+	vitalsCluster.Parent = screenGui
+
+	local rankTagLabel = Instance.new("TextLabel")
+	rankTagLabel.Position = UDim2.fromOffset(2, 0)
+	rankTagLabel.Size = UDim2.new(0.62, 0, 0, 14)
+	rankTagLabel.BackgroundTransparency = 1
+	rankTagLabel.Text = "Nv. 1 • Novato"
+	rankTagLabel.TextColor3 = PALETTE.AlertGold
+	rankTagLabel.TextStrokeColor3 = PALETTE.InkBorder
+	rankTagLabel.TextStrokeTransparency = 0.25
+	rankTagLabel.Font = Enum.Font.GothamBold
+	rankTagLabel.TextSize = 11
+	rankTagLabel.TextXAlignment = Enum.TextXAlignment.Left
+	rankTagLabel.Parent = vitalsCluster
+
+	local hpValueLabel = Instance.new("TextLabel")
+	hpValueLabel.AnchorPoint = Vector2.new(1, 0)
+	hpValueLabel.Position = UDim2.new(1, -2, 0, 0)
+	hpValueLabel.Size = UDim2.new(0.38, 0, 0, 14)
+	hpValueLabel.BackgroundTransparency = 1
+	hpValueLabel.Text = "100 / 100"
+	hpValueLabel.TextColor3 = PALETTE.TextMain
+	hpValueLabel.TextStrokeColor3 = PALETTE.InkBorder
+	hpValueLabel.TextStrokeTransparency = 0.25
+	hpValueLabel.Font = Enum.Font.GothamBlack
+	hpValueLabel.TextSize = 11
+	hpValueLabel.TextXAlignment = Enum.TextXAlignment.Right
+	hpValueLabel.Parent = vitalsCluster
+
+	local hpBarBg = Instance.new("Frame")
+	hpBarBg.Position = UDim2.fromOffset(0, 16)
+	hpBarBg.Size = UDim2.new(1, 0, 0, 14)
+	hpBarBg.BackgroundColor3 = PALETTE.SlotBg
+	hpBarBg.BackgroundTransparency = 0.1
+	hpBarBg.ClipsDescendants = true
+	hpBarBg.Parent = vitalsCluster
+	addCorner(hpBarBg, 4)
+	addOutline(hpBarBg, PALETTE.InkBorder, 1.5, 0)
+
+	local hpTrailFill = Instance.new("Frame")
+	hpTrailFill.Size = UDim2.fromScale(1, 1)
+	hpTrailFill.BackgroundColor3 = Color3.fromRGB(255, 245, 245)
+	hpTrailFill.BorderSizePixel = 0
+	hpTrailFill.ZIndex = 9
+	hpTrailFill.Parent = hpBarBg
+	addCorner(hpTrailFill, 4)
+
+	local hpMainFill = Instance.new("Frame")
+	hpMainFill.Size = UDim2.fromScale(1, 1)
+	hpMainFill.BackgroundColor3 = Color3.fromRGB(58, 214, 118)
+	hpMainFill.BorderSizePixel = 0
+	hpMainFill.ZIndex = 10
+	hpMainFill.Parent = hpBarBg
+	addCorner(hpMainFill, 4)
+
+	local awakenBtn = Instance.new("TextButton")
+	awakenBtn.Name = "AwakeningBarButton"
+	awakenBtn.Position = UDim2.fromOffset(0, 34)
+	awakenBtn.Size = UDim2.new(1, 0, 0, 18)
+	awakenBtn.BackgroundColor3 = PALETTE.SlotBg
+	awakenBtn.BackgroundTransparency = 0.12
+	awakenBtn.Text = ""
+	awakenBtn.AutoButtonColor = false
+	awakenBtn.Selectable = false
+	awakenBtn.ClipsDescendants = true
+	awakenBtn.Parent = vitalsCluster
+	addCorner(awakenBtn, 4)
+	local awakenStroke = addOutline(awakenBtn, PALETTE.InkBorder, 1.5, 0)
+
+	local awakenFill = Instance.new("Frame")
+	awakenFill.Size = UDim2.fromScale(0, 1)
+	awakenFill.BackgroundColor3 = callbacks.GetConfig().AccentColor
+	awakenFill.BackgroundTransparency = 0.12
+	awakenFill.BorderSizePixel = 0
+	awakenFill.ZIndex = 9
+	awakenFill.Parent = awakenBtn
+	addCorner(awakenFill, 4)
+
+	local awakenNameLabel = Instance.new("TextLabel")
+	awakenNameLabel.Position = UDim2.fromOffset(7, 0)
+	awakenNameLabel.Size = UDim2.new(0.72, -7, 1, 0)
+	awakenNameLabel.BackgroundTransparency = 1
+	awakenNameLabel.Text = "[G] " .. callbacks.GetConfig().AwakeningName
+	awakenNameLabel.TextColor3 = PALETTE.TextMain
+	awakenNameLabel.TextStrokeColor3 = PALETTE.InkBorder
+	awakenNameLabel.TextStrokeTransparency = 0.2
+	awakenNameLabel.Font = Enum.Font.GothamBlack
+	awakenNameLabel.TextSize = 10
+	awakenNameLabel.TextXAlignment = Enum.TextXAlignment.Left
+	awakenNameLabel.TextTruncate = Enum.TextTruncate.AtEnd
+	awakenNameLabel.ZIndex = 10
+	awakenNameLabel.Parent = awakenBtn
+
+	local awakenPctLabel = Instance.new("TextLabel")
+	awakenPctLabel.AnchorPoint = Vector2.new(1, 0)
+	awakenPctLabel.Position = UDim2.new(1, -7, 0, 0)
+	awakenPctLabel.Size = UDim2.new(0.28, 0, 1, 0)
+	awakenPctLabel.BackgroundTransparency = 1
+	awakenPctLabel.Text = "0%"
+	awakenPctLabel.TextColor3 = PALETTE.TextMain
+	awakenPctLabel.TextStrokeColor3 = PALETTE.InkBorder
+	awakenPctLabel.TextStrokeTransparency = 0.2
+	awakenPctLabel.Font = Enum.Font.GothamBlack
+	awakenPctLabel.TextSize = 10
+	awakenPctLabel.TextXAlignment = Enum.TextXAlignment.Right
+	awakenPctLabel.ZIndex = 10
+	awakenPctLabel.Parent = awakenBtn
+
+	awakenBtn.MouseButton1Click:Connect(function()
+		callbacks.TriggerAwaken()
+	end)
+
+	local function createMobilityPill(xScale: number, xOffset: number, titleText: string, readyCol: Color3): (Frame, Frame, TextLabel)
+		local pill = Instance.new("Frame")
+		pill.Position = UDim2.new(xScale, xOffset, 0, 56)
+		pill.Size = UDim2.new(0.5, -3, 0, 16)
+		pill.BackgroundColor3 = PALETTE.SlotBg
+		pill.BackgroundTransparency = 0.16
+		pill.ClipsDescendants = true
+		pill.Parent = vitalsCluster
+		addCorner(pill, 3)
+		addOutline(pill, PALETTE.InkBorder, 1, 0.15)
+
+		local fill = Instance.new("Frame")
+		fill.Size = UDim2.fromScale(1, 1)
+		fill.BackgroundColor3 = readyCol
+		fill.BackgroundTransparency = 0.68
+		fill.BorderSizePixel = 0
+		fill.ZIndex = 9
+		fill.Parent = pill
+
+		local lbl = Instance.new("TextLabel")
+		lbl.Position = UDim2.fromOffset(6, 0)
+		lbl.Size = UDim2.new(1, -12, 1, 0)
+		lbl.BackgroundTransparency = 1
+		lbl.Text = titleText .. " • PRONTO"
+		lbl.TextColor3 = PALETTE.TextMain
+		lbl.TextStrokeColor3 = PALETTE.InkBorder
+		lbl.TextStrokeTransparency = 0.3
+		lbl.Font = Enum.Font.GothamBold
+		lbl.TextSize = 10
+		lbl.TextXAlignment = Enum.TextXAlignment.Center
+		lbl.ZIndex = 10
+		lbl.Parent = pill
+		return pill, fill, lbl
+	end
+
+	local _, dashPillFill, dashPillLabel = createMobilityPill(0, 0, "Dash [Q]", Color3.fromRGB(95, 195, 255))
+	local _, evasivePillFill, evasivePillLabel = createMobilityPill(0.5, 3, "Evasiva [Q]", Color3.fromRGB(145, 235, 255))
+
+	-- =========================================================================
+	-- CUT-IN DE DESPERTAR, TOASTS DE PROGRESSÃO & KILL FEED
+	-- =========================================================================
+	local cutInBanner = Instance.new("Frame")
+	cutInBanner.Name = "AwakeningCutIn"
+	cutInBanner.AnchorPoint = Vector2.new(0.5, 0)
+	cutInBanner.Position = UDim2.new(0.5, 0, 0, 54)
+	cutInBanner.Size = UDim2.fromOffset(420, 40)
+	cutInBanner.BackgroundColor3 = PALETTE.PanelBg
+	cutInBanner.BackgroundTransparency = 0.08
+	cutInBanner.Visible = false
+	cutInBanner.ZIndex = 18
+	cutInBanner.Parent = screenGui
+	addCorner(cutInBanner, 5)
+	local cutInStroke = addOutline(cutInBanner, PALETTE.AlertGold, 2, 0)
+
+	local cutInScale = Instance.new("UIScale")
+	cutInScale.Scale = 1
+	cutInScale.Parent = cutInBanner
+
+	local cutInLabel = Instance.new("TextLabel")
+	cutInLabel.Size = UDim2.fromScale(1, 1)
+	cutInLabel.BackgroundTransparency = 1
+	cutInLabel.Text = "★ DESPERTAR ★"
+	cutInLabel.TextColor3 = PALETTE.TextMain
+	cutInLabel.TextStrokeColor3 = PALETTE.InkBorder
+	cutInLabel.TextStrokeTransparency = 0.1
+	cutInLabel.Font = Enum.Font.GothamBlack
+	cutInLabel.TextSize = 16
+	cutInLabel.ZIndex = 19
+	cutInLabel.Parent = cutInBanner
+
+	local toastFrame = Instance.new("Frame")
+	toastFrame.Name = "ProgressionToast"
+	toastFrame.AnchorPoint = Vector2.new(0.5, 0)
+	toastFrame.Position = UDim2.new(0.5, 0, 0, 102)
+	toastFrame.Size = UDim2.fromOffset(320, 42)
+	toastFrame.BackgroundColor3 = PALETTE.PanelBg
+	toastFrame.BackgroundTransparency = 0.10
+	toastFrame.Visible = false
+	toastFrame.ZIndex = 17
+	toastFrame.Parent = screenGui
+	addCorner(toastFrame, 4)
+	local toastStroke = addOutline(toastFrame, PALETTE.AlertGold, 1.5, 0.1)
+
+	local toastScale = Instance.new("UIScale")
+	toastScale.Scale = 1
+	toastScale.Parent = toastFrame
+
+	local toastTitle = Instance.new("TextLabel")
+	toastTitle.Position = UDim2.fromOffset(10, 4)
+	toastTitle.Size = UDim2.new(1, -20, 0, 18)
+	toastTitle.BackgroundTransparency = 1
+	toastTitle.Text = ""
+	toastTitle.TextColor3 = PALETTE.AlertGold
+	toastTitle.Font = Enum.Font.GothamBlack
+	toastTitle.TextSize = 12
+	toastTitle.ZIndex = 18
+	toastTitle.Parent = toastFrame
+
+	local toastSub = Instance.new("TextLabel")
+	toastSub.Position = UDim2.fromOffset(10, 21)
+	toastSub.Size = UDim2.new(1, -20, 0, 16)
+	toastSub.BackgroundTransparency = 1
+	toastSub.Text = ""
+	toastSub.TextColor3 = PALETTE.TextMain
+	toastSub.Font = Enum.Font.GothamBold
+	toastSub.TextSize = 11
+	toastSub.ZIndex = 18
+	toastSub.Parent = toastFrame
+
+	local killFeedContainer = Instance.new("Frame")
+	killFeedContainer.Name = "KillFeed"
+	killFeedContainer.AnchorPoint = Vector2.new(1, 0)
+	killFeedContainer.Position = UDim2.new(1, -16, 0, 58)
+	killFeedContainer.Size = UDim2.fromOffset(270, 130)
+	killFeedContainer.BackgroundTransparency = 1
+	killFeedContainer.ZIndex = 10
+	killFeedContainer.Parent = screenGui
+
+	local killFeedLayout = Instance.new("UIListLayout")
+	killFeedLayout.FillDirection = Enum.FillDirection.Vertical
+	killFeedLayout.HorizontalAlignment = Enum.HorizontalAlignment.Right
+	killFeedLayout.VerticalAlignment = Enum.VerticalAlignment.Top
+	killFeedLayout.Padding = UDim.new(0, 4)
+	killFeedLayout.Parent = killFeedContainer
 
 	-- =========================================================================
 	-- MENU DE CONFIGURAÇÕES (Abre abaixo da engrenagem no canto superior esquerdo)
@@ -803,6 +1100,10 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 	end)
 	local hbStateBtn = createStateRow(7, "Ver Hitboxes", function()
 		callbacks.ToggleHitboxes()
+		syncOptions()
+	end)
+	local fpsStateBtn = createStateRow(8, "Modo Leve (FPS+)", function()
+		callbacks.TogglePerformanceMode()
 		syncOptions()
 	end)
 
@@ -984,6 +1285,195 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 	end
 
 	-- Eventos dos botões do canto superior esquerdo
+	local questMenu = Instance.new("Frame")
+	questMenu.Name = "ProgressionPopover"
+	questMenu.AnchorPoint = Vector2.new(0, 0)
+	questMenu.Position = UDim2.fromOffset(14, 102)
+	questMenu.Size = UDim2.fromOffset(312, 0)
+	questMenu.AutomaticSize = Enum.AutomaticSize.Y
+	questMenu.BackgroundColor3 = PALETTE.PanelBg
+	questMenu.BackgroundTransparency = 0.06
+	questMenu.Visible = false
+	questMenu.ZIndex = 22
+	questMenu.Parent = screenGui
+	addCorner(questMenu, 4)
+	addOutline(questMenu, PALETTE.MenuBorder, 1.5, 0)
+
+	local questPad = Instance.new("UIPadding")
+	questPad.PaddingTop = UDim.new(0, 10)
+	questPad.PaddingBottom = UDim.new(0, 10)
+	questPad.PaddingLeft = UDim.new(0, 10)
+	questPad.PaddingRight = UDim.new(0, 10)
+	questPad.Parent = questMenu
+
+	local questLayout = Instance.new("UIListLayout")
+	questLayout.FillDirection = Enum.FillDirection.Vertical
+	questLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	questLayout.Padding = UDim.new(0, 6)
+	questLayout.Parent = questMenu
+
+	local qHeader = Instance.new("Frame")
+	qHeader.Size = UDim2.new(1, 0, 0, 20)
+	qHeader.BackgroundTransparency = 1
+	qHeader.LayoutOrder = 1
+	qHeader.Parent = questMenu
+
+	local qHeaderTitle = Instance.new("TextLabel")
+	qHeaderTitle.Size = UDim2.new(1, -24, 1, 0)
+	qHeaderTitle.BackgroundTransparency = 1
+	qHeaderTitle.Text = "Missões Diárias & Rank"
+	qHeaderTitle.TextColor3 = PALETTE.TextMain
+	qHeaderTitle.Font = Enum.Font.GothamBlack
+	qHeaderTitle.TextSize = 13
+	qHeaderTitle.TextXAlignment = Enum.TextXAlignment.Left
+	qHeaderTitle.Parent = qHeader
+
+	local qClose = Instance.new("TextButton")
+	qClose.AnchorPoint = Vector2.new(1, 0.5)
+	qClose.Position = UDim2.new(1, 0, 0.5, 0)
+	qClose.Size = UDim2.fromOffset(20, 20)
+	qClose.BackgroundColor3 = PALETTE.RowBg
+	qClose.Text = "X"
+	qClose.TextColor3 = PALETTE.TextDim
+	qClose.Font = Enum.Font.GothamBold
+	qClose.TextSize = 11
+	qClose.AutoButtonColor = false
+	qClose.Selectable = false
+	qClose.Parent = qHeader
+	addCorner(qClose, 3)
+	qClose.MouseButton1Click:Connect(function()
+		questMenu.Visible = false
+	end)
+
+	local rankSummaryBox = Instance.new("Frame")
+	rankSummaryBox.Size = UDim2.new(1, 0, 0, 48)
+	rankSummaryBox.BackgroundColor3 = PALETTE.RowBg
+	rankSummaryBox.BorderSizePixel = 0
+	rankSummaryBox.LayoutOrder = 2
+	rankSummaryBox.Parent = questMenu
+	addCorner(rankSummaryBox, 4)
+
+	local rankSummaryTitle = Instance.new("TextLabel")
+	rankSummaryTitle.Position = UDim2.fromOffset(8, 5)
+	rankSummaryTitle.Size = UDim2.new(1, -16, 0, 16)
+	rankSummaryTitle.BackgroundTransparency = 1
+	rankSummaryTitle.Text = "Nv. 1 • Novato"
+	rankSummaryTitle.TextColor3 = PALETTE.AlertGold
+	rankSummaryTitle.Font = Enum.Font.GothamBlack
+	rankSummaryTitle.TextSize = 12
+	rankSummaryTitle.TextXAlignment = Enum.TextXAlignment.Left
+	rankSummaryTitle.Parent = rankSummaryBox
+
+	local dailySummarySub = Instance.new("TextLabel")
+	dailySummarySub.AnchorPoint = Vector2.new(1, 0)
+	dailySummarySub.Position = UDim2.new(1, -8, 0, 5)
+	dailySummarySub.Size = UDim2.fromOffset(130, 16)
+	dailySummarySub.BackgroundTransparency = 1
+	dailySummarySub.Text = "1 dia seguido"
+	dailySummarySub.TextColor3 = PALETTE.TextDim
+	dailySummarySub.Font = Enum.Font.GothamBold
+	dailySummarySub.TextSize = 10
+	dailySummarySub.TextXAlignment = Enum.TextXAlignment.Right
+	dailySummarySub.Parent = rankSummaryBox
+
+	local xpBarBg = Instance.new("Frame")
+	xpBarBg.Position = UDim2.fromOffset(8, 26)
+	xpBarBg.Size = UDim2.new(1, -16, 0, 12)
+	xpBarBg.BackgroundColor3 = PALETTE.SlotBg
+	xpBarBg.ClipsDescendants = true
+	xpBarBg.Parent = rankSummaryBox
+	addCorner(xpBarBg, 3)
+
+	local xpBarFill = Instance.new("Frame")
+	xpBarFill.Size = UDim2.fromScale(0, 1)
+	xpBarFill.BackgroundColor3 = PALETTE.ToggleBlue
+	xpBarFill.BorderSizePixel = 0
+	xpBarFill.Parent = xpBarBg
+
+	local xpBarText = Instance.new("TextLabel")
+	xpBarText.Size = UDim2.fromScale(1, 1)
+	xpBarText.BackgroundTransparency = 1
+	xpBarText.Text = "0 / 100 XP"
+	xpBarText.TextColor3 = PALETTE.TextMain
+	xpBarText.Font = Enum.Font.GothamBold
+	xpBarText.TextSize = 9
+	xpBarText.ZIndex = 24
+	xpBarText.Parent = xpBarBg
+
+	type QuestRowUI = {
+		Row: Frame,
+		Title: TextLabel,
+		Status: TextLabel,
+		Fill: Frame,
+	}
+	local questRows: { QuestRowUI } = {}
+	for qIdx = 1, 3 do
+		local qRow = Instance.new("Frame")
+		qRow.Size = UDim2.new(1, 0, 0, 42)
+		qRow.BackgroundColor3 = PALETTE.RowBg
+		qRow.BorderSizePixel = 0
+		qRow.LayoutOrder = 2 + qIdx
+		qRow.Parent = questMenu
+		addCorner(qRow, 4)
+
+		local qTitle = Instance.new("TextLabel")
+		qTitle.Position = UDim2.fromOffset(8, 4)
+		qTitle.Size = UDim2.new(1, -84, 0, 16)
+		qTitle.BackgroundTransparency = 1
+		qTitle.Text = "Missão Diária"
+		qTitle.TextColor3 = PALETTE.TextMain
+		qTitle.Font = Enum.Font.GothamBold
+		qTitle.TextSize = 10
+		qTitle.TextTruncate = Enum.TextTruncate.AtEnd
+		qTitle.TextXAlignment = Enum.TextXAlignment.Left
+		qTitle.Parent = qRow
+
+		local qStatus = Instance.new("TextLabel")
+		qStatus.AnchorPoint = Vector2.new(1, 0)
+		qStatus.Position = UDim2.new(1, -8, 0, 4)
+		qStatus.Size = UDim2.fromOffset(72, 16)
+		qStatus.BackgroundTransparency = 1
+		qStatus.Text = "0/1"
+		qStatus.TextColor3 = PALETTE.AlertGold
+		qStatus.Font = Enum.Font.GothamBlack
+		qStatus.TextSize = 10
+		qStatus.TextXAlignment = Enum.TextXAlignment.Right
+		qStatus.Parent = qRow
+
+		local qBg = Instance.new("Frame")
+		qBg.Position = UDim2.fromOffset(8, 25)
+		qBg.Size = UDim2.new(1, -16, 0, 9)
+		qBg.BackgroundColor3 = PALETTE.SlotBg
+		qBg.ClipsDescendants = true
+		qBg.Parent = qRow
+		addCorner(qBg, 3)
+
+		local qFill = Instance.new("Frame")
+		qFill.Size = UDim2.fromScale(0, 1)
+		qFill.BackgroundColor3 = PALETTE.ToggleOn
+		qFill.BorderSizePixel = 0
+		qFill.Parent = qBg
+
+		questRows[qIdx] = {
+			Row = qRow,
+			Title = qTitle,
+			Status = qStatus,
+			Fill = qFill,
+		}
+	end
+
+	questsBtn.MouseEnter:Connect(function()
+		tweenProp(questsBtn, 0.1, { BackgroundColor3 = PALETTE.SlotHover })
+	end)
+	questsBtn.MouseLeave:Connect(function()
+		tweenProp(questsBtn, 0.12, { BackgroundColor3 = PALETTE.SlotBg })
+	end)
+	questsBtn.MouseButton1Click:Connect(function()
+		optionsMenu.Visible = false
+		charMenu.Visible = false
+		questMenu.Visible = not questMenu.Visible
+	end)
+
 	fightersBtn.MouseEnter:Connect(function()
 		tweenProp(fightersBtn, 0.1, { BackgroundColor3 = PALETTE.SlotHover })
 		for _, p in silhouetteParts do
@@ -998,6 +1488,7 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 	end)
 	fightersBtn.MouseButton1Click:Connect(function()
 		optionsMenu.Visible = false
+		questMenu.Visible = false
 		rebuildCharacterMenu()
 		charMenu.Visible = not charMenu.Visible
 	end)
@@ -1019,6 +1510,7 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 	optionsBtn.MouseButton1Click:Connect(function()
 		tweenProp(gearIcon, 0.25, { Rotation = gearIcon.Rotation + 60 })
 		charMenu.Visible = false
+		questMenu.Visible = false
 		optionsMenu.Visible = not optionsMenu.Visible
 		if optionsMenu.Visible then
 			syncOptions()
@@ -1038,6 +1530,7 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 		setBtnState(controlsStateBtn, showControlsText, "ON", "OFF", PALETTE.ToggleOn)
 		setBtnState(cdStateBtn, st.NoCooldowns, "ON", "OFF", PALETTE.ToggleOn)
 		setBtnState(hbStateBtn, st.ShowHitboxes, "ON", "OFF", PALETTE.AlertRed)
+		setBtnState(fpsStateBtn, st.PerformanceMode, "ON", "OFF", PALETTE.ToggleBlue)
 	end
 
 	local function clearCooldowns()
@@ -1091,6 +1584,8 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 		local accent = cfg.AccentColor :: Color3
 
 		fightersAccent.BackgroundColor3 = accent
+		awakenFill.BackgroundColor3 = accent
+		awakenNameLabel.Text = "[G] " .. (cfg.AwakeningName or "Despertar")
 
 		clearCooldowns()
 		for i = 1, 4 do
@@ -1177,6 +1672,201 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 		end)
 	end
 
+	local lastHpRatio = 1.0
+	local toastToken = 0
+	local cutInToken = 0
+
+	local function updateVitals(hp: number, maxHp: number, awakening: number, isAwakened: boolean, rankTitle: string?, level: number?)
+		local safeMax = math.max(1, maxHp)
+		local hpRatio = math.clamp(hp / safeMax, 0, 1)
+		hpValueLabel.Text = ("%d / %d"):format(math.ceil(math.max(0, hp)), math.round(safeMax))
+		hpMainFill.Size = UDim2.fromScale(hpRatio, 1)
+		hpMainFill.BackgroundColor3 = if hpRatio > 0.55
+			then Color3.fromRGB(58, 214, 118)
+			elseif hpRatio > 0.25 then Color3.fromRGB(245, 188, 56)
+			else Color3.fromRGB(242, 58, 72)
+
+		if hpRatio < lastHpRatio then
+			tweenProp(hpTrailFill, 0.38, { Size = UDim2.fromScale(hpRatio, 1) }, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+		else
+			hpTrailFill.Size = UDim2.fromScale(hpRatio, 1)
+		end
+		lastHpRatio = hpRatio
+
+		if level and rankTitle then
+			rankTagLabel.Text = ("Nv. %d • %s"):format(level, rankTitle)
+		end
+
+		local awkRatio = math.clamp(awakening / 100, 0, 1)
+		local accent = callbacks.GetConfig().AccentColor :: Color3
+		awakenFill.Size = UDim2.fromScale(awkRatio, 1)
+		if isAwakened then
+			awakenPctLabel.Text = "ATIVO!"
+			awakenPctLabel.TextColor3 = PALETTE.AlertGold
+			awakenStroke.Color = PALETTE.AlertGold
+			awakenFill.BackgroundColor3 = accent:Lerp(Color3.new(1, 1, 1), 0.25)
+		elseif awkRatio >= 1.0 then
+			awakenPctLabel.Text = "PRONTO!"
+			awakenPctLabel.TextColor3 = PALETTE.AlertGold
+			awakenStroke.Color = PALETTE.AlertGold
+			awakenFill.BackgroundColor3 = accent
+		else
+			awakenPctLabel.Text = ("%d%%"):format(math.floor(awakening))
+			awakenPctLabel.TextColor3 = PALETTE.TextMain
+			awakenStroke.Color = PALETTE.InkBorder
+			awakenFill.BackgroundColor3 = accent
+		end
+	end
+
+	local function updateMobilityCooldowns(dashLeft: number, dashTotal: number, evasiveLeft: number, evasiveTotal: number)
+		if dashLeft <= 0.02 then
+			dashPillFill.Size = UDim2.fromScale(1, 1)
+			dashPillFill.BackgroundColor3 = Color3.fromRGB(95, 195, 255)
+			dashPillLabel.Text = "Dash [Q] • PRONTO"
+			dashPillLabel.TextColor3 = PALETTE.TextMain
+		else
+			local r = 1 - math.clamp(dashLeft / math.max(0.1, dashTotal), 0, 1)
+			dashPillFill.Size = UDim2.fromScale(r, 1)
+			dashPillFill.BackgroundColor3 = PALETTE.ToggleOff
+			dashPillLabel.Text = string.format("Dash %.1fs", dashLeft)
+			dashPillLabel.TextColor3 = PALETTE.TextDim
+		end
+
+		if evasiveLeft <= 0.02 then
+			evasivePillFill.Size = UDim2.fromScale(1, 1)
+			evasivePillFill.BackgroundColor3 = Color3.fromRGB(145, 235, 255)
+			evasivePillLabel.Text = "Evasiva • PRONTA"
+			evasivePillLabel.TextColor3 = PALETTE.TextMain
+		else
+			local r = 1 - math.clamp(evasiveLeft / math.max(0.1, evasiveTotal), 0, 1)
+			evasivePillFill.Size = UDim2.fromScale(r, 1)
+			evasivePillFill.BackgroundColor3 = PALETTE.ToggleOff
+			evasivePillLabel.Text = string.format("Evasiva %.1fs", evasiveLeft)
+			evasivePillLabel.TextColor3 = PALETTE.TextDim
+		end
+	end
+
+	local function syncProgression(data: any)
+		if typeof(data) ~= "table" then
+			return
+		end
+		local lvl = tonumber(data.Level) or 1
+		local xp = tonumber(data.XP) or 0
+		local xpReq = math.max(1, tonumber(data.XPRequired) or 100)
+		local rTitle = tostring(data.RankTitle or "Novato")
+		local dStreak = tonumber(data.DailyStreak) or 1
+
+		rankTagLabel.Text = ("Nv. %d • %s"):format(lvl, rTitle)
+		rankSummaryTitle.Text = ("Nv. %d • %s"):format(lvl, rTitle)
+		dailySummarySub.Text = if dStreak == 1 then "1 dia seguido" else ("%d dias seguidos"):format(dStreak)
+		xpBarFill.Size = UDim2.fromScale(math.clamp(xp / xpReq, 0, 1), 1)
+		xpBarText.Text = ("%d / %d XP"):format(xp, xpReq)
+
+		if typeof(data.Quests) == "table" then
+			for idx = 1, 3 do
+				local q = data.Quests[idx]
+				local ui = questRows[idx]
+				if q and ui then
+					ui.Title.Text = tostring(q.Title or "Missão")
+					local goal = math.max(1, tonumber(q.Goal) or 1)
+					local prog = math.clamp(tonumber(q.Progress) or 0, 0, goal)
+					local done = q.Completed == true
+					ui.Fill.Size = UDim2.fromScale(if done then 1 else (prog / goal), 1)
+					ui.Fill.BackgroundColor3 = if done then PALETTE.ToggleOn else PALETTE.ToggleBlue
+					ui.Status.Text = if done then "CONCLUÍDA" else ("%d/%d (+%dXP)"):format(prog, goal, tonumber(q.XPReward) or 50)
+					ui.Status.TextColor3 = if done then PALETTE.ToggleOn else PALETTE.AlertGold
+				end
+			end
+		end
+	end
+
+	local function showToast(titleText: string, subtitleText: string?, accentOverride: Color3?)
+		toastToken += 1
+		local myTok = toastToken
+		local col = accentOverride or PALETTE.AlertGold
+		toastTitle.Text = titleText
+		toastTitle.TextColor3 = col
+		toastSub.Text = subtitleText or ""
+		toastStroke.Color = col
+		toastFrame.Visible = true
+		toastScale.Scale = 0.88
+		tweenProp(toastScale, 0.16, { Scale = 1 }, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+
+		task.delay(3.0, function()
+			if toastToken == myTok then
+				toastFrame.Visible = false
+			end
+		end)
+	end
+
+	local function showAwakeningCutIn(awakeningName: string, accentColor: Color3)
+		cutInToken += 1
+		local myTok = cutInToken
+		cutInLabel.Text = "★ DESPERTAR: " .. string.upper(awakeningName) .. " ★"
+		cutInLabel.TextColor3 = accentColor:Lerp(Color3.new(1, 1, 1), 0.35)
+		cutInStroke.Color = accentColor
+		cutInBanner.Visible = true
+		cutInScale.Scale = 0.82
+		tweenProp(cutInScale, 0.18, { Scale = 1 }, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+
+		task.delay(2.4, function()
+			if cutInToken == myTok then
+				cutInBanner.Visible = false
+			end
+		end)
+	end
+
+	local function pushKillFeed(killerName: string, victimName: string, moveName: string, streak: number, isSelfKiller: boolean, siphonHeal: number, xpGained: number)
+		local children = killFeedContainer:GetChildren()
+		local frameCount = 0
+		for _, ch in children do
+			if ch:IsA("Frame") then
+				frameCount += 1
+			end
+		end
+		if frameCount >= 4 then
+			for _, ch in children do
+				if ch:IsA("Frame") then
+					ch:Destroy()
+					break
+				end
+			end
+		end
+
+		local row = Instance.new("Frame")
+		row.Size = UDim2.fromOffset(266, 24)
+		row.BackgroundColor3 = PALETTE.PanelBg
+		row.BackgroundTransparency = 0.16
+		row.Parent = killFeedContainer
+		addCorner(row, 4)
+		addOutline(row, if isSelfKiller then PALETTE.AlertGold else PALETTE.InkBorder, 1, 0.2)
+
+		local streakTag = if streak >= 3 then ("  [%dx]"):format(streak) else ""
+		local txt = Instance.new("TextLabel")
+		txt.Position = UDim2.fromOffset(8, 0)
+		txt.Size = UDim2.new(1, -16, 1, 0)
+		txt.BackgroundTransparency = 1
+		txt.Text = string.format("%s [%s] %s%s", killerName, moveName, victimName, streakTag)
+		txt.TextColor3 = if isSelfKiller then PALETTE.AlertGold else PALETTE.TextMain
+		txt.Font = Enum.Font.GothamBold
+		txt.TextSize = 10
+		txt.TextTruncate = Enum.TextTruncate.AtEnd
+		txt.TextXAlignment = Enum.TextXAlignment.Right
+		txt.Parent = row
+
+		task.delay(4.5, function()
+			if row.Parent then
+				row:Destroy()
+			end
+		end)
+
+		if isSelfKiller then
+			local healStr = if siphonHeal > 0 then ("+%d HP  "):format(siphonHeal) else ""
+			local streakSub = if streak >= 2 then ("  •  Sequência %dx!"):format(streak) else ""
+			showToast("ELIMINADO!", string.format("%s+%d XP%s", healStr, xpGained, streakSub), Color3.fromRGB(72, 245, 152))
+		end
+	end
+
 	refreshCharacter()
 
 	return {
@@ -1189,14 +1879,27 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 		ShowBlackFlashPrompt = showBlackFlashPrompt,
 		ShowBlackFlashArmed = showBlackFlashArmed,
 		RegisterComboHit = registerComboHit,
+		UpdateVitals = updateVitals,
+		UpdateMobilityCooldowns = updateMobilityCooldowns,
+		SyncProgression = syncProgression,
+		ShowToast = showToast,
+		ShowAwakeningCutIn = showAwakeningCutIn,
+		PushKillFeed = pushKillFeed,
 		ToggleCharacterMenu = function()
 			optionsMenu.Visible = false
+			questMenu.Visible = false
 			rebuildCharacterMenu()
 			charMenu.Visible = not charMenu.Visible
+		end,
+		ToggleQuestMenu = function()
+			optionsMenu.Visible = false
+			charMenu.Visible = false
+			questMenu.Visible = not questMenu.Visible
 		end,
 		ClosePopovers = function()
 			charMenu.Visible = false
 			optionsMenu.Visible = false
+			questMenu.Visible = false
 		end,
 	}
 end

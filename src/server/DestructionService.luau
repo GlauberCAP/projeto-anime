@@ -14,6 +14,7 @@ local Workspace = game:GetService("Workspace")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Constants = require(Shared:WaitForChild("Constants"))
 local CombatData = require(Shared:WaitForChild("CombatData"))
+local ProgressionService = require(script.Parent:WaitForChild("ProgressionService"))
 
 export type DebrisPayloadItem = {
 	Pos: Vector3,
@@ -512,6 +513,10 @@ function DestructionService.TriggerImpact(req: DestructionImpactRequest): number
 				Chunks = debrisBatch,
 			})
 		end
+	end
+
+	if totalBrokenBlocks > 0 and req.Attacker then
+		ProgressionService.RecordQuestAction(req.Attacker, "Destruction", totalBrokenBlocks)
 	end
 
 	return totalBrokenBlocks

@@ -183,7 +183,15 @@ function ArenaBuilder.Build()
 		makeStaticPart(arena, "PillarTrim_" .. tostring(i), Vector3.new(1.8, 17, 0.22), lookCenter * CFrame.new(0, 12.2, -2.04), accentCol, Enum.Material.Neon, false, false)
 	end
 
-	-- Estruturas destrutíveis de treino (JJS-style Voxel Carving): pilares e paredes nas laterais para testar destruição de cenário
+	-- Estruturas destrutíveis de treino (JJS-style Voxel Carving): pilares, paredes, pavilhões verticais, lanternas e caixas
+	local function makeDestructible(name: string, size: Vector3, cf: CFrame, color: Color3, mat: Enum.Material, minVoxel: number?): Part
+		local part = makeStaticPart(arena, name, size, cf, color, mat, true, true)
+		part:SetAttribute("Destructible", true)
+		part:SetAttribute("VoxelMinSize", minVoxel or 2.8)
+		CollectionService:AddTag(part, Constants.Destruction.Tag)
+		return part
+	end
+
 	local destructibleBlocks = {
 		{ Name = "DestructiblePillar_W", Size = Vector3.new(8, 14, 8), Pos = Vector3.new(-34, 7.1, -18), Color = Color3.fromRGB(66, 70, 86), Mat = Enum.Material.Concrete },
 		{ Name = "DestructiblePillar_E", Size = Vector3.new(8, 14, 8), Pos = Vector3.new(34, 7.1, -18), Color = Color3.fromRGB(66, 70, 86), Mat = Enum.Material.Concrete },
@@ -191,10 +199,55 @@ function ArenaBuilder.Build()
 		{ Name = "DestructibleWall_SE", Size = Vector3.new(14, 10, 4.5), Pos = Vector3.new(24, 5.1, 36), Color = Color3.fromRGB(58, 63, 78), Mat = Enum.Material.Slate },
 	}
 	for _, spec in destructibleBlocks do
-		local block = makeStaticPart(arena, spec.Name, spec.Size, CFrame.new(spec.Pos), spec.Color, spec.Mat, true, true)
-		block:SetAttribute("Destructible", true)
-		block:SetAttribute("VoxelMinSize", 2.8)
-		CollectionService:AddTag(block, Constants.Destruction.Tag)
+		makeDestructible(spec.Name, spec.Size, CFrame.new(spec.Pos), spec.Color, spec.Mat, 2.8)
+	end
+
+	-- 2 Pavilhões Dojo elevados nas alas Leste/Oeste (permitem Wall-Hop para o telhado + colunas de madeira e teto destrutíveis)
+	for _, side in { -1, 1 } do
+		local tag = if side < 0 then "W" else "E"
+		local cx = side * 48
+		local woodCol = Color3.fromRGB(116, 74, 46)
+		local roofCol = Color3.fromRGB(40, 45, 60)
+		for idx, off in {
+			Vector3.new(-5.5, 5.1, -4.8),
+			Vector3.new(5.5, 5.1, -4.8),
+			Vector3.new(-5.5, 5.1, 4.8),
+			Vector3.new(5.5, 5.1, 4.8),
+		} do
+			makeDestructible("DojoPavilionCol_" .. tag .. tostring(idx), Vector3.new(2.4, 10.0, 2.4), CFrame.new(cx + off.X, off.Y, off.Z), woodCol, Enum.Material.WoodPlanks, 2.4)
+		end
+		-- Parede traseira de madeira para facilitar Wall-Hop vertical suave
+		makeDestructible("DojoPavilionScreen_" .. tag, Vector3.new(2.0, 10.0, 9.2), CFrame.new(cx + side * 5.2, 5.1, 0), Color3.fromRGB(136, 92, 58), Enum.Material.WoodPlanks, 2.6)
+		makeDestructible("DojoPavilionRoof_" .. tag, Vector3.new(15.0, 1.8, 13.0), CFrame.new(cx, 11.0, 0), roofCol, Enum.Material.Slate, 3.2)
+	end
+
+	-- Caixas de madeira destrutíveis (quebram até com projéteis leves como Shuriken)
+	local crateSpecs = {
+		{ Pos = Vector3.new(0, 1.9, 38), Size = Vector3.new(3.6, 3.6, 3.6) },
+		{ Pos = Vector3.new(3.9, 1.7, 38.4), Size = Vector3.new(3.2, 3.2, 3.2) },
+		{ Pos = Vector3.new(-3.8, 1.7, 38.2), Size = Vector3.new(3.2, 3.2, 3.2) },
+		{ Pos = Vector3.new(0, 5.1, 38.1), Size = Vector3.new(3.0, 2.8, 3.0) },
+	}
+	for idx, c in crateSpecs do
+		makeDestructible("DojoWoodCrate_" .. tostring(idx), c.Size, CFrame.new(c.Pos) * CFrame.Angles(0, math.rad(idx * 14), 0), Color3.fromRGB(142, 96, 56), Enum.Material.WoodPlanks, 2.0)
+	end
+
+	-- Lanternas tradicionais Tōrō nas diagonais externas (pedra + vidro iluminado destrutível)
+	for idx, lPos in {
+		Vector3.new(-28, 0, -4),
+		Vector3.new(28, 0, -4),
+		Vector3.new(-38, 0, 28),
+		Vector3.new(38, 0, 28),
+	} do
+		makeDestructible("DojoLanternBase_" .. tostring(idx), Vector3.new(2.6, 4.2, 2.6), CFrame.new(lPos + Vector3.new(0, 2.2, 0)), Color3.fromRGB(78, 84, 100), Enum.Material.Slate, 2.2)
+		local glass = makeDestructible("DojoLanternGlass_" .. tostring(idx), Vector3.new(2.0, 2.2, 2.0), CFrame.new(lPos + Vector3.new(0, 5.4, 0)), Color3.fromRGB(255, 200, 115), Enum.Material.Glass, 1.8)
+		glass.Transparency = 0.25
+		local light = Instance.new("PointLight")
+		light.Color = Color3.fromRGB(255, 195, 110)
+		light.Range = 14
+		light.Brightness = 1.4
+		light.Parent = glass
+		makeDestructible("DojoLanternCap_" .. tostring(idx), Vector3.new(3.4, 1.0, 3.4), CFrame.new(lPos + Vector3.new(0, 7.0, 0)), Color3.fromRGB(52, 56, 70), Enum.Material.Slate, 2.2)
 	end
 end
 

@@ -10,6 +10,8 @@ local Constants = require(Shared:WaitForChild("Constants"))
 local StateManager = require(script.Parent:WaitForChild("StateManager"))
 local RagdollService = require(script.Parent:WaitForChild("RagdollService"))
 local DestructionService = require(script.Parent:WaitForChild("DestructionService"))
+local WorldCache = require(script.Parent:WaitForChild("WorldCache"))
+local ProgressionService = require(script.Parent:WaitForChild("ProgressionService"))
 
 local CombatUtils = {}
 
@@ -83,20 +85,7 @@ end
 local function buildWorldSurfaceRayParams(extraExclude: { Instance }?): RaycastParams
 	local rp = RaycastParams.new()
 	rp.FilterType = Enum.RaycastFilterType.Exclude
-	local exclude: { Instance } = {}
-	if extraExclude then
-		for _, inst in extraExclude do
-			table.insert(exclude, inst)
-		end
-	end
-	for _, child in Workspace:GetChildren() do
-		if child:IsA("Model") and child:FindFirstChildOfClass("Humanoid") then
-			table.insert(exclude, child)
-		elseif child.Name == "AnimeVFX" or child.Name == "VFX" or child.Name == "HitboxDebug" then
-			table.insert(exclude, child)
-		end
-	end
-	rp.FilterDescendantsInstances = exclude
+	rp.FilterDescendantsInstances = WorldCache.GetExcludedInstances(extraExclude)
 	rp.RespectCanCollide = true
 	return rp
 end
@@ -585,11 +574,20 @@ function CombatUtils.GetDamageMultiplier(attacker: Model?): number
 	if not attacker then
 		return 1
 	end
+	local baseMult = 1
 	local mult = attacker:GetAttribute("DamageMultiplier")
 	if typeof(mult) == "number" and mult > 0 then
-		return mult
+		baseMult = mult
 	end
-	return 1
+	if attacker:GetAttribute("Awakened") == true then
+		baseMult *= Constants.Awakening.DamageMultiplier
+	end
+	return baseMult
+end
+
+function CombatUtils.IsPerfectBlock(targetCharacter: Model): boolean
+	local started = targetCharacter:GetAttribute("BlockStartedAt")
+	return typeof(started) == "number" and (os.clock() - started) <= Constants.Combat.PerfectBlockWindow
 end
 
 -- Tenta acionar a esquiva automática de Velocidade Máxima do Goku (Skill 4).
@@ -901,6 +899,7 @@ function CombatUtils.ApplySkillStrike(
 	if opts.ComboHoldSec then
 		CombatUtils.NotifyDefenseCloneHit(target, opts.ComboHoldSec)
 	end
+	ProgressionService.TagHit(attacker, target, opts.SkillId)
 
 	local finalDamage = opts.Damage * CombatUtils.GetDamageMultiplier(attacker)
 	local blocked = CombatUtils.IsBlockingAttack(originRef, target, tRoot)
@@ -910,11 +909,21 @@ function CombatUtils.ApplySkillStrike(
 			local blockedDmg = CombatUtils.ApplyBlockedDamage(hum, finalDamage, true)
 			target:SetAttribute("GuardBrokenUntil", os.clock() + 1.5)
 			StateManager.SetState(target, Constants.States.Stunned, 1.5, true)
+			ProgressionService.RecordQuestAction(attacker, "ParryOrBreak", 1)
 			vfxRemote:FireAllClients("GuardBreak", {
 				Attacker = attacker,
 				Target = target,
 				Damage = blockedDmg,
 				Duration = 1.5,
+			})
+		elseif CombatUtils.IsPerfectBlock(target) then
+			target:SetAttribute("BlockStartedAt", 0)
+			ProgressionService.AddAwakening(target, Constants.Awakening.GainOnParry)
+			ProgressionService.RecordQuestAction(target, "ParryOrBreak", 1)
+			vfxRemote:FireAllClients("PerfectBlock", {
+				Attacker = attacker,
+				Target = target,
+				Position = tRoot.Position,
 			})
 		else
 			local blockedDmg = CombatUtils.ApplyBlockedDamage(hum, finalDamage, false)

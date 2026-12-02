@@ -38,10 +38,16 @@ local lastAimSyncClock = 0
 local noCooldowns = false
 local showDamageNumbers = true
 local showHitboxes = false
+local performanceMode = false
 local m1BufferUntil = 0
 local dashBufferUntil = 0
 local dashBufferDir = Vector3.zero
 local lastLocalM1Clock = 0
+local localDashReadyAt = 0
+local localEvasiveReadyAt = 0
+local wallHopsUsed = 0
+local lastLocalWallHopAt = 0
+local lastHudTickAt = 0
 local isSpaceHeld = false
 local isBlockHeld = false
 local isWindowFocused = true
@@ -296,16 +302,18 @@ local function updateSprintSpeed()
 		humanoid.WalkSpeed = 0
 		return
 	end
+	local awakeMult = if character:GetAttribute("Awakened") == true then Constants.Awakening.SpeedMultiplier else 1.0
 	if character:GetAttribute("YujiSprinting") == true then
-		humanoid.WalkSpeed = Constants.Movement.SprintSpeed * 2.0
+		humanoid.WalkSpeed = Constants.Movement.SprintSpeed * 2.0 * awakeMult
 		return
 	end
 	local state = (character:GetAttribute("State") :: string?) or Constants.States.Idle
 	if state == Constants.States.Idle then
 		if character:GetAttribute("RasenganActive") == true then
-			humanoid.WalkSpeed = Constants.Movement.SprintSpeed * 1.30
+			humanoid.WalkSpeed = Constants.Movement.SprintSpeed * 1.30 * awakeMult
 		else
-			humanoid.WalkSpeed = if isSprinting then Constants.Movement.SprintSpeed else Constants.Movement.WalkSpeed
+			local baseSpd = if isSprinting then Constants.Movement.SprintSpeed else Constants.Movement.WalkSpeed
+			humanoid.WalkSpeed = baseSpd * awakeMult
 		end
 	end
 end
@@ -373,6 +381,9 @@ local function createBasicHUD()
 		UseSkill = function(slotIndex: number, isPressed: boolean)
 			triggerSkillSlot(slotIndex, isPressed)
 		end,
+		TriggerAwaken = function()
+			combatActionRemote:FireServer("Awaken")
+		end,
 		ToggleSprintMode = function(): boolean
 			sprintToggleMode = not sprintToggleMode
 			if not sprintToggleMode and not UserInputService:IsKeyDown(Enum.KeyCode.LeftShift) then
@@ -391,6 +402,8 @@ local function createBasicHUD()
 			combatActionRemote:FireServer("ToggleNoCooldown", noCooldowns)
 			if noCooldowns and hudController then
 				hudController.ClearCooldowns()
+				localDashReadyAt = 0
+				localEvasiveReadyAt = 0
 			end
 			return noCooldowns
 		end,
@@ -403,6 +416,11 @@ local function createBasicHUD()
 			combatActionRemote:FireServer("ToggleHitboxDebug", showHitboxes)
 			return showHitboxes
 		end,
+		TogglePerformanceMode = function(): boolean
+			performanceMode = not performanceMode
+			AnimeVFX.SetPerformanceMode(performanceMode)
+			return performanceMode
+		end,
 		GetStates = function()
 			return {
 				SprintToggleMode = sprintToggleMode,
@@ -410,11 +428,15 @@ local function createBasicHUD()
 				NoCooldowns = noCooldowns,
 				DamageNumbers = showDamageNumbers,
 				ShowHitboxes = showHitboxes,
+				PerformanceMode = performanceMode,
 			}
 		end,
 	})
 	hudController = hud
 	AnimeVFX.RegisterScreenGui(hud.ScreenGui)
+	task.delay(0.5, function()
+		combatActionRemote:FireServer("RequestProgression")
+	end)
 end
 
 local function shakeCamera(intensity: number)
@@ -1178,6 +1200,9 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 			end
 		end
 		if data.Character == localPlayer.Character then
+			if not noCooldowns then
+				localDashReadyAt = os.clock() + Constants.Movement.DashCooldown
+			end
 			kickFOV(if data.DashCancel then 7 else 6, 0.26)
 			AnimeVFX.FlashSpeedLines(getActiveConfig().AccentColor, 0.22, 0.45)
 		end
@@ -2372,12 +2397,109 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 			CombatSFX.PlayEvasive(pos)
 		end
 		if data.Character == localPlayer.Character then
+			if not noCooldowns then
+				localEvasiveReadyAt = os.clock() + ((data.Cooldown :: number?) or Constants.Combat.EvasiveCooldown)
+			end
 			kickFOV(8, 0.24)
 			shakeCamera(0.55)
 			AnimeVFX.FlashSpeedLines(Color3.fromRGB(165, 235, 255), 0.24, 0.55)
 			if pos then
 				spawnDamageNumber(data.Character, 0, Color3.fromRGB(165, 235, 255), false, "EVASIVE")
 			end
+		end
+	elseif eventType == "PerfectBlock" and typeof(data.Position) == "Vector3" then
+		local pos = data.Position :: Vector3
+		local targetChar = if typeof(data.Target) == "Instance" and data.Target:IsA("Model") then data.Target else nil
+		local attackerChar = if typeof(data.Attacker) == "Instance" and data.Attacker:IsA("Model") then data.Attacker else nil
+		AnimeVFX.SpawnPerfectBlock(pos, targetChar)
+		CombatSFX.PlayPerfectBlock(pos)
+		if targetChar then
+			R15Animator.TriggerHitstop(targetChar, 0.085)
+			R15Animator.PlayHitReaction(targetChar, "BlockRecoil", 0.22, false)
+			spawnDamageNumber(targetChar, 0, Color3.fromRGB(255, 224, 98), true, "PARRY!")
+		end
+		if attackerChar then
+			R15Animator.TriggerHitstop(attackerChar, 0.085)
+			R15Animator.PlayHitReaction(attackerChar, "HitGut", 0.30, true)
+		end
+		if targetChar == localPlayer.Character or attackerChar == localPlayer.Character then
+			shakeCamera(0.75)
+			kickFOV(6, 0.18)
+			AnimeVFX.PlayImpactFrame(Color3.fromRGB(255, 224, 98), 0.035, false)
+		end
+	elseif eventType == "AwakeningStart" and typeof(data.Character) == "Instance" and data.Character:IsA("Model") then
+		local awkChar = data.Character :: Model
+		local accent = if typeof(data.AccentColor) == "Color3" then data.AccentColor :: Color3 else Color3.fromRGB(255, 175, 55)
+		local awkName = tostring(data.AwakeningName or "Despertar")
+		local vfxStyle = if typeof(data.VFXStyle) == "string" then data.VFXStyle :: string else nil
+		local dur = (data.Duration :: number?) or Constants.Awakening.Duration
+		local cRoot = awkChar:FindFirstChild("HumanoidRootPart") :: BasePart?
+		if cRoot then
+			CombatSFX.PlayAwakening(cRoot.Position)
+		end
+		AnimeVFX.StartAwakeningAura(awkChar, accent, vfxStyle, dur)
+		if awkChar == localPlayer.Character then
+			AnimeVFX.PlayImpactFrame(accent, 0.065, false)
+			AnimeVFX.FlashSpeedLines(accent, 0.38, 0.65)
+			shakeCamera(1.25)
+			kickFOV(11, 0.36)
+			if hudController then
+				hudController.ShowAwakeningCutIn(awkName, accent)
+			end
+		end
+	elseif eventType == "AwakeningEnd" and typeof(data.Character) == "Instance" and data.Character:IsA("Model") then
+		if data.Character == localPlayer.Character then
+			updateSprintSpeed()
+		end
+	elseif eventType == "ResetAllCooldowns" then
+		if hudController then
+			hudController.ClearCooldowns()
+		end
+	elseif eventType == "WallHop" and typeof(data.Position) == "Vector3" and typeof(data.Normal) == "Vector3" then
+		local hopChar = if typeof(data.Character) == "Instance" and data.Character:IsA("Model") then data.Character else nil
+		local accent = if hopChar and hopChar == localPlayer.Character then getActiveConfig().AccentColor else Color3.fromRGB(210, 232, 255)
+		AnimeVFX.SpawnWallHopBurst(data.Position :: Vector3, data.Normal :: Vector3, accent)
+		if hopChar and hopChar ~= localPlayer.Character then
+			R15Animator.PlayDoubleJump(hopChar, "Forward")
+			CombatSFX.PlayJump(data.Position :: Vector3, true)
+		end
+	elseif eventType == "Elimination" then
+		local killerChar = if typeof(data.KillerChar) == "Instance" and data.KillerChar:IsA("Model") then data.KillerChar else nil
+		local vicPos = if typeof(data.VictimPos) == "Vector3" then data.VictimPos :: Vector3 else nil
+		if killerChar then
+			AnimeVFX.SpawnSiphonHeal(killerChar)
+		end
+		if vicPos then
+			AnimeVFX.SpawnShockwaveRing(CFrame.new(vicPos), 1.0, 9.0, 0.9, Color3.fromRGB(255, 218, 92), 0.30)
+			CombatSFX.PlayElimination(vicPos)
+		end
+		local isSelfKiller = (killerChar ~= nil and killerChar == localPlayer.Character)
+		if isSelfKiller then
+			shakeCamera(0.80)
+			kickFOV(7, 0.22)
+		end
+		if hudController then
+			hudController.PushKillFeed(
+				tostring(data.KillerName or "Lutador"),
+				tostring(data.VictimName or "Alvo"),
+				tostring(data.MoveName or "Golpe"),
+				tonumber(data.Streak) or 0,
+				isSelfKiller,
+				tonumber(data.SiphonHeal) or 0,
+				tonumber(data.XPGained) or 0
+			)
+		end
+	elseif eventType == "SyncProgression" then
+		if hudController then
+			hudController.SyncProgression(data)
+		end
+	elseif eventType == "ProgressionToast" then
+		if hudController then
+			local accent = if data.Kind == "LevelUp"
+				then Color3.fromRGB(255, 218, 84)
+				elseif data.Kind == "AwakeningReady" then getActiveConfig().AccentColor
+				else Color3.fromRGB(72, 245, 152)
+			hudController.ShowToast(tostring(data.Title or ""), tostring(data.Subtitle or ""), accent)
 		end
 	elseif eventType == "WorldDestruction" and typeof(data.Position) == "Vector3" and typeof(data.Chunks) == "table" then
 		local pos = data.Position :: Vector3
@@ -2549,6 +2671,12 @@ UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessed: 
 		if hudController then
 			hudController.ToggleCharacterMenu()
 		end
+	elseif input.KeyCode == Enum.KeyCode.J then
+		if hudController then
+			hudController.ToggleQuestMenu()
+		end
+	elseif input.KeyCode == Enum.KeyCode.G then
+		combatActionRemote:FireServer("Awaken")
 	elseif input.KeyCode == Enum.KeyCode.One then
 		if hudController then
 			hudController.PulseSkill(1)
@@ -2610,6 +2738,21 @@ RunService.RenderStepped:Connect(function()
 	syncLocalJumpSuppression()
 
 	local activeChar, activeHum = getCharacterAndHumanoid()
+	local nowClock = os.clock()
+	if hudController and (nowClock - lastHudTickAt) >= 0.05 then
+		lastHudTickAt = nowClock
+		if activeChar and activeHum then
+			local awkVal = (activeChar:GetAttribute("Awakening") :: number?) or 0
+			local isAwk = activeChar:GetAttribute("Awakened") == true
+			local rTitle = localPlayer:GetAttribute("RankTitle") :: string?
+			local lvl = localPlayer:GetAttribute("Level") :: number?
+			hudController.UpdateVitals(activeHum.Health, activeHum.MaxHealth, awkVal, isAwk, rTitle, lvl)
+		end
+		local dashLeft = if noCooldowns then 0 else math.max(0, localDashReadyAt - nowClock)
+		local evasiveLeft = if noCooldowns then 0 else math.max(0, localEvasiveReadyAt - nowClock)
+		hudController.UpdateMobilityCooldowns(dashLeft, Constants.Movement.DashCooldown, evasiveLeft, Constants.Combat.EvasiveCooldown)
+	end
+
 	if dashBufferUntil > 0 and activeChar then
 		local now = os.clock()
 		if now <= dashBufferUntil then
@@ -2846,7 +2989,7 @@ local function onStateChanged()
 end
 
 function tryDoubleJump()
-	if not canDoubleJump or hasDoubleJumped then
+	if not canDoubleJump then
 		return
 	end
 
@@ -2874,11 +3017,49 @@ function tryDoubleJump()
 		return
 	end
 
+	local flatMove = Vector3.new(humanoid.MoveDirection.X, 0, humanoid.MoveDirection.Z)
+	-- Parkour estilo JJS: Wall-Hop ao apertar Espaço de frente para paredes/pilares no ar
+	if wallHopsUsed < Constants.Parkour.MaxWallHops and (os.clock() - lastLocalWallHopAt) >= Constants.Parkour.WallHopCooldown then
+		local probeDir = if flatMove.Magnitude > 0.15
+			then flatMove.Unit
+			else Vector3.new(root.CFrame.LookVector.X, 0, root.CFrame.LookVector.Z)
+		if probeDir.Magnitude > 0.05 then
+			local rp = RaycastParams.new()
+			rp.FilterType = Enum.RaycastFilterType.Exclude
+			local ex: { Instance } = { character }
+			local vfxF = Workspace:FindFirstChild("AnimeVFXFolder")
+			local poolF = Workspace:FindFirstChild("AnimeVFXPool")
+			if vfxF then
+				table.insert(ex, vfxF)
+			end
+			if poolF then
+				table.insert(ex, poolF)
+			end
+			rp.FilterDescendantsInstances = ex
+			rp.RespectCanCollide = true
+
+			local wallHit = Workspace:Raycast(root.Position, probeDir.Unit * Constants.Parkour.WallDetectRange, rp)
+			if wallHit and wallHit.Instance and wallHit.Instance.CanCollide and math.abs(wallHit.Normal.Y) <= 0.45 then
+				wallHopsUsed += 1
+				lastLocalWallHopAt = os.clock()
+				local pushAway = wallHit.Normal * Constants.Parkour.WallHopAwayVelocity + probeDir.Unit * 8
+				root.AssemblyLinearVelocity = Vector3.new(pushAway.X, Constants.Parkour.WallHopUpVelocity, pushAway.Z)
+				CombatSFX.PlayJump(root.Position, true)
+				R15Animator.PlayDoubleJump(character, "Forward")
+				combatActionRemote:FireServer("WallHop", wallHit.Normal)
+				return
+			end
+		end
+	end
+
+	if hasDoubleJumped then
+		return
+	end
+
 	hasDoubleJumped = true
 	canDoubleJump = false
 
 	local vel = root.AssemblyLinearVelocity
-	local flatMove = Vector3.new(humanoid.MoveDirection.X, 0, humanoid.MoveDirection.Z)
 	local flipDir = "Forward"
 	if flatMove.Magnitude > 0.1 then
 		local localMove = root.CFrame:VectorToObjectSpace(flatMove)
@@ -2896,6 +3077,7 @@ end
 local function bindCharacter(character: Model)
 	canDoubleJump = false
 	hasDoubleJumped = false
+	wallHopsUsed = 0
 	m1BufferUntil = 0
 	dashBufferUntil = 0
 	blackFlashWindowUntil = 0
@@ -2917,6 +3099,7 @@ local function bindCharacter(character: Model)
 	character:GetAttributeChangedSignal("RasenganActive"):Connect(updateSprintSpeed)
 	character:GetAttributeChangedSignal("YujiSprinting"):Connect(updateSprintSpeed)
 	character:GetAttributeChangedSignal("GokuExhausted"):Connect(updateSprintSpeed)
+	character:GetAttributeChangedSignal("Awakened"):Connect(updateSprintSpeed)
 	character:GetAttributeChangedSignal("CharacterId"):Connect(refreshHUDForCharacter)
 	character:GetAttributeChangedSignal("SkinId"):Connect(refreshHUDForCharacter)
 	refreshHUDForCharacter()
@@ -3037,6 +3220,7 @@ local function bindCharacter(character: Model)
 				airToken += 1
 				canDoubleJump = false
 				hasDoubleJumped = false
+				wallHopsUsed = 0
 			end
 		end)
 	end

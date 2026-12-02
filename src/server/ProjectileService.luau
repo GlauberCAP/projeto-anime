@@ -10,6 +10,8 @@ local StateManager = require(script.Parent:WaitForChild("StateManager"))
 local CombatUtils = require(script.Parent:WaitForChild("CombatUtils"))
 local HitboxDebugger = require(script.Parent:WaitForChild("HitboxDebugger"))
 local DestructionService = require(script.Parent:WaitForChild("DestructionService"))
+local WorldCache = require(script.Parent:WaitForChild("WorldCache"))
+local ProgressionService = require(script.Parent:WaitForChild("ProgressionService"))
 
 -- Sistema centralizado de projéteis do jogo.
 -- Gerencia:
@@ -137,15 +139,7 @@ local function raycastWorldSegment(fromPos: Vector3, dirVec: Vector3): RaycastRe
 	end
 	local rp = RaycastParams.new()
 	rp.FilterType = Enum.RaycastFilterType.Exclude
-	local ignore: { Instance } = {}
-	for _, m in Workspace:GetChildren() do
-		if m:IsA("Model") and m:FindFirstChildOfClass("Humanoid") then
-			table.insert(ignore, m)
-		elseif m.Name == "VFX" or m.Name == "AnimeVFXFolder" or m.Name == "AnimeVFXPool" or m.Name == "HitboxDebug" then
-			table.insert(ignore, m)
-		end
-	end
-	rp.FilterDescendantsInstances = ignore
+	rp.FilterDescendantsInstances = WorldCache.GetExcludedInstances()
 	rp.IgnoreWater = true
 
 	local res = Workspace:Raycast(fromPos, dirVec, rp)
@@ -213,24 +207,36 @@ local function applyDefaultTargetHit(proj: ActiveProjectile, target: Model, hitP
 	end
 
 	CombatUtils.NotifyDefenseCloneHit(target, 0.25)
+	ProgressionService.TagHit(proj.Owner, target, proj.SkillId)
 	local blockOrigin = CFrame.new(proj.LastPos - proj.Dir * 2.5)
 	local mult = CombatUtils.GetDamageMultiplier(proj.Owner)
 	local finalDmg = proj.Damage * mult
 
 	local normalBlocked = CombatUtils.IsBlockingAttack(blockOrigin, target, tRoot)
 	if normalBlocked then
-		local blockedDmg = CombatUtils.ApplyBlockedDamage(tHum, finalDmg, proj.GuardBreak)
 		if proj.GuardBreak then
+			local blockedDmg = CombatUtils.ApplyBlockedDamage(tHum, finalDmg, true)
 			tRoot.AssemblyLinearVelocity = Vector3.zero
 			target:SetAttribute("GuardBrokenUntil", os.clock() + 1.5)
 			StateManager.SetState(target, Constants.States.Stunned, 1.5, true)
+			ProgressionService.RecordQuestAction(proj.Owner, "ParryOrBreak", 1)
 			proj.VfxRemote:FireAllClients("GuardBreak", {
 				Attacker = proj.Owner,
 				Target = target,
 				Damage = blockedDmg,
 				Duration = 1.5,
 			})
+		elseif CombatUtils.IsPerfectBlock(target) then
+			target:SetAttribute("BlockStartedAt", 0)
+			ProgressionService.AddAwakening(target, Constants.Awakening.GainOnParry)
+			ProgressionService.RecordQuestAction(target, "ParryOrBreak", 1)
+			proj.VfxRemote:FireAllClients("PerfectBlock", {
+				Attacker = proj.Owner,
+				Target = target,
+				Position = tRoot.Position,
+			})
 		else
+			local blockedDmg = CombatUtils.ApplyBlockedDamage(tHum, finalDmg, false)
 			if proj.BlockPushHoriz > 0 then
 				proj.ApplyPushFn(tRoot, proj.Dir, proj.BlockPushHoriz, 0, 0.12)
 			end

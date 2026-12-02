@@ -16,6 +16,7 @@ local POOL_HIDE_CF = CFrame.new(0, -5000, 0)
 local MAX_POOL_PER_KIND = 96
 local MAX_ACTIVE_EFFECTS = 220
 local MAX_ACTIVE_HIGHLIGHTS = 22
+local performanceMode = false
 
 local DEFAULT_OUTLINE_COLOR = Color3.fromRGB(14, 12, 20)
 local DEFAULT_OUTLINE_TRANS = 0.35
@@ -731,12 +732,14 @@ function AnimeVFX.SpawnSparkShards(
 	upwardBias: number?
 )
 	startScheduler()
-	if #activeTasks >= MAX_ACTIVE_EFFECTS then
+	local budget = if performanceMode then 110 else MAX_ACTIVE_EFFECTS
+	if #activeTasks >= budget then
 		return
 	end
 
+	local effCount = if performanceMode then math.max(2, math.ceil(count * 0.5)) else count
 	local up = upwardBias or 0
-	for i = 1, count do
+	for i = 1, effCount do
 		local dir = Vector3.new(math.random() - 0.5, (math.random() - 0.35) + up, math.random() - 0.5)
 		if dir.Magnitude < 0.05 then
 			dir = Vector3.new(0, 1, 0)
@@ -1105,11 +1108,13 @@ end
 -- Poeira leve de pouso/dash/impacto (pooled)
 function AnimeVFX.SpawnDustBurst(origin: Vector3, color: Color3?, count: number?)
 	startScheduler()
-	if #activeTasks >= MAX_ACTIVE_EFFECTS then
+	local budget = if performanceMode then 110 else MAX_ACTIVE_EFFECTS
+	if #activeTasks >= budget then
 		return
 	end
 	local col = color or Color3.fromRGB(205, 208, 218)
-	local n = count or 6
+	local rawN = count or 6
+	local n = if performanceMode then math.max(2, math.ceil(rawN * 0.5)) else rawN
 	for i = 1, n do
 		local angle = ((i - 1) / n) * math.pi * 2 + (math.random() - 0.5) * 0.4
 		local dir = Vector3.new(math.cos(angle), 0.15 + math.random() * 0.25, math.sin(angle)).Unit
@@ -1253,7 +1258,8 @@ function AnimeVFX.SpawnWorldDestruction(
 	end
 
 	local floorY = math.max(0.25, pos.Y - 3.0)
-	local count = math.min(#chunks, 14)
+	local maxChunks = if performanceMode then 6 else 14
+	local count = math.min(#chunks, maxChunks)
 	for i = 1, count do
 		if #activeTasks >= MAX_ACTIVE_EFFECTS then
 			break
@@ -1301,6 +1307,96 @@ function AnimeVFX.SpawnWorldDestruction(
 			end,
 		})
 	end
+end
+
+function AnimeVFX.SetPerformanceMode(enabled: boolean)
+	performanceMode = enabled
+	pcall(function()
+		Lighting.GlobalShadows = not enabled
+	end)
+end
+
+function AnimeVFX.IsPerformanceMode(): boolean
+	return performanceMode
+end
+
+-- Parry / Perfect Block (anel dourado-ciano duplo + brilho nítido)
+function AnimeVFX.SpawnPerfectBlock(pos: Vector3, target: Model?)
+	startScheduler()
+	local gold = Color3.fromRGB(255, 224, 98)
+	local cyan = Color3.fromRGB(130, 235, 255)
+	local cf = CFrame.new(pos)
+	AnimeVFX.SpawnShockwaveRing(cf * CFrame.Angles(math.rad(90), 0, 0), 0.8, 6.4, 0.85, gold, 0.24)
+	AnimeVFX.SpawnShockwaveRing(cf, 0.7, 5.2, 0.55, cyan, 0.20)
+	AnimeVFX.SpawnSparkShards(pos, 12, Color3.new(1, 1, 1), gold, 32, 0.72, 0.20)
+	if target then
+		AnimeVFX.FlashCharacterRim(target, gold, 0.26)
+	end
+end
+
+-- Impulso de Wall-Hop / Parkour na parede
+function AnimeVFX.SpawnWallHopBurst(pos: Vector3, normal: Vector3, accentColor: Color3?)
+	startScheduler()
+	local col = accentColor or Color3.fromRGB(215, 235, 255)
+	local nUnit = if normal.Magnitude > 0.05 then normal.Unit else Vector3.new(0, 0, 1)
+	local ringCF = safeLookAt(pos, pos + nUnit) * CFrame.Angles(math.rad(90), 0, 0)
+	AnimeVFX.SpawnShockwaveRing(ringCF, 0.6, 4.8, 0.55, col, 0.22)
+	AnimeVFX.SpawnSurfaceDustBurst(pos, nUnit, Color3.fromRGB(215, 220, 230), 5)
+end
+
+-- Cura instantânea por eliminação (Kill Siphon)
+function AnimeVFX.SpawnSiphonHeal(character: Model)
+	startScheduler()
+	local root = character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if not root then
+		return
+	end
+	local healCol = Color3.fromRGB(72, 245, 152)
+	AnimeVFX.FlashCharacterRim(character, healCol, 0.35)
+	AnimeVFX.SpawnShockwaveRing(CFrame.new(root.Position - Vector3.new(0, 2.2, 0)), 0.9, 5.6, 0.65, healCol, 0.30)
+	AnimeVFX.SpawnSparkShards(root.Position, 8, Color3.fromRGB(220, 255, 235), healCol, 18, 0.58, 0.65)
+end
+
+-- Explosão e aura contínua do Modo Despertar [G] (100% pooled, zero ParticleEmitter)
+function AnimeVFX.StartAwakeningAura(character: Model, accentColor: Color3, vfxStyle: string?, duration: number)
+	startScheduler()
+	local root = character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if not root then
+		return
+	end
+
+	local coreWhite = Color3.fromRGB(255, 252, 245)
+	local origin = root.Position
+	AnimeVFX.FlashCharacterRim(character, accentColor, 0.55)
+	AnimeVFX.SpawnCelBurst(origin, 2.2, 12.5, coreWhite, accentColor, 0.36, 16)
+	AnimeVFX.SpawnShockwaveRing(CFrame.new(origin - Vector3.new(0, 2.3, 0)), 1.4, 14.0, 1.2, accentColor, 0.36)
+	AnimeVFX.SpawnShockwaveRing(CFrame.new(origin) * CFrame.Angles(math.rad(90), 0, 0), 1.1, 10.5, 0.9, coreWhite, 0.28)
+	AnimeVFX.SpawnSparkShards(origin, 14, coreWhite, accentColor, 34, 0.85, 0.35)
+
+	task.spawn(function()
+		local started = os.clock()
+		while character.Parent
+			and character:GetAttribute("Awakened") == true
+			and (os.clock() - started) < (duration + 0.4)
+		do
+			local curRoot = character:FindFirstChild("HumanoidRootPart") :: BasePart?
+			if not curRoot then
+				break
+			end
+			local torsoPos = curRoot.Position
+			if vfxStyle == "Fire" then
+				AnimeVFX.SpawnFlameTongues(torsoPos - Vector3.new(0, 1.5, 0), if performanceMode then 2 else 3, coreWhite, accentColor, 0.85, 10.5, 2.0)
+			elseif vfxStyle == "Rubber" then
+				AnimeVFX.SpawnDustBurst(torsoPos - Vector3.new(0, 1.2, 0), Color3.fromRGB(255, 185, 195), if performanceMode then 2 else 3)
+			else
+				AnimeVFX.SpawnFlameTongues(torsoPos - Vector3.new(0, 1.6, 0), if performanceMode then 1 else 2, coreWhite, accentColor, 0.72, 9.5, 2.1)
+				if not performanceMode and math.random() < 0.45 then
+					AnimeVFX.SpawnLightningArcs(torsoPos, 2, coreWhite, accentColor, 3.2, 0.11, 0.14)
+				end
+			end
+			task.wait(if performanceMode then 0.14 else 0.085)
+		end
+	end)
 end
 
 return AnimeVFX

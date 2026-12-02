@@ -16,6 +16,8 @@ local ProjectileService = require(script.Parent:WaitForChild("ProjectileService"
 local RigBuilder = require(script.Parent:WaitForChild("RigBuilder"))
 local HitboxDebugger = require(script.Parent:WaitForChild("HitboxDebugger"))
 local DestructionService = require(script.Parent:WaitForChild("DestructionService"))
+local ProgressionService = require(script.Parent:WaitForChild("ProgressionService"))
+local WorldCache = require(script.Parent:WaitForChild("WorldCache"))
 
 type ActiveSwingState = {
 	StartedAt: number,
@@ -36,6 +38,12 @@ local spaceHeldByCharacter: { [Model]: boolean } = {}
 local airComboRouteByCharacter: { [Model]: boolean } = {}
 local hitPullTokens: { [Model]: number } = {}
 local activeSwingByCharacter: { [Model]: ActiveSwingState } = {}
+local lastWallHopClock: { [Model]: number } = {}
+local cooldownShaveHandler: ((Player, number) -> ())? = nil
+
+function CombatService.SetCooldownShaveHandler(fn: (Player, number) -> ())
+	cooldownShaveHandler = fn
+end
 
 local function getRoot(character: Model): BasePart?
 	return character:FindFirstChild("HumanoidRootPart") :: BasePart?
@@ -521,6 +529,11 @@ local function tryResolveM1Clash(
 	CombatUtils.ApplyKnockback(attackerRoot, -sepDir, Constants.Combat.ClashKnockback, 4, 0.14, { Ragdoll = false })
 	CombatUtils.ApplyKnockback(targetRoot, sepDir, Constants.Combat.ClashKnockback, 4, 0.14, { Ragdoll = false })
 
+	ProgressionService.AddAwakening(attacker, 5)
+	ProgressionService.AddAwakening(target, 5)
+	ProgressionService.RecordQuestAction(attacker, "Finishers", 1)
+	ProgressionService.RecordQuestAction(target, "Finishers", 1)
+
 	vfxRemote:FireAllClients("M1Clash", {
 		Attacker = attacker,
 		Target = target,
@@ -599,6 +612,7 @@ function CombatService.ExecuteM1(character: Model, vfxRemote: RemoteEvent, isNpc
 			lastM1Clock[character] = nil
 			lastDashClock[character] = nil
 			lastEvasiveClock[character] = nil
+			lastWallHopClock[character] = nil
 			hitPullTokens[character] = nil
 			activeSwingByCharacter[character] = nil
 		end)
@@ -782,6 +796,7 @@ function CombatService.ExecuteM1(character: Model, vfxRemote: RemoteEvent, isNpc
 				end
 
 				CombatUtils.NotifyDefenseCloneHit(target, if isFinisher then 0.25 else nil)
+				ProgressionService.TagHit(character, target, if isFinisher then "5º M1" else "M1")
 				if CombatUtils.TryTriggerSuperSpeedDodge(currentRoot, target, vfxRemote, false) then
 					continue
 				end
@@ -791,11 +806,12 @@ function CombatService.ExecuteM1(character: Model, vfxRemote: RemoteEvent, isNpc
 				local knockDir = currentRoot.CFrame.LookVector
 
 				if CombatUtils.IsBlockingAttack(currentRoot, target, targetRoot) then
-					local blockedDmg = CombatUtils.ApplyBlockedDamage(targetHumanoid, damage, isFinisher)
 					if isFinisher then
+						local blockedDmg = CombatUtils.ApplyBlockedDamage(targetHumanoid, damage, true)
 						targetRoot.AssemblyLinearVelocity = Vector3.zero
 						target:SetAttribute("GuardBrokenUntil", os.clock() + 1.5)
 						StateManager.SetState(target, Constants.States.Stunned, 1.5, true)
+						ProgressionService.RecordQuestAction(character, "ParryOrBreak", 1)
 						DestructionService.TriggerImpact({
 							Position = targetRoot.Position,
 							Direction = fwdUnit,
@@ -812,7 +828,21 @@ function CombatService.ExecuteM1(character: Model, vfxRemote: RemoteEvent, isNpc
 							Damage = blockedDmg,
 							Duration = 1.5,
 						})
+					elseif CombatUtils.IsPerfectBlock(target) then
+						target:SetAttribute("BlockStartedAt", 0)
+						swingRecord.Clashed = true
+						StateManager.SetState(character, Constants.States.Stunned, Constants.Combat.PerfectBlockStun, true)
+						CombatUtils.ApplyKnockback(currentRoot, -fwdUnit, 16, 0, 0.12, { Ragdoll = false })
+						ProgressionService.AddAwakening(target, Constants.Awakening.GainOnParry)
+						ProgressionService.RecordQuestAction(target, "ParryOrBreak", 1)
+						vfxRemote:FireAllClients("PerfectBlock", {
+							Attacker = character,
+							Target = target,
+							Position = (currentRoot.Position + targetRoot.Position) * 0.5 + Vector3.new(0, 0.4, 0),
+						})
+						break
 					else
+						local blockedDmg = CombatUtils.ApplyBlockedDamage(targetHumanoid, damage, false)
 						vfxRemote:FireAllClients("BlockedHit", {
 							Attacker = character,
 							Target = target,
@@ -824,9 +854,11 @@ function CombatService.ExecuteM1(character: Model, vfxRemote: RemoteEvent, isNpc
 					continue
 				end
 
+				local isAwakened = character:GetAttribute("Awakened") == true
+				local charId = character:GetAttribute("CharacterId") :: string?
 				local bfTriggered = false
 				if isYuji then
-					local bfChance = if wasYujiSprinting then 0.15 else 0.05
+					local bfChance = if isAwakened then 0.30 elseif wasYujiSprinting then 0.15 else 0.05
 					if math.random() < bfChance then
 						bfTriggered = true
 						damage *= 2
@@ -834,6 +866,24 @@ function CombatService.ExecuteM1(character: Model, vfxRemote: RemoteEvent, isNpc
 				end
 
 				targetHumanoid:TakeDamage(damage)
+				if isFinisher then
+					ProgressionService.RecordQuestAction(character, "Finishers", 1)
+				end
+				if isAwakened then
+					if charId == "Natsu" then
+						task.delay(0.22, function()
+							if target.Parent and targetHumanoid.Parent and targetHumanoid.Health > 1 then
+								ProgressionService.TagHit(character, target, "Dragon Force")
+								targetHumanoid:TakeDamage(math.min(1.5, targetHumanoid.Health - 1))
+							end
+						end)
+					elseif charId == "Asta" and cooldownShaveHandler then
+						local attPlr = Players:GetPlayerFromCharacter(character)
+						if attPlr then
+							cooldownShaveHandler(attPlr, 0.45)
+						end
+					end
+				end
 				local isTargetAirborne = (target:GetAttribute("AirSuspended") == true) or StateManager.IsCharacterAirborne(target)
 				local targetWasRagdolled = StateManager.GetState(target) == Constants.States.Ragdolled
 
@@ -1099,13 +1149,61 @@ function CombatService.SetBlocking(player: Player, isBlocking: boolean)
 	local currentState = StateManager.GetState(character)
 	if isBlocking then
 		if not character:GetAttribute("GrabLocked") and not character:GetAttribute("RasenganActive") and StateManager.CanAct(character) then
+			character:SetAttribute("BlockStartedAt", os.clock())
 			StateManager.SetState(character, Constants.States.Blocking)
 		end
 	else
+		character:SetAttribute("BlockStartedAt", nil)
 		if currentState == Constants.States.Blocking then
 			StateManager.SetState(character, Constants.States.Idle)
 		end
 	end
+end
+
+function CombatService.HandleWallHop(player: Player, wallNormal: Vector3, vfxRemote: RemoteEvent)
+	local character = player.Character
+	if not character or character:GetAttribute("GrabLocked") or character:GetAttribute("RasenganActive") then
+		return
+	end
+	if StateManager.GetState(character) ~= Constants.States.Idle then
+		return
+	end
+	local m1Lock = character:GetAttribute("M1LockUntil")
+	if typeof(m1Lock) == "number" and os.clock() < m1Lock then
+		return
+	end
+
+	local root = getRoot(character)
+	local hum = character:FindFirstChildOfClass("Humanoid")
+	if not root or not hum or hum.Health <= 0 then
+		return
+	end
+
+	local now = os.clock()
+	if (now - (lastWallHopClock[character] or 0)) < Constants.Parkour.WallHopCooldown then
+		return
+	end
+
+	local rp = RaycastParams.new()
+	rp.FilterType = Enum.RaycastFilterType.Exclude
+	rp.FilterDescendantsInstances = WorldCache.GetExcludedInstances({ character })
+	rp.RespectCanCollide = true
+
+	local checkDir = if wallNormal.Magnitude > 0.05 then -Vector3.new(wallNormal.X, 0, wallNormal.Z) else root.CFrame.LookVector
+	if checkDir.Magnitude < 0.05 then
+		checkDir = root.CFrame.LookVector
+	end
+	local hit = Workspace:Raycast(root.Position, checkDir.Unit * (Constants.Parkour.WallDetectRange + 1.4), rp)
+	if not hit or not hit.Instance.CanCollide or math.abs(hit.Normal.Y) > 0.45 then
+		return
+	end
+
+	lastWallHopClock[character] = now
+	vfxRemote:FireAllClients("WallHop", {
+		Character = character,
+		Position = hit.Position,
+		Normal = hit.Normal,
+	})
 end
 
 function CombatService.HandleDash(player: Player, moveDirection: Vector3, vfxRemote: RemoteEvent)

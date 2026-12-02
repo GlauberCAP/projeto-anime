@@ -38,7 +38,7 @@ Constants.Combat = {
 	AirLauncherHeight = 38.0,
 	EnablePhysicsRagdoll = false,
 	BlockDamageMultiplier = 0.2,
-	-- Padrões fluidos base (Buffer, Dash Cancel, Evasiva, Clash)
+	-- Padrões fluidos base (Buffer, Dash Cancel, Evasiva, Clash, Parry)
 	InputBufferWindow = 0.22,
 	M1DashCancelDelay = 0.15,
 	EvasiveCooldown = 12.0,
@@ -46,6 +46,30 @@ Constants.Combat = {
 	EvasiveDuration = 0.30,
 	ClashWindow = 0.14,
 	ClashKnockback = 24,
+	PerfectBlockWindow = 0.18,
+	PerfectBlockStun = 0.42,
+	SiphonHealOnKill = 35,
+}
+
+Constants.Awakening = {
+	MaxCharge = 100,
+	Duration = 18.0,
+	DamageMultiplier = 1.35,
+	SpeedMultiplier = 1.22,
+	CooldownMultiplier = 0.75,
+	HealAmount = 35,
+	GainPerDamageDealt = 0.90,
+	GainPerDamageTaken = 0.35,
+	GainOnKill = 18,
+	GainOnParry = 8,
+}
+
+Constants.Parkour = {
+	MaxWallHops = 2,
+	WallDetectRange = 3.6,
+	WallHopUpVelocity = 54,
+	WallHopAwayVelocity = 18,
+	WallHopCooldown = 0.28,
 }
 
 Constants.Destruction = {

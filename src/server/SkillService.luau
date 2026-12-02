@@ -16,6 +16,7 @@ local ProjectileService = require(script.Parent:WaitForChild("ProjectileService"
 local RigBuilder = require(script.Parent:WaitForChild("RigBuilder"))
 local HitboxDebugger = require(script.Parent:WaitForChild("HitboxDebugger"))
 local DestructionService = require(script.Parent:WaitForChild("DestructionService"))
+local ProgressionService = require(script.Parent:WaitForChild("ProgressionService"))
 local YujiSkills = require(script.Parent:WaitForChild("Skills"):WaitForChild("YujiSkills"))
 local AstaSkills = require(script.Parent:WaitForChild("Skills"):WaitForChild("AstaSkills"))
 local GokuSkills = require(script.Parent:WaitForChild("Skills"):WaitForChild("GokuSkills"))
@@ -142,6 +143,9 @@ local function cleanupCast(player: Player, character: Model?, cast: ActiveCast)
 		character:SetAttribute("RotationLocked", false)
 		character:SetAttribute("AstaSwordBlock", false)
 		character:SetAttribute("SuperArmorHits", nil)
+		if wasActiveCast then
+			character:SetAttribute("ActiveSkillId", nil)
+		end
 		if wasActiveCast and StateManager.GetState(character) == Constants.States.Attacking then
 			StateManager.SetState(character, Constants.States.Idle)
 		end
@@ -253,6 +257,7 @@ local function queryConeTargets(
 			local coneRadius = startRadius + (along / range) * (endRadius - startRadius)
 			if perpDist <= (coneRadius + 1.5) then
 				seen[model] = true
+				ProgressionService.TagHit(attacker, model, nil)
 				table.insert(hits, { Model = model, Distance = along })
 			end
 		else
@@ -272,6 +277,7 @@ local function queryConeTargets(
 			local coneRadius = startRadius + (along / range) * (endRadius - startRadius)
 			if perpDist <= (coneRadius + 1.2) and math.abs(toTarget.Y) <= (coneRadius + 3.0) then
 				seen[model] = true
+				ProgressionService.TagHit(attacker, model, nil)
 				table.insert(hits, { Model = model, Distance = along })
 			end
 		end
@@ -284,15 +290,19 @@ local function startCooldown(player: Player, skillId: string, slotIndex: number,
 	if noCooldowns[player] then
 		return
 	end
+	local char = player.Character
+	local effCooldown = if char and char:GetAttribute("Awakened") == true
+		then cooldown * Constants.Awakening.CooldownMultiplier
+		else cooldown
 	local playerCooldowns = lastUsed[player]
 	if not playerCooldowns then
 		playerCooldowns = {}
 		lastUsed[player] = playerCooldowns
 	end
-	playerCooldowns[skillId] = os.clock()
+	playerCooldowns[skillId] = os.clock() - (cooldown - effCooldown)
 	vfxRemote:FireClient(player, "SkillCooldown", {
 		Slot = slotIndex,
-		Cooldown = cooldown,
+		Cooldown = effCooldown,
 	})
 end
 
@@ -1034,6 +1044,7 @@ local function collectModelsInOrientedBox(attacker: Model, boxCF: CFrame, boxSiz
 			local r = model:FindFirstChild("HumanoidRootPart") :: BasePart?
 			if humanoid and humanoid.Health > 0 and r then
 				seen[model] = true
+				ProgressionService.TagHit(attacker, model, nil)
 				table.insert(hits, model)
 			end
 		end
@@ -1590,6 +1601,7 @@ local skillCtx = {
 		}
 		pendingLockedTarget[player] = nil
 		activeCasts[player] = cast
+		character:SetAttribute("ActiveSkillId", skillId)
 		StateManager.SetState(character, Constants.States.Attacking, totalDuration)
 		if skipAirLock then
 			cast.IsAirborne = false
@@ -1872,6 +1884,107 @@ function SkillService.ClearPlayer(player: Player)
 	SkillService.ClearCastAndCooldowns(player)
 	noCooldowns[player] = nil
 end
+
+function SkillService.ShaveCooldowns(player: Player, seconds: number)
+	local map = lastUsed[player]
+	if not map or seconds <= 0 then
+		return
+	end
+	for k, prev in map do
+		map[k] = prev - seconds
+	end
+end
+
+function SkillService.HandleAwaken(player: Player, vfxRemote: RemoteEvent)
+	local character = player.Character
+	if not character
+		or character:GetAttribute("RasenganActive") == true
+		or character:GetAttribute("GokuExhausted") == true
+	then
+		return
+	end
+	if not ProgressionService.CanAwaken(character, noCooldowns[player] == true) then
+		return
+	end
+
+	local curState = StateManager.GetState(character)
+	local isPinned = character:GetAttribute("SurfacePinned") == true
+	local canBurstOut = (curState == Constants.States.Stunned or curState == Constants.States.Ragdolled or isPinned)
+	if curState ~= Constants.States.Idle and curState ~= Constants.States.Blocking and not canBurstOut then
+		return
+	end
+
+	local root = character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if not root then
+		return
+	end
+
+	-- Reseta todos os cooldowns de skills para liberar combo completo ao despertar
+	lastUsed[player] = nil
+	vfxRemote:FireClient(player, "ResetAllCooldowns", {})
+
+	CombatUtils.CancelSurfaceMonitor(character)
+	character:SetAttribute("M1LockUntil", nil)
+	character:SetAttribute("EvasiveIFrameUntil", os.clock() + 0.55)
+	for _, child in root:GetChildren() do
+		if child:IsA("BodyVelocity") then
+			child:Destroy()
+		end
+	end
+
+	local cfg = getCharacterConfig(character)
+	StateManager.SetState(character, Constants.States.Attacking, 0.34, true)
+
+	ProgressionService.StartAwakeningState(character, function()
+		if character.Parent then
+			if StateManager.GetState(character) == Constants.States.Idle then
+				StateManager.SetState(character, Constants.States.Idle)
+			end
+			vfxRemote:FireAllClients("AwakeningEnd", {
+				Character = character,
+			})
+		end
+	end)
+
+	-- Onda de impacto radial do Despertar: afasta oponentes colados e quebra estruturas leves ao redor
+	DestructionService.TriggerImpact({
+		Position = root.Position,
+		Direction = Vector3.new(0, 1, 0),
+		Radius = 7.5,
+		Power = 78,
+		Tier = "Heavy",
+		Cause = "AwakeningBurst",
+		Attacker = character,
+		VfxRemote = vfxRemote,
+	})
+
+	local burstTargets = collectModelsInOrientedBox(character, CFrame.new(root.Position), Vector3.new(24, 16, 24))
+	for _, target in burstTargets do
+		local tRoot = target:FindFirstChild("HumanoidRootPart") :: BasePart?
+		local tHum = target:FindFirstChildOfClass("Humanoid")
+		if tRoot and tHum and tHum.Health > 0 and not target:GetAttribute("GrabLocked") then
+			local delta = tRoot.Position - root.Position
+			if delta.Magnitude <= 14.5 then
+				local pushDir = Vector3.new(delta.X, 0, delta.Z)
+				pushDir = if pushDir.Magnitude > 0.05 then pushDir.Unit else root.CFrame.LookVector
+				ProgressionService.TagHit(character, target, cfg.AwakeningName)
+				tHum:TakeDamage(8)
+				StateManager.SetState(target, Constants.States.Stunned, 0.55, true)
+				applyPush(tRoot, pushDir, 38, 12, 0.18, true)
+			end
+		end
+	end
+
+	vfxRemote:FireAllClients("AwakeningStart", {
+		Character = character,
+		AwakeningName = cfg.AwakeningName,
+		AccentColor = cfg.AccentColor,
+		VFXStyle = cfg.VFXStyle,
+		Duration = Constants.Awakening.Duration,
+	})
+end
+
+CombatService.SetCooldownShaveHandler(SkillService.ShaveCooldowns)
 
 task.spawn(function()
 	NarutoSkills.PrewarmCloneTemplates(RigBuilder.CreateCharacterRig)

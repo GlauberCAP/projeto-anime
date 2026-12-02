@@ -7,6 +7,8 @@ local Workspace = game:GetService("Workspace")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Constants = require(Shared:WaitForChild("Constants"))
 local RagdollService = require(script.Parent:WaitForChild("RagdollService"))
+local WorldCache = require(script.Parent:WaitForChild("WorldCache"))
+local ProgressionService = require(script.Parent:WaitForChild("ProgressionService"))
 
 local StateManager = {}
 StateManager.BodyHeightStuds = 5.0
@@ -24,22 +26,9 @@ function StateManager.RaycastFloorBelow(character: Model, root: BasePart, maxDis
 		return nil, nil
 	end
 
-	local excluded: { Instance } = { character }
-	for _, child in Workspace:GetChildren() do
-		if child:IsA("Model") and child:FindFirstChildOfClass("Humanoid") then
-			table.insert(excluded, child)
-		end
-	end
-	for _, folderName in { "AnimeVFXFolder", "AnimeVFX", "VFX" } do
-		local f = Workspace:FindFirstChild(folderName)
-		if f then
-			table.insert(excluded, f)
-		end
-	end
-
 	local params = RaycastParams.new()
 	params.FilterType = Enum.RaycastFilterType.Exclude
-	params.FilterDescendantsInstances = excluded
+	params.FilterDescendantsInstances = WorldCache.GetExcludedInstances({ character })
 	params.RespectCanCollide = true
 
 	local origin = root.Position + Vector3.new(0, 0.5, 0)
@@ -86,7 +75,9 @@ function StateManager.InitCharacter(character: Model, characterId: string?)
 	character:SetAttribute("LastM1Time", 0)
 	character:SetAttribute("CharacterId", characterId or "Natsu")
 	character:SetAttribute("Awakening", 0)
+	character:SetAttribute("Awakened", false)
 	activeTimers[character] = { StateToken = 0 }
+	ProgressionService.HookCharacter(character)
 
 	local root = character:FindFirstChild("HumanoidRootPart") :: BasePart?
 	local humanoid = character:FindFirstChildOfClass("Humanoid")
@@ -236,23 +227,24 @@ function StateManager.SetState(
 	if humanoid then
 		local m1LockUntil = character:GetAttribute("M1LockUntil")
 		local m1Locked = typeof(m1LockUntil) == "number" and os.clock() < m1LockUntil
+		local awakeMult = if character:GetAttribute("Awakened") == true then Constants.Awakening.SpeedMultiplier else 1.0
 		if newState == Constants.States.Stunned or newState == Constants.States.Ragdolled then
 			humanoid.WalkSpeed = 2
 			humanoid.JumpPower = 0
 		elseif newState == Constants.States.Attacking then
-			humanoid.WalkSpeed = Constants.Movement.AttackWalkSpeed
+			humanoid.WalkSpeed = Constants.Movement.AttackWalkSpeed * awakeMult
 			humanoid.JumpPower = 0
 		elseif newState == Constants.States.Blocking then
 			humanoid.WalkSpeed = Constants.Movement.BlockWalkSpeed
 			humanoid.JumpPower = 0
 		elseif character:GetAttribute("YujiSprinting") == true then
-			humanoid.WalkSpeed = Constants.Movement.SprintSpeed * 2.0
+			humanoid.WalkSpeed = Constants.Movement.SprintSpeed * 2.0 * awakeMult
 			humanoid.JumpPower = if m1Locked then 0 else 50
 		elseif character:GetAttribute("RasenganActive") == true then
-			humanoid.WalkSpeed = Constants.Movement.SprintSpeed * 1.30
+			humanoid.WalkSpeed = Constants.Movement.SprintSpeed * 1.30 * awakeMult
 			humanoid.JumpPower = if m1Locked then 0 else 50
 		else
-			humanoid.WalkSpeed = Constants.Movement.WalkSpeed
+			humanoid.WalkSpeed = Constants.Movement.WalkSpeed * awakeMult
 			humanoid.JumpPower = if m1Locked then 0 else 50
 		end
 	end
