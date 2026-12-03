@@ -77,6 +77,7 @@ type TrackedRig = {
 	ParryIsSword: boolean,
 	SkillId: string,
 	SkillWindup: number,
+	SkillAimPitch: number,
 	SkillStopped: boolean,
 	RasenganActiveUntil: number?,
 	GuardBrokenEnd: number,
@@ -452,6 +453,7 @@ function R15Animator.BindCharacter(character: Model)
 		ParryIsSword = false,
 		SkillId = "",
 		SkillWindup = 0.28,
+		SkillAimPitch = 0,
 		SkillStopped = false,
 		GuardBrokenEnd = 0,
 		HitReactionKind = nil,
@@ -767,6 +769,7 @@ function R15Animator.PlaySkill(character: Model, skillId: string, duration: numb
 	rig.ActionName = "Skill"
 	rig.SkillId = skillId
 	rig.SkillWindup = windup
+	rig.SkillAimPitch = 0
 	rig.ActionDuration = duration
 	rig.ActionEnd = os.clock() + duration
 
@@ -1115,10 +1118,18 @@ function R15Animator.EndShunpoOrbit(character: Model)
 end
 
 function R15Animator.PlayGomuPistol(character: Model, aimDir: Vector3, range: number, duration: number)
+	local rig = rigs[character]
+	if rig and aimDir.Magnitude > 0.05 then
+		rig.SkillAimPitch = math.clamp(aimDir.Unit.Y, -0.92, 0.92)
+	end
 	LuffyVFX.SpawnGomuPistol(character, aimDir, range, duration)
 end
 
 function R15Animator.PlayGomuBazookaSlam(character: Model, aimDir: Vector3, duration: number)
+	local rig = rigs[character]
+	if rig and aimDir.Magnitude > 0.05 then
+		rig.SkillAimPitch = math.clamp(aimDir.Unit.Y, -0.92, 0.92)
+	end
 	LuffyVFX.SpawnGomuBazookaSlam(character, aimDir, duration)
 end
 
@@ -1127,6 +1138,10 @@ function R15Animator.PlayGomuGatlingWindup(character: Model, windup: number, isS
 end
 
 function R15Animator.PlayGomuGatling(character: Model, aimDir: Vector3, duration: number)
+	local rig = rigs[character]
+	if rig and aimDir.Magnitude > 0.05 then
+		rig.SkillAimPitch = math.clamp(aimDir.Unit.Y, -0.92, 0.92)
+	end
 	LuffyVFX.SpawnGomuGatling(character, aimDir, duration)
 end
 
@@ -1772,8 +1787,12 @@ local function computeActionOffsets(rig: TrackedRig, now: number): { [string]: C
 			return (pack.GetFuumaKunaiThrowPose or AnimationPacks.NarutoStyle.GetFuumaKunaiThrowPose)(rig.Joints, elapsed, rig.SkillWindup, rig.ActionDuration)
 		elseif rig.SkillId == "ShunpoOrbit" then
 			return pack.GetShunpoOrbitPose(rig.Joints, animClock)
+		elseif rig.SkillId == "GomuPistol" then
+			return (pack.GetGomuPistolPose or AnimationPacks.LuffyStyle.GetGomuPistolPose)(rig.Joints, elapsed, rig.SkillWindup, rig.ActionDuration, rig.SkillAimPitch)
+		elseif rig.SkillId == "GomuBazooka" then
+			return (pack.GetGomuBazookaPose or AnimationPacks.LuffyStyle.GetGomuBazookaPose)(rig.Joints, elapsed, rig.SkillWindup, rig.ActionDuration, rig.SkillAimPitch)
 		elseif rig.SkillId == "GomuGatling" then
-			return (pack.GetGomuGatlingPose or AnimationPacks.LuffyStyle.GetGomuGatlingPose)(rig.Joints, elapsed, rig.SkillWindup, rig.ActionDuration)
+			return (pack.GetGomuGatlingPose or AnimationPacks.LuffyStyle.GetGomuGatlingPose)(rig.Joints, elapsed, rig.SkillWindup, rig.ActionDuration, rig.SkillAimPitch)
 		elseif rig.SkillId == "OraBarrage" then
 			return (pack.GetOraBarragePose or AnimationPacks.JotaroStyle.GetOraBarragePose)(rig.Joints, elapsed, rig.SkillWindup, rig.ActionDuration)
 		elseif rig.SkillId == "GomuWhip" then
