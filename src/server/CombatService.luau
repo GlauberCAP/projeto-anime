@@ -39,7 +39,22 @@ local airComboRouteByCharacter: { [Model]: boolean } = {}
 local hitPullTokens: { [Model]: number } = {}
 local activeSwingByCharacter: { [Model]: ActiveSwingState } = {}
 local lastWallHopClock: { [Model]: number } = {}
+local m1LightHitAt: { [Model]: number } = {}
+local m1StunImmuneUntil: { [Model]: number } = {}
+local m1TargetHooked: { [Model]: boolean } = {}
 local cooldownShaveHandler: ((Player, number) -> ())? = nil
+
+local function ensureM1TargetCleanup(target: Model)
+	if m1TargetHooked[target] then
+		return
+	end
+	m1TargetHooked[target] = true
+	target.Destroying:Connect(function()
+		m1TargetHooked[target] = nil
+		m1LightHitAt[target] = nil
+		m1StunImmuneUntil[target] = nil
+	end)
+end
 
 function CombatService.SetCooldownShaveHandler(fn: (Player, number) -> ())
 	cooldownShaveHandler = fn
@@ -886,6 +901,55 @@ function CombatService.ExecuteM1(character: Model, vfxRemote: RemoteEvent, isNpc
 				end
 				local isTargetAirborne = (target:GetAttribute("AirSuspended") == true) or StateManager.IsCharacterAirborne(target)
 				local targetWasRagdolled = StateManager.GetState(target) == Constants.States.Ragdolled
+
+				-- Anti-infinite M1 + Dash: após levar pelo menos 1 hit de M1 (#1..#4) + o 5º hit de M1,
+				-- o alvo fica temporariamente imune APENAS aos stuns causados pelos hits de M1 (o dano continua contando).
+				ensureM1TargetCleanup(target)
+				local hitNow = os.clock()
+				local isM1StunImmune = (m1StunImmuneUntil[target] or 0) > hitNow
+				if not isFinisher then
+					if not isM1StunImmune then
+						m1LightHitAt[target] = hitNow
+					end
+				else
+					local lastLight = m1LightHitAt[target]
+					local hadPriorLightHit = lastLight ~= nil and (hitNow - lastLight) <= Constants.Combat.M1StunImmunityComboWindow
+					if not isM1StunImmune and hadPriorLightHit then
+						m1LightHitAt[target] = nil
+						local immuneUntil = hitNow + Constants.Combat.M1StunImmunityDuration
+						m1StunImmuneUntil[target] = immuneUntil
+						target:SetAttribute("M1StunImmuneUntil", immuneUntil)
+					end
+				end
+
+				if isM1StunImmune then
+					-- Imune a stuns de M1: dano, efeitos e progresso já foram aplicados, sem stun/ragdoll/trava aérea
+					if isFinisher then
+						airComboRouteByCharacter[character] = nil
+					end
+					if bfTriggered then
+						vfxRemote:FireAllClients("BlackFlashHit", {
+							Attacker = character,
+							Target = target,
+							Damage = damage,
+							Critical = true,
+							NoStun = true,
+						})
+					else
+						vfxRemote:FireAllClients("M1Hit", {
+							Attacker = character,
+							Target = target,
+							Damage = damage,
+							Finisher = isFinisher,
+							ComboStep = comboStep,
+							HitReaction = spec.HitReaction,
+							Hitstop = spec.Hitstop,
+							AttackerPos = currentRoot.Position,
+							NoStun = true,
+						})
+					end
+					continue
+				end
 
 				-- 1) Combo Aéreo #1: segurar Espaço no 1º ou 2º M1 ergue atacante + inimigo à altura do pulo duplo
 				if not isNpc and (comboStep == 1 or comboStep == 2) and pressingSpace and not inUptiltRoute and not isAttackerAirborne and not wasYujiSprinting then

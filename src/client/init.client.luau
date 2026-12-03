@@ -1082,18 +1082,23 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 		end
 	elseif eventType == "M1Hit" and typeof(data.Target) == "Instance" and data.Target:IsA("Model") then
 		local isFinisher = data.Finisher == true
+		local noStun = data.NoStun == true
 		local hitstop = (data.Hitstop :: number?) or (if isFinisher then 0.085 else 0.045)
 		local attackerModel = if typeof(data.Attacker) == "Instance" and data.Attacker:IsA("Model") then data.Attacker else nil
 		if attackerModel then
-			R15Animator.TriggerHitstop(attackerModel, hitstop)
+			R15Animator.TriggerHitstop(attackerModel, if noStun then hitstop * 0.45 else hitstop)
 		end
-		R15Animator.TriggerHitstop(data.Target, hitstop)
-		R15Animator.PlayHitReaction(
-			data.Target,
-			(data.HitReaction :: string?) or (if data.AirSlam then "HitDown" elseif data.Uptilt or data.HighLauncher then "HitUppercut" else "HitGut"),
-			if isFinisher then 0.24 else 0.17,
-			true
-		)
+		if not noStun then
+			R15Animator.TriggerHitstop(data.Target, hitstop)
+			R15Animator.PlayHitReaction(
+				data.Target,
+				(data.HitReaction :: string?) or (if data.AirSlam then "HitDown" elseif data.Uptilt or data.HighLauncher then "HitUppercut" else "HitGut"),
+				if isFinisher then 0.24 else 0.17,
+				true
+			)
+		else
+			AnimeVFX.FlashCharacterRim(data.Target, Color3.fromRGB(220, 236, 255), 0.16)
+		end
 
 		if not isFinisher and data.Uptilt ~= true then
 			local localChar = localPlayer.Character
