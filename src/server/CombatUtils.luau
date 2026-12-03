@@ -691,6 +691,7 @@ function CombatUtils.TriggerPerfectBlock(
 	end
 
 	ProgressionService.AddAwakening(defender, Constants.Awakening.GainOnParry)
+	ProgressionService.AwardMasteryAction(defender, "Parry")
 	ProgressionService.RecordQuestAction(defender, "ParryOrBreak", 1)
 	vfxRemote:FireAllClients("PerfectBlock", {
 		Attacker = attacker,
@@ -1019,6 +1020,7 @@ function CombatUtils.ApplySkillStrike(
 			local blockedDmg = CombatUtils.ApplyBlockedDamage(hum, finalDamage, true)
 			target:SetAttribute("GuardBrokenUntil", os.clock() + 1.5)
 			StateManager.SetState(target, Constants.States.Stunned, 1.5, true)
+			ProgressionService.AwardMasteryAction(attacker, "GuardBreak")
 			ProgressionService.RecordQuestAction(attacker, "ParryOrBreak", 1)
 			vfxRemote:FireAllClients("GuardBreak", {
 				Attacker = attacker,

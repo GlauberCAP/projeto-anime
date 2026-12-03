@@ -219,6 +219,7 @@ local function applyDefaultTargetHit(proj: ActiveProjectile, target: Model, hitP
 			tRoot.AssemblyLinearVelocity = Vector3.zero
 			target:SetAttribute("GuardBrokenUntil", os.clock() + 1.5)
 			StateManager.SetState(target, Constants.States.Stunned, 1.5, true)
+			ProgressionService.AwardMasteryAction(proj.Owner, "GuardBreak")
 			ProgressionService.RecordQuestAction(proj.Owner, "ParryOrBreak", 1)
 			proj.VfxRemote:FireAllClients("GuardBreak", {
 				Attacker = proj.Owner,

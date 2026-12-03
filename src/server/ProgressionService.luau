@@ -1,10 +1,10 @@
 --!strict
 
--- Sistema central de Progressão, Retenção Diária, Kill Siphon, Killstreaks e Carga de Despertar:
---   • Persiste Level, XP, TotalKills, BestStreak, DailyStreak e Missões Diárias via DataStoreService (com fallback seguro no Studio).
---   • Alimenta leaderstats (Kills, Streak, Level) e títulos desbloqueáveis por nível.
+-- Sistema central de Maestria por Personagem, Retenção Diária, Kill Siphon, Killstreaks e Carga de Despertar:
+--   • Persiste Maestria independente (Level, XP, TotalXP, DamageDealt, Eliminations) para cada personagem em CharacterRegistry.
+--   • Alimenta leaderstats (Kills, Streak, Maestria) e atributos replicados do personagem ativo em tempo real.
 --   • Carrega a barra de Despertar ("Awakening" 0..100) ao causar/receber dano, acertar Parries e eliminar oponentes.
---   • Recompensa eliminações com Siphon (+35 HP instantâneos), bônus de Streak e Kill Feed em tempo real.
+--   • Recompensa ações técnicas (Parry, GuardBreak, Finisher/Clash, Despertar, Dano e Abates) com XP de Maestria do lutador equipado.
 
 local DataStoreService = game:GetService("DataStoreService")
 local Players = game:GetService("Players")
@@ -13,6 +13,9 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Constants = require(Shared:WaitForChild("Constants"))
 local CharacterRegistry = require(Shared:WaitForChild("Characters"))
+local MasteryConfig = require(Shared:WaitForChild("MasteryConfig"))
+
+export type CharacterMasteryData = MasteryConfig.CharacterMasteryData
 
 export type QuestDef = {
 	Id: string,
@@ -22,8 +25,8 @@ export type QuestDef = {
 }
 
 export type PlayerProfile = {
-	Level: number,
-	XP: number,
+	ActiveCharacterId: string,
+	Masteries: { [string]: CharacterMasteryData },
 	TotalKills: number,
 	SessionStreak: number,
 	BestStreak: number,
@@ -36,13 +39,16 @@ export type PlayerProfile = {
 
 type HitTag = {
 	Attacker: Model,
+	AttackerCharId: string,
 	MoveName: string,
 	At: number,
 }
 
+export type MasteryActionKind = "Parry" | "GuardBreak" | "Finisher" | "Clash" | "Awakening"
+
 local ProgressionService = {}
 
-local DATASTORE_NAME = "AnimeBattlegrounds_PlayerV1"
+local DATASTORE_NAME = "AnimeBattlegrounds_MasteryV1"
 local QUEST_POOL: { QuestDef } = {
 	{ Id = "Damage", Title = "Causar 350 de dano em combate", Goal = 350, XPReward = 85 },
 	{ Id = "Eliminations", Title = "Derrotar 4 oponentes ou dummies", Goal = 4, XPReward = 95 },
@@ -52,18 +58,11 @@ local QUEST_POOL: { QuestDef } = {
 	{ Id = "Finishers", Title = "Acertar 5 5º M1 ou Clashes", Goal = 5, XPReward = 80 },
 }
 
-local RANK_TIERS = {
-	{ MinLevel = 18, Title = "Lenda Shenanigans" },
-	{ MinLevel = 12, Title = "Yonkou" },
-	{ MinLevel = 8, Title = "Classe S" },
-	{ MinLevel = 5, Title = "Caçador Pro" },
-	{ MinLevel = 3, Title = "Lutador" },
-	{ MinLevel = 1, Title = "Novato" },
-}
-
 local profiles: { [Player]: PlayerProfile } = {}
 local lastHitMap: { [Model]: HitTag } = {}
 local awakeningTokens: { [Model]: number } = {}
+local lastSyncClock: { [Player]: number } = {}
+local queuedSyncPending: { [Player]: boolean } = {}
 local cachedStore: GlobalDataStore? = nil
 local storeResolved = false
 local cachedVfxRemote: RemoteEvent? = nil
@@ -116,19 +115,6 @@ local function getTodayQuests(dayId: number): { QuestDef }
 	return { QUEST_POOL[idx1], QUEST_POOL[idx2], QUEST_POOL[idx3] }
 end
 
-local function getRequiredXP(level: number): number
-	return 100 + math.max(0, level - 1) * 45
-end
-
-local function getRankTitle(level: number): string
-	for _, entry in RANK_TIERS do
-		if level >= entry.MinLevel then
-			return entry.Title
-		end
-	end
-	return "Novato"
-end
-
 local function resolveRealCharacter(model: Model?): Model?
 	if not model then
 		return nil
@@ -152,35 +138,132 @@ local function getCharacterDisplayName(model: Model): string
 	return model.Name
 end
 
-local function syncLeaderstatsAndAttributes(player: Player, profile: PlayerProfile)
-	local reqXP = getRequiredXP(profile.Level)
-	local title = getRankTitle(profile.Level)
+local function resolveValidCharacterId(rawId: string?): string
+	if rawId and CharacterRegistry.ById[rawId] then
+		return rawId
+	end
+	return "Natsu"
+end
 
-	player:SetAttribute("Level", profile.Level)
-	player:SetAttribute("XP", math.floor(profile.XP))
-	player:SetAttribute("XPRequired", reqXP)
-	player:SetAttribute("RankTitle", title)
+local function ensureMasteryEntry(profile: PlayerProfile, charId: string): CharacterMasteryData
+	local validId = resolveValidCharacterId(charId)
+	local existing = profile.Masteries[validId]
+	if not existing then
+		existing = MasteryConfig.CreateEmptyEntry()
+		profile.Masteries[validId] = existing
+	end
+	return existing
+end
+
+local function ensureAllProfileMasteries(profile: PlayerProfile)
+	for _, charId in CharacterRegistry.Order do
+		ensureMasteryEntry(profile, charId)
+	end
+end
+
+local function resolvePlayerAndCharId(actor: Instance?, charIdOverride: string?): (Player?, string?)
+	if not actor then
+		return nil, nil
+	end
+	if actor:IsA("Player") then
+		local profile = profiles[actor]
+		local fallbackId = if profile then profile.ActiveCharacterId else nil
+		local selected = (actor:GetAttribute("SelectedCharacter") :: string?) or fallbackId or "Natsu"
+		return actor, resolveValidCharacterId(charIdOverride or selected)
+	elseif actor:IsA("Model") then
+		local realChar = resolveRealCharacter(actor)
+		if not realChar then
+			return nil, nil
+		end
+		local player = Players:GetPlayerFromCharacter(realChar)
+		if not player then
+			return nil, nil
+		end
+		local attrCharId = realChar:GetAttribute("CharacterId") :: string?
+		local selected = (player:GetAttribute("SelectedCharacter") :: string?) or "Natsu"
+		return player, resolveValidCharacterId(charIdOverride or attrCharId or selected)
+	end
+	return nil, nil
+end
+
+local function stampCharacterAttributes(player: Player, profile: PlayerProfile)
+	local char = player.Character
+	if not char or not char.Parent then
+		return
+	end
+	local charAttr = char:GetAttribute("CharacterId") :: string?
+	if charAttr == "Dummy" then
+		return
+	end
+	local activeId = resolveValidCharacterId(charAttr or profile.ActiveCharacterId)
+	profile.ActiveCharacterId = activeId
+	local entry = ensureMasteryEntry(profile, activeId)
+	local tier = MasteryConfig.GetTier(entry.Level)
+	char:SetAttribute("MasteryLevel", entry.Level)
+	char:SetAttribute("MasteryTitle", tier.Title)
+end
+
+local function buildMasterySyncTable(profile: PlayerProfile): { [string]: any }
+	ensureAllProfileMasteries(profile)
+	local out: { [string]: any } = {}
+	for _, charId in CharacterRegistry.Order do
+		local entry = ensureMasteryEntry(profile, charId)
+		local tier = MasteryConfig.GetTier(entry.Level)
+		out[charId] = {
+			Level = entry.Level,
+			XP = math.floor(entry.XP),
+			XPRequired = MasteryConfig.GetRequiredXP(entry.Level),
+			TotalXP = math.floor(entry.TotalXP),
+			DamageDealt = math.floor(entry.DamageDealt),
+			Eliminations = entry.Eliminations,
+			Title = tier.Title,
+		}
+	end
+	return out
+end
+
+local function syncLeaderstatsAndAttributes(player: Player, profile: PlayerProfile, includeRemoteSync: boolean?)
+	local activeCharId = resolveValidCharacterId(profile.ActiveCharacterId)
+	profile.ActiveCharacterId = activeCharId
+	local entry = ensureMasteryEntry(profile, activeCharId)
+	local reqXP = MasteryConfig.GetRequiredXP(entry.Level)
+	local tier = MasteryConfig.GetTier(entry.Level)
+
+	player:SetAttribute("MasteryCharacterId", activeCharId)
+	player:SetAttribute("MasteryLevel", entry.Level)
+	player:SetAttribute("MasteryXP", math.floor(entry.XP))
+	player:SetAttribute("MasteryXPRequired", reqXP)
+	player:SetAttribute("MasteryTitle", tier.Title)
 	player:SetAttribute("DailyStreak", profile.DailyStreak)
 	player:SetAttribute("TotalKills", profile.TotalKills)
+
+	stampCharacterAttributes(player, profile)
 
 	local ls = player:FindFirstChild("leaderstats")
 	if ls then
 		local killsVal = ls:FindFirstChild("Kills") :: IntValue?
 		local streakVal = ls:FindFirstChild("Streak") :: IntValue?
-		local levelVal = ls:FindFirstChild("Level") :: IntValue?
+		local masteryVal = ls:FindFirstChild("Maestria") :: IntValue?
 		if killsVal then
 			killsVal.Value = profile.TotalKills
 		end
 		if streakVal then
 			streakVal.Value = profile.SessionStreak
 		end
-		if levelVal then
-			levelVal.Value = profile.Level
+		if masteryVal then
+			masteryVal.Value = entry.Level
 		end
+	end
+
+	if includeRemoteSync == false then
+		return
 	end
 
 	local vfxRemote = getVfxRemote()
 	if vfxRemote then
+		lastSyncClock[player] = os.clock()
+		queuedSyncPending[player] = false
+
 		local todayQuests = getTodayQuests(profile.DailyDayId)
 		local questPayload = {}
 		for i = 1, 3 do
@@ -194,15 +277,45 @@ local function syncLeaderstatsAndAttributes(player: Player, profile: PlayerProfi
 			})
 		end
 		vfxRemote:FireClient(player, "SyncProgression", {
-			Level = profile.Level,
-			XP = math.floor(profile.XP),
-			XPRequired = reqXP,
-			RankTitle = title,
+			ActiveCharacterId = activeCharId,
+			MasteryLevel = entry.Level,
+			MasteryXP = math.floor(entry.XP),
+			MasteryXPRequired = reqXP,
+			MasteryTitle = tier.Title,
+			Masteries = buildMasterySyncTable(profile),
 			DailyStreak = profile.DailyStreak,
 			TotalKills = profile.TotalKills,
 			Streak = profile.SessionStreak,
 			Quests = questPayload,
 		})
+	end
+end
+
+local function scheduleThrottledSync(player: Player)
+	local profile = profiles[player]
+	if not profile then
+		return
+	end
+	local now = os.clock()
+	local lastAt = lastSyncClock[player] or 0
+	if (now - lastAt) >= 0.20 then
+		syncLeaderstatsAndAttributes(player, profile, true)
+		return
+	end
+	syncLeaderstatsAndAttributes(player, profile, false)
+	if not queuedSyncPending[player] then
+		queuedSyncPending[player] = true
+		task.delay(0.22, function()
+			if not player.Parent or not queuedSyncPending[player] then
+				return
+			end
+			local latestProfile = profiles[player]
+			if latestProfile then
+				syncLeaderstatsAndAttributes(player, latestProfile, true)
+			else
+				queuedSyncPending[player] = false
+			end
+		end)
 	end
 end
 
@@ -216,9 +329,21 @@ local function saveProfile(player: Player)
 		return
 	end
 	profile.Dirty = false
+
+	local savedMasteries: { [string]: CharacterMasteryData } = {}
+	for charId, entry in profile.Masteries do
+		savedMasteries[charId] = {
+			Level = math.max(MasteryConfig.StartingLevel, math.floor(entry.Level)),
+			XP = math.max(0, math.floor(entry.XP * 10) / 10),
+			TotalXP = math.max(0, math.floor(entry.TotalXP)),
+			DamageDealt = math.max(0, math.floor(entry.DamageDealt)),
+			Eliminations = math.max(0, math.floor(entry.Eliminations)),
+		}
+	end
+
 	local dataToSave = {
-		Level = profile.Level,
-		XP = math.floor(profile.XP),
+		ActiveCharacterId = profile.ActiveCharacterId,
+		Masteries = savedMasteries,
 		TotalKills = profile.TotalKills,
 		BestStreak = profile.BestStreak,
 		DailyDayId = profile.DailyDayId,
@@ -233,55 +358,124 @@ local function saveProfile(player: Player)
 	end)
 end
 
-local function grantXP(player: Player, amount: number, reasonText: string?)
+local function grantMasteryXP(
+	player: Player,
+	charId: string,
+	amount: number,
+	reasonText: string?,
+	throttleSync: boolean?
+)
 	local profile = profiles[player]
 	if not profile or amount <= 0 then
 		return
 	end
 
-	profile.XP += amount
+	local validCharId = resolveValidCharacterId(charId)
+	local entry = ensureMasteryEntry(profile, validCharId)
+	local prevTier = MasteryConfig.GetTier(entry.Level)
+
+	entry.XP += amount
+	entry.TotalXP += amount
+
 	local leveledUp = false
-	while profile.XP >= getRequiredXP(profile.Level) do
-		profile.XP -= getRequiredXP(profile.Level)
-		profile.Level += 1
+	while entry.XP >= MasteryConfig.GetRequiredXP(entry.Level) do
+		entry.XP -= MasteryConfig.GetRequiredXP(entry.Level)
+		entry.Level += 1
 		leveledUp = true
 	end
+
 	profile.Dirty = true
-	syncLeaderstatsAndAttributes(player, profile)
+
+	if leveledUp or not throttleSync then
+		syncLeaderstatsAndAttributes(player, profile, true)
+	else
+		scheduleThrottledSync(player)
+	end
 
 	local vfxRemote = getVfxRemote()
 	if vfxRemote then
+		local cfg = CharacterRegistry.Get(validCharId)
+		local newTier = MasteryConfig.GetTier(entry.Level)
 		if leveledUp then
+			local sub = if newTier.Title ~= prevTier.Title
+				then ("Nova Patente: %s!"):format(newTier.Title)
+				else ("Patente: %s  •  Próx.: %d XP"):format(newTier.Title, MasteryConfig.GetRequiredXP(entry.Level))
 			vfxRemote:FireClient(player, "ProgressionToast", {
-				Kind = "LevelUp",
-				Title = ("NÍVEL %d ALCANÇADO!"):format(profile.Level),
-				Subtitle = ("Novo Título: %s"):format(getRankTitle(profile.Level)),
+				Kind = "MasteryUp",
+				Title = ("MAESTRIA Nv. %d — %s"):format(entry.Level, string.upper(cfg.DisplayName)),
+				Subtitle = sub,
+				CharacterId = validCharId,
 			})
+			if player.Character and player.Character.Parent then
+				vfxRemote:FireAllClients("MasteryLevelUp", {
+					Character = player.Character,
+					CharacterId = validCharId,
+					Level = entry.Level,
+					TierTitle = newTier.Title,
+				})
+			end
 			saveProfile(player)
 		elseif reasonText then
 			vfxRemote:FireClient(player, "ProgressionToast", {
 				Kind = "QuestDone",
 				Title = reasonText,
-				Subtitle = ("+%d XP"):format(math.round(amount)),
+				Subtitle = ("+%d Maestria XP (%s)"):format(math.round(amount), cfg.DisplayName),
+				CharacterId = validCharId,
 			})
 		end
 	end
 end
 
-function ProgressionService.RecordQuestAction(actor: Instance?, questId: string, amount: number?)
-	if not actor then
+function ProgressionService.SetActiveCharacter(player: Player, characterId: string)
+	local profile = profiles[player]
+	if not profile then
 		return
 	end
-	local player: Player? = nil
-	if actor:IsA("Player") then
-		player = actor
-	elseif actor:IsA("Model") then
-		local realChar = resolveRealCharacter(actor)
-		if realChar then
-			player = Players:GetPlayerFromCharacter(realChar)
-		end
+	local validId = resolveValidCharacterId(characterId)
+	profile.ActiveCharacterId = validId
+	ensureMasteryEntry(profile, validId)
+	syncLeaderstatsAndAttributes(player, profile, true)
+end
+
+function ProgressionService.GetCharacterMastery(player: Player, characterId: string?): CharacterMasteryData?
+	local profile = profiles[player]
+	if not profile then
+		return nil
 	end
-	if not player then
+	local targetId = resolveValidCharacterId(characterId or profile.ActiveCharacterId)
+	return ensureMasteryEntry(profile, targetId)
+end
+
+function ProgressionService.AwardMasteryAction(actor: Instance?, actionKind: MasteryActionKind, charIdOverride: string?)
+	local player, charId = resolvePlayerAndCharId(actor, charIdOverride)
+	if not player or not charId then
+		return
+	end
+
+	local xp = 0
+	local throttle = true
+	if actionKind == "Parry" then
+		xp = MasteryConfig.Rewards.ParryXP
+		throttle = false
+	elseif actionKind == "GuardBreak" then
+		xp = MasteryConfig.Rewards.GuardBreakXP
+		throttle = false
+	elseif actionKind == "Finisher" or actionKind == "Clash" then
+		xp = MasteryConfig.Rewards.FinisherOrClashXP
+		throttle = true
+	elseif actionKind == "Awakening" then
+		xp = MasteryConfig.Rewards.AwakeningXP
+		throttle = false
+	end
+
+	if xp > 0 then
+		grantMasteryXP(player, charId, xp, nil, throttle)
+	end
+end
+
+function ProgressionService.RecordQuestAction(actor: Instance?, questId: string, amount: number?)
+	local player, charId = resolvePlayerAndCharId(actor, nil)
+	if not player or not charId then
 		return
 	end
 
@@ -312,7 +506,7 @@ function ProgressionService.RecordQuestAction(actor: Instance?, questId: string,
 				changed = true
 				if nextVal >= q.Goal then
 					profile.QuestClaimed[idx] = true
-					grantXP(player, q.XPReward, "MISSÃO CONCLUÍDA: " .. q.Title)
+					grantMasteryXP(player, charId, q.XPReward, "MISSÃO CONCLUÍDA: " .. q.Title, false)
 					saveProfile(player)
 					return
 				end
@@ -321,7 +515,11 @@ function ProgressionService.RecordQuestAction(actor: Instance?, questId: string,
 	end
 
 	if changed then
-		syncLeaderstatsAndAttributes(player, profile)
+		if questId == "Damage" then
+			scheduleThrottledSync(player)
+		else
+			syncLeaderstatsAndAttributes(player, profile, true)
+		end
 	end
 end
 
@@ -366,8 +564,10 @@ function ProgressionService.TagHit(attacker: Model?, target: Model?, moveName: s
 		local activeSkill = realAttacker:GetAttribute("ActiveSkillId")
 		resolvedMove = if typeof(activeSkill) == "string" and activeSkill ~= "" then activeSkill else "Combate"
 	end
+	local charId = resolveValidCharacterId(realAttacker:GetAttribute("CharacterId") :: string?)
 	lastHitMap[target] = {
 		Attacker = realAttacker,
+		AttackerCharId = charId,
 		MoveName = resolvedMove,
 		At = os.clock(),
 	}
@@ -398,6 +598,7 @@ function ProgressionService.StartAwakeningState(character: Model, onEnded: (() -
 		hum.Health = math.min(hum.MaxHealth, hum.Health + Constants.Awakening.HealAmount)
 	end
 
+	ProgressionService.AwardMasteryAction(character, "Awakening")
 	ProgressionService.RecordQuestAction(character, "Awakening", 1)
 
 	task.spawn(function()
@@ -432,6 +633,14 @@ function ProgressionService.HookCharacter(character: Model)
 		return
 	end
 
+	local ownerPlayer = Players:GetPlayerFromCharacter(character)
+	if ownerPlayer and profiles[ownerPlayer] then
+		local attrId = character:GetAttribute("CharacterId") :: string?
+		if attrId and attrId ~= "Dummy" then
+			ProgressionService.SetActiveCharacter(ownerPlayer, attrId)
+		end
+	end
+
 	local prevHealth = hum.Health
 	local eliminatedHandled = false
 
@@ -443,10 +652,23 @@ function ProgressionService.HookCharacter(character: Model)
 			local tag = lastHitMap[character]
 			local validTag = if tag and (os.clock() - tag.At) <= 5.0 and tag.Attacker.Parent then tag else nil
 
-			-- Carrega Despertar ao receber dano de combate real (ignora auto-dreno do Kaioken)
+			-- Carrega Despertar e Maestria do personagem atacante ao causar dano real
 			if validTag then
 				ProgressionService.AddAwakening(character, deltaLoss * Constants.Awakening.GainPerDamageTaken)
 				ProgressionService.AddAwakening(validTag.Attacker, deltaLoss * Constants.Awakening.GainPerDamageDealt)
+
+				local attackerPlayer = Players:GetPlayerFromCharacter(validTag.Attacker)
+				if attackerPlayer and profiles[attackerPlayer] then
+					local attEntry = ensureMasteryEntry(profiles[attackerPlayer], validTag.AttackerCharId)
+					attEntry.DamageDealt += deltaLoss
+					grantMasteryXP(
+						attackerPlayer,
+						validTag.AttackerCharId,
+						deltaLoss * MasteryConfig.Rewards.XPPerDamageRatio,
+						nil,
+						true
+					)
+				end
 				ProgressionService.RecordQuestAction(validTag.Attacker, "Damage", deltaLoss)
 			end
 		end
@@ -460,13 +682,14 @@ function ProgressionService.HookCharacter(character: Model)
 				victimPrevStreak = profiles[vicPlayer].SessionStreak
 				profiles[vicPlayer].SessionStreak = 0
 				character:SetAttribute("KillStreak", 0)
-				syncLeaderstatsAndAttributes(vicPlayer, profiles[vicPlayer])
+				syncLeaderstatsAndAttributes(vicPlayer, profiles[vicPlayer], true)
 			end
 
 			local tag = lastHitMap[character]
 			local validTag = if tag and (os.clock() - tag.At) <= 8.0 and tag.Attacker.Parent then tag else nil
 			if validTag then
 				local killerChar = validTag.Attacker
+				local killerCharId = validTag.AttackerCharId
 				local killerHum = killerChar:FindFirstChildOfClass("Humanoid")
 				local healed = 0
 				if killerHum and killerHum.Health > 0 then
@@ -480,9 +703,9 @@ function ProgressionService.HookCharacter(character: Model)
 
 				local killerPlayer = Players:GetPlayerFromCharacter(killerChar)
 				local newStreak = 0
-				local xpEarned = if vicPlayer then 35 else 18
+				local xpEarned = if vicPlayer then MasteryConfig.Rewards.PlayerKillXP else MasteryConfig.Rewards.DummyKillXP
 				if victimPrevStreak >= 3 then
-					xpEarned += victimPrevStreak * 12
+					xpEarned += victimPrevStreak * MasteryConfig.Rewards.ShutdownBonusPerStreak
 				end
 
 				if killerPlayer and profiles[killerPlayer] then
@@ -498,14 +721,19 @@ function ProgressionService.HookCharacter(character: Model)
 					else
 						newStreak = kProf.SessionStreak
 					end
-					grantXP(killerPlayer, xpEarned, nil)
+					local mEntry = ensureMasteryEntry(kProf, killerCharId)
+					mEntry.Eliminations += 1
+					grantMasteryXP(killerPlayer, killerCharId, xpEarned, nil, false)
 				end
 
+				local killerCfg = CharacterRegistry.Get(killerCharId)
 				local vfxRemote = getVfxRemote()
 				local vicRoot = character:FindFirstChild("HumanoidRootPart") :: BasePart?
 				if vfxRemote then
 					vfxRemote:FireAllClients("Elimination", {
 						KillerChar = killerChar,
+						KillerCharacterId = killerCharId,
+						KillerCharName = killerCfg.DisplayName,
 						KillerName = getCharacterDisplayName(killerChar),
 						VictimName = getCharacterDisplayName(character),
 						MoveName = validTag.MoveName,
@@ -527,6 +755,36 @@ function ProgressionService.HookCharacter(character: Model)
 	end)
 end
 
+local function sanitizeLoadedMasteries(raw: any): { [string]: CharacterMasteryData }
+	local masteries: { [string]: CharacterMasteryData } = {}
+	if typeof(raw) == "table" then
+		for charId, data in raw do
+			if typeof(charId) == "string" and CharacterRegistry.ById[charId] and typeof(data) == "table" then
+				local lvl = if typeof(data.Level) == "number" and data.Level >= MasteryConfig.StartingLevel
+					then math.floor(data.Level)
+					else MasteryConfig.StartingLevel
+				local xp = if typeof(data.XP) == "number" and data.XP >= 0 then data.XP else 0
+				local totalXP = if typeof(data.TotalXP) == "number" and data.TotalXP >= 0 then data.TotalXP else xp
+				local dmg = if typeof(data.DamageDealt) == "number" and data.DamageDealt >= 0 then data.DamageDealt else 0
+				local elims = if typeof(data.Eliminations) == "number" and data.Eliminations >= 0 then math.floor(data.Eliminations) else 0
+				masteries[charId] = {
+					Level = lvl,
+					XP = xp,
+					TotalXP = totalXP,
+					DamageDealt = dmg,
+					Eliminations = elims,
+				}
+			end
+		end
+	end
+	for _, charId in CharacterRegistry.Order do
+		if not masteries[charId] then
+			masteries[charId] = MasteryConfig.CreateEmptyEntry()
+		end
+	end
+	return masteries
+end
+
 local function setupPlayer(player: Player)
 	if profiles[player] then
 		return
@@ -546,10 +804,10 @@ local function setupPlayer(player: Player)
 	streakVal.Value = 0
 	streakVal.Parent = ls
 
-	local levelVal = Instance.new("IntValue")
-	levelVal.Name = "Level"
-	levelVal.Value = 1
-	levelVal.Parent = ls
+	local masteryVal = Instance.new("IntValue")
+	masteryVal.Name = "Maestria"
+	masteryVal.Value = MasteryConfig.StartingLevel
+	masteryVal.Parent = ls
 
 	local todayId = getCurrentDayId()
 	local loaded: any = nil
@@ -590,9 +848,15 @@ local function setupPlayer(player: Player)
 		end
 	end
 
+	local charAttr = if player.Character then player.Character:GetAttribute("CharacterId") :: string? else nil
+	local selectedChar = charAttr
+		or (player:GetAttribute("SelectedCharacter") :: string?)
+		or (if loaded and typeof(loaded.ActiveCharacterId) == "string" then loaded.ActiveCharacterId else nil)
+		or "Natsu"
+
 	local profile: PlayerProfile = {
-		Level = if loaded and typeof(loaded.Level) == "number" and loaded.Level >= 1 then math.floor(loaded.Level) else 1,
-		XP = if loaded and typeof(loaded.XP) == "number" and loaded.XP >= 0 then loaded.XP else 0,
+		ActiveCharacterId = resolveValidCharacterId(selectedChar),
+		Masteries = sanitizeLoadedMasteries(if loaded then loaded.Masteries else nil),
 		TotalKills = if loaded and typeof(loaded.TotalKills) == "number" then math.floor(loaded.TotalKills) else 0,
 		SessionStreak = 0,
 		BestStreak = if loaded and typeof(loaded.BestStreak) == "number" then math.floor(loaded.BestStreak) else 0,
@@ -603,12 +867,20 @@ local function setupPlayer(player: Player)
 		Dirty = gotDailyBonus,
 	}
 	profiles[player] = profile
-	syncLeaderstatsAndAttributes(player, profile)
+	syncLeaderstatsAndAttributes(player, profile, true)
 
 	if gotDailyBonus then
 		task.delay(2.0, function()
 			if player.Parent and profiles[player] then
-				grantXP(player, 25 + math.min(50, dailyStreak * 5), ("BÔNUS DIÁRIO (%d DIAS SEGUIDOS!)"):format(dailyStreak))
+				local p = profiles[player]
+				local bonusCharId = resolveValidCharacterId((player:GetAttribute("SelectedCharacter") :: string?) or p.ActiveCharacterId)
+				grantMasteryXP(
+					player,
+					bonusCharId,
+					25 + math.min(50, dailyStreak * 5),
+					("BÔNUS DIÁRIO (%d DIAS SEGUIDOS!)"):format(dailyStreak),
+					false
+				)
 			end
 		end)
 	end
@@ -628,6 +900,19 @@ function ProgressionService.Init()
 	Players.PlayerRemoving:Connect(function(player: Player)
 		saveProfile(player)
 		profiles[player] = nil
+		lastSyncClock[player] = nil
+		queuedSyncPending[player] = nil
+	end)
+
+	task.spawn(function()
+		while true do
+			task.wait(45)
+			for player in profiles do
+				if player.Parent then
+					saveProfile(player)
+				end
+			end
+		end
 	end)
 
 	game:BindToClose(function()
@@ -640,7 +925,7 @@ end
 function ProgressionService.RequestSync(player: Player)
 	local profile = profiles[player]
 	if profile then
-		syncLeaderstatsAndAttributes(player, profile)
+		syncLeaderstatsAndAttributes(player, profile, true)
 	end
 end
 

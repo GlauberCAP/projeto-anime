@@ -627,6 +627,8 @@ local function tryResolveM1Clash(
 
 	ProgressionService.AddAwakening(attacker, 5)
 	ProgressionService.AddAwakening(target, 5)
+	ProgressionService.AwardMasteryAction(attacker, "Clash")
+	ProgressionService.AwardMasteryAction(target, "Clash")
 	ProgressionService.RecordQuestAction(attacker, "Finishers", 1)
 	ProgressionService.RecordQuestAction(target, "Finishers", 1)
 
@@ -947,6 +949,7 @@ function CombatService.ExecuteM1(character: Model, vfxRemote: RemoteEvent, isNpc
 						targetRoot.AssemblyLinearVelocity = Vector3.zero
 						target:SetAttribute("GuardBrokenUntil", os.clock() + 1.5)
 						StateManager.SetState(target, Constants.States.Stunned, 1.5, true)
+						ProgressionService.AwardMasteryAction(character, "GuardBreak")
 						ProgressionService.RecordQuestAction(character, "ParryOrBreak", 1)
 						DestructionService.TriggerImpact({
 							Position = targetRoot.Position,
@@ -999,6 +1002,7 @@ function CombatService.ExecuteM1(character: Model, vfxRemote: RemoteEvent, isNpc
 
 				targetHumanoid:TakeDamage(damage)
 				if isFinisher then
+					ProgressionService.AwardMasteryAction(character, "Finisher")
 					ProgressionService.RecordQuestAction(character, "Finishers", 1)
 				end
 				if isAwakened then

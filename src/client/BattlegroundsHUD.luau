@@ -12,6 +12,7 @@ local TweenService = game:GetService("TweenService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local CharacterRegistry = require(Shared:WaitForChild("Characters"))
+local MasteryConfig = require(Shared:WaitForChild("MasteryConfig"))
 
 local BattlegroundsHUD = {}
 
@@ -48,12 +49,12 @@ export type HUDController = {
 	ShowBlackFlashPrompt: (duration: number) -> (),
 	ShowBlackFlashArmed: () -> (),
 	RegisterComboHit: (damage: number, accentOverride: Color3?) -> (),
-	UpdateVitals: (hp: number, maxHp: number, awakening: number, isAwakened: boolean, rankTitle: string?, level: number?) -> (),
+	UpdateVitals: (hp: number, maxHp: number, awakening: number, isAwakened: boolean, masteryTitle: string?, masteryLevel: number?) -> (),
 	UpdateMobilityCooldowns: (dashLeft: number, dashTotal: number, evasiveLeft: number, evasiveTotal: number, parryLeft: number?, parryTotal: number?) -> (),
 	SyncProgression: (data: any) -> (),
 	ShowToast: (title: string, subtitle: string?, accentOverride: Color3?) -> (),
 	ShowAwakeningCutIn: (awakeningName: string, accentColor: Color3) -> (),
-	PushKillFeed: (killerName: string, victimName: string, moveName: string, streak: number, isSelfKiller: boolean, siphonHeal: number, xpGained: number) -> (),
+	PushKillFeed: (killerName: string, victimName: string, moveName: string, streak: number, isSelfKiller: boolean, siphonHeal: number, xpGained: number, killerCharName: string?) -> (),
 	ToggleCharacterMenu: () -> (),
 	ToggleQuestMenu: () -> (),
 	ClosePopovers: () -> (),
@@ -258,7 +259,7 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 	topLeftDock.Name = "TopLeftActions"
 	topLeftDock.AnchorPoint = Vector2.new(0, 0)
 	topLeftDock.Position = UDim2.fromOffset(14, 62)
-	topLeftDock.Size = UDim2.fromOffset(196, 34)
+	topLeftDock.Size = UDim2.fromOffset(224, 34)
 	topLeftDock.BackgroundTransparency = 1
 	topLeftDock.ZIndex = 12
 	topLeftDock.Parent = screenGui
@@ -323,7 +324,7 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 
 	local questsBtn = Instance.new("TextButton")
 	questsBtn.Name = "QuestsButton"
-	questsBtn.Size = UDim2.fromOffset(66, 34)
+	questsBtn.Size = UDim2.fromOffset(92, 34)
 	questsBtn.BackgroundColor3 = PALETTE.SlotBg
 	questsBtn.BackgroundTransparency = 0.1
 	questsBtn.Text = ""
@@ -346,10 +347,10 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 	addCorner(questStar, 2)
 
 	local questKeyLabel = Instance.new("TextLabel")
-	questKeyLabel.Position = UDim2.fromOffset(27, 0)
-	questKeyLabel.Size = UDim2.new(1, -31, 1, 0)
+	questKeyLabel.Position = UDim2.fromOffset(26, 0)
+	questKeyLabel.Size = UDim2.new(1, -30, 1, 0)
 	questKeyLabel.BackgroundTransparency = 1
-	questKeyLabel.Text = "[J] XP"
+	questKeyLabel.Text = "[J] Maestria"
 	questKeyLabel.TextColor3 = PALETTE.TextMain
 	questKeyLabel.TextStrokeColor3 = PALETTE.InkBorder
 	questKeyLabel.TextStrokeTransparency = 0.35
@@ -718,7 +719,7 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 	controlsHint.Position = UDim2.new(0.5, 0, 1, -6)
 	controlsHint.Size = UDim2.fromOffset(620, 16)
 	controlsHint.BackgroundTransparency = 1
-	controlsHint.Text = "M1 Golpe  •  F Block/Parry  •  Q Dash/Evasiva  •  G Despertar  •  J Missões  •  2x Espaço Pulo/Wall-Hop"
+	controlsHint.Text = "M1 Golpe  •  F Block/Parry  •  Q Dash/Evasiva  •  G Despertar  •  J Maestria  •  2x Espaço Pulo/Wall-Hop"
 	controlsHint.TextColor3 = PALETTE.TextMain
 	controlsHint.TextTransparency = 0.24
 	controlsHint.TextStrokeColor3 = PALETTE.InkBorder
@@ -742,14 +743,15 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 
 	local rankTagLabel = Instance.new("TextLabel")
 	rankTagLabel.Position = UDim2.fromOffset(2, 0)
-	rankTagLabel.Size = UDim2.new(0.62, 0, 0, 14)
+	rankTagLabel.Size = UDim2.new(0.64, 0, 0, 14)
 	rankTagLabel.BackgroundTransparency = 1
-	rankTagLabel.Text = "Nv. 1 • Novato"
-	rankTagLabel.TextColor3 = PALETTE.AlertGold
+	rankTagLabel.Text = "Maestria 1 • Iniciante"
+	rankTagLabel.TextColor3 = MasteryConfig.GetTier(1).Color
 	rankTagLabel.TextStrokeColor3 = PALETTE.InkBorder
 	rankTagLabel.TextStrokeTransparency = 0.25
 	rankTagLabel.Font = Enum.Font.GothamBold
 	rankTagLabel.TextSize = 11
+	rankTagLabel.TextTruncate = Enum.TextTruncate.AtEnd
 	rankTagLabel.TextXAlignment = Enum.TextXAlignment.Left
 	rankTagLabel.Parent = vitalsCluster
 
@@ -925,7 +927,7 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 	toastFrame.Name = "ProgressionToast"
 	toastFrame.AnchorPoint = Vector2.new(0.5, 0)
 	toastFrame.Position = UDim2.new(0.5, 0, 0, 102)
-	toastFrame.Size = UDim2.fromOffset(320, 42)
+	toastFrame.Size = UDim2.fromOffset(356, 42)
 	toastFrame.BackgroundColor3 = PALETTE.PanelBg
 	toastFrame.BackgroundTransparency = 0.10
 	toastFrame.Visible = false
@@ -1132,6 +1134,36 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 
 	local selectedAnimeFilter: CharacterRegistry.AnimeId? = nil
 	local selectedStyleFilter: CharacterRegistry.FightingStyleId? = nil
+
+	type MasterySnapshot = {
+		Level: number,
+		XP: number,
+		XPRequired: number,
+		TotalXP: number,
+		DamageDealt: number,
+		Eliminations: number,
+		Title: string,
+	}
+
+	local masteryCache: { [string]: MasterySnapshot } = {}
+	local latestDailyStreak = 1
+
+	local function getMasterySnapshot(charId: string): MasterySnapshot
+		local existing = masteryCache[charId]
+		if existing then
+			return existing
+		end
+		local baseLvl = MasteryConfig.StartingLevel
+		return {
+			Level = baseLvl,
+			XP = 0,
+			XPRequired = MasteryConfig.GetRequiredXP(baseLvl),
+			TotalXP = 0,
+			DamageDealt = 0,
+			Eliminations = 0,
+			Title = MasteryConfig.GetTier(baseLvl).Title,
+		}
+	end
 
 	local function createFilterPill(
 		parent: Instance,
@@ -1464,6 +1496,27 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 				badgePad.PaddingRight = UDim.new(0, 5)
 				badgePad.Parent = styleBadge
 
+				local charMastery = getMasterySnapshot(charId)
+				local mTier = MasteryConfig.GetTier(charMastery.Level)
+
+				local masteryBadge = Instance.new("TextLabel")
+				masteryBadge.AnchorPoint = Vector2.new(1, 0)
+				masteryBadge.Position = UDim2.new(1, -6, 0, 36)
+				masteryBadge.Size = UDim2.new(0, 0, 0, 15)
+				masteryBadge.AutomaticSize = Enum.AutomaticSize.X
+				masteryBadge.BackgroundColor3 = PALETTE.PanelBg:Lerp(mTier.Color, 0.22)
+				masteryBadge.Text = string.format("Mst. %d", charMastery.Level)
+				masteryBadge.TextColor3 = mTier.Color
+				masteryBadge.Font = Enum.Font.GothamBlack
+				masteryBadge.TextSize = 9
+				masteryBadge.Parent = tabBtn
+				addCorner(masteryBadge, 3)
+
+				local mBadgePad = Instance.new("UIPadding")
+				mBadgePad.PaddingLeft = UDim.new(0, 5)
+				mBadgePad.PaddingRight = UDim.new(0, 5)
+				mBadgePad.Parent = masteryBadge
+
 				tabBtn.MouseButton1Click:Connect(function()
 					callbacks.SelectCharacter(charId, "Default")
 					charMenu.Visible = false
@@ -1473,16 +1526,18 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 
 		local activeAnimeInfo = CharacterRegistry.GetAnimeInfo(activeCharId)
 		local activeStyleInfo = CharacterRegistry.GetFightingStyleInfo(activeCharId)
+		local activeMastery = getMasterySnapshot(activeCharId)
 
 		local activeMeta = Instance.new("TextLabel")
 		activeMeta.LayoutOrder = 7
 		activeMeta.Size = UDim2.new(1, 0, 0, 15)
 		activeMeta.BackgroundTransparency = 1
 		activeMeta.Text = string.format(
-			"%s  •  %s  •  %s",
+			"%s  •  %s  •  %s  •  Mst. %d",
 			activeCfg.DisplayName,
-			activeAnimeInfo.DisplayName,
-			activeStyleInfo.DisplayName
+			activeAnimeInfo.ShortLabel,
+			activeStyleInfo.DisplayName,
+			activeMastery.Level
 		)
 		activeMeta.TextColor3 = activeCfg.AccentColor
 		activeMeta.Font = Enum.Font.GothamBold
@@ -1565,7 +1620,7 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 	local qHeaderTitle = Instance.new("TextLabel")
 	qHeaderTitle.Size = UDim2.new(1, -24, 1, 0)
 	qHeaderTitle.BackgroundTransparency = 1
-	qHeaderTitle.Text = "Missões Diárias & Rank"
+	qHeaderTitle.Text = "Maestria & Missões"
 	qHeaderTitle.TextColor3 = PALETTE.TextMain
 	qHeaderTitle.Font = Enum.Font.GothamBlack
 	qHeaderTitle.TextSize = 13
@@ -1590,7 +1645,7 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 	end)
 
 	local rankSummaryBox = Instance.new("Frame")
-	rankSummaryBox.Size = UDim2.new(1, 0, 0, 48)
+	rankSummaryBox.Size = UDim2.new(1, 0, 0, 60)
 	rankSummaryBox.BackgroundColor3 = PALETTE.RowBg
 	rankSummaryBox.BorderSizePixel = 0
 	rankSummaryBox.LayoutOrder = 2
@@ -1599,19 +1654,20 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 
 	local rankSummaryTitle = Instance.new("TextLabel")
 	rankSummaryTitle.Position = UDim2.fromOffset(8, 5)
-	rankSummaryTitle.Size = UDim2.new(1, -16, 0, 16)
+	rankSummaryTitle.Size = UDim2.new(1, -110, 0, 16)
 	rankSummaryTitle.BackgroundTransparency = 1
-	rankSummaryTitle.Text = "Nv. 1 • Novato"
+	rankSummaryTitle.Text = "Natsu Dragneel • Nv. 1"
 	rankSummaryTitle.TextColor3 = PALETTE.AlertGold
 	rankSummaryTitle.Font = Enum.Font.GothamBlack
 	rankSummaryTitle.TextSize = 12
+	rankSummaryTitle.TextTruncate = Enum.TextTruncate.AtEnd
 	rankSummaryTitle.TextXAlignment = Enum.TextXAlignment.Left
 	rankSummaryTitle.Parent = rankSummaryBox
 
 	local dailySummarySub = Instance.new("TextLabel")
 	dailySummarySub.AnchorPoint = Vector2.new(1, 0)
 	dailySummarySub.Position = UDim2.new(1, -8, 0, 5)
-	dailySummarySub.Size = UDim2.fromOffset(130, 16)
+	dailySummarySub.Size = UDim2.fromOffset(96, 16)
 	dailySummarySub.BackgroundTransparency = 1
 	dailySummarySub.Text = "1 dia seguido"
 	dailySummarySub.TextColor3 = PALETTE.TextDim
@@ -1620,9 +1676,21 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 	dailySummarySub.TextXAlignment = Enum.TextXAlignment.Right
 	dailySummarySub.Parent = rankSummaryBox
 
+	local activeStatsLabel = Instance.new("TextLabel")
+	activeStatsLabel.Position = UDim2.fromOffset(8, 22)
+	activeStatsLabel.Size = UDim2.new(1, -16, 0, 14)
+	activeStatsLabel.BackgroundTransparency = 1
+	activeStatsLabel.Text = "Iniciante  •  0 abates  •  0 de dano"
+	activeStatsLabel.TextColor3 = PALETTE.TextDim
+	activeStatsLabel.Font = Enum.Font.GothamMedium
+	activeStatsLabel.TextSize = 9
+	activeStatsLabel.TextTruncate = Enum.TextTruncate.AtEnd
+	activeStatsLabel.TextXAlignment = Enum.TextXAlignment.Left
+	activeStatsLabel.Parent = rankSummaryBox
+
 	local xpBarBg = Instance.new("Frame")
-	xpBarBg.Position = UDim2.fromOffset(8, 26)
-	xpBarBg.Size = UDim2.new(1, -16, 0, 12)
+	xpBarBg.Position = UDim2.fromOffset(8, 39)
+	xpBarBg.Size = UDim2.new(1, -16, 0, 13)
 	xpBarBg.BackgroundColor3 = PALETTE.SlotBg
 	xpBarBg.ClipsDescendants = true
 	xpBarBg.Parent = rankSummaryBox
@@ -1637,12 +1705,126 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 	local xpBarText = Instance.new("TextLabel")
 	xpBarText.Size = UDim2.fromScale(1, 1)
 	xpBarText.BackgroundTransparency = 1
-	xpBarText.Text = "0 / 100 XP"
+	xpBarText.Text = "0 / 100 Maestria XP"
 	xpBarText.TextColor3 = PALETTE.TextMain
 	xpBarText.Font = Enum.Font.GothamBold
 	xpBarText.TextSize = 9
 	xpBarText.ZIndex = 24
 	xpBarText.Parent = xpBarBg
+
+	local rosterHeader = Instance.new("TextLabel")
+	rosterHeader.LayoutOrder = 3
+	rosterHeader.Size = UDim2.new(1, 0, 0, 14)
+	rosterHeader.BackgroundTransparency = 1
+	rosterHeader.Text = "Maestria por Personagem"
+	rosterHeader.TextColor3 = PALETTE.TextDim
+	rosterHeader.Font = Enum.Font.GothamBold
+	rosterHeader.TextSize = 10
+	rosterHeader.TextXAlignment = Enum.TextXAlignment.Left
+	rosterHeader.Parent = questMenu
+
+	local rosterScroll = Instance.new("ScrollingFrame")
+	rosterScroll.LayoutOrder = 4
+	rosterScroll.Size = UDim2.new(1, 0, 0, 118)
+	rosterScroll.BackgroundTransparency = 1
+	rosterScroll.BorderSizePixel = 0
+	rosterScroll.ScrollBarThickness = 3
+	rosterScroll.ScrollBarImageColor3 = PALETTE.TextDim
+	rosterScroll.CanvasSize = UDim2.fromOffset(0, 0)
+	rosterScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+	rosterScroll.Parent = questMenu
+
+	local rosterListLayout = Instance.new("UIListLayout")
+	rosterListLayout.FillDirection = Enum.FillDirection.Vertical
+	rosterListLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	rosterListLayout.Padding = UDim.new(0, 4)
+	rosterListLayout.Parent = rosterScroll
+
+	type RosterMasteryRowUI = {
+		Row: Frame,
+		Stroke: UIStroke,
+		NameLabel: TextLabel,
+		LevelLabel: TextLabel,
+		Fill: Frame,
+	}
+	local rosterRows: { [string]: RosterMasteryRowUI } = {}
+	for idxChar, charId in CharacterRegistry.Order do
+		local cfg = CharacterRegistry.Get(charId)
+		local styleInfo = CharacterRegistry.GetFightingStyleInfo(charId)
+
+		local rRow = Instance.new("Frame")
+		rRow.LayoutOrder = idxChar
+		rRow.Size = UDim2.new(1, -6, 0, 26)
+		rRow.BackgroundColor3 = PALETTE.RowBg
+		rRow.BorderSizePixel = 0
+		rRow.Parent = rosterScroll
+		addCorner(rRow, 3)
+		local rStroke = addOutline(rRow, PALETTE.InkBorder, 1, 0.35)
+
+		local accentBar = Instance.new("Frame")
+		accentBar.Size = UDim2.new(0, 3, 1, 0)
+		accentBar.BackgroundColor3 = cfg.AccentColor
+		accentBar.BorderSizePixel = 0
+		accentBar.Parent = rRow
+
+		local nameLbl = Instance.new("TextLabel")
+		nameLbl.Position = UDim2.fromOffset(8, 2)
+		nameLbl.Size = UDim2.new(0.56, -8, 0, 16)
+		nameLbl.BackgroundTransparency = 1
+		nameLbl.Text = string.format("%s (%s)", cfg.DisplayName, styleInfo.ShortLabel)
+		nameLbl.TextColor3 = PALETTE.TextMain
+		nameLbl.Font = Enum.Font.GothamBold
+		nameLbl.TextSize = 10
+		nameLbl.TextTruncate = Enum.TextTruncate.AtEnd
+		nameLbl.TextXAlignment = Enum.TextXAlignment.Left
+		nameLbl.Parent = rRow
+
+		local lvlLbl = Instance.new("TextLabel")
+		lvlLbl.AnchorPoint = Vector2.new(1, 0)
+		lvlLbl.Position = UDim2.new(1, -7, 0, 2)
+		lvlLbl.Size = UDim2.new(0.42, 0, 0, 16)
+		lvlLbl.BackgroundTransparency = 1
+		lvlLbl.Text = "Nv. 1 • Iniciante"
+		lvlLbl.TextColor3 = MasteryConfig.GetTier(1).Color
+		lvlLbl.Font = Enum.Font.GothamBlack
+		lvlLbl.TextSize = 9
+		lvlLbl.TextTruncate = Enum.TextTruncate.AtEnd
+		lvlLbl.TextXAlignment = Enum.TextXAlignment.Right
+		lvlLbl.Parent = rRow
+
+		local barBg = Instance.new("Frame")
+		barBg.Position = UDim2.fromOffset(8, 20)
+		barBg.Size = UDim2.new(1, -14, 0, 3)
+		barBg.BackgroundColor3 = PALETTE.SlotBg
+		barBg.ClipsDescendants = true
+		barBg.Parent = rRow
+		addCorner(barBg, 2)
+
+		local barFill = Instance.new("Frame")
+		barFill.Size = UDim2.fromScale(0, 1)
+		barFill.BackgroundColor3 = cfg.AccentColor
+		barFill.BorderSizePixel = 0
+		barFill.Parent = barBg
+
+		rosterRows[charId] = {
+			Row = rRow,
+			Stroke = rStroke,
+			NameLabel = nameLbl,
+			LevelLabel = lvlLbl,
+			Fill = barFill,
+		}
+	end
+
+	local dailyHeader = Instance.new("TextLabel")
+	dailyHeader.LayoutOrder = 5
+	dailyHeader.Size = UDim2.new(1, 0, 0, 14)
+	dailyHeader.BackgroundTransparency = 1
+	dailyHeader.Text = "Missões Diárias (+Maestria para o lutador ativo)"
+	dailyHeader.TextColor3 = PALETTE.TextDim
+	dailyHeader.Font = Enum.Font.GothamBold
+	dailyHeader.TextSize = 10
+	dailyHeader.TextXAlignment = Enum.TextXAlignment.Left
+	dailyHeader.Parent = questMenu
 
 	type QuestRowUI = {
 		Row: Frame,
@@ -1653,16 +1835,16 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 	local questRows: { QuestRowUI } = {}
 	for qIdx = 1, 3 do
 		local qRow = Instance.new("Frame")
-		qRow.Size = UDim2.new(1, 0, 0, 42)
+		qRow.Size = UDim2.new(1, 0, 0, 38)
 		qRow.BackgroundColor3 = PALETTE.RowBg
 		qRow.BorderSizePixel = 0
-		qRow.LayoutOrder = 2 + qIdx
+		qRow.LayoutOrder = 5 + qIdx
 		qRow.Parent = questMenu
 		addCorner(qRow, 4)
 
 		local qTitle = Instance.new("TextLabel")
 		qTitle.Position = UDim2.fromOffset(8, 4)
-		qTitle.Size = UDim2.new(1, -84, 0, 16)
+		qTitle.Size = UDim2.new(1, -92, 0, 15)
 		qTitle.BackgroundTransparency = 1
 		qTitle.Text = "Missão Diária"
 		qTitle.TextColor3 = PALETTE.TextMain
@@ -1675,18 +1857,18 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 		local qStatus = Instance.new("TextLabel")
 		qStatus.AnchorPoint = Vector2.new(1, 0)
 		qStatus.Position = UDim2.new(1, -8, 0, 4)
-		qStatus.Size = UDim2.fromOffset(72, 16)
+		qStatus.Size = UDim2.fromOffset(80, 15)
 		qStatus.BackgroundTransparency = 1
 		qStatus.Text = "0/1"
 		qStatus.TextColor3 = PALETTE.AlertGold
 		qStatus.Font = Enum.Font.GothamBlack
-		qStatus.TextSize = 10
+		qStatus.TextSize = 9
 		qStatus.TextXAlignment = Enum.TextXAlignment.Right
 		qStatus.Parent = qRow
 
 		local qBg = Instance.new("Frame")
-		qBg.Position = UDim2.fromOffset(8, 25)
-		qBg.Size = UDim2.new(1, -16, 0, 9)
+		qBg.Position = UDim2.fromOffset(8, 23)
+		qBg.Size = UDim2.new(1, -16, 0, 8)
 		qBg.BackgroundColor3 = PALETTE.SlotBg
 		qBg.ClipsDescendants = true
 		qBg.Parent = qRow
@@ -1706,6 +1888,42 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 		}
 	end
 
+	local function refreshMasteryPanelVisuals()
+		local activeId = callbacks.GetCharacterId()
+		local activeCfg = callbacks.GetConfig()
+		local snap = getMasterySnapshot(activeId)
+		local tier = MasteryConfig.GetTier(snap.Level)
+
+		rankTagLabel.Text = ("Maestria %d • %s"):format(snap.Level, tier.Title)
+		rankTagLabel.TextColor3 = tier.Color
+
+		rankSummaryTitle.Text = ("%s  •  Maestria %d"):format(activeCfg.DisplayName, snap.Level)
+		rankSummaryTitle.TextColor3 = tier.Color
+		dailySummarySub.Text = if latestDailyStreak == 1 then "1 dia seguido" else ("%d dias seguidos"):format(latestDailyStreak)
+		activeStatsLabel.Text = ("%s  •  %d abates  •  %d de dano"):format(tier.Title, snap.Eliminations, snap.DamageDealt)
+		xpBarFill.BackgroundColor3 = activeCfg.AccentColor
+		xpBarFill.Size = UDim2.fromScale(math.clamp(snap.XP / math.max(1, snap.XPRequired), 0, 1), 1)
+		xpBarText.Text = ("%d / %d Maestria XP"):format(snap.XP, snap.XPRequired)
+
+		for _, charId in CharacterRegistry.Order do
+			local ui = rosterRows[charId]
+			if ui then
+				local cfg = CharacterRegistry.Get(charId)
+				local s = getMasterySnapshot(charId)
+				local rowTier = MasteryConfig.GetTier(s.Level)
+				local isCur = (charId == activeId)
+
+				ui.Row.BackgroundColor3 = if isCur then PALETTE.RowBg:Lerp(cfg.AccentColor, 0.16) else PALETTE.RowBg
+				ui.Stroke.Color = if isCur then cfg.AccentColor else PALETTE.InkBorder
+				ui.Stroke.Transparency = if isCur then 0.1 else 0.35
+				ui.NameLabel.TextColor3 = if isCur then PALETTE.TextMain else PALETTE.TextDim
+				ui.LevelLabel.Text = ("Nv. %d • %s"):format(s.Level, rowTier.Title)
+				ui.LevelLabel.TextColor3 = rowTier.Color
+				ui.Fill.Size = UDim2.fromScale(math.clamp(s.XP / math.max(1, s.XPRequired), 0, 1), 1)
+			end
+		end
+	end
+
 	questsBtn.MouseEnter:Connect(function()
 		tweenProp(questsBtn, 0.1, { BackgroundColor3 = PALETTE.SlotHover })
 	end)
@@ -1715,6 +1933,7 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 	questsBtn.MouseButton1Click:Connect(function()
 		optionsMenu.Visible = false
 		charMenu.Visible = false
+		refreshMasteryPanelVisuals()
 		questMenu.Visible = not questMenu.Visible
 	end)
 
@@ -1843,6 +2062,7 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 		end
 
 		syncOptions()
+		refreshMasteryPanelVisuals()
 		if hoveredSlot then
 			updateTooltip(hoveredSlot)
 		end
@@ -1920,7 +2140,7 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 	local toastToken = 0
 	local cutInToken = 0
 
-	local function updateVitals(hp: number, maxHp: number, awakening: number, isAwakened: boolean, rankTitle: string?, level: number?)
+	local function updateVitals(hp: number, maxHp: number, awakening: number, isAwakened: boolean, masteryTitle: string?, masteryLevel: number?)
 		local safeMax = math.max(1, maxHp)
 		local hpRatio = math.clamp(hp / safeMax, 0, 1)
 		hpValueLabel.Text = ("%d / %d"):format(math.ceil(math.max(0, hp)), math.round(safeMax))
@@ -1937,8 +2157,10 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 		end
 		lastHpRatio = hpRatio
 
-		if level and rankTitle then
-			rankTagLabel.Text = ("Nv. %d • %s"):format(level, rankTitle)
+		if masteryLevel and masteryTitle then
+			local tier = MasteryConfig.GetTier(masteryLevel)
+			rankTagLabel.Text = ("Maestria %d • %s"):format(masteryLevel, masteryTitle)
+			rankTagLabel.TextColor3 = tier.Color
 		end
 
 		local awkRatio = math.clamp(awakening / 100, 0, 1)
@@ -2009,17 +2231,46 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 		if typeof(data) ~= "table" then
 			return
 		end
-		local lvl = tonumber(data.Level) or 1
-		local xp = tonumber(data.XP) or 0
-		local xpReq = math.max(1, tonumber(data.XPRequired) or 100)
-		local rTitle = tostring(data.RankTitle or "Novato")
-		local dStreak = tonumber(data.DailyStreak) or 1
 
-		rankTagLabel.Text = ("Nv. %d • %s"):format(lvl, rTitle)
-		rankSummaryTitle.Text = ("Nv. %d • %s"):format(lvl, rTitle)
-		dailySummarySub.Text = if dStreak == 1 then "1 dia seguido" else ("%d dias seguidos"):format(dStreak)
-		xpBarFill.Size = UDim2.fromScale(math.clamp(xp / xpReq, 0, 1), 1)
-		xpBarText.Text = ("%d / %d XP"):format(xp, xpReq)
+		if typeof(data.Masteries) == "table" then
+			for charId, entry in data.Masteries do
+				if typeof(charId) == "string" and typeof(entry) == "table" then
+					local lvl = math.max(MasteryConfig.StartingLevel, tonumber(entry.Level) or MasteryConfig.StartingLevel)
+					masteryCache[charId] = {
+						Level = lvl,
+						XP = math.max(0, tonumber(entry.XP) or 0),
+						XPRequired = math.max(1, tonumber(entry.XPRequired) or MasteryConfig.GetRequiredXP(lvl)),
+						TotalXP = math.max(0, tonumber(entry.TotalXP) or 0),
+						DamageDealt = math.max(0, tonumber(entry.DamageDealt) or 0),
+						Eliminations = math.max(0, tonumber(entry.Eliminations) or 0),
+						Title = tostring(entry.Title or MasteryConfig.GetTier(lvl).Title),
+					}
+				end
+			end
+		end
+
+		local activeCharId = tostring(data.ActiveCharacterId or callbacks.GetCharacterId())
+		local lvl = math.max(MasteryConfig.StartingLevel, tonumber(data.MasteryLevel) or MasteryConfig.StartingLevel)
+		local xp = math.max(0, tonumber(data.MasteryXP) or 0)
+		local xpReq = math.max(1, tonumber(data.MasteryXPRequired) or MasteryConfig.GetRequiredXP(lvl))
+		local mTitle = tostring(data.MasteryTitle or MasteryConfig.GetTier(lvl).Title)
+		latestDailyStreak = math.max(1, tonumber(data.DailyStreak) or 1)
+
+		local prev = getMasterySnapshot(activeCharId)
+		masteryCache[activeCharId] = {
+			Level = lvl,
+			XP = xp,
+			XPRequired = xpReq,
+			TotalXP = prev.TotalXP,
+			DamageDealt = prev.DamageDealt,
+			Eliminations = prev.Eliminations,
+			Title = mTitle,
+		}
+
+		refreshMasteryPanelVisuals()
+		if charMenu.Visible then
+			rebuildCharacterMenu()
+		end
 
 		if typeof(data.Quests) == "table" then
 			for idx = 1, 3 do
@@ -2032,7 +2283,7 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 					local done = q.Completed == true
 					ui.Fill.Size = UDim2.fromScale(if done then 1 else (prog / goal), 1)
 					ui.Fill.BackgroundColor3 = if done then PALETTE.ToggleOn else PALETTE.ToggleBlue
-					ui.Status.Text = if done then "CONCLUÍDA" else ("%d/%d (+%dXP)"):format(prog, goal, tonumber(q.XPReward) or 50)
+					ui.Status.Text = if done then "CONCLUÍDA" else ("%d/%d (+%d Mst.)"):format(prog, goal, tonumber(q.XPReward) or 50)
 					ui.Status.TextColor3 = if done then PALETTE.ToggleOn else PALETTE.AlertGold
 				end
 			end
@@ -2075,7 +2326,7 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 		end)
 	end
 
-	local function pushKillFeed(killerName: string, victimName: string, moveName: string, streak: number, isSelfKiller: boolean, siphonHeal: number, xpGained: number)
+	local function pushKillFeed(killerName: string, victimName: string, moveName: string, streak: number, isSelfKiller: boolean, siphonHeal: number, xpGained: number, killerCharName: string?)
 		local children = killFeedContainer:GetChildren()
 		local frameCount = 0
 		for _, ch in children do
@@ -2121,8 +2372,9 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 
 		if isSelfKiller then
 			local healStr = if siphonHeal > 0 then ("+%d HP  "):format(siphonHeal) else ""
+			local charTag = if killerCharName and killerCharName ~= "" then (" (%s)"):format(killerCharName) else ""
 			local streakSub = if streak >= 2 then ("  •  Sequência %dx!"):format(streak) else ""
-			showToast("ELIMINADO!", string.format("%s+%d XP%s", healStr, xpGained, streakSub), Color3.fromRGB(72, 245, 152))
+			showToast("ELIMINADO!", string.format("%s+%d Mst.%s%s", healStr, xpGained, charTag, streakSub), Color3.fromRGB(72, 245, 152))
 		end
 	end
 
@@ -2153,6 +2405,7 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 		ToggleQuestMenu = function()
 			optionsMenu.Visible = false
 			charMenu.Visible = false
+			refreshMasteryPanelVisuals()
 			questMenu.Visible = not questMenu.Visible
 		end,
 		ClosePopovers = function()

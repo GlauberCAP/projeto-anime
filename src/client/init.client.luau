@@ -2537,8 +2537,20 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 				tonumber(data.Streak) or 0,
 				isSelfKiller,
 				tonumber(data.SiphonHeal) or 0,
-				tonumber(data.XPGained) or 0
+				tonumber(data.XPGained) or 0,
+				if typeof(data.KillerCharName) == "string" then data.KillerCharName else nil
 			)
+		end
+	elseif eventType == "MasteryLevelUp" and typeof(data.Character) == "Instance" and data.Character:IsA("Model") then
+		local mChar = data.Character :: Model
+		local mRoot = mChar:FindFirstChild("HumanoidRootPart") :: BasePart?
+		local mCfg = CharacterRegistry.Get(if typeof(data.CharacterId) == "string" then data.CharacterId else nil)
+		local mColor = mCfg.AccentColor:Lerp(Color3.fromRGB(255, 224, 96), 0.35)
+		AnimeVFX.FlashCharacterRim(mChar, mColor, 0.55)
+		if mRoot then
+			AnimeVFX.SpawnCelBurst(mRoot.Position, 1.4, 5.8, Color3.fromRGB(255, 248, 210), mColor, 0.35, 10)
+			AnimeVFX.SpawnShockwaveRing(CFrame.new(mRoot.Position - Vector3.new(0, 2.2, 0)), 1.0, 9.5, 0.9, mColor, 0.42)
+			CombatSFX.PlayAwakening(mRoot.Position)
 		end
 	elseif eventType == "SyncProgression" then
 		if hudController then
@@ -2546,8 +2558,8 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 		end
 	elseif eventType == "ProgressionToast" then
 		if hudController then
-			local accent = if data.Kind == "LevelUp"
-				then Color3.fromRGB(255, 218, 84)
+			local accent = if data.Kind == "MasteryUp"
+				then (if typeof(data.CharacterId) == "string" then CharacterRegistry.Get(data.CharacterId).AccentColor else Color3.fromRGB(255, 218, 84))
 				elseif data.Kind == "AwakeningReady" then getActiveConfig().AccentColor
 				else Color3.fromRGB(72, 245, 152)
 			hudController.ShowToast(tostring(data.Title or ""), tostring(data.Subtitle or ""), accent)
@@ -2871,9 +2883,9 @@ RunService.RenderStepped:Connect(function(dt: number)
 		if activeChar and activeHum then
 			local awkVal = (activeChar:GetAttribute("Awakening") :: number?) or 0
 			local isAwk = activeChar:GetAttribute("Awakened") == true
-			local rTitle = localPlayer:GetAttribute("RankTitle") :: string?
-			local lvl = localPlayer:GetAttribute("Level") :: number?
-			hudController.UpdateVitals(activeHum.Health, activeHum.MaxHealth, awkVal, isAwk, rTitle, lvl)
+			local mTitle = localPlayer:GetAttribute("MasteryTitle") :: string?
+			local mLvl = localPlayer:GetAttribute("MasteryLevel") :: number?
+			hudController.UpdateVitals(activeHum.Health, activeHum.MaxHealth, awkVal, isAwk, mTitle, mLvl)
 		end
 		local dashLeft = if noCooldowns then 0 else math.max(0, localDashReadyAt - nowClock)
 		local evasiveLeft = if noCooldowns then 0 else math.max(0, localEvasiveReadyAt - nowClock)
