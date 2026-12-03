@@ -22,6 +22,7 @@ local IchigoVFX = require(script.Parent:WaitForChild("IchigoVFX"))
 local LuffyVFX = require(script.Parent:WaitForChild("LuffyVFX"))
 local JotaroVFX = require(script.Parent:WaitForChild("JotaroVFX"))
 local GonVFX = require(script.Parent:WaitForChild("GonVFX"))
+local SasukeVFX = require(script.Parent:WaitForChild("SasukeVFX"))
 
 local R15Animator = {}
 
@@ -80,6 +81,7 @@ type TrackedRig = {
 	SkillAimPitch: number,
 	SkillStopped: boolean,
 	RasenganActiveUntil: number?,
+	ChidoriActiveUntil: number?,
 	GuardBrokenEnd: number,
 	HitReactionKind: string?,
 	HitReactionStart: number,
@@ -568,6 +570,8 @@ function R15Animator.PlayM1(character: Model, comboStep: number, variant: string
 		JotaroVFX.SpawnM1Stand(character, comboStep)
 	elseif config.VFXStyle == "NenAmber" then
 		GonVFX.SpawnM1Nen(character, comboStep)
+	elseif config.VFXStyle == "UchihaLightning" then
+		SasukeVFX.SpawnM1Taijutsu(character, comboStep)
 	else
 		NatsuVFX.SpawnM1Fire(character, comboStep)
 	end
@@ -588,6 +592,8 @@ function R15Animator.PlayM1(character: Model, comboStep: number, variant: string
 				GokuVFX.SpawnM1Burst(character, comboStep)
 			elseif config.VFXStyle == "Reiatsu" then
 				IchigoVFX.SpawnM1Slash(character, comboStep)
+			elseif config.VFXStyle == "UchihaLightning" then
+				SasukeVFX.SpawnM1Slash(character, comboStep)
 			elseif config.VFXStyle == "Fire" or config.VFXStyle == nil then
 				NatsuVFX.SpawnM1Slash(character, comboStep)
 			end
@@ -780,6 +786,10 @@ function R15Animator.PlaySkill(character: Model, skillId: string, duration: numb
 		and skillId ~= "FuumaThrow"
 		and skillId ~= "FuumaKick"
 		and skillId ~= "FuumaKunai"
+		and skillId ~= "SasukeShuriken"
+		and skillId ~= "SasukeShotgunThrow"
+		and skillId ~= "SasukeFuumaThrow"
+		and skillId ~= "SasukeWirePull"
 		and skillId ~= "GearSecondAwaken"
 		and skillId ~= "GomuYari"
 	then
@@ -858,6 +868,12 @@ function R15Animator.PlaySkill(character: Model, skillId: string, duration: numb
 	elseif skillId == "JajankenScissors" then
 		local fwd = if rig.RootPart then rig.RootPart.CFrame.LookVector else Vector3.new(0, 0, -1)
 		GonVFX.SpawnJajankenScissors(character, fwd, windup, duration)
+	elseif skillId == "FireballJutsu" then
+		SasukeVFX.SpawnFireballCharge(character, windup)
+	elseif skillId == "Chidori" then
+		SasukeVFX.SpawnChidoriCharge(character, windup, function()
+			return rig.ActionName ~= "Skill" or rig.SkillStopped
+		end)
 	end
 end
 
@@ -883,6 +899,11 @@ function R15Animator.PlaySkillDashStart(character: Model, skillId: string, durat
 		NarutoVFX.SpawnUzumakiApproachDash(character, duration, burstTime, function()
 			return rig == nil or rig.ActionName ~= "Skill" or rig.SkillStopped
 		end)
+	elseif skillId == "ShishiRendan" then
+		if rig and rig.RootPart then
+			AnimeVFX.SpawnDustBurst(rig.RootPart.Position - Vector3.new(0, 2.2, 0), nil, 6)
+			AnimeVFX.SpawnShockwaveRing(rig.RootPart.CFrame * CFrame.Angles(math.rad(90), 0, 0), 0.9, 5.2, 0.45, Color3.fromRGB(92, 185, 255), 0.20)
+		end
 	elseif skillId == "ShunpoStrike" then
 		IchigoVFX.SpawnShunpoDash(character, duration)
 	end
@@ -940,6 +961,9 @@ function R15Animator.CancelProjectile(projId: string, hitPos: Vector3?)
 	GonVFX.StopJajankenPaper(projId, hitPos)
 	NarutoVFX.StopFuumaProjectile(projId, hitPos)
 	NarutoVFX.StopKunaiProjectile(projId, hitPos)
+	SasukeVFX.StopShotgunProjectile(projId, hitPos)
+	SasukeVFX.StopFuumaProjectile(projId, hitPos)
+	SasukeVFX.DestroyFireballProjectile(projId)
 end
 
 function R15Animator.PlayKamehamehaCharge(character: Model, maxHold: number)
@@ -1012,6 +1036,71 @@ function R15Animator.PlayRasenganExpire(character: Model, shrink: boolean)
 		rig.RasenganActiveUntil = nil
 	end
 	NarutoVFX.DismissRasenganOrb(character, shrink)
+end
+
+function R15Animator.PlayChidoriReady(character: Model, duration: number)
+	R15Animator.BindCharacter(character)
+	local rig = rigs[character]
+	if rig then
+		if rig.ActionName == "Skill" and rig.SkillId == "Chidori" then
+			rig.ActionName = nil
+			rig.ActionStartPose = nil
+		end
+		rig.ChidoriActiveUntil = os.clock() + duration
+	end
+	SasukeVFX.AttachChidoriHand(character, duration)
+end
+
+function R15Animator.PlayChidoriExpire(character: Model, shrink: boolean)
+	local rig = rigs[character]
+	if rig then
+		rig.ChidoriActiveUntil = nil
+	end
+	SasukeVFX.DismissChidoriHand(character, shrink)
+end
+
+function R15Animator.PlayChidoriImpact(target: Model, pos: Vector3, aimDir: Vector3)
+	SasukeVFX.SpawnChidoriImpact(target, pos, aimDir)
+end
+
+function R15Animator.PlaySasukeShotgunStart(
+	startPos: Vector3,
+	distance: number,
+	duration: number,
+	items: { { ProjId: string, Dir: Vector3, IsKunai: boolean } }
+)
+	SasukeVFX.SpawnShotgunVolley(startPos, distance, duration, items)
+end
+
+function R15Animator.StopSasukeShotgunProjectile(projId: string, hitPos: Vector3?)
+	SasukeVFX.StopShotgunProjectile(projId, hitPos)
+end
+
+function R15Animator.PlaySasukeFuumaStart(projId: string, startPos: Vector3, aimDir: Vector3, distance: number, duration: number)
+	SasukeVFX.SpawnFuumaProjectile(projId, startPos, aimDir, distance, duration)
+end
+
+function R15Animator.PlaySasukeFuumaRedirect(
+	projId: string,
+	attacker: Model,
+	originPos: Vector3,
+	newDir: Vector3,
+	distance: number,
+	duration: number
+)
+	SasukeVFX.RedirectFuumaProjectile(projId, attacker, originPos, newDir, distance, duration)
+end
+
+function R15Animator.StopSasukeFuumaProjectile(projId: string, hitPos: Vector3?)
+	SasukeVFX.StopFuumaProjectile(projId, hitPos)
+end
+
+function R15Animator.PlaySasukeFireballStart(projId: string, startPos: Vector3, aimDir: Vector3, distance: number, duration: number)
+	SasukeVFX.SpawnFireballProjectile(projId, startPos, aimDir, distance, duration)
+end
+
+function R15Animator.PlaySasukeFireballExplode(projId: string, hitPos: Vector3, radius: number)
+	SasukeVFX.SpawnFireballExplode(projId, hitPos, radius)
 end
 
 function R15Animator.PlayRasenganSpin(target: Model, duration: number, isRedKyuubi: boolean?)
@@ -1263,7 +1352,7 @@ function R15Animator.StopSkill(character: Model, skillId: string, recovery: numb
 	rig.SkillStopped = true
 	local now = os.clock()
 	local rec = math.max(0.05, recovery)
-	if skillId == "UzumakiBarrage" or skillId == "GomuGatling" then
+	if skillId == "UzumakiBarrage" or skillId == "GomuGatling" or skillId == "ShishiRendan" then
 		rig.ActionStartPose = table.clone(rig.LastPose)
 		rig.ActionDuration = rec
 		rig.ActionEnd = now + rec
@@ -1328,6 +1417,8 @@ function R15Animator.PlayGrabCutscene(
 		AstaVFX.SpawnBlackDividerCutscene(attacker, target, originCF, explosionTime)
 	elseif skillId == "UzumakiBarrage" then
 		NarutoVFX.SpawnUzumakiCutscene(attacker, target, originCF, duration, groundDropY)
+	elseif skillId == "ShishiRendan" then
+		SasukeVFX.SpawnShishiRendanCutscene(attacker, target, originCF, duration, groundDropY)
 	elseif skillId == "KyuubiFury" then
 		NarutoVFX.SpawnKyuubiFuryCutscene(attacker, target, originCF, explosionTime)
 	elseif skillId == "TensaGetsuga" then
@@ -1729,6 +1820,13 @@ local function computeActionOffsets(rig: TrackedRig, now: number): { [string]: C
 				return lerpPoseTables(rig.ActionStartPose, targetPose, pack.EaseOutCubic(elapsed / 0.09), rig.WorkPose)
 			end
 			return targetPose
+		elseif rig.SkillId == "ShishiRendan" then
+			local fn = pack.GetShishiRendanAttackerPose or AnimationPacks.SasukeStyle.GetShishiRendanAttackerPose
+			local targetPose = fn(rig.Joints, elapsed, rig.GrabTotalDuration)
+			if elapsed < 0.09 and rig.ActionStartPose then
+				return lerpPoseTables(rig.ActionStartPose, targetPose, pack.EaseOutCubic(elapsed / 0.09), rig.WorkPose)
+			end
+			return targetPose
 		elseif rig.SkillId == "KyuubiFury" then
 			return (pack.GetKyuubiFuryAttackerPose or AnimationPacks.NarutoStyle.GetKyuubiFuryAttackerPose)(rig.Joints, elapsed)
 		elseif rig.SkillId == "TensaGetsuga" then
@@ -1745,6 +1843,8 @@ local function computeActionOffsets(rig: TrackedRig, now: number): { [string]: C
 			return (pack.GetBlackDividerVictimPose or AnimationPacks.AstaStyle.GetBlackDividerVictimPose)(rig.Joints, elapsed)
 		elseif rig.SkillId == "UzumakiBarrage" then
 			return (pack.GetUzumakiBarrageVictimPose or AnimationPacks.NarutoStyle.GetUzumakiBarrageVictimPose)(rig.Joints, elapsed, rig.GrabTotalDuration)
+		elseif rig.SkillId == "ShishiRendan" then
+			return (pack.GetShishiRendanVictimPose or AnimationPacks.SasukeStyle.GetShishiRendanVictimPose)(rig.Joints, elapsed, rig.GrabTotalDuration)
 		elseif rig.SkillId == "KyuubiFury" then
 			return (pack.GetKyuubiFuryVictimPose or AnimationPacks.NarutoStyle.GetKyuubiFuryVictimPose)(rig.Joints, elapsed)
 		elseif rig.SkillId == "TensaGetsuga" then
@@ -1823,6 +1923,10 @@ local function computeActionOffsets(rig: TrackedRig, now: number): { [string]: C
 			return pack.GetGetsugaGroundPose(rig.Joints, elapsed, rig.SkillWindup)
 		elseif rig.SkillId == "Rasengan" then
 			return (pack.GetRasenganFormPose or AnimationPacks.NarutoStyle.GetRasenganFormPose)(rig.Joints, elapsed, rig.SkillWindup)
+		elseif rig.SkillId == "Chidori" then
+			return (pack.GetChidoriFormPose or AnimationPacks.SasukeStyle.GetChidoriFormPose)(rig.Joints, elapsed, rig.SkillWindup)
+		elseif rig.SkillId == "FireballJutsu" then
+			return (pack.GetFireballPose or AnimationPacks.SasukeStyle.GetFireballPose)(rig.Joints, elapsed, rig.SkillWindup, rig.ActionDuration)
 		elseif rig.SkillId == "FuumaShuriken" then
 			return (pack.GetFuumaSealPose or AnimationPacks.NarutoStyle.GetFuumaSealPose)(rig.Joints, elapsed, rig.ActionDuration)
 		elseif rig.SkillId == "FuumaThrow" then
@@ -1856,6 +1960,13 @@ local function computeActionOffsets(rig: TrackedRig, now: number): { [string]: C
 				return lerpPoseTables(rig.ActionStartPose or recPose, recPose, pack.EaseInOutSine(p), rig.WorkPose)
 			end
 			local approachFn = pack.GetUzumakiApproachPose or AnimationPacks.NarutoStyle.GetUzumakiApproachPose
+			return approachFn(rig.Joints, elapsed, rig.SkillWindup, rig.ActionDuration, animClock)
+		elseif rig.SkillId == "ShishiRendan" then
+			if rig.SkillStopped then
+				local recPose = computeLiveRecoveryPose(rig, pack, animClock)
+				return lerpPoseTables(rig.ActionStartPose or recPose, recPose, pack.EaseInOutSine(p), rig.WorkPose)
+			end
+			local approachFn = pack.GetShishiRendanApproachPose or AnimationPacks.SasukeStyle.GetShishiRendanApproachPose
 			return approachFn(rig.Joints, elapsed, rig.SkillWindup, rig.ActionDuration, animClock)
 		elseif rig.SkillId == "BlackMeteorite" then
 			local dashPose = pack.GetBlackMeteoriteDashPose(rig.Joints, math.max(0, elapsed - rig.SkillWindup))
@@ -2027,6 +2138,17 @@ local function computeStateOffsets(rig: TrackedRig, now: number): { [string]: CF
 		if rig.Character:GetAttribute("GokuExhausted") == true then
 			return (pack.GetExhaustedPose or AnimationPacks.GokuStyle.GetExhaustedPose)(rig.Joints, now)
 		end
+		if rig.Character:GetAttribute("Status_Paralyze") == true then
+			local pPose = copyPoseInto(pack.Idle(rig.Joints, now), rig.ScratchPoseC)
+			local jitter = math.sin(now * 46) * math.rad(3.5)
+			local jitter2 = math.cos(now * 52) * math.rad(3.0)
+			pPose.Root = CFrame.new(jitter * 0.8, -0.18, 0) * CFrame.Angles(math.rad(-12), jitter2, jitter)
+			pPose.Waist = CFrame.Angles(math.rad(-14) + jitter, jitter2, 0)
+			pPose.Neck = CFrame.Angles(math.rad(-8) - jitter, -jitter2, 0)
+			pPose.RightShoulder = CFrame.Angles(math.rad(32), 0, math.rad(28)) * CFrame.Angles(jitter, 0, jitter2)
+			pPose.LeftShoulder = CFrame.Angles(math.rad(32), 0, math.rad(-28)) * CFrame.Angles(-jitter, 0, -jitter2)
+			return pPose
+		end
 		-- Animação de stun (tonto) toca EXCLUSIVAMENTE ao sofrer GuardBreak; nos demais hits mantém o movimento/pose livre
 		if now < rig.GuardBrokenEnd then
 			return pack.GuardBroken(rig.Joints, now)
@@ -2080,6 +2202,36 @@ local function computeStateOffsets(rig: TrackedRig, now: number): { [string]: CF
 			return applySecondaryBodyMotion(rig, rasRun, now)
 		end
 		return AnimationPacks.NarutoStyle.GetRasenganIdlePose(rig.Joints, now)
+	end
+
+	local chidoriActive = (rig.Character:GetAttribute("ChidoriActive") == true)
+		or (rig.ChidoriActiveUntil ~= nil and now < rig.ChidoriActiveUntil)
+	if chidoriActive then
+		if humState == Enum.HumanoidStateType.Jumping or humState == Enum.HumanoidStateType.Freefall then
+			local localFlat = toHorizontalLocal(rig.RootPart.CFrame, Vector3.new(velocity.X, 0, velocity.Z))
+			local p = copyPoseInto(AnimationPacks.BrawlerBase.GetDynamicAirPose(rig.Joints, velocity.Y, localFlat, now), rig.ScratchPoseC)
+			if flatSpeed > 2 then
+				local rootRot = (p.Root or CFrame.identity).Rotation
+				local waistRot = (p.Waist or CFrame.identity).Rotation
+				p.LeftShoulder = (rootRot * waistRot):Inverse() * CFrame.Angles(math.rad(-42), math.rad(12), math.rad(-16))
+				p.LeftElbow = pack.ElbowBend(28)
+				p.LeftWrist = CFrame.Angles(math.rad(-12), 0, 0)
+			else
+				local armPose = AnimationPacks.SasukeStyle.GetChidoriIdlePose(rig.Joints, now)
+				p.LeftShoulder = armPose.LeftShoulder
+				p.LeftElbow = armPose.LeftElbow
+				p.LeftWrist = armPose.LeftWrist
+			end
+			return p
+		elseif flatSpeed > 1.5 then
+			local chRun = AnimationPacks.SasukeStyle.GetChidoriRunPose(rig.Joints, now, math.max(flatSpeed, 28))
+			if -rig.SmoothedLocalDir.Z < 0.85 then
+				local lowerDir = computeDirectionalGroundPose(rig, pack, now, math.max(flatSpeed, 24))
+				return layerUpperOverLower(lowerDir, chRun, 0.55, rig.ScratchPoseC)
+			end
+			return applySecondaryBodyMotion(rig, chRun, now)
+		end
+		return AnimationPacks.SasukeStyle.GetChidoriIdlePose(rig.Joints, now)
 	end
 
 	local livePose: { [string]: CFrame }
@@ -2237,6 +2389,8 @@ function R15Animator.Start()
 				local elapsed = math.max(0, rig.ActionDuration - (rig.ActionEnd - now))
 				if rig.ActionName == "GrabAttacker" and rig.SkillId == "UzumakiBarrage" then
 					rig.RootPart.CFrame = GrabPaths.GetUzumakiBarrageAttackerCFrame(rig.GrabOriginCF, elapsed, rig.GrabTotalDuration, rig.GrabDropY)
+				elseif rig.ActionName == "GrabAttacker" and rig.SkillId == "ShishiRendan" then
+					rig.RootPart.CFrame = GrabPaths.GetShishiRendanAttackerCFrame(rig.GrabOriginCF, elapsed, rig.GrabTotalDuration, rig.GrabDropY)
 				elseif rig.ActionName == "GrabVictim" then
 					if rig.SkillId == "CursedRush" then
 						rig.RootPart.CFrame = GrabPaths.GetCursedRushVictimCFrame(rig.GrabOriginCF, elapsed, rig.VictimStartCF)
@@ -2244,6 +2398,8 @@ function R15Animator.Start()
 						rig.RootPart.CFrame = GrabPaths.GetBlackDividerVictimCFrame(rig.GrabOriginCF, elapsed, rig.VictimStartCF)
 					elseif rig.SkillId == "UzumakiBarrage" then
 						rig.RootPart.CFrame = GrabPaths.GetUzumakiBarrageVictimCFrame(rig.GrabOriginCF, elapsed, rig.VictimStartCF, rig.GrabTotalDuration, rig.GrabDropY)
+					elseif rig.SkillId == "ShishiRendan" then
+						rig.RootPart.CFrame = GrabPaths.GetShishiRendanVictimCFrame(rig.GrabOriginCF, elapsed, rig.VictimStartCF, rig.GrabTotalDuration, rig.GrabDropY)
 					elseif rig.SkillId == "KyuubiFury" then
 						rig.RootPart.CFrame = GrabPaths.GetKyuubiFuryVictimCFrame(rig.GrabOriginCF, elapsed, rig.VictimStartCF)
 					elseif rig.SkillId == "TensaGetsuga" then

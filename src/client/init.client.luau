@@ -164,7 +164,11 @@ local function findMouseAimTarget(maxPerpRadius: number?): (Model?, Vector3?)
 end
 
 local function triggerSkillSlot(slotIndex: number, isPressed: boolean)
-	if isPressed and localPlayer.Character and localPlayer.Character:GetAttribute("RasenganActive") == true then
+	if
+		isPressed
+		and localPlayer.Character
+		and (localPlayer.Character:GetAttribute("RasenganActive") == true or localPlayer.Character:GetAttribute("ChidoriActive") == true)
+	then
 		return
 	end
 	if isPressed and (slotIndex == 1 or slotIndex == 4) then
@@ -190,12 +194,13 @@ local function triggerSkillSlot(slotIndex: number, isPressed: boolean)
 	local charId = if char then (char:GetAttribute("CharacterId") :: string?) else nil
 	local needsAimTarget = isPressed and (
 		slotIndex == 4
-		or (slotIndex == 1 and charId == "Luffy")
+		or (slotIndex == 1 and (charId == "Luffy" or charId == "Sasuke"))
 		or (slotIndex == 2 and (charId == "Naruto" or charId == "Goku"))
 	)
 	if needsAimTarget then
-		local perp = if slotIndex == 1 and charId == "Luffy"
-			then 13.5
+		local perp = if slotIndex == 1 and charId == "Sasuke"
+			then 14.0
+			elseif slotIndex == 1 and charId == "Luffy" then 13.5
 			elseif slotIndex == 2 and charId == "Naruto" then 9.5
 			elseif slotIndex == 2 then 16.0
 			else 15.0
@@ -308,7 +313,7 @@ local function updateSprintSpeed()
 	if not character or not humanoid then
 		return
 	end
-	if character:GetAttribute("GokuExhausted") == true then
+	if character:GetAttribute("GokuExhausted") == true or character:GetAttribute("Status_Paralyze") == true then
 		humanoid.WalkSpeed = 0
 		return
 	end
@@ -323,7 +328,7 @@ local function updateSprintSpeed()
 	end
 	local state = (character:GetAttribute("State") :: string?) or Constants.States.Idle
 	if state == Constants.States.Idle then
-		if character:GetAttribute("RasenganActive") == true then
+		if character:GetAttribute("RasenganActive") == true or character:GetAttribute("ChidoriActive") == true then
 			humanoid.WalkSpeed = Constants.Movement.SprintSpeed * 1.30 * awakeMult
 		else
 			local baseSpd = if isSprinting then Constants.Movement.SprintSpeed else Constants.Movement.WalkSpeed
@@ -335,6 +340,9 @@ end
 local function isM1JumpSuppressed(character: Model?): boolean
 	if not character then
 		return false
+	end
+	if character:GetAttribute("Status_Paralyze") == true then
+		return true
 	end
 	if (os.clock() - lastLocalM1Clock) <= 0.72 then
 		return true
@@ -754,6 +762,11 @@ local SKILL_VISUALS: { [string]: SkillVisualSpec } = {
 	JajankenPaper = { Spark = Color3.fromRGB(255, 165, 45), Damage = Color3.fromRGB(255, 205, 105), HeavyImpactFrame = true },
 	JajankenScissors = { Spark = Color3.fromRGB(255, 220, 70), Damage = Color3.fromRGB(255, 240, 125), HeavyImpactFrame = true },
 	FloorFlip = { Spark = Color3.fromRGB(255, 190, 50), Damage = Color3.fromRGB(255, 225, 95), HeavyImpactFrame = true, HeavyDust = true },
+	-- Sasuke
+	SasukeShuriken = { Spark = Color3.fromRGB(165, 215, 255), Damage = Color3.fromRGB(205, 235, 255) },
+	FireballJutsu = { Spark = Color3.fromRGB(255, 115, 30), Damage = Color3.fromRGB(255, 175, 55), HeavyImpactFrame = true, HeavyDust = true },
+	Chidori = { Spark = Color3.fromRGB(92, 205, 255), Damage = Color3.fromRGB(220, 245, 255), HeavyImpactFrame = true, HeavyDust = true },
+	ShishiRendan = { Spark = Color3.fromRGB(92, 185, 255), Damage = Color3.fromRGB(185, 225, 255), HeavyImpactFrame = true, HeavyDust = true },
 }
 
 local SKILL_AUDIO: { [string]: SkillAudioRule } = {
@@ -807,6 +820,11 @@ local SKILL_AUDIO: { [string]: SkillAudioRule } = {
 	JajankenPaper = { Style = "Punch", Element = "Energy", ExplosionOnHeavy = true },
 	JajankenScissors = { Style = "Slash", Element = "Energy" },
 	FloorFlip = { Style = "Punch", Element = "None", ExplosionOnHeavy = true },
+	-- Sasuke: arremessos ninja, Bola de Fogo explosiva (explosão própria no SasukeFireballExplode), Chidori elétrico, Shishi Rendan taijutsu seco
+	SasukeShuriken = { Style = "Slash", Element = "Wind" },
+	FireballJutsu = { Style = "Punch", Element = "Fire" },
+	Chidori = { Style = "Punch", Element = "Lightning", ExplosionOnHeavy = true },
+	ShishiRendan = { Style = "Punch", Element = "None" },
 }
 
 local function getM1Palette(attCfg: CharacterRegistry.CharacterConfig, attacker: Model?, isFinisher: boolean): (Color3, Color3)
@@ -861,6 +879,9 @@ local function getM1Palette(attCfg: CharacterRegistry.CharacterConfig, attacker:
 		end
 		return if isFinisher then Color3.fromRGB(255, 185, 45) else Color3.fromRGB(255, 215, 95),
 			if isFinisher then Color3.fromRGB(255, 220, 95) else Color3.fromRGB(255, 240, 155)
+	elseif style == "UchihaLightning" then
+		return if isFinisher then Color3.fromRGB(78, 175, 255) else Color3.fromRGB(145, 215, 255),
+			if isFinisher then Color3.fromRGB(155, 225, 255) else Color3.fromRGB(210, 242, 255)
 	end
 	return if isFinisher then Color3.fromRGB(255, 85, 25) else Color3.fromRGB(255, 205, 105),
 		if isFinisher then Color3.fromRGB(255, 95, 45) else Color3.fromRGB(255, 235, 130)
@@ -1376,6 +1397,34 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 					CombatSFX.PlaySwing(p, true, false, "Wind")
 				end)
 
+			-- Sasuke: saque de shuriken/kunai, puxão de fio ninja, Bola de Fogo, Chidori elétrico e Shishi Rendan
+			elseif skillId == "SasukeShuriken" then
+				CombatSFX.PlayGuardRaise(castRoot.Position)
+			elseif skillId == "SasukeShotgunThrow" then
+				playAt(windup, function(p)
+					CombatSFX.PlaySwing(p, true, false, "Wind")
+				end)
+			elseif skillId == "SasukeFuumaThrow" then
+				playAt(windup, function(p)
+					CombatSFX.PlaySwing(p, true, true, "Wind")
+				end)
+			elseif skillId == "SasukeWirePull" then
+				CombatSFX.PlaySwordDraw(castRoot.Position, "Wind")
+				playAt(windup, function(p)
+					CombatSFX.PlayDash(p, "Wind")
+				end)
+			elseif skillId == "FireballJutsu" then
+				CombatSFX.PlayNatsuHandIgnite(castRoot.Position)
+				playAt(windup, function(p)
+					CombatSFX.PlayDash(p, "Fire")
+					CombatSFX.PlaySwing(p, false, true, "Fire")
+				end)
+			elseif skillId == "Chidori" then
+				CombatSFX.PlayCharge(castRoot.Position, "Lightning")
+				CombatSFX.StartLoop("ChidoriForm", data.Character, "EnergyBeamLoop", castRoot, dur, 0.20, 1.45, isCharInterrupted)
+			elseif skillId == "ShishiRendan" then
+				CombatSFX.PlayGuardRaise(castRoot.Position)
+
 			-- Ichigo: pressão de Reiatsu / saque da Zangetsu desde t = 0 + corte de chegada no Shunpo (se não houver hit antes)
 			elseif skillId == "ShunpoStrike" then
 				CombatSFX.PlaySwordDraw(castRoot.Position, "Energy")
@@ -1514,8 +1563,8 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 		end
 		R15Animator.PlaySkillDashStart(data.Character, skillId, dur, data.Critical == true, data.BurstTime :: number?)
 		if data.Character == localPlayer.Character then
-			local fovKick = if skillId == "BlackFlash" or skillId == "KaiokenAssault" then 10 elseif skillId == "UzumakiBarrage" then 6 else 8
-			kickFOV(fovKick, if skillId == "UzumakiBarrage" then 0.25 else 0.35)
+			local fovKick = if skillId == "BlackFlash" or skillId == "KaiokenAssault" then 10 elseif skillId == "UzumakiBarrage" or skillId == "ShishiRendan" then 6 else 8
+			kickFOV(fovKick, if skillId == "UzumakiBarrage" or skillId == "ShishiRendan" then 0.25 else 0.35)
 		end
 	elseif eventType == "SkillImpact" and typeof(data.Attacker) == "Instance" and data.Attacker:IsA("Model") then
 		local skillId = (data.SkillId :: string?) or ""
@@ -1854,6 +1903,108 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 			shakeCamera(1.55)
 			kickFOV(10, 0.34)
 		end
+	elseif eventType == "ChidoriReady" and typeof(data.Character) == "Instance" and data.Character:IsA("Model") then
+		local dur = (data.Duration :: number?) or 5.0
+		R15Animator.PlayChidoriReady(data.Character, dur)
+		local cRoot = data.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
+		if cRoot then
+			CombatSFX.PlayCharge(cRoot.Position, "Lightning")
+			CombatSFX.StartLoop("ChidoriSpin", data.Character, "EnergyBeamLoop", cRoot, dur, 0.24, 1.48, function()
+				return not data.Character.Parent
+			end)
+		end
+		if data.Character == localPlayer.Character then
+			kickFOV(6, 0.30)
+		end
+	elseif eventType == "ChidoriExpire" and typeof(data.Character) == "Instance" and data.Character:IsA("Model") then
+		CombatSFX.StopLoop(data.Character, "ChidoriSpin", 0.15)
+		R15Animator.PlayChidoriExpire(data.Character, data.Shrink == true)
+	elseif eventType == "ChidoriImpact"
+		and typeof(data.Target) == "Instance"
+		and data.Target:IsA("Model")
+		and typeof(data.Position) == "Vector3"
+	then
+		local hitPos = data.Position :: Vector3
+		local aimDir = if typeof(data.AimDir) == "Vector3" then data.AimDir :: Vector3 else Vector3.new(0, 0, -1)
+		R15Animator.PlayChidoriImpact(data.Target :: Model, hitPos, aimDir)
+		local localRoot = if localPlayer.Character then localPlayer.Character:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
+		if data.Attacker == localPlayer.Character or data.Target == localPlayer.Character or (localRoot and (localRoot.Position - hitPos).Magnitude <= 55) then
+			shakeCamera(1.55)
+			kickFOV(10, 0.34)
+		end
+	elseif eventType == "SasukeShotgunStart"
+		and typeof(data.StartPos) == "Vector3"
+		and typeof(data.Items) == "table"
+	then
+		local startPos = data.StartPos :: Vector3
+		CombatSFX.PlayDash(startPos, "Wind")
+		R15Animator.PlaySasukeShotgunStart(
+			startPos,
+			(data.Distance :: number?) or 48,
+			(data.Duration :: number?) or 0.54,
+			data.Items :: { { ProjId: string, Dir: Vector3, IsKunai: boolean } }
+		)
+	elseif eventType == "SasukeShotgunProjEnd" and typeof(data.ProjId) == "string" then
+		R15Animator.StopSasukeShotgunProjectile(data.ProjId :: string, if typeof(data.HitPos) == "Vector3" then data.HitPos else nil)
+	elseif eventType == "SasukeFuumaStart"
+		and typeof(data.ProjId) == "string"
+		and typeof(data.StartPos) == "Vector3"
+		and typeof(data.AimDir) == "Vector3"
+	then
+		local startPos = data.StartPos :: Vector3
+		CombatSFX.PlayDash(startPos, "Wind")
+		R15Animator.PlaySasukeFuumaStart(
+			data.ProjId :: string,
+			startPos,
+			data.AimDir :: Vector3,
+			(data.Distance :: number?) or 84,
+			(data.Duration :: number?) or 1.31
+		)
+	elseif eventType == "SasukeFuumaRedirect"
+		and typeof(data.ProjId) == "string"
+		and typeof(data.Character) == "Instance" and data.Character:IsA("Model")
+		and typeof(data.OriginPos) == "Vector3"
+		and typeof(data.NewDir) == "Vector3"
+	then
+		local originPos = data.OriginPos :: Vector3
+		CombatSFX.PlayDash(originPos, "Wind")
+		R15Animator.PlaySasukeFuumaRedirect(
+			data.ProjId :: string,
+			data.Character :: Model,
+			originPos,
+			data.NewDir :: Vector3,
+			(data.Distance :: number?) or 78,
+			(data.Duration :: number?) or 0.90
+		)
+	elseif eventType == "SasukeFuumaEnd" and typeof(data.ProjId) == "string" then
+		R15Animator.StopSasukeFuumaProjectile(data.ProjId :: string, if typeof(data.HitPos) == "Vector3" then data.HitPos else nil)
+	elseif eventType == "SasukeFireballStart"
+		and typeof(data.ProjId) == "string"
+		and typeof(data.StartPos) == "Vector3"
+		and typeof(data.AimDir) == "Vector3"
+	then
+		local startPos = data.StartPos :: Vector3
+		CombatSFX.PlayDash(startPos, "Fire")
+		R15Animator.PlaySasukeFireballStart(
+			data.ProjId :: string,
+			startPos,
+			data.AimDir :: Vector3,
+			(data.Distance :: number?) or 78,
+			(data.Duration :: number?) or 1.22
+		)
+	elseif eventType == "SasukeFireballExplode"
+		and typeof(data.ProjId) == "string"
+		and typeof(data.HitPos) == "Vector3"
+	then
+		local hitPos = data.HitPos :: Vector3
+		local radius = (data.Radius :: number?) or 12.5
+		R15Animator.PlaySasukeFireballExplode(data.ProjId :: string, hitPos, radius)
+		CombatSFX.PlayExplosion(hitPos, true, "Fire")
+		local localRoot = if localPlayer.Character then localPlayer.Character:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
+		if data.Character == localPlayer.Character or (localRoot and (localRoot.Position - hitPos).Magnitude <= 62) then
+			shakeCamera(1.35)
+			kickFOV(8, 0.28)
+		end
 	elseif eventType == "FuumaDenseSmoke" and typeof(data.Character) == "Instance" and data.Character:IsA("Model") then
 		R15Animator.PlayFuumaDenseSmoke(data.Character, (data.Duration :: number?) or 0.85)
 	elseif eventType == "FuumaHandHold" and typeof(data.Character) == "Instance" and data.Character:IsA("Model") then
@@ -2142,6 +2293,64 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 				task.delay(dur * F.FinisherImpact, function()
 					shakeCamera(1.55)
 					kickFOV(11, 0.36)
+				end)
+			end
+		elseif skillId == "ShishiRendan" then
+			local F = GrabPaths.ShishiRendanFractions
+			local airTopY = math.max(12.8, dropY + 13.8)
+			local airMidY = math.max(10.0, dropY + 10.6)
+			local upkickPos = (originCF * CFrame.new(0, 1.0, -3.5)).Position
+			local kagePos = (originCF * CFrame.new(0, airTopY, -5.8)).Position
+			local airMidPos = (originCF * CFrame.new(0, airMidY, -6.0)).Position
+			local slamPos = (originCF * CFrame.new(-0.8, dropY - 1.2, -8.5)).Position
+
+			CombatSFX.PlayDash(sfxPos, "None")
+			task.delay(dur * F.Upkick, function()
+				CombatSFX.PlaySwing(upkickPos, false, true, "Wind")
+				CombatSFX.PlayImpact(upkickPos, { Style = "Punch", Heavy = true, Element = "None" })
+			end)
+			task.delay(dur * F.KageBuyo, function()
+				CombatSFX.PlayDash(kagePos, "Wind")
+			end)
+			task.delay(dur * F.AirStrike1, function()
+				CombatSFX.PlaySwing(airMidPos, false, false, "None")
+				CombatSFX.PlayImpact(airMidPos, { Style = "Punch", Heavy = false, Element = "None" })
+			end)
+			task.delay(dur * F.AirStrike2, function()
+				CombatSFX.PlaySwing(airMidPos, false, false, "Wind")
+				CombatSFX.PlayImpact(airMidPos, { Style = "Punch", Heavy = false, Element = "None" })
+			end)
+			task.delay(dur * F.AirStrike3, function()
+				CombatSFX.PlaySwing(airMidPos, false, true, "Wind")
+				CombatSFX.PlayImpact(airMidPos, { Style = "Punch", Heavy = true, Element = "Wind" })
+			end)
+			task.delay(dur * F.SlamApex, function()
+				CombatSFX.PlayDash(kagePos, "Wind")
+			end)
+			task.delay(dur * F.HeelSmash, function()
+				CombatSFX.PlayImpact(slamPos, { Style = "Punch", Heavy = true, Element = "Wind", HasExplosion = true, ExplosionScale = 0.72 })
+				CombatSFX.PlayLand(slamPos, true)
+			end)
+
+			if data.Attacker == localPlayer.Character or data.Target == localPlayer.Character then
+				shakeCamera(0.45)
+				task.delay(dur * F.Upkick, function()
+					shakeCamera(0.85)
+					kickFOV(6, 0.20)
+				end)
+				task.delay(dur * F.AirStrike1, function()
+					shakeCamera(0.55)
+				end)
+				task.delay(dur * F.AirStrike2, function()
+					shakeCamera(0.60)
+				end)
+				task.delay(dur * F.AirStrike3, function()
+					shakeCamera(0.92)
+					kickFOV(7, 0.22)
+				end)
+				task.delay(dur * F.HeelSmash, function()
+					shakeCamera(1.65)
+					kickFOV(12, 0.36)
 				end)
 			end
 		elseif skillId == "ExplodingFlameBlade" then
@@ -2774,7 +2983,11 @@ local function syncBlockingState(forceSend: boolean?)
 	end
 
 	local typing = UserInputService:GetFocusedTextBox() ~= nil
-	local wantsBlock = isWindowFocused and not typing and (character:GetAttribute("RasenganActive") ~= true) and (isBlockHeld or UserInputService:IsKeyDown(Enum.KeyCode.F))
+	local wantsBlock = isWindowFocused
+		and not typing
+		and (character:GetAttribute("RasenganActive") ~= true)
+		and (character:GetAttribute("ChidoriActive") ~= true)
+		and (isBlockHeld or UserInputService:IsKeyDown(Enum.KeyCode.F))
 	local state = (character:GetAttribute("State") :: string?) or Constants.States.Idle
 	local now = os.clock()
 
@@ -2841,7 +3054,7 @@ UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessed: 
 			return
 		end
 		local character = localPlayer.Character
-		if character and character:GetAttribute("RasenganActive") == true then
+		if character and (character:GetAttribute("RasenganActive") == true or character:GetAttribute("ChidoriActive") == true) then
 			return
 		end
 		local now = os.clock()
@@ -2880,7 +3093,7 @@ UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessed: 
 		end
 	elseif input.KeyCode == Enum.KeyCode.Q then
 		local character, humanoid = getCharacterAndHumanoid()
-		if character and character:GetAttribute("RasenganActive") == true then
+		if character and (character:GetAttribute("RasenganActive") == true or character:GetAttribute("ChidoriActive") == true) then
 			return
 		end
 		local moveDir = if humanoid then humanoid.MoveDirection else Vector3.zero
@@ -3577,6 +3790,11 @@ local function bindCharacter(character: Model)
 	end)
 	character:GetAttributeChangedSignal("M1LockUntil"):Connect(syncLocalJumpSuppression)
 	character:GetAttributeChangedSignal("RasenganActive"):Connect(updateSprintSpeed)
+	character:GetAttributeChangedSignal("ChidoriActive"):Connect(updateSprintSpeed)
+	character:GetAttributeChangedSignal("Status_Paralyze"):Connect(function()
+		updateSprintSpeed()
+		syncLocalJumpSuppression()
+	end)
 	character:GetAttributeChangedSignal("YujiSprinting"):Connect(updateSprintSpeed)
 	character:GetAttributeChangedSignal("GokuExhausted"):Connect(updateSprintSpeed)
 	character:GetAttributeChangedSignal("Awakened"):Connect(function()

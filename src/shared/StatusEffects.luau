@@ -5,7 +5,7 @@
 
 local Workspace = game:GetService("Workspace")
 
-export type StatusEffectId = "Fire" | string
+export type StatusEffectId = "Fire" | "Paralyze" | string
 export type StackMode = "Refresh" | "Ignore" | "Stack"
 
 export type StatusEffectDef = {
@@ -33,7 +33,7 @@ export type ActiveStatusSnapshot = {
 local StatusEffects = {}
 
 StatusEffects.AttributePrefix = "Status_"
-StatusEffects.Order = { "Fire" }
+StatusEffects.Order = { "Fire", "Paralyze" }
 
 StatusEffects.ById = {
 	Fire = {
@@ -47,6 +47,19 @@ StatusEffects.ById = {
 		PrimaryColor = Color3.fromRGB(255, 130, 28),
 		SecondaryColor = Color3.fromRGB(255, 240, 155),
 		CanKill = true,
+	},
+	Paralyze = {
+		Id = "Paralyze",
+		DisplayName = "Paralisia",
+		ShortLabel = "PARALISIA",
+		Duration = 1.5,
+		TickInterval = 0.5,
+		TotalDamage = 0,
+		StackMode = "Refresh",
+		PrimaryColor = Color3.fromRGB(92, 205, 255),
+		SecondaryColor = Color3.fromRGB(235, 248, 255),
+		MoveSpeedMultiplier = 0,
+		CanKill = false,
 	},
 } :: { [string]: StatusEffectDef }
 

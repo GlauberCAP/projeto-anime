@@ -381,6 +381,43 @@ function ProjectileService.Cancel(id: string, hitPos: Vector3?, reason: string?)
 	cancelProjectileVisual(proj, hitPos or proj.Pos, reason or "Cancelled")
 end
 
+function ProjectileService.IsAlive(id: string): boolean
+	local proj = byId[id]
+	return proj ~= nil and not proj.Dead
+end
+
+function ProjectileService.GetPos(id: string): Vector3?
+	local proj = byId[id]
+	if not proj or proj.Dead then
+		return nil
+	end
+	return proj.Pos
+end
+
+function ProjectileService.Redirect(
+	id: string,
+	newDir: Vector3,
+	remainingDist: number?,
+	newSpeed: number?
+): (boolean, Vector3?, Vector3?, number?)
+	local proj = byId[id]
+	if not proj or proj.Dead then
+		return false, nil, nil, nil
+	end
+	local dir = if newDir.Magnitude > 0.001 then newDir.Unit else proj.Dir
+	local remDist = math.max(12, remainingDist or 72)
+	proj.Dir = dir
+	proj.Origin = proj.Pos
+	proj.LastPos = proj.Pos
+	proj.MaxDistance = proj.Traveled + remDist
+	if newSpeed and newSpeed > 0 then
+		proj.Speed = newSpeed
+	end
+	table.clear(proj.HitTargets)
+	table.clear(proj.DodgedTargets)
+	return true, proj.Pos, dir, remDist
+end
+
 -- Permite que projéteis externos com física própria (ex: Naruto transformado em Fuuma Shuriken)
 -- participem da colisão entre projéteis com a regra de Antimagia/Físico.
 -- Retorna (wasCancelled, wasAntiMagicErase, clashPos)

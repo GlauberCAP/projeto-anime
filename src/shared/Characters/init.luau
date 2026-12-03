@@ -6,6 +6,7 @@ local Yuji = require(script:WaitForChild("Yuji"))
 local Asta = require(script:WaitForChild("Asta"))
 local Goku = require(script:WaitForChild("Goku"))
 local Naruto = require(script:WaitForChild("Naruto"))
+local Sasuke = require(script:WaitForChild("Sasuke"))
 local Ichigo = require(script:WaitForChild("Ichigo"))
 local Luffy = require(script:WaitForChild("Luffy"))
 local Jotaro = require(script:WaitForChild("Jotaro"))
@@ -22,7 +23,7 @@ export type SkillInfo = Natsu.SkillInfo
 local CharacterRegistry = {}
 
 CharacterRegistry.Classifications = Classifications
-CharacterRegistry.Order = { "Natsu", "Yuji", "Asta", "Goku", "Naruto", "Ichigo", "Luffy", "Jotaro", "Gon" }
+CharacterRegistry.Order = { "Natsu", "Yuji", "Asta", "Goku", "Naruto", "Sasuke", "Ichigo", "Luffy", "Jotaro", "Gon" }
 
 CharacterRegistry.ById = {
 	Natsu = Natsu,
@@ -30,6 +31,7 @@ CharacterRegistry.ById = {
 	Asta = Asta,
 	Goku = Goku,
 	Naruto = Naruto,
+	Sasuke = Sasuke,
 	Ichigo = Ichigo,
 	Luffy = Luffy,
 	Jotaro = Jotaro,

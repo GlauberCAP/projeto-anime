@@ -238,7 +238,7 @@ function StateManager.SetState(
 				else Constants.Awakening.SpeedMultiplier)
 			else 1.0
 		if newState == Constants.States.Stunned or newState == Constants.States.Ragdolled then
-			humanoid.WalkSpeed = 2
+			humanoid.WalkSpeed = if character:GetAttribute("Status_Paralyze") == true then 0 else 2
 			humanoid.JumpPower = 0
 		elseif newState == Constants.States.Attacking then
 			humanoid.WalkSpeed = Constants.Movement.AttackWalkSpeed * awakeMult
@@ -249,7 +249,7 @@ function StateManager.SetState(
 		elseif character:GetAttribute("YujiSprinting") == true then
 			humanoid.WalkSpeed = Constants.Movement.SprintSpeed * 2.0 * awakeMult
 			humanoid.JumpPower = if m1Locked then 0 else 50
-		elseif character:GetAttribute("RasenganActive") == true then
+		elseif character:GetAttribute("RasenganActive") == true or character:GetAttribute("ChidoriActive") == true then
 			humanoid.WalkSpeed = Constants.Movement.SprintSpeed * 1.30 * awakeMult
 			humanoid.JumpPower = if m1Locked then 0 else 50
 		else

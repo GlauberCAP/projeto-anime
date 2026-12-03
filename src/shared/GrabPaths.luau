@@ -368,4 +368,125 @@ function GrabPaths.GetKaiokenAssaultVictimCFrame(originCF: CFrame, elapsed: numb
 	end
 end
 
+GrabPaths.ShishiRendanTotalDuration = 2.30
+GrabPaths.ShishiRendanFractions = {
+	Upkick = 0.14,
+	KageBuyo = 0.28,
+	AirStrike1 = 0.38,
+	AirStrike2 = 0.50,
+	AirStrike3 = 0.63,
+	SlamApex = 0.72,
+	HeelSmash = 0.85,
+}
+GrabPaths.ShishiRendanFinisherTime = GrabPaths.ShishiRendanTotalDuration * GrabPaths.ShishiRendanFractions.HeelSmash
+
+-- Rajada de Leões (Shishi Rendan - Sasuke vs Yoroi):
+-- 0.00..0.14: desliza e acerta chute ascendente por baixo lançando o oponente ao alto
+-- 0.14..0.28: Kage Buyō (surge imediatamente atrás do alvo no ar)
+-- 0.28..0.63: combo aéreo durante a queda suave (2 golpes + chute que impulsiona acima)
+-- 0.63..0.85: giro e chute de calcanhar esmagando o inimigo de cabeça no chão
+-- 0.85..1.00: aterrissagem ninja agachado e retorno fluido
+function GrabPaths.GetShishiRendanAttackerCFrame(
+	originCF: CFrame,
+	elapsed: number,
+	totalDuration: number?,
+	groundDropY: number?
+): CFrame
+	local total = totalDuration or GrabPaths.ShishiRendanTotalDuration
+	local u = math.clamp(elapsed / math.max(0.05, total), 0, 1)
+	local F = GrabPaths.ShishiRendanFractions
+	local dropY = groundDropY or 0
+	local airTopY = math.max(12.8, dropY + 13.8)
+	local airMidY = math.max(10.0, dropY + 10.6)
+
+	local upkickCF = originCF * CFrame.new(0, 0.25, -2.5)
+	local kageBuyoCF = originCF * CFrame.new(-0.35, airTopY + 0.6, -5.6)
+	local flankStrikeCF = originCF * CFrame.new(0.45, airMidY + 1.5, -5.8)
+	local setupKickCF = originCF * CFrame.new(0, airMidY + 0.9, -6.2)
+	local apexHoverCF = originCF * CFrame.new(0, airTopY + 1.8, -7.8) * CFrame.Angles(math.rad(-14), 0, 0)
+	local slamDownCF = originCF * CFrame.new(-1.8, dropY + 0.55, -8.4)
+	local landRecoverCF = originCF * CFrame.new(-2.4, dropY, -6.6)
+
+	if u < F.Upkick then
+		local t = easeOutCubic(math.clamp(u / F.Upkick, 0, 1))
+		return originCF:Lerp(upkickCF, t)
+	elseif u < F.KageBuyo then
+		local lin = math.clamp((u - F.Upkick) / math.max(0.01, F.KageBuyo - F.Upkick), 0, 1)
+		local rise = 1 - (1 - lin) ^ 2.3
+		local pos = upkickCF.Position:Lerp(kageBuyoCF.Position, easeInOutCubic(lin))
+		local yPos = upkickCF.Position.Y + (kageBuyoCF.Position.Y - upkickCF.Position.Y) * rise
+		return (kageBuyoCF - kageBuyoCF.Position) + Vector3.new(pos.X, yPos, pos.Z)
+	elseif u < F.AirStrike2 then
+		local lin = math.clamp((u - F.KageBuyo) / math.max(0.01, F.AirStrike2 - F.KageBuyo), 0, 1)
+		return kageBuyoCF:Lerp(flankStrikeCF, easeInOutCubic(lin))
+	elseif u < F.AirStrike3 then
+		local lin = math.clamp((u - F.AirStrike2) / math.max(0.01, F.AirStrike3 - F.AirStrike2), 0, 1)
+		return flankStrikeCF:Lerp(setupKickCF, easeOutCubic(lin))
+	elseif u < F.SlamApex then
+		local lin = math.clamp((u - F.AirStrike3) / math.max(0.01, F.SlamApex - F.AirStrike3), 0, 1)
+		return setupKickCF:Lerp(apexHoverCF, easeOutCubic(lin))
+	elseif u < F.HeelSmash then
+		local lin = math.clamp((u - F.SlamApex) / math.max(0.01, F.HeelSmash - F.SlamApex), 0, 1)
+		local dive = lin ^ 1.75
+		local pos = apexHoverCF.Position:Lerp(slamDownCF.Position, easeInOutCubic(lin))
+		local yPos = apexHoverCF.Position.Y + (slamDownCF.Position.Y - apexHoverCF.Position.Y) * dive
+		return CFrame.new(pos.X, yPos, pos.Z) * (originCF - originCF.Position)
+	else
+		local lin = math.clamp((u - F.HeelSmash) / math.max(0.01, 1 - F.HeelSmash), 0, 1)
+		local hop = math.sin(lin * math.pi) * 0.9
+		return slamDownCF:Lerp(landRecoverCF, easeOutCubic(lin)) + Vector3.new(0, hop, 0)
+	end
+end
+
+function GrabPaths.GetShishiRendanVictimCFrame(
+	originCF: CFrame,
+	elapsed: number,
+	victimStartCF: CFrame?,
+	totalDuration: number?,
+	groundDropY: number?
+): CFrame
+	local total = totalDuration or GrabPaths.ShishiRendanTotalDuration
+	local u = math.clamp(elapsed / math.max(0.05, total), 0, 1)
+	local F = GrabPaths.ShishiRendanFractions
+	local dropY = groundDropY or 0
+	local airTopY = math.max(12.8, dropY + 13.8)
+	local airMidY = math.max(10.0, dropY + 10.6)
+
+	local catchCF = originCF * CFrame.new(0, 0.12, -4.4) * CFrame.Angles(0, math.pi, 0)
+	local launchedCF = originCF * CFrame.new(0, airTopY, -8.2) * CFrame.Angles(math.rad(-26), 0, 0)
+	local hit1CF = originCF * CFrame.new(0.25, airMidY + 1.2, -8.4) * CFrame.Angles(math.rad(-18), math.rad(-24), math.rad(14))
+	local hit2CF = originCF * CFrame.new(-0.20, airMidY + 0.3, -8.5) * CFrame.Angles(math.rad(-10), math.rad(22), math.rad(-14))
+	local hit3FlipCF = originCF * CFrame.new(0, airMidY - 0.6, -8.6) * CFrame.Angles(math.rad(68), math.rad(8), 0)
+	local groundCrushCF = originCF * CFrame.new(0, dropY - 0.55, -8.8) * CFrame.Angles(math.rad(86), 0, 0)
+
+	if u < F.Upkick then
+		local sCF = victimStartCF or catchCF
+		return sCF:Lerp(catchCF, easeOutCubic(math.clamp(u / F.Upkick, 0, 1)))
+	elseif u < F.KageBuyo then
+		local lin = math.clamp((u - F.Upkick) / math.max(0.01, F.KageBuyo - F.Upkick), 0, 1)
+		local rise = 1 - (1 - lin) ^ 2.1
+		local base = catchCF:Lerp(launchedCF, easeOutCubic(lin))
+		local yPos = catchCF.Position.Y + (launchedCF.Position.Y - catchCF.Position.Y) * rise
+		return (base - base.Position) + Vector3.new(base.Position.X, yPos, base.Position.Z)
+	elseif u < F.AirStrike1 then
+		local lin = math.clamp((u - F.KageBuyo) / math.max(0.01, F.AirStrike1 - F.KageBuyo), 0, 1)
+		return launchedCF:Lerp(hit1CF, easeOutCubic(lin))
+	elseif u < F.AirStrike2 then
+		local lin = math.clamp((u - F.AirStrike1) / math.max(0.01, F.AirStrike2 - F.AirStrike1), 0, 1)
+		return hit1CF:Lerp(hit2CF, easeOutCubic(lin))
+	elseif u < F.AirStrike3 then
+		local lin = math.clamp((u - F.AirStrike2) / math.max(0.01, F.AirStrike3 - F.AirStrike2), 0, 1)
+		return hit2CF:Lerp(hit3FlipCF, easeOutCubic(lin))
+	elseif u < F.SlamApex then
+		return hit3FlipCF
+	elseif u < F.HeelSmash then
+		local lin = math.clamp((u - F.SlamApex) / math.max(0.01, F.HeelSmash - F.SlamApex), 0, 1)
+		return hit3FlipCF:Lerp(groundCrushCF, lin ^ 1.85)
+	else
+		local lin = math.clamp((u - F.HeelSmash) / math.max(0.01, 1 - F.HeelSmash), 0, 1)
+		local bounce = if lin < 0.25 then math.sin((lin / 0.25) * math.pi) * 0.4 else 0
+		return groundCrushCF + Vector3.new(0, bounce, 0)
+	end
+end
+
 return GrabPaths

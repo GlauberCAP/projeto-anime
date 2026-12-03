@@ -106,6 +106,13 @@ local function removeEntry(target: Model, statusId: string, notifyClients: boole
 	clearTargetAttributes(target, statusId)
 	cleanupTargetBucketIfEmpty(target)
 
+	if statusId == "Paralyze" and target.Parent and target:GetAttribute("State") == Constants.States.Stunned then
+		local hum = target:FindFirstChildOfClass("Humanoid")
+		if hum then
+			hum.WalkSpeed = 2
+		end
+	end
+
 	if notifyClients and target.Parent then
 		local vfxRemote = getVfxRemote()
 		if vfxRemote then

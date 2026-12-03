@@ -1,0 +1,581 @@
+--!strict
+
+-- Pacote de animações R15 próprio do Sasuke Uchiha (Naruto Clássico):
+-- Postura ninja Uchiha, corrida inclinada ágil, selos manuais do Katon, Chidori na palma esquerda (braço apoiado),
+-- puxada de fio ninja e coreografia completa de Shishi Rendan (Rajada de Leões).
+
+local BrawlerBase = require(script.Parent:WaitForChild("BrawlerBase"))
+local GrabPaths = require(script.Parent.Parent:WaitForChild("GrabPaths"))
+
+export type PoseMap = BrawlerBase.PoseMap
+
+local SasukeStyle = {}
+
+SasukeStyle.AnglesDeg = BrawlerBase.AnglesDeg
+SasukeStyle.ElbowBend = BrawlerBase.ElbowBend
+SasukeStyle.KneeBend = BrawlerBase.KneeBend
+SasukeStyle.EaseOutCubic = BrawlerBase.EaseOutCubic
+SasukeStyle.EaseOutQuint = BrawlerBase.EaseOutQuint
+SasukeStyle.EaseInOutSine = BrawlerBase.EaseInOutSine
+SasukeStyle.EaseInOutCubic = BrawlerBase.EaseInOutCubic
+SasukeStyle.Walk = BrawlerBase.Walk
+SasukeStyle.Jump = BrawlerBase.Jump
+SasukeStyle.DoubleJump = BrawlerBase.DoubleJump
+SasukeStyle.Block = BrawlerBase.Block
+SasukeStyle.Dash = BrawlerBase.Dash
+SasukeStyle.GetDashKeyframes = BrawlerBase.GetDashKeyframes
+SasukeStyle.Stunned = BrawlerBase.Stunned
+SasukeStyle.GuardBroken = BrawlerBase.GuardBroken
+
+local function lerpPose(a: PoseMap, b: PoseMap, t: number): PoseMap
+	local out: PoseMap = {}
+	for k, v in a do
+		out[k] = v:Lerp(b[k] or CFrame.identity, t)
+	end
+	for k, v in b do
+		if not out[k] then
+			out[k] = CFrame.identity:Lerp(v, t)
+		end
+	end
+	return out
+end
+
+function SasukeStyle.Idle(_j: any, now: number): PoseMap
+	local breath = math.sin(now * 2.3)
+	return {
+		Root = CFrame.new(0, -0.09 + breath * 0.018, 0) * SasukeStyle.AnglesDeg(-3, -24, 0),
+		Waist = SasukeStyle.AnglesDeg(-5 + breath * 0.8, 16, 0),
+		Neck = SasukeStyle.AnglesDeg(7, 8, 0),
+		RightShoulder = SasukeStyle.AnglesDeg(-14 + breath * 1.1, -18, 14),
+		RightElbow = SasukeStyle.ElbowBend(46),
+		LeftShoulder = SasukeStyle.AnglesDeg(28 - breath * 1.1, 14, -14),
+		LeftElbow = SasukeStyle.ElbowBend(68),
+		RightHip = SasukeStyle.AnglesDeg(16, 0, 5),
+		RightKnee = SasukeStyle.KneeBend(18),
+		LeftHip = SasukeStyle.AnglesDeg(-12, 0, -5),
+		LeftKnee = SasukeStyle.KneeBend(16),
+	}
+end
+
+function SasukeStyle.Run(_j: any, now: number, speed: number, overridePhase: number?): PoseMap
+	local cadence = 15.2 * math.clamp(speed / 24, 0.8, 1.35)
+	local phase = if overridePhase ~= nil then overridePhase else (now * cadence)
+	local legSin = math.sin(phase)
+	local legCos = math.cos(phase)
+	local bounce = -math.cos(phase * 2) * 0.11 - 0.18
+
+	return {
+		Root = CFrame.new(legCos * 0.03, bounce, 0) * SasukeStyle.AnglesDeg(-28, legSin * 6, legCos * 2.0),
+		Waist = SasukeStyle.AnglesDeg(-30, -legSin * 4, -legCos * 2.0),
+		Neck = SasukeStyle.AnglesDeg(48, legSin * 2, 0),
+		RightShoulder = SasukeStyle.AnglesDeg(-64 - legCos * 3, -18, 20),
+		RightElbow = SasukeStyle.ElbowBend(12),
+		LeftShoulder = SasukeStyle.AnglesDeg(-60 + legCos * 3, 18, -20),
+		LeftElbow = SasukeStyle.ElbowBend(14),
+		RightHip = SasukeStyle.AnglesDeg(legSin * 54 + 14, 0, 4),
+		RightKnee = SasukeStyle.KneeBend(22 + math.max(0, legCos) * 58 + math.max(0, -legSin) * 34),
+		RightAnkle = SasukeStyle.AnglesDeg(-legSin * 18 + math.max(0, legCos) * 14, 0, 0),
+		LeftHip = SasukeStyle.AnglesDeg(-legSin * 54 + 14, 0, -4),
+		LeftKnee = SasukeStyle.KneeBend(22 + math.max(0, -legCos) * 58 + math.max(0, legSin) * 34),
+		LeftAnkle = SasukeStyle.AnglesDeg(legSin * 18 + math.max(0, -legCos) * 14, 0, 0),
+	}
+end
+
+function SasukeStyle.GetM1Keyframes(j: any, step: number): (PoseMap, PoseMap, PoseMap, PoseMap)
+	return BrawlerBase.GetM1Keyframes(j, step)
+end
+
+function SasukeStyle.GetSkillKeyframes(j: any, skillId: string, now: number): (PoseMap, PoseMap, PoseMap)
+	local idle = SasukeStyle.Idle(j, now)
+
+	if skillId == "SasukeShuriken" then
+		local crouchReach: PoseMap = {
+			Root = CFrame.new(0, -0.22, 0.08) * SasukeStyle.AnglesDeg(-12, -32, 0),
+			Waist = SasukeStyle.AnglesDeg(-12, -26, 0),
+			Neck = SasukeStyle.AnglesDeg(16, 48, 0),
+			RightShoulder = SasukeStyle.AnglesDeg(-28, -28, 34),
+			RightElbow = SasukeStyle.ElbowBend(86),
+			LeftShoulder = SasukeStyle.AnglesDeg(56, 18, -18),
+			LeftElbow = SasukeStyle.ElbowBend(52),
+			RightHip = SasukeStyle.AnglesDeg(22, 0, 8),
+			RightKnee = SasukeStyle.KneeBend(42),
+			LeftHip = SasukeStyle.AnglesDeg(-16, 0, -8),
+			LeftKnee = SasukeStyle.KneeBend(34),
+		}
+		return crouchReach, crouchReach, idle
+	elseif skillId == "SasukeShotgunThrow" then
+		local crossCock: PoseMap = {
+			Root = CFrame.new(0, -0.14, 0) * SasukeStyle.AnglesDeg(-8, -26, 0),
+			Waist = SasukeStyle.AnglesDeg(-8, -18, 0),
+			Neck = SasukeStyle.AnglesDeg(12, 34, 0),
+			RightShoulder = SasukeStyle.AnglesDeg(78, 34, -22),
+			RightElbow = SasukeStyle.ElbowBend(92),
+			LeftShoulder = SasukeStyle.AnglesDeg(78, -34, 22),
+			LeftElbow = SasukeStyle.ElbowBend(92),
+		}
+		local fanRelease: PoseMap = {
+			Root = CFrame.new(0, -0.16, -0.18) * SasukeStyle.AnglesDeg(-14, 16, 0),
+			Waist = SasukeStyle.AnglesDeg(-12, 12, 0),
+			Neck = SasukeStyle.AnglesDeg(16, -24, 0),
+			RightShoulder = SasukeStyle.AnglesDeg(86, -42, 42),
+			RightElbow = SasukeStyle.ElbowBend(12),
+			LeftShoulder = SasukeStyle.AnglesDeg(86, 42, -42),
+			LeftElbow = SasukeStyle.ElbowBend(12),
+		}
+		return crossCock, fanRelease, idle
+	elseif skillId == "SasukeFuumaThrow" then
+		local drawBack: PoseMap = {
+			Root = CFrame.new(0, -0.16, 0.06) * SasukeStyle.AnglesDeg(-8, -42, 0),
+			Waist = SasukeStyle.AnglesDeg(-10, -34, 0),
+			Neck = SasukeStyle.AnglesDeg(12, 56, 0),
+			RightShoulder = SasukeStyle.AnglesDeg(124, -22, 48),
+			RightElbow = SasukeStyle.ElbowBend(18),
+			LeftShoulder = SasukeStyle.AnglesDeg(62, 16, -24),
+			LeftElbow = SasukeStyle.ElbowBend(54),
+		}
+		local snapThrow: PoseMap = {
+			Root = CFrame.new(0, -0.18, -0.22) * SasukeStyle.AnglesDeg(-14, 38, 0),
+			Waist = SasukeStyle.AnglesDeg(-14, 34, 0),
+			Neck = SasukeStyle.AnglesDeg(16, -56, 0),
+			RightShoulder = SasukeStyle.AnglesDeg(88, 38, -24),
+			RightElbow = SasukeStyle.ElbowBend(8),
+			LeftShoulder = SasukeStyle.AnglesDeg(-34, 14, -22),
+			LeftElbow = SasukeStyle.ElbowBend(32),
+		}
+		return drawBack, snapThrow, idle
+	elseif skillId == "SasukeWirePull" then
+		local reachOut: PoseMap = {
+			Root = CFrame.new(0, -0.14, -0.14) * SasukeStyle.AnglesDeg(-10, 14, 0),
+			Waist = SasukeStyle.AnglesDeg(-8, 12, 0),
+			Neck = SasukeStyle.AnglesDeg(10, -18, 0),
+			RightShoulder = SasukeStyle.AnglesDeg(92, -12, 14),
+			RightElbow = SasukeStyle.ElbowBend(16),
+			LeftShoulder = SasukeStyle.AnglesDeg(28, 16, -22),
+			LeftElbow = SasukeStyle.ElbowBend(64),
+		}
+		local yankBack: PoseMap = {
+			Root = CFrame.new(0, -0.22, 0.24) * SasukeStyle.AnglesDeg(12, -46, 0),
+			Waist = SasukeStyle.AnglesDeg(10, -36, 0),
+			Neck = SasukeStyle.AnglesDeg(-6, 56, 0),
+			RightShoulder = SasukeStyle.AnglesDeg(-36, -34, 52),
+			RightElbow = SasukeStyle.ElbowBend(88),
+			LeftShoulder = SasukeStyle.AnglesDeg(44, 18, -28),
+			LeftElbow = SasukeStyle.ElbowBend(68),
+		}
+		return reachOut, yankBack, idle
+	elseif skillId == "Chidori" then
+		local wind: PoseMap = {
+			Root = CFrame.new(0, -0.28, 0.08) * SasukeStyle.AnglesDeg(-16, 24, 0),
+			Waist = SasukeStyle.AnglesDeg(-14, 22, 0),
+			Neck = SasukeStyle.AnglesDeg(20, -28, 0),
+			LeftShoulder = SasukeStyle.AnglesDeg(-28, 16, -24),
+			LeftElbow = SasukeStyle.ElbowBend(34),
+			RightShoulder = SasukeStyle.AnglesDeg(46, 22, 14),
+			RightElbow = SasukeStyle.ElbowBend(74),
+		}
+		local thrust = SasukeStyle.GetSkillImpactPose(j, "Chidori")
+		return wind, thrust, idle
+	end
+
+	return idle, idle, idle
+end
+
+-- Bola de Fogo (Katon): selos manuais rápidos -> dedos perto da boca soprando esfera gigante
+function SasukeStyle.GetFireballPose(_j: any, elapsed: number, windup: number?, totalDur: number?): PoseMap
+	local w = math.max(0.18, windup or 0.42)
+	local dur = math.max(w + 0.16, totalDur or 0.66)
+	local idle = SasukeStyle.Idle(nil, elapsed)
+
+	local tigerSeal: PoseMap = {
+		Root = CFrame.new(0, -0.14, 0) * SasukeStyle.AnglesDeg(-6, 0, 0),
+		Waist = SasukeStyle.AnglesDeg(-4, 0, 0),
+		Neck = SasukeStyle.AnglesDeg(8, 0, 0),
+		RightShoulder = SasukeStyle.AnglesDeg(76, 36, -24),
+		RightElbow = SasukeStyle.ElbowBend(96),
+		LeftShoulder = SasukeStyle.AnglesDeg(76, -36, 24),
+		LeftElbow = SasukeStyle.ElbowBend(96),
+		RightHip = SasukeStyle.AnglesDeg(-10, 0, 6),
+		RightKnee = SasukeStyle.KneeBend(22),
+		LeftHip = SasukeStyle.AnglesDeg(14, 0, -6),
+		LeftKnee = SasukeStyle.KneeBend(22),
+	}
+
+	local inhaleBlowPrep: PoseMap = {
+		Root = CFrame.new(0, -0.18, 0.08) * SasukeStyle.AnglesDeg(10, 0, 0),
+		Waist = SasukeStyle.AnglesDeg(12, 0, 0),
+		Neck = SasukeStyle.AnglesDeg(14, 0, 0),
+		RightShoulder = SasukeStyle.AnglesDeg(102, 44, -18),
+		RightElbow = SasukeStyle.ElbowBend(112),
+		LeftShoulder = SasukeStyle.AnglesDeg(44, -12, -26),
+		LeftElbow = SasukeStyle.ElbowBend(78),
+		RightHip = SasukeStyle.AnglesDeg(16, 0, 8),
+		RightKnee = SasukeStyle.KneeBend(28),
+		LeftHip = SasukeStyle.AnglesDeg(-14, 0, -8),
+		LeftKnee = SasukeStyle.KneeBend(24),
+	}
+
+	local fireBlastPose: PoseMap = {
+		Root = CFrame.new(0, -0.18, -0.18) * SasukeStyle.AnglesDeg(-14, -8, 0),
+		Waist = SasukeStyle.AnglesDeg(-12, 8, 0),
+		Neck = SasukeStyle.AnglesDeg(22, 0, 0),
+		RightShoulder = SasukeStyle.AnglesDeg(98, 42, -16),
+		RightElbow = SasukeStyle.ElbowBend(104),
+		LeftShoulder = SasukeStyle.AnglesDeg(-28, 12, -24),
+		LeftElbow = SasukeStyle.ElbowBend(42),
+		RightHip = SasukeStyle.AnglesDeg(28, 0, 8),
+		RightKnee = SasukeStyle.KneeBend(34),
+		LeftHip = SasukeStyle.AnglesDeg(-24, 0, -8),
+		LeftKnee = SasukeStyle.KneeBend(22),
+	}
+
+	local sealEnd = w * 0.62
+	local blowStart = w * 0.96
+	local recStart = math.max(w + 0.12, dur - 0.14)
+
+	if elapsed < sealEnd then
+		return lerpPose(idle, tigerSeal, SasukeStyle.EaseOutCubic(math.clamp(elapsed / math.max(0.06, sealEnd * 0.65), 0, 1)))
+	elseif elapsed < blowStart then
+		local t = math.clamp((elapsed - sealEnd) / math.max(0.05, blowStart - sealEnd), 0, 1)
+		return lerpPose(tigerSeal, inhaleBlowPrep, SasukeStyle.EaseInOutCubic(t))
+	elseif elapsed < recStart then
+		local snapU = math.clamp((elapsed - blowStart) / 0.045, 0, 1)
+		return lerpPose(inhaleBlowPrep, fireBlastPose, SasukeStyle.EaseOutQuint(snapU))
+	else
+		local recU = math.clamp((elapsed - recStart) / math.max(0.05, dur - recStart), 0, 1)
+		return lerpPose(fireBlastPose, idle, SasukeStyle.EaseInOutSine(recU))
+	end
+end
+
+-- Moldagem do Chidori na mão esquerda com a mão direita segurando o punho esquerdo
+function SasukeStyle.GetChidoriFormPose(_j: any, elapsed: number, windup: number): PoseMap
+	local dur = math.max(windup, 0.05)
+	local alpha = math.clamp(elapsed / dur, 0, 1)
+	local enter = SasukeStyle.EaseOutCubic(math.clamp(elapsed / 0.28, 0, 1))
+	local vib = math.sin(elapsed * 42) * 1.4 * alpha
+	return {
+		Root = CFrame.new(0, -0.32 * enter, 0.04 * enter) * SasukeStyle.AnglesDeg(-14 * enter, 24 * enter, 0),
+		Waist = SasukeStyle.AnglesDeg(-16 * enter, 20 * enter, 0),
+		Neck = SasukeStyle.AnglesDeg(22 * enter, -38 * enter, 0),
+		-- Braço esquerdo abaixado carregando os raios na palma esquerda
+		LeftShoulder = SasukeStyle.AnglesDeg((-14 + vib) * enter, 14 * enter, -30 * enter),
+		LeftElbow = SasukeStyle.ElbowBend(22),
+		LeftWrist = SasukeStyle.AnglesDeg(0, 0, 12 * enter),
+		-- Braço direito cruzado segurando o punho/antebraço esquerdo
+		RightShoulder = SasukeStyle.AnglesDeg(42 * enter, 44 * enter, -26 * enter),
+		RightElbow = SasukeStyle.ElbowBend(74),
+		RightHip = SasukeStyle.AnglesDeg(34 * enter, 0, 12 * enter),
+		RightKnee = SasukeStyle.KneeBend(48 * enter),
+		LeftHip = SasukeStyle.AnglesDeg(-26 * enter, 0, -10 * enter),
+		LeftKnee = SasukeStyle.KneeBend(42 * enter),
+	}
+end
+
+function SasukeStyle.GetChidoriIdlePose(j: any, now: number): PoseMap
+	local pose = SasukeStyle.Idle(j, now)
+	local tremor = math.sin(now * 34) * 1.1
+	pose.LeftShoulder = SasukeStyle.AnglesDeg(-28 + tremor, 14, -22)
+	pose.LeftElbow = SasukeStyle.ElbowBend(24)
+	pose.LeftWrist = SasukeStyle.AnglesDeg(0, 0, 8)
+	return pose
+end
+
+function SasukeStyle.GetChidoriRunPose(j: any, now: number, speed: number): PoseMap
+	local pose = SasukeStyle.Run(j, now, speed)
+	-- Corrida icônica arrastando o braço esquerdo com o Chidori para trás/baixo
+	pose.Waist = SasukeStyle.AnglesDeg(-34, 16, 0)
+	pose.Neck = SasukeStyle.AnglesDeg(46, -14, 0)
+	pose.LeftShoulder = SasukeStyle.AnglesDeg(-58, 22, -26)
+	pose.LeftElbow = SasukeStyle.ElbowBend(12)
+	pose.LeftWrist = SasukeStyle.AnglesDeg(-12, 0, 10)
+	return pose
+end
+
+function SasukeStyle.GetSkillImpactPose(j: any, skillId: string): PoseMap
+	if skillId == "Chidori" then
+		return {
+			Root = CFrame.new(0, -0.22, -0.36) * SasukeStyle.AnglesDeg(-18, -26, 0),
+			Waist = SasukeStyle.AnglesDeg(-18, -28, 0),
+			Neck = SasukeStyle.AnglesDeg(28, 34, 0),
+			LeftShoulder = SasukeStyle.AnglesDeg(96, -12, -8),
+			LeftElbow = SasukeStyle.ElbowBend(8),
+			RightShoulder = SasukeStyle.AnglesDeg(-38, 0, 26),
+			RightElbow = SasukeStyle.ElbowBend(46),
+			RightHip = SasukeStyle.AnglesDeg(-32, 0, 8),
+			RightKnee = SasukeStyle.KneeBend(20),
+			LeftHip = SasukeStyle.AnglesDeg(38, 0, -8),
+			LeftKnee = SasukeStyle.KneeBend(40),
+		}
+	elseif skillId == "SasukeShuriken" or skillId == "SasukeShotgunThrow" or skillId == "SasukeFuumaThrow" or skillId == "SasukeWirePull" then
+		local _, hitPose = SasukeStyle.GetSkillKeyframes(j, skillId, os.clock())
+		return hitPose
+	end
+	return SasukeStyle.Idle(j, os.clock())
+end
+
+function SasukeStyle.GetShishiRendanApproachPose(
+	_j: any,
+	elapsed: number,
+	windup: number,
+	totalDuration: number,
+	animClock: number
+): PoseMap
+	local idle = SasukeStyle.Idle(_j, animClock)
+	local takeoffDash, midDash = SasukeStyle.GetDashKeyframes(_j, "Forward")
+	local runPose = SasukeStyle.Run(_j, animClock, 28)
+
+	local w = math.max(0.04, windup)
+	local burstT = 0.14
+	local dashT = 0.44
+	local blendToRun = 0.10
+
+	if elapsed < w then
+		return lerpPose(idle, takeoffDash, SasukeStyle.EaseOutCubic(math.clamp(elapsed / w, 0, 1)))
+	elseif elapsed < w + burstT then
+		return lerpPose(takeoffDash, midDash, SasukeStyle.EaseOutCubic(math.clamp((elapsed - w) / burstT, 0, 1)))
+	elseif elapsed < w + dashT then
+		local runElapsed = elapsed - (w + burstT)
+		if runElapsed < blendToRun then
+			return lerpPose(midDash, runPose, SasukeStyle.EaseOutCubic(runElapsed / blendToRun))
+		end
+		return runPose
+	else
+		local rem = math.max(0.05, totalDuration - (w + dashT))
+		return lerpPose(runPose, idle, SasukeStyle.EaseInOutSine(math.clamp((elapsed - (w + dashT)) / rem, 0, 1)))
+	end
+end
+
+-- Coreografia fiel ao Shishi Rendan (Dc2HrGjWwos): chute ascendente -> Kage Buyō atrás no ar -> rajada aérea -> chute de calcanhar até o chão
+function SasukeStyle.GetShishiRendanAttackerPose(_j: any, elapsed: number, totalDuration: number?): PoseMap
+	local total = totalDuration or GrabPaths.ShishiRendanTotalDuration
+	local u = math.clamp(elapsed / math.max(0.05, total), 0, 1)
+	local F = GrabPaths.ShishiRendanFractions
+	local idle = SasukeStyle.Idle(_j, elapsed)
+
+	local crouchSlide: PoseMap = {
+		Root = CFrame.new(0, -0.34, -0.06) * SasukeStyle.AnglesDeg(22, -24, 0),
+		Waist = SasukeStyle.AnglesDeg(16, -18, 0),
+		Neck = SasukeStyle.AnglesDeg(-12, 22, 0),
+		RightShoulder = SasukeStyle.AnglesDeg(-32, 0, 34),
+		RightElbow = SasukeStyle.ElbowBend(42),
+		LeftShoulder = SasukeStyle.AnglesDeg(46, 0, -28),
+		LeftElbow = SasukeStyle.ElbowBend(68),
+		RightHip = SasukeStyle.AnglesDeg(64, 0, 8),
+		RightKnee = SasukeStyle.KneeBend(82),
+		LeftHip = SasukeStyle.AnglesDeg(-28, 0, -8),
+		LeftKnee = SasukeStyle.KneeBend(58),
+	}
+
+	local upkickPeak: PoseMap = {
+		Root = CFrame.new(0, 0.24, -0.22) * SasukeStyle.AnglesDeg(44, 18, -12),
+		Waist = SasukeStyle.AnglesDeg(24, 12, -8),
+		Neck = SasukeStyle.AnglesDeg(-26, -14, 0),
+		RightShoulder = SasukeStyle.AnglesDeg(-48, 0, 48),
+		RightElbow = SasukeStyle.ElbowBend(28),
+		LeftShoulder = SasukeStyle.AnglesDeg(-34, 0, -48),
+		LeftElbow = SasukeStyle.ElbowBend(34),
+		RightHip = SasukeStyle.AnglesDeg(118, 0, 6),
+		RightKnee = SasukeStyle.KneeBend(6),
+		RightAnkle = SasukeStyle.AnglesDeg(-24, 0, 0),
+		LeftHip = SasukeStyle.AnglesDeg(-36, 0, -8),
+		LeftKnee = SasukeStyle.KneeBend(44),
+	}
+
+	local kageBuyoTuck: PoseMap = {
+		Root = CFrame.new(0, -0.10, 0) * SasukeStyle.AnglesDeg(-22, 0, 0),
+		Waist = SasukeStyle.AnglesDeg(-20, 0, 0),
+		Neck = SasukeStyle.AnglesDeg(26, 0, 0),
+		RightShoulder = SasukeStyle.AnglesDeg(38, 12, 34),
+		RightElbow = SasukeStyle.ElbowBend(78),
+		LeftShoulder = SasukeStyle.AnglesDeg(38, -12, -34),
+		LeftElbow = SasukeStyle.ElbowBend(78),
+		RightHip = SasukeStyle.AnglesDeg(56, 0, 8),
+		RightKnee = SasukeStyle.KneeBend(78),
+		LeftHip = SasukeStyle.AnglesDeg(34, 0, -8),
+		LeftKnee = SasukeStyle.KneeBend(72),
+	}
+
+	local airCrossLeft: PoseMap = {
+		Root = CFrame.new(0, 0, -0.18) * SasukeStyle.AnglesDeg(-18, -32, 0),
+		Waist = SasukeStyle.AnglesDeg(-16, -28, 0),
+		Neck = SasukeStyle.AnglesDeg(20, 34, 0),
+		LeftShoulder = SasukeStyle.AnglesDeg(94, 16, -10),
+		LeftElbow = SasukeStyle.ElbowBend(8),
+		RightShoulder = SasukeStyle.AnglesDeg(-34, -18, 28),
+		RightElbow = SasukeStyle.ElbowBend(74),
+		RightHip = SasukeStyle.AnglesDeg(34, 0, 8),
+		RightKnee = SasukeStyle.KneeBend(64),
+		LeftHip = SasukeStyle.AnglesDeg(-18, 0, -8),
+		LeftKnee = SasukeStyle.KneeBend(44),
+	}
+
+	local airElbowRight: PoseMap = {
+		Root = CFrame.new(0, 0, -0.22) * SasukeStyle.AnglesDeg(-16, 36, 0),
+		Waist = SasukeStyle.AnglesDeg(-18, 34, 0),
+		Neck = SasukeStyle.AnglesDeg(22, -40, 0),
+		RightShoulder = SasukeStyle.AnglesDeg(96, -14, 12),
+		RightElbow = SasukeStyle.ElbowBend(12),
+		LeftShoulder = SasukeStyle.AnglesDeg(-36, 16, -28),
+		LeftElbow = SasukeStyle.ElbowBend(58),
+		RightHip = SasukeStyle.AnglesDeg(-18, 0, 8),
+		RightKnee = SasukeStyle.KneeBend(44),
+		LeftHip = SasukeStyle.AnglesDeg(38, 0, -8),
+		LeftKnee = SasukeStyle.KneeBend(66),
+	}
+
+	local airRoundKick: PoseMap = {
+		Root = CFrame.new(0, 0.08, -0.14) * SasukeStyle.AnglesDeg(16, -42, 24),
+		Waist = SasukeStyle.AnglesDeg(12, -24, -16),
+		Neck = SasukeStyle.AnglesDeg(-10, 46, 0),
+		RightShoulder = SasukeStyle.AnglesDeg(-36, 0, 48),
+		RightElbow = SasukeStyle.ElbowBend(28),
+		LeftShoulder = SasukeStyle.AnglesDeg(42, 0, -44),
+		LeftElbow = SasukeStyle.ElbowBend(46),
+		RightHip = SasukeStyle.AnglesDeg(42, -16, 86),
+		RightKnee = SasukeStyle.KneeBend(10),
+		LeftHip = SasukeStyle.AnglesDeg(-24, 0, -10),
+		LeftKnee = SasukeStyle.KneeBend(48),
+	}
+
+	local heelChamber: PoseMap = {
+		Root = SasukeStyle.AnglesDeg(24, -22, 0),
+		Waist = SasukeStyle.AnglesDeg(18, -14, 0),
+		Neck = SasukeStyle.AnglesDeg(24, 18, 0),
+		RightShoulder = SasukeStyle.AnglesDeg(-42, 0, 56),
+		RightElbow = SasukeStyle.ElbowBend(22),
+		LeftShoulder = SasukeStyle.AnglesDeg(78, 0, -34),
+		LeftElbow = SasukeStyle.ElbowBend(34),
+		RightHip = SasukeStyle.AnglesDeg(116, 0, 6),
+		RightKnee = SasukeStyle.KneeBend(28),
+		RightAnkle = SasukeStyle.AnglesDeg(-18, 0, 0),
+		LeftHip = SasukeStyle.AnglesDeg(-34, 0, -6),
+		LeftKnee = SasukeStyle.KneeBend(48),
+	}
+
+	local heelAxeSmash: PoseMap = {
+		Root = CFrame.new(0, -0.18, -0.24) * SasukeStyle.AnglesDeg(-38, 16, 0),
+		Waist = SasukeStyle.AnglesDeg(-32, 12, 0),
+		Neck = SasukeStyle.AnglesDeg(44, -14, 0),
+		RightShoulder = SasukeStyle.AnglesDeg(-54, 0, 56),
+		RightElbow = SasukeStyle.ElbowBend(18),
+		LeftShoulder = SasukeStyle.AnglesDeg(-44, 0, -52),
+		LeftElbow = SasukeStyle.ElbowBend(24),
+		RightHip = SasukeStyle.AnglesDeg(68, 0, 6),
+		RightKnee = SasukeStyle.KneeBend(4),
+		RightAnkle = SasukeStyle.AnglesDeg(-28, 0, 0),
+		LeftHip = SasukeStyle.AnglesDeg(-42, 0, -6),
+		LeftKnee = SasukeStyle.KneeBend(64),
+	}
+
+	local ninjaLandCrouch: PoseMap = {
+		Root = CFrame.new(0, -0.38, -0.06) * SasukeStyle.AnglesDeg(-26, 8, 0),
+		Waist = SasukeStyle.AnglesDeg(-22, 6, 0),
+		Neck = SasukeStyle.AnglesDeg(34, -8, 0),
+		RightShoulder = SasukeStyle.AnglesDeg(68, 12, 18),
+		RightElbow = SasukeStyle.ElbowBend(14),
+		LeftShoulder = SasukeStyle.AnglesDeg(-48, -14, -26),
+		LeftElbow = SasukeStyle.ElbowBend(24),
+		RightHip = SasukeStyle.AnglesDeg(54, 0, 12),
+		RightKnee = SasukeStyle.KneeBend(82),
+		LeftHip = SasukeStyle.AnglesDeg(-18, 0, -10),
+		LeftKnee = SasukeStyle.KneeBend(68),
+	}
+
+	local prepCut = F.Upkick * 0.42
+	if u < prepCut then
+		return lerpPose(idle, crouchSlide, SasukeStyle.EaseOutCubic(math.clamp(u / prepCut, 0, 1)))
+	elseif u < F.Upkick then
+		return lerpPose(crouchSlide, upkickPeak, SasukeStyle.EaseOutQuint(math.clamp((u - prepCut) / (F.Upkick - prepCut), 0, 1)))
+	elseif u < F.KageBuyo then
+		local t = math.clamp((u - F.Upkick) / (F.KageBuyo - F.Upkick), 0, 1)
+		local p = lerpPose(upkickPeak, kageBuyoTuck, SasukeStyle.EaseOutCubic(math.clamp(t / 0.45, 0, 1)))
+		if t < 0.72 then
+			local spin = SasukeStyle.EaseInOutCubic(t / 0.72) * 320
+			p.Root = SasukeStyle.AnglesDeg(44 - spin, 0, 0)
+		end
+		return p
+	elseif u < F.AirStrike1 then
+		return lerpPose(kageBuyoTuck, airCrossLeft, SasukeStyle.EaseOutQuint(math.clamp((u - F.KageBuyo) / (F.AirStrike1 - F.KageBuyo), 0, 1)))
+	elseif u < F.AirStrike2 then
+		return lerpPose(airCrossLeft, airElbowRight, SasukeStyle.EaseOutQuint(math.clamp((u - F.AirStrike1) / (F.AirStrike2 - F.AirStrike1), 0, 1)))
+	elseif u < F.AirStrike3 then
+		return lerpPose(airElbowRight, airRoundKick, SasukeStyle.EaseOutQuint(math.clamp((u - F.AirStrike2) / (F.AirStrike3 - F.AirStrike2), 0, 1)))
+	elseif u < F.SlamApex then
+		return lerpPose(airRoundKick, heelChamber, SasukeStyle.EaseInOutCubic(math.clamp((u - F.AirStrike3) / (F.SlamApex - F.AirStrike3), 0, 1)))
+	elseif u < F.HeelSmash then
+		return lerpPose(heelChamber, heelAxeSmash, SasukeStyle.EaseOutQuint(math.clamp((u - F.SlamApex) / (F.HeelSmash - F.SlamApex), 0, 1)))
+	elseif u < F.HeelSmash + 0.06 then
+		return lerpPose(heelAxeSmash, ninjaLandCrouch, SasukeStyle.EaseOutCubic(math.clamp((u - F.HeelSmash) / 0.06, 0, 1)))
+	else
+		return lerpPose(ninjaLandCrouch, idle, SasukeStyle.EaseInOutSine(math.clamp((u - (F.HeelSmash + 0.06)) / (1 - (F.HeelSmash + 0.06)), 0, 1)))
+	end
+end
+
+function SasukeStyle.GetShishiRendanVictimPose(_j: any, elapsed: number, totalDuration: number?): PoseMap
+	local total = totalDuration or GrabPaths.ShishiRendanTotalDuration
+	local u = math.clamp(elapsed / math.max(0.05, total), 0, 1)
+	local F = GrabPaths.ShishiRendanFractions
+	local flail = math.sin(u * 26) * 18
+
+	local stunnedHold: PoseMap = {
+		Root = SasukeStyle.AnglesDeg(-8, 0, 0),
+		Waist = SasukeStyle.AnglesDeg(-10, 0, 0),
+		Neck = SasukeStyle.AnglesDeg(-12, 0, 0),
+		RightShoulder = SasukeStyle.AnglesDeg(22, 0, 32),
+		RightElbow = SasukeStyle.ElbowBend(46),
+		LeftShoulder = SasukeStyle.AnglesDeg(22, 0, -32),
+		LeftElbow = SasukeStyle.ElbowBend(46),
+	}
+	local chinRecoil: PoseMap = {
+		Root = SasukeStyle.AnglesDeg(26, 0, 0),
+		Waist = SasukeStyle.AnglesDeg(24, 0, 0),
+		Neck = SasukeStyle.AnglesDeg(36, 0, 0),
+		RightShoulder = SasukeStyle.AnglesDeg(54, 0, 64),
+		RightElbow = SasukeStyle.ElbowBend(28),
+		LeftShoulder = SasukeStyle.AnglesDeg(54, 0, -64),
+		LeftElbow = SasukeStyle.ElbowBend(28),
+		RightHip = SasukeStyle.AnglesDeg(26, 0, 12),
+		RightKnee = SasukeStyle.KneeBend(44),
+		LeftHip = SasukeStyle.AnglesDeg(-14, 0, -12),
+		LeftKnee = SasukeStyle.KneeBend(34),
+	}
+	local airJuggled: PoseMap = {
+		Root = SasukeStyle.AnglesDeg(14, 0, 0),
+		Waist = SasukeStyle.AnglesDeg(20, math.cos(u * 20) * 18, 0),
+		Neck = SasukeStyle.AnglesDeg(22, flail * 0.5, 0),
+		RightShoulder = SasukeStyle.AnglesDeg(52 + flail, 0, 64),
+		RightElbow = SasukeStyle.ElbowBend(34),
+		LeftShoulder = SasukeStyle.AnglesDeg(52 - flail, 0, -64),
+		LeftElbow = SasukeStyle.ElbowBend(34),
+		RightHip = SasukeStyle.AnglesDeg(24 + flail * 0.5, 0, 12),
+		RightKnee = SasukeStyle.KneeBend(46),
+		LeftHip = SasukeStyle.AnglesDeg(-14 - flail * 0.5, 0, -12),
+		LeftKnee = SasukeStyle.KneeBend(38),
+	}
+	local floorSmashPose: PoseMap = {
+		Root = SasukeStyle.AnglesDeg(8, 0, 0),
+		Waist = SasukeStyle.AnglesDeg(16, 0, 0),
+		Neck = SasukeStyle.AnglesDeg(26, 0, 0),
+		RightShoulder = SasukeStyle.AnglesDeg(34, 0, 70),
+		RightElbow = SasukeStyle.ElbowBend(22),
+		LeftShoulder = SasukeStyle.AnglesDeg(34, 0, -70),
+		LeftElbow = SasukeStyle.ElbowBend(22),
+		RightHip = SasukeStyle.AnglesDeg(-8, 0, 14),
+		RightKnee = SasukeStyle.KneeBend(18),
+		LeftHip = SasukeStyle.AnglesDeg(-8, 0, -14),
+		LeftKnee = SasukeStyle.KneeBend(18),
+	}
+
+	if u < F.Upkick then
+		return lerpPose(stunnedHold, chinRecoil, SasukeStyle.EaseOutCubic(math.clamp(u / F.Upkick, 0, 1)))
+	elseif u < F.KageBuyo then
+		return lerpPose(chinRecoil, airJuggled, SasukeStyle.EaseInOutCubic(math.clamp((u - F.Upkick) / (F.KageBuyo - F.Upkick), 0, 1)))
+	elseif u < F.SlamApex then
+		return airJuggled
+	elseif u < F.HeelSmash then
+		return lerpPose(airJuggled, floorSmashPose, SasukeStyle.EaseOutCubic(math.clamp((u - F.SlamApex) / (F.HeelSmash - F.SlamApex), 0, 1)))
+	else
+		return floorSmashPose
+	end
+end
+
+return SasukeStyle

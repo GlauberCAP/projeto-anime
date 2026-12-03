@@ -23,6 +23,7 @@ local YujiSkills = require(script.Parent:WaitForChild("Skills"):WaitForChild("Yu
 local AstaSkills = require(script.Parent:WaitForChild("Skills"):WaitForChild("AstaSkills"))
 local GokuSkills = require(script.Parent:WaitForChild("Skills"):WaitForChild("GokuSkills"))
 local NarutoSkills = require(script.Parent:WaitForChild("Skills"):WaitForChild("NarutoSkills"))
+local SasukeSkills = require(script.Parent:WaitForChild("Skills"):WaitForChild("SasukeSkills"))
 local IchigoSkills = require(script.Parent:WaitForChild("Skills"):WaitForChild("IchigoSkills"))
 local LuffySkills = require(script.Parent:WaitForChild("Skills"):WaitForChild("LuffySkills"))
 local JotaroSkills = require(script.Parent:WaitForChild("Skills"):WaitForChild("JotaroSkills"))
@@ -1835,7 +1836,7 @@ function SkillService.HandleUseSkill(
 	end
 
 	local character = player.Character
-	if not character or character:GetAttribute("GrabLocked") or character:GetAttribute("RasenganActive") then
+	if not character or character:GetAttribute("GrabLocked") or character:GetAttribute("RasenganActive") or character:GetAttribute("ChidoriActive") then
 		return
 	end
 
@@ -1861,13 +1862,20 @@ function SkillService.HandleUseSkill(
 		and (StateManager.GetState(character) == Constants.States.Blocking)
 	local isSprintFollowUp = isYujiSprint and (skill.Id == "DivergentFist" or skill.Id == "ManjiKick")
 	local isGokuSpeedRecast = (skill.Id == "SuperSpeedDodge") and (character:GetAttribute("GokuSuperSpeed") == true)
+	local isSasukeWireRecast = (skill.Id == "SasukeShuriken") and SasukeSkills.HasPendingWire(character)
 
-	if not isOrbitFollowUp and not isDefenseCloneCast and not isSprintFollowUp and not isGokuSpeedRecast and not StateManager.CanAct(character) then
+	if not isOrbitFollowUp and not isDefenseCloneCast and not isSprintFollowUp and not isGokuSpeedRecast and not isSasukeWireRecast and not StateManager.CanAct(character) then
 		return
 	end
-	if isGokuSpeedRecast then
+	if isGokuSpeedRecast or isSasukeWireRecast then
 		local curState = StateManager.GetState(character)
 		if curState == Constants.States.Stunned or curState == Constants.States.Ragdolled then
+			return
+		end
+	end
+
+	if isSasukeWireRecast then
+		if SasukeSkills.TryRedirectFuuma(skillCtx, player, character, aimDir, targetHint, vfxRemote) then
 			return
 		end
 	end
@@ -1951,6 +1959,14 @@ function SkillService.HandleUseSkill(
 		NarutoSkills.ExecuteKyuubiFury(skillCtx, player, character, skill, slotIndex, aimDir, vfxRemote)
 	elseif skill.Id == "FuumaShuriken" then
 		NarutoSkills.ExecuteFuumaShuriken(skillCtx, player, character, skill, slotIndex, aimDir, vfxRemote, moveDir)
+	elseif skill.Id == "SasukeShuriken" then
+		SasukeSkills.ExecuteSasukeShuriken(skillCtx, player, character, skill, slotIndex, resolvedAimDir, targetHint, vfxRemote)
+	elseif skill.Id == "FireballJutsu" then
+		SasukeSkills.ExecuteFireballJutsu(skillCtx, player, character, skill, slotIndex, resolvedAimDir, vfxRemote)
+	elseif skill.Id == "Chidori" then
+		SasukeSkills.ExecuteChidori(skillCtx, player, character, skill, slotIndex, resolvedAimDir, vfxRemote)
+	elseif skill.Id == "ShishiRendan" then
+		SasukeSkills.ExecuteShishiRendan(skillCtx, player, character, skill, slotIndex, resolvedAimDir, vfxRemote)
 	elseif skill.Id == "ShunpoStrike" then
 		IchigoSkills.ExecuteShunpoStrike(skillCtx, player, character, skill, slotIndex, resolvedAimDir, vfxRemote)
 	elseif skill.Id == "GetsugaTensho" then

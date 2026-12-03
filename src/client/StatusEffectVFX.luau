@@ -57,6 +57,32 @@ local EFFECT_STYLES: { [string]: StyleDef } = {
 			AnimeVFX.SpawnDustBurst(root.Position, Color3.fromRGB(95, 90, 95), 3)
 		end,
 	},
+	Paralyze = {
+		LightRange = 11,
+		LightBrightness = 2.6,
+		OnApplied = function(target: Model, root: BasePart, def: StatusEffects.StatusEffectDef)
+			AnimeVFX.FlashCharacterRim(target, def.PrimaryColor, 0.28)
+			AnimeVFX.SpawnLightningArcs(root.Position, 6, def.SecondaryColor, def.PrimaryColor, 3.6, 0.10, 0.18)
+			AnimeVFX.SpawnShockwaveRing(CFrame.new(root.Position) * CFrame.Angles(math.rad(70), math.random() * 3.14, 0), 0.9, 4.4, 0.35, def.PrimaryColor, 0.18)
+			CombatSFX.PlayImpact(root.Position, { Style = "Punch", Heavy = false, Element = "Lightning" })
+		end,
+		LoopStep = function(target: Model, root: BasePart, def: StatusEffects.StatusEffectDef, perfMode: boolean): number
+			local boltCount = if perfMode then 1 else 2
+			local jitterPos = root.Position + Vector3.new((math.random() - 0.5) * 1.2, (math.random() - 0.5) * 1.6, (math.random() - 0.5) * 1.2)
+			AnimeVFX.SpawnLightningArcs(jitterPos, boltCount, def.SecondaryColor, def.PrimaryColor, 2.8, 0.08, 0.13)
+			if not perfMode then
+				AnimeVFX.FlashCharacterRim(target, def.PrimaryColor, 0.10)
+			end
+			return if perfMode then 0.16 else 0.10
+		end,
+		OnTick = function(target: Model, root: BasePart, def: StatusEffects.StatusEffectDef, _perfMode: boolean)
+			AnimeVFX.FlashCharacterRim(target, def.SecondaryColor, 0.12)
+			AnimeVFX.SpawnLightningArcs(root.Position, 3, def.SecondaryColor, def.PrimaryColor, 3.1, 0.09, 0.14)
+		end,
+		OnEnded = function(_target: Model, root: BasePart, def: StatusEffects.StatusEffectDef)
+			AnimeVFX.SpawnSparkShards(root.Position, 5, def.SecondaryColor, def.PrimaryColor, 14, 0.36, 0.05)
+		end,
+	},
 }
 
 local function cleanupVisual(target: Model, statusId: string)

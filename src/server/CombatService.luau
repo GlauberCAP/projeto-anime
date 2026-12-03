@@ -70,6 +70,10 @@ local function getRoot(character: Model): BasePart?
 	return character:FindFirstChild("HumanoidRootPart") :: BasePart?
 end
 
+local function isHandOrbActive(character: Model): boolean
+	return character:GetAttribute("RasenganActive") == true or character:GetAttribute("ChidoriActive") == true
+end
+
 local function isPlayerOrClone(model: Model): boolean
 	return Players:GetPlayerFromCharacter(model) ~= nil or model:GetAttribute("IsShadowClone") == true
 end
@@ -662,7 +666,7 @@ function CombatService.ExecuteM1(character: Model, vfxRemote: RemoteEvent, isNpc
 	if (not canDashStrike and curState ~= Constants.States.Idle)
 		or (not StateManager.CanAct(character) and not canDashStrike)
 		or character:GetAttribute("GrabLocked")
-		or character:GetAttribute("RasenganActive")
+		or isHandOrbActive(character)
 	then
 		return
 	end
@@ -1321,7 +1325,7 @@ end
 
 function CombatService.HandleM1(player: Player, vfxRemote: RemoteEvent, isSpaceHeld: boolean?)
 	local character = player.Character
-	if not character or character:GetAttribute("RasenganActive") then
+	if not character or isHandOrbActive(character) then
 		return
 	end
 	CombatService.ExecuteM1(character, vfxRemote, false, isSpaceHeld)
@@ -1335,7 +1339,7 @@ function CombatService.SetBlocking(player: Player, isBlocking: boolean)
 
 	local currentState = StateManager.GetState(character)
 	if isBlocking then
-		if not character:GetAttribute("GrabLocked") and not character:GetAttribute("RasenganActive") and StateManager.CanAct(character) then
+		if not character:GetAttribute("GrabLocked") and not isHandOrbActive(character) and StateManager.CanAct(character) then
 			character:SetAttribute("BlockStartedAt", os.clock())
 			StateManager.SetState(character, Constants.States.Blocking)
 		end
@@ -1349,7 +1353,7 @@ end
 
 function CombatService.HandleWallHop(player: Player, wallNormal: Vector3, vfxRemote: RemoteEvent)
 	local character = player.Character
-	if not character or character:GetAttribute("GrabLocked") or character:GetAttribute("RasenganActive") then
+	if not character or character:GetAttribute("GrabLocked") or isHandOrbActive(character) then
 		return
 	end
 	if StateManager.GetState(character) ~= Constants.States.Idle then
@@ -1395,7 +1399,7 @@ end
 
 function CombatService.HandleDash(player: Player, moveDirection: Vector3, vfxRemote: RemoteEvent)
 	local character = player.Character
-	if not character or character:GetAttribute("RasenganActive") or character:GetAttribute("GrabLocked") then
+	if not character or isHandOrbActive(character) or character:GetAttribute("GrabLocked") then
 		return
 	end
 	local hum = character:FindFirstChildOfClass("Humanoid")
@@ -1535,7 +1539,7 @@ function CombatService.HandleEvasive(player: Player, moveDirection: Vector3, vfx
 	local character = player.Character
 	if not character
 		or character:GetAttribute("GrabLocked") == true
-		or character:GetAttribute("RasenganActive") == true
+		or isHandOrbActive(character)
 		or character:GetAttribute("GokuExhausted") == true
 	then
 		return
