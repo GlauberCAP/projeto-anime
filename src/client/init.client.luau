@@ -1091,7 +1091,7 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 		R15Animator.PlayHitReaction(
 			data.Target,
 			(data.HitReaction :: string?) or (if data.AirSlam then "HitDown" elseif data.Uptilt or data.HighLauncher then "HitUppercut" else "HitGut"),
-			if isFinisher then 0.36 else 0.25,
+			if isFinisher then 0.24 else 0.17,
 			true
 		)
 
@@ -2447,7 +2447,7 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 		end
 		if attackerChar then
 			R15Animator.TriggerHitstop(attackerChar, 0.085)
-			R15Animator.PlayHitReaction(attackerChar, "ParriedStagger", 0.38, true)
+			R15Animator.PlayHitReaction(attackerChar, "ParriedStagger", 0.28, true)
 		end
 		if targetChar == localPlayer.Character or attackerChar == localPlayer.Character then
 			shakeCamera(0.75)

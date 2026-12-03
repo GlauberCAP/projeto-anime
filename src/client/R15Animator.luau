@@ -220,8 +220,11 @@ local function spawnGuardBreakStarsVFX(target: Model, duration: number)
 		starHolder.Size = Vector3.new(0.2, 0.2, 0.2)
 		starHolder.Anchored = true
 		starHolder.CanCollide = false
+		starHolder.CanQuery = false
+		starHolder.CanTouch = false
+		starHolder.CastShadow = false
 		starHolder.Transparency = 1
-		starHolder.Parent = game:GetService("Workspace")
+		starHolder.Parent = Workspace
 
 		local gui = Instance.new("BillboardGui")
 		gui.Size = UDim2.fromOffset(32, 32)
@@ -246,8 +249,12 @@ local function spawnGuardBreakStarsVFX(target: Model, duration: number)
 	local startClock = os.clock()
 	local conn: RBXScriptConnection
 	conn = RunService.RenderStepped:Connect(function()
-		local elapsed = os.clock() - startClock
-		if elapsed >= duration or not target.Parent or not head.Parent then
+		local nowClock = os.clock()
+		local elapsed = nowClock - startClock
+		local rig = rigs[target]
+		local guardBreakEnded = (rig ~= nil and nowClock >= rig.GuardBrokenEnd)
+			or target:GetAttribute("SurfacePinned") == true
+		if elapsed >= duration or guardBreakEnded or not target.Parent or not head.Parent then
 			conn:Disconnect()
 			for _, p in starParts do
 				p:Destroy()
@@ -1832,18 +1839,12 @@ local function computeStateOffsets(rig: TrackedRig, now: number): { [string]: CF
 		if rig.Character:GetAttribute("GokuExhausted") == true then
 			return (pack.GetExhaustedPose or AnimationPacks.GokuStyle.GetExhaustedPose)(rig.Joints, now)
 		end
+		-- Animação de stun (tonto) toca EXCLUSIVAMENTE ao sofrer GuardBreak; nos demais hits mantém o movimento/pose livre
 		if now < rig.GuardBrokenEnd then
 			return pack.GuardBroken(rig.Joints, now)
 		end
-		local baseStun = pack.Stunned(rig.Joints, now)
-		if rig.HitReactionKind and rig.HitReactionKind ~= "BlockRecoil" and now < rig.HitReactionEnd then
-			local dur = math.max(0.05, rig.HitReactionEnd - rig.HitReactionStart)
-			local u = math.clamp((now - rig.HitReactionStart) / dur, 0, 1)
-			local reactPose = AnimationPacks.BrawlerBase.GetHitReactionPose(rig.Joints, rig.HitReactionKind, now)
-			local alpha = if u < 0.18 then pack.EaseOutCubic(u / 0.18) else (1 - pack.EaseInOutSine((u - 0.18) / 0.82))
-			return lerpPoseTables(baseStun, reactPose, alpha, rig.ScratchPoseC)
-		end
-		return baseStun
+	else
+		rig.GuardBrokenEnd = 0
 	end
 
 	-- Esquiva lateral da Velocidade Máxima do Goku (sobrepõe pose em deslocamento sem travar movimento)
@@ -1893,13 +1894,25 @@ local function computeStateOffsets(rig: TrackedRig, now: number): { [string]: CF
 		return AnimationPacks.NarutoStyle.GetRasenganIdlePose(rig.Joints, now)
 	end
 
+	local livePose: { [string]: CFrame }
 	if humState == Enum.HumanoidStateType.Jumping or humState == Enum.HumanoidStateType.Freefall then
 		local localFlat = rig.RootPart.CFrame:VectorToObjectSpace(Vector3.new(velocity.X, 0, velocity.Z))
-		return AnimationPacks.BrawlerBase.GetDynamicAirPose(rig.Joints, velocity.Y, localFlat, now)
+		livePose = AnimationPacks.BrawlerBase.GetDynamicAirPose(rig.Joints, velocity.Y, localFlat, now)
+	else
+		local groundPose = computeDirectionalGroundPose(rig, pack, now)
+		livePose = applySecondaryBodyMotion(rig, groundPose, now)
 	end
 
-	local groundPose = computeDirectionalGroundPose(rig, pack, now)
-	return applySecondaryBodyMotion(rig, groundPose, now)
+	-- Reação rápida e nítida de impacto sobre a pose viva (sem travar em pose de stun)
+	if rig.HitReactionKind and rig.HitReactionKind ~= "BlockRecoil" and now < rig.HitReactionEnd then
+		local dur = math.max(0.05, rig.HitReactionEnd - rig.HitReactionStart)
+		local u = math.clamp((now - rig.HitReactionStart) / dur, 0, 1)
+		local reactPose = AnimationPacks.BrawlerBase.GetHitReactionPose(rig.Joints, rig.HitReactionKind, now)
+		local alpha = if u < 0.16 then pack.EaseOutCubic(u / 0.16) else (1 - pack.EaseInOutSine((u - 0.16) / 0.84))
+		return lerpPoseTables(livePose, reactPose, alpha, rig.ScratchPoseC)
+	end
+
+	return livePose
 end
 
 local function updateFootstepSound(rig: TrackedRig)
