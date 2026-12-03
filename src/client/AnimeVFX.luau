@@ -197,6 +197,19 @@ local activeRimFlashes: {
 		OrigTrans: number,
 	}
 } = {}
+local persistentRimStates: {
+	[Highlight]: {
+		FillColor: Color3,
+		FillTransparency: number,
+		OutlineColor: Color3,
+		OutlineTransparency: number,
+		OrigOutlineColor: Color3,
+		OrigOutlineTrans: number,
+		PulseSpeed: number,
+		PulseAmp: number,
+		StartedAt: number,
+	}
+} = {}
 local schedulerStarted = false
 
 local function refreshOutlineBudget(now: number)
@@ -215,7 +228,7 @@ local function refreshOutlineBudget(now: number)
 			trackedOutlines[hl] = nil
 			continue
 		end
-		if char == localChar or activeRimFlashes[hl] ~= nil then
+		if char == localChar or activeRimFlashes[hl] ~= nil or persistentRimStates[hl] ~= nil then
 			table.insert(list, { Hl = hl, Score = -1 })
 		else
 			local root = char:FindFirstChild("HumanoidRootPart") :: BasePart?
@@ -275,22 +288,47 @@ local function startScheduler()
 			end
 		end
 
-		-- 2) Atualiza flashes de contorno (reutilizando AnimeCelOutline sem criar novos Highlights)
+		-- 2) Atualiza flashes de contorno e aura persistente (reutilizando AnimeCelOutline sem criar novos Highlights)
 		for hl, state in activeRimFlashes do
 			if not hl.Parent then
 				activeRimFlashes[hl] = nil
 				continue
 			end
+			local persist = persistentRimStates[hl]
 			local p = math.clamp((now - state.Start) / state.Duration, 0, 1)
 			if p >= 1 then
-				hl.FillTransparency = 1
-				hl.OutlineColor = state.OrigColor
-				hl.OutlineTransparency = state.OrigTrans
+				if persist then
+					hl.FillColor = persist.FillColor
+					hl.FillTransparency = persist.FillTransparency
+					hl.OutlineColor = persist.OutlineColor
+					hl.OutlineTransparency = persist.OutlineTransparency
+				else
+					hl.FillTransparency = 1
+					hl.OutlineColor = state.OrigColor
+					hl.OutlineTransparency = state.OrigTrans
+				end
 				activeRimFlashes[hl] = nil
 			else
-				hl.FillTransparency = 0.42 + p * 0.58
-				hl.OutlineColor = state.Color:Lerp(state.OrigColor, p)
-				hl.OutlineTransparency = 0.08 + p * (state.OrigTrans - 0.08)
+				local targetFillTrans = if persist then persist.FillTransparency else 1
+				local targetOutCol = if persist then persist.OutlineColor else state.OrigColor
+				local targetOutTrans = if persist then persist.OutlineTransparency else state.OrigTrans
+				hl.FillTransparency = 0.42 + p * (targetFillTrans - 0.42)
+				hl.OutlineColor = state.Color:Lerp(targetOutCol, p)
+				hl.OutlineTransparency = 0.08 + p * (targetOutTrans - 0.08)
+			end
+		end
+
+		for hl, persist in persistentRimStates do
+			if not hl.Parent then
+				persistentRimStates[hl] = nil
+				continue
+			end
+			if activeRimFlashes[hl] == nil then
+				local wave = if persist.PulseAmp > 0 then math.sin((now - persist.StartedAt) * persist.PulseSpeed) * persist.PulseAmp else 0
+				hl.FillColor = persist.FillColor
+				hl.FillTransparency = math.clamp(persist.FillTransparency + wave, 0.2, 0.95)
+				hl.OutlineColor = persist.OutlineColor
+				hl.OutlineTransparency = persist.OutlineTransparency
 			end
 		end
 
@@ -523,8 +561,15 @@ function AnimeVFX.FlashCharacterRim(character: Model, color: Color3, duration: n
 	startScheduler()
 	local hl = AnimeVFX.AttachCelOutline(character)
 	local existingFlash = activeRimFlashes[hl]
-	local origColor = if existingFlash then existingFlash.OrigColor else hl.OutlineColor
-	local origTrans = if existingFlash then existingFlash.OrigTrans else hl.OutlineTransparency
+	local persist = persistentRimStates[hl]
+	local origColor = if existingFlash
+		then existingFlash.OrigColor
+		elseif persist then persist.OrigOutlineColor
+		else hl.OutlineColor
+	local origTrans = if existingFlash
+		then existingFlash.OrigTrans
+		elseif persist then persist.OrigOutlineTrans
+		else hl.OutlineTransparency
 
 	hl.FillColor = color
 	hl.FillTransparency = 0.42
@@ -538,6 +583,71 @@ function AnimeVFX.FlashCharacterRim(character: Model, color: Color3, duration: n
 		OrigColor = origColor,
 		OrigTrans = origTrans,
 	}
+end
+
+-- Mantém um brilho/aura persistente no Highlight do personagem (ex: Gear Second rosado brilhante)
+function AnimeVFX.SetCharacterPersistentGlow(
+	character: Model,
+	active: boolean,
+	fillColor: Color3?,
+	fillTransparency: number?,
+	outlineColor: Color3?,
+	outlineTransparency: number?,
+	pulseSpeed: number?,
+	pulseAmp: number?
+)
+	startScheduler()
+	local existingHl = character:FindFirstChild("AnimeCelOutline")
+	if not active then
+		if existingHl and existingHl:IsA("Highlight") then
+			local persist = persistentRimStates[existingHl]
+			persistentRimStates[existingHl] = nil
+			if not activeRimFlashes[existingHl] then
+				existingHl.FillTransparency = 1
+				existingHl.OutlineColor = if persist then persist.OrigOutlineColor else DEFAULT_OUTLINE_COLOR
+				existingHl.OutlineTransparency = if persist then persist.OrigOutlineTrans else DEFAULT_OUTLINE_TRANS
+			elseif persist then
+				activeRimFlashes[existingHl].OrigColor = persist.OrigOutlineColor
+				activeRimFlashes[existingHl].OrigTrans = persist.OrigOutlineTrans
+			end
+		end
+		return
+	end
+
+	local hl = AnimeVFX.AttachCelOutline(character)
+	local prevPersist = persistentRimStates[hl]
+	local existingFlash = activeRimFlashes[hl]
+	local origOutCol = if prevPersist
+		then prevPersist.OrigOutlineColor
+		elseif existingFlash then existingFlash.OrigColor
+		else hl.OutlineColor
+	local origOutTrans = if prevPersist
+		then prevPersist.OrigOutlineTrans
+		elseif existingFlash then existingFlash.OrigTrans
+		else hl.OutlineTransparency
+
+	local fCol = fillColor or Color3.fromRGB(255, 92, 132)
+	local fTrans = fillTransparency or 0.63
+	local oCol = outlineColor or Color3.fromRGB(255, 188, 210)
+	local oTrans = outlineTransparency or 0.10
+
+	persistentRimStates[hl] = {
+		FillColor = fCol,
+		FillTransparency = fTrans,
+		OutlineColor = oCol,
+		OutlineTransparency = oTrans,
+		OrigOutlineColor = origOutCol,
+		OrigOutlineTrans = origOutTrans,
+		PulseSpeed = pulseSpeed or 0,
+		PulseAmp = pulseAmp or 0,
+		StartedAt = os.clock(),
+	}
+	if not activeRimFlashes[hl] then
+		hl.FillColor = fCol
+		hl.FillTransparency = fTrans
+		hl.OutlineColor = oCol
+		hl.OutlineTransparency = oTrans
+	end
 end
 
 function AnimeVFX.AttachLimbTrail(

@@ -825,7 +825,8 @@ local function getM1Palette(attCfg: CharacterRegistry.CharacterConfig, attacker:
 		return if isFinisher then Color3.fromRGB(55, 190, 255) else Color3.fromRGB(125, 220, 255),
 			if isFinisher then Color3.fromRGB(95, 215, 255) else Color3.fromRGB(165, 235, 255)
 	elseif style == "Rubber" then
-		if skin == "GearSecond" then
+		local isGear2 = skin == "GearSecond" or (attacker ~= nil and attacker:GetAttribute("Awakened") == true)
+		if isGear2 then
 			return if isFinisher then Color3.fromRGB(255, 75, 95) else Color3.fromRGB(255, 125, 140),
 				if isFinisher then Color3.fromRGB(255, 120, 135) else Color3.fromRGB(255, 185, 195)
 		end
@@ -2489,25 +2490,58 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 		end
 	elseif eventType == "AwakeningStart" and typeof(data.Character) == "Instance" and data.Character:IsA("Model") then
 		local awkChar = data.Character :: Model
+		local charId = if typeof(data.CharacterId) == "string" then data.CharacterId :: string else (awkChar:GetAttribute("CharacterId") :: string?)
 		local accent = if typeof(data.AccentColor) == "Color3" then data.AccentColor :: Color3 else Color3.fromRGB(255, 175, 55)
 		local awkName = tostring(data.AwakeningName or "Despertar")
 		local vfxStyle = if typeof(data.VFXStyle) == "string" then data.VFXStyle :: string else nil
 		local dur = (data.Duration :: number?) or Constants.Awakening.Duration
+		local poseDur = (data.PoseDuration :: number?) or 0.92
 		local cRoot = awkChar:FindFirstChild("HumanoidRootPart") :: BasePart?
-		if cRoot then
-			CombatSFX.PlayAwakening(cRoot.Position)
-		end
-		AnimeVFX.StartAwakeningAura(awkChar, accent, vfxStyle, dur)
-		if awkChar == localPlayer.Character then
-			AnimeVFX.PlayImpactFrame(accent, 0.065, false)
-			AnimeVFX.FlashSpeedLines(accent, 0.38, 0.65)
-			shakeCamera(1.25)
-			kickFOV(11, 0.36)
-			if hudController then
-				hudController.ShowAwakeningCutIn(awkName, accent)
+		if vfxStyle == "Rubber" or charId == "Luffy" then
+			local g2Color = Color3.fromRGB(255, 118, 152)
+			if cRoot then
+				CombatSFX.PlayCharge(cRoot.Position, "Wind")
+			end
+			R15Animator.PlayGearSecondAwaken(awkChar, dur, poseDur)
+			task.delay(poseDur * 0.52, function()
+				if not awkChar.Parent or awkChar:GetAttribute("Awakened") ~= true then
+					return
+				end
+				local peakRoot = awkChar:FindFirstChild("HumanoidRootPart") :: BasePart?
+				if peakRoot then
+					CombatSFX.PlayAwakening(peakRoot.Position)
+					CombatSFX.PlaySwing(peakRoot.Position, false, true, "Wind")
+				end
+				if awkChar == localPlayer.Character then
+					AnimeVFX.PlayImpactFrame(g2Color, 0.075, false)
+					AnimeVFX.FlashSpeedLines(Color3.fromRGB(255, 185, 208), 0.45, 0.78)
+					shakeCamera(1.35)
+					kickFOV(12, 0.38)
+				end
+			end)
+			if awkChar == localPlayer.Character then
+				shakeCamera(0.45)
+				if hudController then
+					hudController.ShowAwakeningCutIn(awkName, g2Color)
+				end
+			end
+		else
+			if cRoot then
+				CombatSFX.PlayAwakening(cRoot.Position)
+			end
+			AnimeVFX.StartAwakeningAura(awkChar, accent, vfxStyle, dur)
+			if awkChar == localPlayer.Character then
+				AnimeVFX.PlayImpactFrame(accent, 0.065, false)
+				AnimeVFX.FlashSpeedLines(accent, 0.38, 0.65)
+				shakeCamera(1.25)
+				kickFOV(11, 0.36)
+				if hudController then
+					hudController.ShowAwakeningCutIn(awkName, accent)
+				end
 			end
 		end
 	elseif eventType == "AwakeningEnd" and typeof(data.Character) == "Instance" and data.Character:IsA("Model") then
+		R15Animator.StopGearSecondAwaken(data.Character :: Model)
 		if data.Character == localPlayer.Character then
 			updateSprintSpeed()
 		end

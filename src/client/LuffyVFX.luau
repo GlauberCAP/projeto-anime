@@ -12,7 +12,7 @@ local AnimeVFX = require(script.Parent:WaitForChild("AnimeVFX"))
 local LuffyVFX = {}
 
 local RUBBER_TAN = Color3.fromRGB(246, 200, 164)
-local GEAR2_PINK = Color3.fromRGB(255, 174, 170)
+local GEAR2_PINK = Color3.fromRGB(255, 142, 150)
 local WIND_WHITE = Color3.fromRGB(242, 246, 255)
 local VEST_RED = Color3.fromRGB(235, 58, 52)
 
@@ -27,8 +27,12 @@ local function makeVFXFolder(): Folder
 	return folder
 end
 
+local function isGearSecondActive(character: Model): boolean
+	return character:GetAttribute("SkinId") == "GearSecond" or character:GetAttribute("Awakened") == true
+end
+
 local function getSkinColor(character: Model): (Color3, Color3)
-	if character:GetAttribute("SkinId") == "GearSecond" then
+	if isGearSecondActive(character) then
 		return GEAR2_PINK, Color3.fromRGB(255, 195, 200)
 	end
 	return RUBBER_TAN, WIND_WHITE
@@ -599,7 +603,7 @@ function LuffyVFX.SpawnGomuGatling(
 	end
 
 	local _, auraCol = getSkinColor(character)
-	local isGear2 = character:GetAttribute("SkinId") == "GearSecond"
+	local isGear2 = isGearSecondActive(character)
 	local armR = measureArmParts(character, "Right")
 	local armL = measureArmParts(character, "Left")
 	local baseW = armR.Width
@@ -911,6 +915,668 @@ function LuffyVFX.SpawnGomuWhip(character: Model, windup: number, totalDuration:
 		legShaft.CFrame = CFrame.lookAt((hipPos + tipPos) * 0.5, tipPos)
 		footBall.CFrame = CFrame.lookAt(tipPos, tipPos + legDir)
 	end)
+end
+
+-- ============================================================================
+-- GEAR SECOND: POSE + PELE ROSADA BRILHANTE + VAPOR VOLUMÉTRICO 3D (POOLED)
+-- ============================================================================
+local MAX_STEAM_POOL = 210
+local STEAM_HIDE_CF = CFrame.new(0, -5000, 0)
+local STEAM_WHITE = Color3.fromRGB(252, 248, 252)
+local STEAM_ROSE = Color3.fromRGB(255, 214, 226)
+local STEAM_MIST = Color3.fromRGB(242, 228, 236)
+local GEAR2_FLUSH_SKIN = Color3.fromRGB(255, 138, 148)
+local GEAR2_GLOW_FILL = Color3.fromRGB(255, 92, 132)
+local GEAR2_GLOW_RIM = Color3.fromRGB(255, 188, 210)
+
+local STEAM_BODY_LIMBS = {
+	"UpperTorso",
+	"RightUpperArm",
+	"LeftUpperArm",
+	"RightLowerArm",
+	"LeftLowerArm",
+	"RightUpperLeg",
+	"LeftUpperLeg",
+	"Head",
+}
+
+local R15_SKIN_PARTS = {
+	"Head",
+	"LowerTorso",
+	"UpperTorso",
+	"RightUpperArm",
+	"RightLowerArm",
+	"RightHand",
+	"LeftUpperArm",
+	"LeftLowerArm",
+	"LeftHand",
+	"RightUpperLeg",
+	"RightLowerLeg",
+	"RightFoot",
+	"LeftUpperLeg",
+	"LeftLowerLeg",
+	"LeftFoot",
+}
+
+type SteamPuff = {
+	Part: Part,
+	Start: number,
+	Duration: number,
+	Origin: Vector3,
+	Vel: Vector3,
+	Accel: Vector3,
+	StartSize: Vector3,
+	EndSize: Vector3,
+	StartTrans: number,
+	CurlPhase: number,
+	CurlSpeed: number,
+	CurlRadius: number,
+	AlignToVel: boolean,
+	FixedRot: CFrame,
+}
+
+type Gear2SkinPartRec = {
+	Part: BasePart,
+	OrigColor: Color3,
+	OrigReflectance: number,
+}
+
+type Gear2FaceMeshRec = {
+	Mesh: SpecialMesh,
+	OrigVertexColor: Vector3,
+}
+
+type Gear2State = {
+	Character: Model,
+	StartedAt: number,
+	Duration: number,
+	ClimaxAt: number,
+	Pump1Fired: boolean,
+	Pump2Fired: boolean,
+	ClimaxFired: boolean,
+	NextEmitAt: number,
+	LimbIdx: number,
+	BodyColorsInst: BodyColors?,
+	OrigHeadCol: Color3?,
+	OrigTorsoCol: Color3?,
+	OrigRArmCol: Color3?,
+	OrigLArmCol: Color3?,
+	OrigRLegCol: Color3?,
+	OrigLLegCol: Color3?,
+	SkinParts: { Gear2SkinPartRec },
+	FaceMeshes: { Gear2FaceMeshRec },
+	Light: PointLight?,
+}
+
+local steamPool: { Part } = {}
+local steamPoolFolderCache: Folder? = nil
+local activeSteamPuffs: { SteamPuff } = {}
+local activeGear2Modes: { [Model]: Gear2State } = {}
+local steamConn: RBXScriptConnection? = nil
+
+local function getSteamPoolFolder(): Folder
+	if steamPoolFolderCache and steamPoolFolderCache.Parent then
+		return steamPoolFolderCache
+	end
+	local vfxRoot = makeVFXFolder()
+	local existing = vfxRoot:FindFirstChild("Gear2SteamPool")
+	if existing and existing:IsA("Folder") then
+		steamPoolFolderCache = existing
+		return existing
+	end
+	local folder = Instance.new("Folder")
+	folder.Name = "Gear2SteamPool"
+	folder.Parent = vfxRoot
+	steamPoolFolderCache = folder
+	return folder
+end
+
+local function acquireSteamSphere(color: Color3, size: Vector3, trans: number): Part
+	local n = #steamPool
+	local p: Part
+	if n > 0 then
+		p = steamPool[n]
+		steamPool[n] = nil
+	else
+		p = Instance.new("Part")
+		p.Name = "Gear2SteamOrb"
+		p.Material = Enum.Material.SmoothPlastic
+		p.TopSurface = Enum.SurfaceType.Smooth
+		p.BottomSurface = Enum.SurfaceType.Smooth
+		p.Anchored = true
+		p.CanCollide = false
+		p.CanQuery = false
+		p.CanTouch = false
+		p.CastShadow = false
+		p.CFrame = STEAM_HIDE_CF
+
+		local mesh = Instance.new("SpecialMesh")
+		mesh.MeshType = Enum.MeshType.Sphere
+		mesh.Parent = p
+		p.Parent = getSteamPoolFolder()
+	end
+	p.Color = color
+	p.Size = size
+	p.Transparency = trans
+	return p
+end
+
+local function releaseSteamSphere(p: Part)
+	if not p.Parent then
+		return
+	end
+	p.Transparency = 1
+	p.CFrame = STEAM_HIDE_CF
+	if #steamPool < MAX_STEAM_POOL then
+		table.insert(steamPool, p)
+	else
+		p:Destroy()
+	end
+end
+
+local function safeAlignedCF(pos: Vector3, dir: Vector3): CFrame
+	if dir.Magnitude < 0.001 then
+		return CFrame.new(pos)
+	end
+	local u = dir.Unit
+	local upRef = if math.abs(u.Y) > 0.96 then Vector3.new(0, 0, -1) else Vector3.new(0, 1, 0)
+	return CFrame.lookAt(pos, pos + u, upRef) * CFrame.Angles(math.rad(-90), 0, 0)
+end
+
+local function addSteamPuff(
+	origin: Vector3,
+	vel: Vector3,
+	accel: Vector3,
+	startSize: Vector3,
+	endSize: Vector3,
+	color: Color3,
+	startTrans: number,
+	duration: number,
+	curlRadius: number?,
+	curlSpeed: number?,
+	alignToVel: boolean?
+)
+	local perf = AnimeVFX.IsPerformanceMode()
+	local maxCap = if perf then 90 else MAX_STEAM_POOL
+	if #activeSteamPuffs >= maxCap then
+		return
+	end
+	local orb = acquireSteamSphere(color, startSize, 1)
+	local rot = CFrame.Angles(math.random() * 6.28, math.random() * 6.28, math.random() * 6.28)
+	table.insert(activeSteamPuffs, {
+		Part = orb,
+		Start = os.clock(),
+		Duration = math.max(0.12, duration),
+		Origin = origin,
+		Vel = vel,
+		Accel = accel,
+		StartSize = startSize,
+		EndSize = endSize,
+		StartTrans = startTrans,
+		CurlPhase = math.random() * math.pi * 2,
+		CurlSpeed = curlSpeed or (3.0 + math.random() * 2.8),
+		CurlRadius = curlRadius or 0,
+		AlignToVel = alignToVel == true,
+		FixedRot = rot,
+	})
+end
+
+local function spawnSteamCloudCluster(
+	origin: Vector3,
+	vel: Vector3,
+	accel: Vector3,
+	scale: number,
+	duration: number,
+	curlRadius: number
+)
+	local perf = AnimeVFX.IsPerformanceMode()
+	local s0 = (0.36 + math.random() * 0.14) * scale
+	local s1 = (1.55 + math.random() * 0.65) * scale
+
+	-- Lóbulo central luminoso
+	addSteamPuff(
+		origin,
+		vel,
+		accel,
+		Vector3.new(s0, s0 * 0.92, s0),
+		Vector3.new(s1 * 1.12, s1 * 0.92, s1 * 1.12),
+		STEAM_WHITE,
+		0.30,
+		duration,
+		curlRadius,
+		3.6 + math.random() * 2.0,
+		false
+	)
+
+	-- Lóbulo secundário deslocado formando silhueta orgânica de nuvem
+	local crownOffset = Vector3.new((math.random() - 0.5) * 0.55, 0.26 + math.random() * 0.25, (math.random() - 0.5) * 0.55) * scale
+	local crownVel = vel + Vector3.new((math.random() - 0.5) * 1.6, 0.8 + math.random() * 1.1, (math.random() - 0.5) * 1.6)
+	addSteamPuff(
+		origin + crownOffset,
+		crownVel,
+		accel * 1.08,
+		Vector3.new(s0 * 0.82, s0, s0 * 0.82),
+		Vector3.new(s1 * 0.90, s1 * 1.16, s1 * 0.90),
+		STEAM_ROSE,
+		0.38,
+		duration * 0.94,
+		curlRadius * 1.15,
+		4.2 + math.random() * 2.2,
+		false
+	)
+
+	-- Véu externo suave para suavizar as bordas do vapor
+	if not perf then
+		addSteamPuff(
+			origin + Vector3.new(0, 0.12 * scale, 0),
+			vel * 0.92,
+			accel * 0.95,
+			Vector3.new(s0 * 1.25, s0 * 1.15, s0 * 1.25),
+			Vector3.new(s1 * 1.38, s1 * 1.25, s1 * 1.38),
+			STEAM_MIST,
+			0.62,
+			duration * 1.06,
+			curlRadius * 0.85,
+			3.0,
+			false
+		)
+	end
+end
+
+local function spawnSteamWisp(origin: Vector3, vel: Vector3, accel: Vector3, scale: number, duration: number, curlRadius: number)
+	addSteamPuff(
+		origin,
+		vel,
+		accel,
+		Vector3.new(0.24, 0.88, 0.24) * scale,
+		Vector3.new(0.58, 2.75, 0.58) * scale,
+		STEAM_WHITE,
+		0.50,
+		duration,
+		curlRadius,
+		5.4 + math.random() * 2.4,
+		true
+	)
+end
+
+local function spawnFloorMistRing(rootPos: Vector3, ringCount: number, radialSpeed: number, scale: number, duration: number)
+	local groundBase = Vector3.new(rootPos.X, rootPos.Y - 2.15, rootPos.Z)
+	for i = 1, ringCount do
+		local ang = ((i - 1) / ringCount) * math.pi * 2 + (math.random() - 0.5) * 0.26
+		local flatDir = Vector3.new(math.cos(ang), 0, math.sin(ang))
+		local pPos = groundBase + flatDir * (0.95 + math.random() * 0.55)
+		local speed = radialSpeed * (0.82 + math.random() * 0.36)
+		local vel = flatDir * speed + Vector3.new(0, 1.2 + math.random() * 1.6, 0)
+		local accel = -flatDir * (speed * 1.35) + Vector3.new(0, 9.5 + math.random() * 5.0, 0)
+		spawnSteamCloudCluster(pPos, vel, accel, scale * (0.85 + math.random() * 0.35), duration * (0.88 + math.random() * 0.24), 0.45)
+	end
+end
+
+local function spawnGear2EruptionVFX(character: Model, root: BasePart)
+	local pos = root.Position
+	local floorPos = Vector3.new(pos.X, pos.Y - 2.25, pos.Z)
+	local perf = AnimeVFX.IsPerformanceMode()
+
+	AnimeVFX.FlashCharacterRim(character, Color3.fromRGB(255, 182, 206), 0.28)
+	AnimeVFX.SpawnShockwaveRing(CFrame.new(floorPos), 1.3, 15.5, 1.25, STEAM_WHITE, 0.34)
+	AnimeVFX.SpawnShockwaveRing(CFrame.new(pos) * CFrame.Angles(math.rad(78), 0, 0), 1.0, 10.8, 0.85, GEAR2_GLOW_RIM, 0.28)
+
+	-- Domo rápido de vapor comprimido expandindo ao redor do corpo
+	addSteamPuff(
+		pos,
+		Vector3.zero,
+		Vector3.new(0, 1.2, 0),
+		Vector3.new(1.8, 1.8, 1.8),
+		Vector3.new(10.6, 9.2, 10.6),
+		STEAM_ROSE,
+		0.66,
+		0.38,
+		0,
+		0,
+		false
+	)
+
+	-- Onda radial densa no chão subindo em rolo nas bordas
+	spawnFloorMistRing(pos, if perf then 8 else 16, 20.5, 1.35, 0.85)
+
+	-- Plumas e nuvens de vapor fervendo subindo em coluna ao redor do Luffy
+	local geyserCount = if perf then 5 else 10
+	for i = 1, geyserCount do
+		local ang = ((i - 1) / geyserCount) * math.pi * 2 + math.random() * 0.4
+		local flatDir = Vector3.new(math.cos(ang), 0, math.sin(ang))
+		local origin = pos + flatDir * (0.8 + math.random() * 0.9) + Vector3.new(0, -0.6 + math.random() * 1.4, 0)
+		spawnSteamCloudCluster(
+			origin,
+			flatDir * (2.6 + math.random() * 2.5) + Vector3.new(0, 7.5 + math.random() * 4.5, 0),
+			Vector3.new(0, 7.5 + math.random() * 4.0, 0),
+			1.08 + math.random() * 0.32,
+			0.75 + math.random() * 0.24,
+			0.85
+		)
+		spawnSteamWisp(
+			origin + Vector3.new(0, 0.4, 0),
+			flatDir * (1.8 + math.random() * 1.8) + Vector3.new(0, 11.5 + math.random() * 5.5, 0),
+			Vector3.new(0, 6.0, 0),
+			1.25 + math.random() * 0.35,
+			0.54 + math.random() * 0.18,
+			0.75
+		)
+	end
+end
+
+local function emitContinuousBodySteam(character: Model, state: Gear2State, root: BasePart)
+	local perf = AnimeVFX.IsPerformanceMode()
+	local limbCount = #STEAM_BODY_LIMBS
+	state.LimbIdx = (state.LimbIdx % limbCount) + 1
+	local limbName = STEAM_BODY_LIMBS[state.LimbIdx]
+	local limbInst = character:FindFirstChild(limbName)
+	local limbPart = if limbInst and limbInst:IsA("BasePart") then limbInst else root
+
+	local spawnPos = limbPart.Position
+		+ Vector3.new((math.random() - 0.5) * 0.72, (math.random() - 0.35) * 0.65, (math.random() - 0.5) * 0.72)
+
+	local vel = root.AssemblyLinearVelocity
+	local horizVel = Vector3.new(vel.X, 0, vel.Z)
+	local speed = horizVel.Magnitude
+
+	local baseVel = Vector3.new((math.random() - 0.5) * 2.2, 3.2 + math.random() * 2.6, (math.random() - 0.5) * 2.2)
+		+ horizVel * 0.16
+	local accel = Vector3.new(0, 5.2 + math.random() * 3.4, 0)
+	spawnSteamCloudCluster(spawnPos, baseVel, accel, 0.78 + math.random() * 0.26, 0.56 + math.random() * 0.22, 0.55)
+
+	if state.LimbIdx % 2 == 0 or not perf then
+		spawnSteamWisp(
+			spawnPos + Vector3.new(0, 0.2, 0),
+			baseVel + Vector3.new(0, 4.4 + math.random() * 2.2, 0),
+			Vector3.new(0, 4.2, 0),
+			0.82 + math.random() * 0.25,
+			0.44 + math.random() * 0.14,
+			0.48
+		)
+	end
+
+	-- Rastro aerodinâmico contínuo ao correr/dar dash no Gear Second
+	if speed > 13 then
+		local trailBack = -(horizVel.Unit)
+		local wakePos = root.Position
+			+ trailBack * 0.9
+			+ Vector3.new((math.random() - 0.5) * 1.1, (math.random() - 0.5) * 1.2, (math.random() - 0.5) * 1.1)
+		local wakeVel = trailBack * (5.5 + math.min(12, speed * 0.28)) + Vector3.new(0, 2.2 + math.random() * 1.8, 0)
+		if not perf then
+			spawnSteamCloudCluster(wakePos, wakeVel, Vector3.new(0, 4.0, 0), 0.74, 0.44, 0.35)
+		end
+		spawnSteamWisp(wakePos, wakeVel * 1.25, Vector3.new(0, 2.5, 0), 0.90, 0.32, 0.22)
+	end
+end
+
+local function applyGear2SkinProgress(state: Gear2State, alpha: number, now: number)
+	local a = math.clamp(alpha, 0, 1)
+	local pulse = if a >= 0.95 then 0.5 + 0.5 * math.sin((now - state.StartedAt) * 5.2) else 0
+	local flushTarget = GEAR2_FLUSH_SKIN:Lerp(Color3.fromRGB(255, 162, 172), pulse * 0.18)
+
+	for _, rec in state.SkinParts do
+		if rec.Part.Parent then
+			rec.Part.Color = rec.OrigColor:Lerp(flushTarget, a)
+			rec.Part.Reflectance = rec.OrigReflectance + (0.075 - rec.OrigReflectance) * a
+		end
+	end
+
+	local bc = state.BodyColorsInst
+	if bc and bc.Parent then
+		if state.OrigHeadCol then
+			bc.HeadColor3 = state.OrigHeadCol:Lerp(flushTarget, a)
+		end
+		if state.OrigTorsoCol then
+			bc.TorsoColor3 = state.OrigTorsoCol:Lerp(flushTarget, a)
+		end
+		if state.OrigRArmCol then
+			bc.RightArmColor3 = state.OrigRArmCol:Lerp(flushTarget, a)
+		end
+		if state.OrigLArmCol then
+			bc.LeftArmColor3 = state.OrigLArmCol:Lerp(flushTarget, a)
+		end
+		if state.OrigRLegCol then
+			bc.RightLegColor3 = state.OrigRLegCol:Lerp(flushTarget, a)
+		end
+		if state.OrigLLegCol then
+			bc.LeftLegColor3 = state.OrigLLegCol:Lerp(flushTarget, a)
+		end
+	end
+
+	local targetVertex = Vector3.new(1.06, 0.84, 0.86)
+	for _, fm in state.FaceMeshes do
+		if fm.Mesh.Parent then
+			fm.Mesh.VertexColor = fm.OrigVertexColor:Lerp(targetVertex, a)
+		end
+	end
+
+	if state.Light and state.Light.Parent then
+		state.Light.Brightness = 2.0 * a + pulse * 0.35
+	end
+end
+
+function LuffyVFX.StopGearSecondMode(character: Model)
+	local state = activeGear2Modes[character]
+	if not state then
+		return
+	end
+	activeGear2Modes[character] = nil
+
+	for _, rec in state.SkinParts do
+		if rec.Part.Parent then
+			rec.Part.Color = rec.OrigColor
+			rec.Part.Reflectance = rec.OrigReflectance
+		end
+	end
+
+	local bc = state.BodyColorsInst
+	if bc and bc.Parent then
+		if state.OrigHeadCol then
+			bc.HeadColor3 = state.OrigHeadCol
+		end
+		if state.OrigTorsoCol then
+			bc.TorsoColor3 = state.OrigTorsoCol
+		end
+		if state.OrigRArmCol then
+			bc.RightArmColor3 = state.OrigRArmCol
+		end
+		if state.OrigLArmCol then
+			bc.LeftArmColor3 = state.OrigLArmCol
+		end
+		if state.OrigRLegCol then
+			bc.RightLegColor3 = state.OrigRLegCol
+		end
+		if state.OrigLLegCol then
+			bc.LeftLegColor3 = state.OrigLLegCol
+		end
+	end
+
+	for _, fm in state.FaceMeshes do
+		if fm.Mesh.Parent then
+			fm.Mesh.VertexColor = fm.OrigVertexColor
+		end
+	end
+
+	if state.Light and state.Light.Parent then
+		state.Light:Destroy()
+	end
+	if character.Parent then
+		AnimeVFX.SetCharacterPersistentGlow(character, false)
+	end
+end
+
+local function ensureSteamLoop()
+	if steamConn then
+		return
+	end
+	steamConn = RunService.RenderStepped:Connect(function()
+		local now = os.clock()
+
+		-- 1) Atualiza todas as nuvens/fios de vapor 3D no pool
+		local idx = 1
+		while idx <= #activeSteamPuffs do
+			local puff = activeSteamPuffs[idx]
+			local elapsed = now - puff.Start
+			local p = elapsed / puff.Duration
+			if p >= 1 or not puff.Part.Parent then
+				releaseSteamSphere(puff.Part)
+				local last = #activeSteamPuffs
+				activeSteamPuffs[idx] = activeSteamPuffs[last]
+				activeSteamPuffs[last] = nil
+			else
+				local easeOut = 1 - ((1 - p) ^ 2.6)
+				local curlX = math.cos(puff.CurlPhase + elapsed * puff.CurlSpeed) * puff.CurlRadius * p
+				local curlZ = math.sin(puff.CurlPhase + elapsed * puff.CurlSpeed) * puff.CurlRadius * p
+				local pos = puff.Origin + puff.Vel * elapsed + puff.Accel * (0.5 * elapsed * elapsed) + Vector3.new(curlX, 0, curlZ)
+				puff.Part.Size = puff.StartSize:Lerp(puff.EndSize, easeOut)
+
+				if puff.AlignToVel then
+					local instVel = puff.Vel + puff.Accel * elapsed
+					puff.Part.CFrame = safeAlignedCF(pos, instVel)
+				else
+					puff.Part.CFrame = CFrame.new(pos) * puff.FixedRot
+				end
+
+				local fadeIn = math.clamp(p / 0.08, 0, 1)
+				local fadeOutT = math.clamp((p - 0.14) / 0.86, 0, 1)
+				local smoothOut = fadeOutT * fadeOutT * (3 - 2 * fadeOutT)
+				local baseAlpha = puff.StartTrans + (1 - puff.StartTrans) * smoothOut
+				puff.Part.Transparency = 1 - (1 - baseAlpha) * fadeIn
+
+				idx += 1
+			end
+		end
+
+		-- 2) Atualiza transformações Gear Second ativas e emissão contínua de vapor
+		local perf = AnimeVFX.IsPerformanceMode()
+		local emitStep = if perf then 0.085 else 0.044
+		local toStop: { Model } = {}
+
+		for char, state in activeGear2Modes do
+			local elapsed = now - state.StartedAt
+			local hum = char:FindFirstChildOfClass("Humanoid")
+			local root = char:FindFirstChild("HumanoidRootPart") :: BasePart?
+			if
+				not char.Parent
+				or not root
+				or (hum ~= nil and hum.Health <= 0)
+				or elapsed >= (state.Duration + 0.35)
+				or (elapsed > 0.65 and char:GetAttribute("Awakened") ~= true)
+			then
+				table.insert(toStop, char)
+				continue
+			end
+
+			if not state.Pump1Fired and elapsed >= 0.06 then
+				state.Pump1Fired = true
+				AnimeVFX.FlashCharacterRim(char, Color3.fromRGB(255, 130, 160), 0.18)
+				spawnFloorMistRing(root.Position, if perf then 4 else 7, 10.5, 0.88, 0.56)
+			end
+			if not state.Pump2Fired and elapsed >= 0.27 then
+				state.Pump2Fired = true
+				AnimeVFX.FlashCharacterRim(char, Color3.fromRGB(255, 145, 175), 0.20)
+				spawnFloorMistRing(root.Position, if perf then 5 else 8, 12.5, 0.96, 0.60)
+			end
+			if not state.ClimaxFired and elapsed >= state.ClimaxAt then
+				state.ClimaxFired = true
+				AnimeVFX.SetCharacterPersistentGlow(char, true, GEAR2_GLOW_FILL, 0.63, GEAR2_GLOW_RIM, 0.08, 4.8, 0.045)
+				spawnGear2EruptionVFX(char, root)
+			end
+
+			local flushProgress = math.clamp((elapsed - 0.12) / math.max(0.18, state.ClimaxAt - 0.08), 0, 1)
+			applyGear2SkinProgress(state, flushProgress, now)
+
+			if now >= state.NextEmitAt then
+				state.NextEmitAt = now + (if elapsed < state.ClimaxAt then emitStep * 1.4 else emitStep)
+				emitContinuousBodySteam(char, state, root)
+			end
+		end
+
+		for _, char in toStop do
+			LuffyVFX.StopGearSecondMode(char)
+		end
+
+		if #activeSteamPuffs == 0 and next(activeGear2Modes) == nil and steamConn then
+			steamConn:Disconnect()
+			steamConn = nil
+		end
+	end)
+end
+
+function LuffyVFX.StartGearSecondMode(character: Model, duration: number, poseDuration: number?)
+	LuffyVFX.StopGearSecondMode(character)
+
+	local root = character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if not root then
+		return
+	end
+	local lightHost = (character:FindFirstChild("UpperTorso") or root) :: BasePart
+
+	local skinParts: { Gear2SkinPartRec } = {}
+	for _, partName in R15_SKIN_PARTS do
+		local p = character:FindFirstChild(partName)
+		if p and p:IsA("BasePart") then
+			table.insert(skinParts, {
+				Part = p,
+				OrigColor = p.Color,
+				OrigReflectance = p.Reflectance,
+			})
+		end
+	end
+
+	local faceMeshes: { Gear2FaceMeshRec } = {}
+	for _, desc in character:GetDescendants() do
+		if desc:IsA("Accessory") then
+			local isFaceAcc = desc.AccessoryType == Enum.AccessoryType.Face or desc:FindFirstChild("FaceAttachment", true) ~= nil
+			if isFaceAcc then
+				for _, child in desc:GetDescendants() do
+					if child:IsA("SpecialMesh") then
+						table.insert(faceMeshes, {
+							Mesh = child,
+							OrigVertexColor = child.VertexColor,
+						})
+					end
+				end
+			end
+		end
+	end
+
+	local bc = character:FindFirstChildOfClass("BodyColors")
+	local light = Instance.new("PointLight")
+	light.Name = "GearSecondLight"
+	light.Color = Color3.fromRGB(255, 130, 155)
+	light.Range = 13
+	light.Brightness = 0
+	light.Parent = lightHost
+
+	local poseDur = poseDuration or 0.92
+	local climaxAt = math.max(0.24, poseDur * 0.52)
+
+	activeGear2Modes[character] = {
+		Character = character,
+		StartedAt = os.clock(),
+		Duration = math.max(1.0, duration),
+		ClimaxAt = climaxAt,
+		Pump1Fired = false,
+		Pump2Fired = false,
+		ClimaxFired = false,
+		NextEmitAt = os.clock() + 0.04,
+		LimbIdx = 0,
+		BodyColorsInst = bc,
+		OrigHeadCol = if bc then bc.HeadColor3 else nil,
+		OrigTorsoCol = if bc then bc.TorsoColor3 else nil,
+		OrigRArmCol = if bc then bc.RightArmColor3 else nil,
+		OrigLArmCol = if bc then bc.LeftArmColor3 else nil,
+		OrigRLegCol = if bc then bc.RightLegColor3 else nil,
+		OrigLLegCol = if bc then bc.LeftLegColor3 else nil,
+		SkinParts = skinParts,
+		FaceMeshes = faceMeshes,
+		Light = light,
+	}
+
+	AnimeVFX.SetCharacterPersistentGlow(character, true, GEAR2_GLOW_FILL, 0.78, GEAR2_GLOW_RIM, 0.16, 4.8, 0.04)
+	AnimeVFX.SpawnShockwaveRing(CFrame.new(root.Position - Vector3.new(0, 2.2, 0)), 0.7, 5.2, 0.45, STEAM_ROSE, 0.24)
+	ensureSteamLoop()
 end
 
 return LuffyVFX

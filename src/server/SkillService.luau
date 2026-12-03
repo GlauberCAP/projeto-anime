@@ -2028,17 +2028,28 @@ function SkillService.HandleAwaken(player: Player, vfxRemote: RemoteEvent)
 	lastUsed[player] = nil
 	vfxRemote:FireClient(player, "ResetAllCooldowns", {})
 
+	local cfg = getCharacterConfig(character)
+	local isLuffy = cfg.Id == "Luffy"
+	local transformDur = if isLuffy then 0.92 else 0.34
+	local iframeDur = if isLuffy then 1.05 else 0.55
+
 	CombatUtils.CancelSurfaceMonitor(character)
 	character:SetAttribute("M1LockUntil", nil)
-	character:SetAttribute("EvasiveIFrameUntil", os.clock() + 0.55)
+	character:SetAttribute("EvasiveIFrameUntil", os.clock() + iframeDur)
 	for _, child in root:GetChildren() do
 		if child:IsA("BodyVelocity") then
 			child:Destroy()
 		end
 	end
 
-	local cfg = getCharacterConfig(character)
-	StateManager.SetState(character, Constants.States.Attacking, 0.34, true)
+	StateManager.SetState(character, Constants.States.Attacking, transformDur, true)
+	if isLuffy then
+		local awkHum = character:FindFirstChildOfClass("Humanoid")
+		if awkHum then
+			awkHum.WalkSpeed = 0
+			awkHum.JumpPower = 0
+		end
+	end
 
 	ProgressionService.StartAwakeningState(character, function()
 		if character.Parent then
@@ -2082,10 +2093,12 @@ function SkillService.HandleAwaken(player: Player, vfxRemote: RemoteEvent)
 
 	vfxRemote:FireAllClients("AwakeningStart", {
 		Character = character,
+		CharacterId = cfg.Id,
 		AwakeningName = cfg.AwakeningName,
 		AccentColor = cfg.AccentColor,
 		VFXStyle = cfg.VFXStyle,
 		Duration = Constants.Awakening.Duration,
+		PoseDuration = transformDur,
 	})
 end
 

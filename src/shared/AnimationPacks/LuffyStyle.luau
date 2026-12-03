@@ -356,6 +356,90 @@ function LuffyStyle.GetGomuWhipPose(_j: any, elapsed: number, windup: number, to
 	}
 end
 
+function LuffyStyle.GetGearSecondTransformPose(_j: any, elapsed: number, totalDur: number?): PoseMap
+	local dur = math.max(0.55, totalDur or 0.92)
+	local tSquatEnd = dur * 0.20
+	local tPumpEnd = dur * 0.52
+	local tHoldEnd = dur * 0.80
+
+	local squatRootRot = LuffyStyle.AnglesDeg(-24, 12, 0)
+	local squatWaist = LuffyStyle.AnglesDeg(-18, -12, 0)
+	local squatTorso = squatRootRot * squatWaist
+	local squatPose: PoseMap = {
+		Root = CFrame.new(0, -0.68, 0.08) * squatRootRot,
+		Waist = squatWaist,
+		Neck = LuffyStyle.AnglesDeg(16, -2, 0),
+		RightShoulder = aimArmInTorso(squatTorso, Vector3.new(0.28, -0.84, -0.46).Unit),
+		RightElbow = LuffyStyle.ElbowBend(18),
+		RightWrist = CFrame.identity,
+		LeftShoulder = aimArmInTorso(squatTorso, Vector3.new(-0.44, -0.60, -0.34).Unit),
+		LeftElbow = LuffyStyle.ElbowBend(50),
+		LeftWrist = LuffyStyle.AnglesDeg(0, 18, -12),
+		RightHip = LuffyStyle.AnglesDeg(90, 0, 26),
+		RightKnee = LuffyStyle.KneeBend(96),
+		RightAnkle = LuffyStyle.AnglesDeg(28, 0, -10),
+		LeftHip = LuffyStyle.AnglesDeg(92, 0, -28),
+		LeftKnee = LuffyStyle.KneeBend(100),
+		LeftAnkle = LuffyStyle.AnglesDeg(28, 0, 10),
+	}
+
+	local burstRootRot = LuffyStyle.AnglesDeg(-18, 12, 0)
+	local burstWaist = LuffyStyle.AnglesDeg(-10, -12, 0)
+	local burstTorso = burstRootRot * burstWaist
+	local burstPose: PoseMap = {
+		Root = CFrame.new(0, -0.62, -0.04) * burstRootRot,
+		Waist = burstWaist,
+		Neck = LuffyStyle.AnglesDeg(28, -2, 0),
+		RightShoulder = aimArmInTorso(burstTorso, Vector3.new(0.40, -0.72, -0.44).Unit),
+		RightElbow = LuffyStyle.ElbowBend(26),
+		RightWrist = CFrame.identity,
+		LeftShoulder = aimArmInTorso(burstTorso, Vector3.new(-0.48, -0.52, -0.34).Unit),
+		LeftElbow = LuffyStyle.ElbowBend(48),
+		LeftWrist = LuffyStyle.AnglesDeg(0, 16, -10),
+		RightHip = LuffyStyle.AnglesDeg(82, 0, 26),
+		RightKnee = LuffyStyle.KneeBend(92),
+		RightAnkle = LuffyStyle.AnglesDeg(28, 0, -10),
+		LeftHip = LuffyStyle.AnglesDeg(86, 0, -28),
+		LeftKnee = LuffyStyle.KneeBend(96),
+		LeftAnkle = LuffyStyle.AnglesDeg(28, 0, 10),
+	}
+
+	if elapsed < tSquatEnd then
+		local t = LuffyStyle.EaseOutCubic(math.clamp(elapsed / math.max(0.05, tSquatEnd), 0, 1))
+		return lerpPoseMap(LuffyStyle.Idle(nil, elapsed), squatPose, t)
+	elseif elapsed < tPumpEnd then
+		local u = math.clamp((elapsed - tSquatEnd) / math.max(0.05, tPumpEnd - tSquatEnd), 0, 1)
+		local pump = math.abs(math.sin(u * math.pi * 2)) ^ 1.3
+		local vibX = math.sin(elapsed * 64) * 0.018 * (0.3 + u * 0.7)
+		local pumpWaist = LuffyStyle.AnglesDeg(-18 - 5 * pump, -12, 0)
+		local pumpTorso = squatRootRot * pumpWaist
+		return {
+			Root = CFrame.new(vibX, -0.68 - 0.08 * pump, 0.08) * squatRootRot,
+			Waist = pumpWaist,
+			Neck = LuffyStyle.AnglesDeg(16 - 8 * pump, -2, 0),
+			RightShoulder = aimArmInTorso(pumpTorso, Vector3.new(0.28, -0.86, -0.44).Unit),
+			RightElbow = LuffyStyle.ElbowBend(18 + 12 * pump),
+			RightWrist = CFrame.identity,
+			LeftShoulder = aimArmInTorso(pumpTorso, Vector3.new(-0.44, -0.62, -0.34).Unit),
+			LeftElbow = LuffyStyle.ElbowBend(50 + 14 * pump),
+			LeftWrist = LuffyStyle.AnglesDeg(0, 18, -12),
+			RightHip = LuffyStyle.AnglesDeg(90 + 4 * pump, 0, 26 + 2 * pump),
+			RightKnee = LuffyStyle.KneeBend(96 + 8 * pump),
+			RightAnkle = LuffyStyle.AnglesDeg(28 + 4 * pump, 0, -10),
+			LeftHip = LuffyStyle.AnglesDeg(92 + 4 * pump, 0, -28 - 2 * pump),
+			LeftKnee = LuffyStyle.KneeBend(100 + 8 * pump),
+			LeftAnkle = LuffyStyle.AnglesDeg(28 + 4 * pump, 0, 10),
+		}
+	elseif elapsed < tHoldEnd then
+		local snapDur = math.max(0.04, dur * 0.10)
+		local snapU = LuffyStyle.EaseOutQuint(math.clamp((elapsed - tPumpEnd) / snapDur, 0, 1))
+		return lerpPoseMap(squatPose, burstPose, snapU)
+	else
+		local recU = LuffyStyle.EaseInOutSine(math.clamp((elapsed - tHoldEnd) / math.max(0.06, dur - tHoldEnd), 0, 1))
+		return lerpPoseMap(burstPose, LuffyStyle.Idle(nil, elapsed), recU)
+	end
+end
+
 function LuffyStyle.GetSkillImpactPose(_j: any, skillId: string): PoseMap
 	if skillId == "GomuPistol" or skillId == "GomuBazooka" then
 		local _, fire = LuffyStyle.GetSkillKeyframes(nil, skillId, os.clock())

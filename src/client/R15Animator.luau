@@ -780,6 +780,7 @@ function R15Animator.PlaySkill(character: Model, skillId: string, duration: numb
 		and skillId ~= "FuumaThrow"
 		and skillId ~= "FuumaKick"
 		and skillId ~= "FuumaKunai"
+		and skillId ~= "GearSecondAwaken"
 	then
 		local footPos = rig.RootPart.Position - Vector3.new(0, 2.2, 0)
 		local accent = if cfg and cfg.AccentColor then cfg.AccentColor else Color3.fromRGB(255, 160, 70)
@@ -1146,6 +1147,16 @@ function R15Animator.PlayGomuGatling(character: Model, aimDir: Vector3, duration
 		local r = rigs[character]
 		return r == nil or r.ActionName ~= "Skill" or r.SkillId ~= "GomuGatling" or r.SkillStopped
 	end)
+end
+
+function R15Animator.PlayGearSecondAwaken(character: Model, duration: number, poseDuration: number?)
+	local poseDur = poseDuration or 0.92
+	R15Animator.PlaySkill(character, "GearSecondAwaken", poseDur, 0.20)
+	LuffyVFX.StartGearSecondMode(character, duration, poseDur)
+end
+
+function R15Animator.StopGearSecondAwaken(character: Model)
+	LuffyVFX.StopGearSecondMode(character)
 end
 
 function R15Animator.PlayStarFinger(character: Model, aimDir: Vector3, range: number, duration: number)
@@ -1731,7 +1742,7 @@ local function computeActionOffsets(rig: TrackedRig, now: number): { [string]: C
 	end
 
 	local currentState = (rig.Character:GetAttribute("State") :: string?) or Constants.States.Idle
-	if currentState == Constants.States.Blocking then
+	if currentState == Constants.States.Blocking and not (rig.ActionName == "Skill" and rig.SkillId == "GearSecondAwaken" and elapsed < 0.25) then
 		beginExitCrossfade(rig, now, 0.10)
 		rig.ActionName = nil
 		rig.ActionStartPose = nil
@@ -1753,7 +1764,7 @@ local function computeActionOffsets(rig: TrackedRig, now: number): { [string]: C
 
 	if rig.ActionName == "Skill" then
 		local state = (rig.Character:GetAttribute("State") :: string?) or Constants.States.Idle
-		if state == Constants.States.Stunned or state == Constants.States.Ragdolled then
+		if (state == Constants.States.Stunned or state == Constants.States.Ragdolled) and not (rig.SkillId == "GearSecondAwaken" and elapsed < 0.25) then
 			beginExitCrossfade(rig, now, 0.08)
 			rig.ActionName = nil
 			rig.ActionStartPose = nil
@@ -1803,6 +1814,8 @@ local function computeActionOffsets(rig: TrackedRig, now: number): { [string]: C
 			return (pack.GetOraBarragePose or AnimationPacks.JotaroStyle.GetOraBarragePose)(rig.Joints, elapsed, rig.SkillWindup, rig.ActionDuration)
 		elseif rig.SkillId == "GomuWhip" then
 			return (pack.GetGomuWhipPose or AnimationPacks.LuffyStyle.GetGomuWhipPose)(rig.Joints, elapsed, rig.SkillWindup, rig.ActionDuration)
+		elseif rig.SkillId == "GearSecondAwaken" then
+			return (pack.GetGearSecondTransformPose or AnimationPacks.LuffyStyle.GetGearSecondTransformPose)(rig.Joints, elapsed, rig.ActionDuration)
 		elseif rig.SkillId == "UzumakiBarrage" then
 			if rig.SkillStopped then
 				local recPose = computeLiveRecoveryPose(rig, pack, animClock)
