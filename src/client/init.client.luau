@@ -2405,23 +2405,37 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 		end
 	elseif eventType == "M1Clash" and typeof(data.Position) == "Vector3" then
 		local pos = data.Position :: Vector3
-		local clashCol = Color3.fromRGB(255, 220, 115)
+		local sparkOnly = data.SparkOnly == true
+		local chainCount = math.max(1, (data.ChainCount :: number?) or 1)
+		local clashCol = if chainCount >= 3 then Color3.fromRGB(255, 165, 65) else Color3.fromRGB(255, 224, 115)
 		AnimeVFX.SpawnClashSparks(pos, clashCol)
 		CombatSFX.PlayClash(pos)
-		if typeof(data.Attacker) == "Instance" and data.Attacker:IsA("Model") then
-			R15Animator.TriggerHitstop(data.Attacker, 0.08)
-			R15Animator.PlayHitReaction(data.Attacker, "BlockRecoil", 0.24, true)
-		end
-		if typeof(data.Target) == "Instance" and data.Target:IsA("Model") then
-			R15Animator.TriggerHitstop(data.Target, 0.08)
-			R15Animator.PlayHitReaction(data.Target, "BlockRecoil", 0.24, true)
-		end
-		if data.Attacker == localPlayer.Character or data.Target == localPlayer.Character then
-			shakeCamera(0.85)
-			kickFOV(6, 0.18)
-			AnimeVFX.PlayImpactFrame(clashCol, 0.035, false)
+		if sparkOnly then
+			if data.Attacker == localPlayer.Character or data.Target == localPlayer.Character then
+				shakeCamera(0.32)
+			end
+		else
+			if chainCount >= 2 then
+				AnimeVFX.SpawnShockwaveRing(CFrame.new(pos), 0.9, 5.2 + math.min(chainCount, 6) * 0.9, 0.6, clashCol, 0.22)
+			end
+			if typeof(data.Attacker) == "Instance" and data.Attacker:IsA("Model") then
+				R15Animator.TriggerHitstop(data.Attacker, 0.045)
+			end
 			if typeof(data.Target) == "Instance" and data.Target:IsA("Model") then
-				spawnDamageNumber(data.Target, 0, clashCol, true, "CLASH!")
+				R15Animator.TriggerHitstop(data.Target, 0.045)
+			end
+			if data.Attacker == localPlayer.Character or data.Target == localPlayer.Character then
+				shakeCamera(math.min(1.25, 0.65 + (chainCount - 1) * 0.12))
+				kickFOV(math.min(10, 5 + (chainCount - 1) * 1.1), 0.18)
+				AnimeVFX.PlayImpactFrame(clashCol, 0.03, false)
+				local labelTarget = if typeof(data.Target) == "Instance" and data.Target:IsA("Model")
+					then data.Target
+					elseif typeof(data.Attacker) == "Instance" and data.Attacker:IsA("Model") then data.Attacker
+					else nil
+				if labelTarget then
+					local clashTag = if chainCount > 1 then ("CLASH x" .. tostring(chainCount) .. "!") else "CLASH!"
+					spawnDamageNumber(labelTarget, 0, clashCol, true, clashTag)
+				end
 			end
 		end
 	elseif eventType == "Evasive" and typeof(data.Character) == "Instance" and data.Character:IsA("Model") then

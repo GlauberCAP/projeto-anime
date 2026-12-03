@@ -41,6 +41,9 @@ local activeSwingByCharacter: { [Model]: ActiveSwingState } = {}
 local lastWallHopClock: { [Model]: number } = {}
 local m1LightHitAt: { [Model]: number } = {}
 local m1StunImmuneUntil: { [Model]: number } = {}
+local m1ClashProtectedUntil: { [Model]: number } = {}
+local m1ClashChainCount: { [Model]: number } = {}
+local m1ClashLastAt: { [Model]: number } = {}
 local m1TargetHooked: { [Model]: boolean } = {}
 local cooldownShaveHandler: ((Player, number) -> ())? = nil
 
@@ -53,6 +56,9 @@ local function ensureM1TargetCleanup(target: Model)
 		m1TargetHooked[target] = nil
 		m1LightHitAt[target] = nil
 		m1StunImmuneUntil[target] = nil
+		m1ClashProtectedUntil[target] = nil
+		m1ClashChainCount[target] = nil
+		m1ClashLastAt[target] = nil
 	end)
 end
 
@@ -518,17 +524,24 @@ local function tryResolveM1Clash(
 	end
 
 	local now = os.clock()
-	if now < (otherSwing.ActiveStart - 0.05) or now > (otherSwing.ActiveEnd + 0.06) then
+	local inClashChain = (m1ClashProtectedUntil[attacker] or 0) > now or (m1ClashProtectedUntil[target] or 0) > now
+	local effectiveWindow = if inClashChain then Constants.Combat.ClashChainWindow else Constants.Combat.ClashWindow
+
+	if now < (otherSwing.ActiveStart - 0.08) or now > (otherSwing.ActiveEnd + 0.08) then
 		return false
 	end
-	if math.abs(otherSwing.ActiveStart - swingRecord.ActiveStart) > Constants.Combat.ClashWindow then
+	if math.abs(otherSwing.ActiveStart - swingRecord.ActiveStart) > effectiveWindow then
 		return false
 	end
 
 	-- Exige troca frontal (quem está de costas apanha normalmente sem clash)
-	if targetRoot.CFrame.LookVector:Dot(-fwdUnit) < 0.12 then
+	local minFacingDot = if inClashChain then 0.0 else 0.10
+	if targetRoot.CFrame.LookVector:Dot(-fwdUnit) < minFacingDot then
 		return false
 	end
+
+	ensureM1TargetCleanup(attacker)
+	ensureM1TargetCleanup(target)
 
 	swingRecord.Clashed = true
 	otherSwing.Clashed = true
@@ -539,10 +552,34 @@ local function tryResolveM1Clash(
 	local flatAxis = Vector3.new(between.X, 0, between.Z)
 	local sepDir = if flatAxis.Magnitude > 0.05 then flatAxis.Unit else fwdUnit
 
-	StateManager.SetState(attacker, Constants.States.Stunned, 0.26, true)
-	StateManager.SetState(target, Constants.States.Stunned, 0.26, true)
-	CombatUtils.ApplyKnockback(attackerRoot, -sepDir, Constants.Combat.ClashKnockback, 4, 0.14, { Ragdoll = false })
-	CombatUtils.ApplyKnockback(targetRoot, sepDir, Constants.Combat.ClashKnockback, 4, 0.14, { Ragdoll = false })
+	-- Encadeia clashes de M1 sem travar no 1º choque: ambos ficam livres para continuar trocando M1
+	-- e ganham imunidade mútua ao stun e ao dano de M1 durante a janela da troca.
+	local prevChainA = if (now - (m1ClashLastAt[attacker] or 0)) <= 1.05 then (m1ClashChainCount[attacker] or 0) else 0
+	local prevChainB = if (now - (m1ClashLastAt[target] or 0)) <= 1.05 then (m1ClashChainCount[target] or 0) else 0
+	local chainCount = math.max(prevChainA, prevChainB) + 1
+	local immuneUntil = now + Constants.Combat.ClashExchangeImmunity
+
+	m1ClashChainCount[attacker] = chainCount
+	m1ClashChainCount[target] = chainCount
+	m1ClashLastAt[attacker] = now
+	m1ClashLastAt[target] = now
+	m1ClashProtectedUntil[attacker] = immuneUntil
+	m1ClashProtectedUntil[target] = immuneUntil
+	attacker:SetAttribute("ClashImmuneUntil", immuneUntil)
+	target:SetAttribute("ClashImmuneUntil", immuneUntil)
+	attacker:SetAttribute("M1LockUntil", nil)
+	target:SetAttribute("M1LockUntil", nil)
+
+	-- Libera ambos do estado Attacking (sem stun!) e reduz o intervalo do próximo M1 para encadear clashes rápidos
+	local nextSwingFloor = now - math.max(0, Constants.Combat.M1Cooldown - 0.14)
+	lastM1Clock[attacker] = nextSwingFloor
+	lastM1Clock[target] = nextSwingFloor
+	StateManager.SetState(attacker, Constants.States.Idle)
+	StateManager.SetState(target, Constants.States.Idle)
+
+	-- Micro-recuo curto mantém os dois lutadores frente a frente dentro do alcance de Clash
+	CombatUtils.ApplyKnockback(attackerRoot, -sepDir, Constants.Combat.ClashKnockback, 0, 0.08, { Ragdoll = false })
+	CombatUtils.ApplyKnockback(targetRoot, sepDir, Constants.Combat.ClashKnockback, 0, 0.08, { Ragdoll = false })
 
 	ProgressionService.AddAwakening(attacker, 5)
 	ProgressionService.AddAwakening(target, 5)
@@ -555,6 +592,7 @@ local function tryResolveM1Clash(
 		Position = (attackerRoot.Position + targetRoot.Position) * 0.5 + Vector3.new(0, 0.45, 0),
 		ClashedStepA = swingRecord.ComboStep,
 		ClashedStepB = otherSwing.ComboStep,
+		ChainCount = chainCount,
 	})
 	return true
 end
@@ -782,6 +820,26 @@ function CombatService.ExecuteM1(character: Model, vfxRemote: RemoteEvent, isNpc
 			local m1BoxSize = if inUptiltRoute or isAttackerAirborne
 				then Vector3.new(6.2, 7.4, 6.8)
 				else Constants.Combat.M1HitboxSize
+
+			-- 1) Hitbox dedicada de Clash (+10% maior que a hitbox comum de M1) avaliada antes do dano
+			local clashBoxSize = m1BoxSize * Constants.Combat.ClashHitboxScale
+			local clashBoxOffset = Constants.Combat.M1HitboxOffset * 1.05
+			local clashCandidates = queryHitbox(character, clashBoxSize, clashBoxOffset, vfxRemote, isFinisher, false)
+			local clashedNow = false
+			for _, candidate in clashCandidates do
+				local cHum = candidate:FindFirstChildOfClass("Humanoid")
+				local cRoot = getRoot(candidate)
+				if cHum and cHum.Health > 0 and cRoot then
+					if tryResolveM1Clash(character, currentRoot, swingRecord, candidate, cRoot, fwdUnit, vfxRemote) then
+						clashedNow = true
+						break
+					end
+				end
+			end
+			if clashedNow then
+				break
+			end
+
 			local hits = CombatUtils.SortAndFilterDefenseBarriers(
 				currentRoot.Position,
 				queryHitbox(character, m1BoxSize, Constants.Combat.M1HitboxOffset, vfxRemote, isFinisher, not debugEmitted),
@@ -808,6 +866,18 @@ function CombatService.ExecuteM1(character: Model, vfxRemote: RemoteEvent, isNpc
 
 				if tryResolveM1Clash(character, currentRoot, swingRecord, target, targetRoot, fwdUnit, vfxRemote) then
 					break
+				end
+
+				-- Durante a janela de troca de Clash de M1, ambos ficam imunes ao dano e ao stun do M1
+				-- para que os choques encadeados continuem sem serem cortados por micro-diferenças de clique.
+				if (m1ClashProtectedUntil[target] or 0) > os.clock() then
+					vfxRemote:FireAllClients("M1Clash", {
+						Attacker = character,
+						Target = target,
+						Position = (currentRoot.Position + targetRoot.Position) * 0.5 + Vector3.new(0, 0.45, 0),
+						SparkOnly = true,
+					})
+					continue
 				end
 
 				CombatUtils.NotifyDefenseCloneHit(target, if isFinisher then 0.25 else nil)
