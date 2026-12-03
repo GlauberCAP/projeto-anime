@@ -441,40 +441,40 @@ function LuffyStyle.GetGearSecondTransformPose(_j: any, elapsed: number, totalDu
 end
 
 function LuffyStyle.GetGomuYariPose(_j: any, elapsed: number, windup: number?, totalDur: number?): PoseMap
-	local hang = math.max(0.08, windup or 0.15)
-	local dur = math.max(hang + 0.22, totalDur or 0.53)
-	local recStart = math.max(hang + 0.14, dur - 0.18)
+	local hang = math.max(0.08, windup or 0.14)
+	local dur = math.max(hang + 0.22, totalDur or 0.56)
+	local recStart = math.max(hang + 0.16, dur - 0.18)
 
 	local tuckPose: PoseMap = {
-		Root = CFrame.new(0, 0.08, 0) * LuffyStyle.AnglesDeg(-18, 0, 0),
-		Waist = LuffyStyle.AnglesDeg(-14, 0, 0),
-		Neck = LuffyStyle.AnglesDeg(-24, 0, 0),
-		RightShoulder = LuffyStyle.AnglesDeg(-34, -14, 38),
-		RightElbow = LuffyStyle.ElbowBend(48),
-		LeftShoulder = LuffyStyle.AnglesDeg(-34, 14, -38),
-		LeftElbow = LuffyStyle.ElbowBend(48),
-		RightHip = LuffyStyle.AnglesDeg(82, 0, -4),
-		RightKnee = LuffyStyle.KneeBend(104),
-		RightAnkle = LuffyStyle.AnglesDeg(-22, 0, 0),
-		LeftHip = LuffyStyle.AnglesDeg(82, 0, 4),
-		LeftKnee = LuffyStyle.KneeBend(104),
-		LeftAnkle = LuffyStyle.AnglesDeg(-22, 0, 0),
+		Root = CFrame.new(0, 0.14, 0) * LuffyStyle.AnglesDeg(-10, 0, 0),
+		Waist = LuffyStyle.AnglesDeg(-10, 0, 0),
+		Neck = LuffyStyle.AnglesDeg(-22, 0, 0),
+		RightShoulder = LuffyStyle.AnglesDeg(-30, -14, 42),
+		RightElbow = LuffyStyle.ElbowBend(44),
+		LeftShoulder = LuffyStyle.AnglesDeg(-30, 14, -42),
+		LeftElbow = LuffyStyle.ElbowBend(44),
+		RightHip = LuffyStyle.AnglesDeg(78, 0, -4),
+		RightKnee = LuffyStyle.KneeBend(98),
+		RightAnkle = LuffyStyle.AnglesDeg(-20, 0, 0),
+		LeftHip = LuffyStyle.AnglesDeg(78, 0, 4),
+		LeftKnee = LuffyStyle.KneeBend(98),
+		LeftAnkle = LuffyStyle.AnglesDeg(-20, 0, 0),
 	}
 
 	local spearPose: PoseMap = {
-		Root = CFrame.new(0, 0.12, 0) * LuffyStyle.AnglesDeg(32, 0, 0),
-		Waist = LuffyStyle.AnglesDeg(10, 0, 0),
-		Neck = LuffyStyle.AnglesDeg(-48, 0, 0),
-		RightShoulder = LuffyStyle.AnglesDeg(-42, -18, 52),
-		RightElbow = LuffyStyle.ElbowBend(16),
-		LeftShoulder = LuffyStyle.AnglesDeg(-42, 18, -52),
-		LeftElbow = LuffyStyle.ElbowBend(16),
-		RightHip = LuffyStyle.AnglesDeg(16, 0, -3.5),
+		Root = CFrame.new(0, 0.18, 0) * LuffyStyle.AnglesDeg(12, 0, 0),
+		Waist = LuffyStyle.AnglesDeg(6, 0, 0),
+		Neck = LuffyStyle.AnglesDeg(-36, 0, 0),
+		RightShoulder = LuffyStyle.AnglesDeg(-24, -18, 56),
+		RightElbow = LuffyStyle.ElbowBend(18),
+		LeftShoulder = LuffyStyle.AnglesDeg(-24, 18, -56),
+		LeftElbow = LuffyStyle.ElbowBend(18),
+		RightHip = LuffyStyle.AnglesDeg(6, 0, -4.5),
 		RightKnee = LuffyStyle.KneeBend(0),
-		RightAnkle = LuffyStyle.AnglesDeg(-44, 0, 0),
-		LeftHip = LuffyStyle.AnglesDeg(16, 0, 3.5),
+		RightAnkle = LuffyStyle.AnglesDeg(-24, 0, 0),
+		LeftHip = LuffyStyle.AnglesDeg(6, 0, 4.5),
 		LeftKnee = LuffyStyle.KneeBend(0),
-		LeftAnkle = LuffyStyle.AnglesDeg(-44, 0, 0),
+		LeftAnkle = LuffyStyle.AnglesDeg(-24, 0, 0),
 	}
 
 	if elapsed < hang then

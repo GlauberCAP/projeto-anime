@@ -2302,37 +2302,45 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 		local fromPos = data.FromPos :: Vector3
 		local toPos = data.ToPos :: Vector3
 		local aimDir = data.AimDir :: Vector3
-		local hangTime = (data.HangTime :: number?) or 0.15
-		local diveTime = (data.DiveTime :: number?) or 0.16
+		local hangTime = (data.HangTime :: number?) or 0.14
 		local yariChar = data.Character :: Model
 		CombatSFX.PlayDash(fromPos, "Wind")
-		task.delay(hangTime, function()
-			if yariChar.Parent then
-				CombatSFX.PlaySwing(toPos, false, true, "Wind")
-			end
-		end)
-		R15Animator.PlayGomuYariTele(yariChar, fromPos, toPos, aimDir, hangTime, diveTime)
+		R15Animator.PlayGomuYariTele(yariChar, fromPos, toPos, aimDir, hangTime)
 		if yariChar == localPlayer.Character then
 			kickFOV(9, 0.24)
 			AnimeVFX.FlashSpeedLines(Color3.fromRGB(255, 178, 204), 0.22, 0.55)
 		end
-	elseif eventType == "GomuYariImpact"
+	elseif eventType == "GomuYariStrike"
 		and typeof(data.Character) == "Instance" and data.Character:IsA("Model")
+		and typeof(data.OriginPos) == "Vector3"
 		and typeof(data.ImpactPos) == "Vector3"
 		and typeof(data.FloorPos) == "Vector3"
 		and typeof(data.AimDir) == "Vector3"
 	then
+		local yariChar = data.Character :: Model
+		local originPos = data.OriginPos :: Vector3
 		local impactPos = data.ImpactPos :: Vector3
 		local floorPos = data.FloorPos :: Vector3
 		local aimDir = data.AimDir :: Vector3
-		CombatSFX.PlayImpact(impactPos, { Style = "Punch", Heavy = true, Element = "Wind", HasExplosion = true })
-		CombatSFX.PlayExplosion(floorPos, true, "Wind", 0.72)
-		R15Animator.PlayGomuYariImpact(data.Character :: Model, impactPos, floorPos, aimDir)
-		if data.Character == localPlayer.Character then
-			shakeCamera(1.25)
-			kickFOV(11, 0.28)
-			AnimeVFX.PlayImpactFrame(Color3.fromRGB(255, 130, 165), 0.055, false)
-		end
+		local dur = (data.Duration :: number?) or 0.24
+		CombatSFX.PlaySwing(originPos, false, true, "Wind")
+		R15Animator.PlayGomuYariStrike(yariChar, originPos, impactPos, floorPos, aimDir, dur)
+		task.delay(dur * 0.18, function()
+			if not yariChar.Parent then
+				return
+			end
+			local st = yariChar:GetAttribute("State")
+			if st == Constants.States.Stunned or st == Constants.States.Dead then
+				return
+			end
+			CombatSFX.PlayImpact(impactPos, { Style = "Punch", Heavy = true, Element = "Wind", HasExplosion = true })
+			CombatSFX.PlayExplosion(floorPos, true, "Wind", 0.72)
+			if yariChar == localPlayer.Character then
+				shakeCamera(1.25)
+				kickFOV(11, 0.28)
+				AnimeVFX.PlayImpactFrame(Color3.fromRGB(255, 130, 165), 0.055, false)
+			end
+		end)
 	elseif eventType == "StarFinger"
 		and typeof(data.Character) == "Instance" and data.Character:IsA("Model")
 		and typeof(data.AimDir) == "Vector3"

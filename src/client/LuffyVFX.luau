@@ -2010,27 +2010,15 @@ function LuffyVFX.SpawnSoruBlink(character: Model, fromPos: Vector3, toPos: Vect
 	end)
 end
 
--- Teleporte acima do inimigo e descida com os dois pés juntos (Gomu Gomu no Yari)
+-- Teleporte acima do inimigo para o Gomu Gomu no Yari (fica pairando no ar antes de esticar as pernas)
 function LuffyVFX.SpawnGomuYariTele(
 	character: Model,
 	fromPos: Vector3,
 	toPos: Vector3,
 	aimDir: Vector3,
-	hangTime: number,
-	diveTime: number
+	hangTime: number
 )
-	LuffyVFX.SpawnSoruBlink(character, fromPos, toPos, aimDir, math.min(0.10, hangTime * 0.72))
-
-	task.delay(hangTime, function()
-		if not character.Parent or isCharacterInterrupted(character) then
-			return
-		end
-		local curRoot = character:FindFirstChild("HumanoidRootPart") :: BasePart?
-		local startPos = if curRoot and curRoot.Parent then curRoot.Position else toPos
-		local downDir = -Vector3.yAxis
-		spawnJetStreaksBurst(startPos + Vector3.new(0, 1.0, 0), downDir, 16.5, 10, 1.25, diveTime + 0.16, true)
-		AnimeVFX.SpawnShockwaveRing(CFrame.lookAt(startPos, startPos + downDir) * CFrame.Angles(math.rad(90), 0, 0), 1.0, 7.6, 0.75, Color3.fromRGB(255, 128, 162), 0.20)
-	end)
+	LuffyVFX.SpawnSoruBlink(character, fromPos, toPos, aimDir, math.min(0.09, hangTime * 0.68))
 end
 
 -- Cratera e onda de impacto do Gomu Gomu no Yari ao atingir o inimigo/solo
@@ -2045,6 +2033,224 @@ function LuffyVFX.SpawnGomuYariImpact(character: Model, impactPos: Vector3, floo
 	AnimeVFX.SpawnGroundCrater(floorPos, 6.2, 10)
 	AnimeVFX.SpawnGroundCrack(floorPos, aimDir, 12.0, jetPink)
 	spawnFloorMistRing(floorPos + Vector3.new(0, 2.2, 0), 10, 16.0, 0.95, 0.62)
+end
+
+type LegParts = {
+	UpperLeg: BasePart?,
+	LowerLeg: BasePart?,
+	Foot: BasePart?,
+	Width: number,
+	Depth: number,
+	Color: Color3,
+	Material: Enum.Material,
+}
+
+local function measureLegParts(character: Model, side: string): LegParts
+	local upperLeg = character:FindFirstChild(side .. "UpperLeg") :: BasePart?
+	local lowerLeg = character:FindFirstChild(side .. "LowerLeg") :: BasePart?
+	local foot = character:FindFirstChild(side .. "Foot") :: BasePart?
+	local skinCol, _ = getSkinColor(character)
+	local width = if lowerLeg then lowerLeg.Size.X elseif upperLeg then upperLeg.Size.X * 0.92 else 0.90
+	local depth = if lowerLeg then lowerLeg.Size.Z elseif upperLeg then upperLeg.Size.Z * 0.92 else 0.90
+	local col = if lowerLeg then lowerLeg.Color else skinCol
+	local mat = if lowerLeg then lowerLeg.Material else Enum.Material.SmoothPlastic
+	return {
+		UpperLeg = upperLeg,
+		LowerLeg = lowerLeg,
+		Foot = foot,
+		Width = math.max(0.55, width),
+		Depth = math.max(0.55, depth),
+		Color = col,
+		Material = mat,
+	}
+end
+
+local function createClonedYariFoot(
+	footPart: BasePart?,
+	legW: number,
+	legD: number,
+	col: Color3,
+	mat: Enum.Material,
+	parent: Instance,
+	name: string
+): BasePart
+	if footPart and footPart:IsA("BasePart") then
+		local cloned = footPart:Clone()
+		for _, child in cloned:GetChildren() do
+			if
+				child:IsA("Motor6D")
+				or child:IsA("Weld")
+				or child:IsA("WeldConstraint")
+				or child:IsA("Attachment")
+				or child:IsA("Constraint")
+				or child:IsA("WrapTarget")
+				or child:IsA("WrapLayer")
+			then
+				child:Destroy()
+			end
+		end
+		cloned.Name = name
+		cloned.LocalTransparencyModifier = 0
+		cloned.Transparency = 0
+		cloned.CanCollide = false
+		cloned.CanQuery = false
+		cloned.CanTouch = false
+		cloned.CastShadow = false
+		cloned.Anchored = true
+		cloned.CFrame = CFrame.new(0, -5000, 0)
+		cloned.Parent = parent
+		return cloned
+	end
+	return makeChildPart(parent, name, Vector3.new(legW * 1.04, 0.52, legD * 1.28), col, mat, 0, Enum.PartType.Block)
+end
+
+-- Estica as duas pernas juntas lá de cima até o solo no estilo Gear Second contra o Blueno (Gomu Gomu no Yari)
+function LuffyVFX.SpawnGomuYariStrike(
+	character: Model,
+	originPos: Vector3,
+	impactPos: Vector3,
+	floorPos: Vector3,
+	aimDir: Vector3,
+	duration: number
+)
+	local root = character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if not root then
+		return
+	end
+
+	local legR = measureLegParts(character, "Right")
+	local legL = measureLegParts(character, "Left")
+
+	local container = Instance.new("Folder")
+	container.Name = "GomuYariLegsVFX"
+	container.Parent = makeVFXFolder()
+
+	nextHideToken += 1
+	local myToken = nextHideToken
+	local hiddenParts: { BasePart } = {}
+	hideLimbForToken(legR.LowerLeg, myToken, hiddenParts)
+	hideLimbForToken(legR.Foot, myToken, hiddenParts)
+	hideLimbForToken(legL.LowerLeg, myToken, hiddenParts)
+	hideLimbForToken(legL.Foot, myToken, hiddenParts)
+
+	local shaftR = makeChildPart(container, "YariShaftR", Vector3.new(legR.Width, 1.0, legR.Depth), legR.Color, legR.Material, 0, Enum.PartType.Block)
+	local shaftL = makeChildPart(container, "YariShaftL", Vector3.new(legL.Width, 1.0, legL.Depth), legL.Color, legL.Material, 0, Enum.PartType.Block)
+	local footR = createClonedYariFoot(legR.Foot, legR.Width, legR.Depth, legR.Color, legR.Material, container, "YariFootR")
+	local footL = createClonedYariFoot(legL.Foot, legL.Width, legL.Depth, legL.Color, legL.Material, container, "YariFootL")
+
+	local flatAim = Vector3.new(aimDir.X, 0, aimDir.Z)
+	local fwdDir = if flatAim.Magnitude > 0.05 then flatAim.Unit else root.CFrame.LookVector
+	local footOffsetR = math.max(0.24, footR.Size.Y * 0.5)
+	local footOffsetL = math.max(0.24, footL.Size.Y * 0.5)
+	local sideSpread = math.max((legR.Width + legL.Width) * 0.27, 0.44)
+
+	local function alignLegAndFoot(
+		shaft: Part,
+		foot: BasePart,
+		legInfo: LegParts,
+		topPos: Vector3,
+		botPos: Vector3,
+		fwdUnit: Vector3
+	)
+		local seg = botPos - topPos
+		local len = math.max(0.35, seg.Magnitude)
+		local upAxis = if len > 0.05 then (-seg.Unit) else Vector3.yAxis
+		local rightAxis = upAxis:Cross(-fwdUnit)
+		if rightAxis.Magnitude < 0.01 then
+			rightAxis = Vector3.xAxis
+		else
+			rightAxis = rightAxis.Unit
+		end
+		local backAxis = rightAxis:Cross(upAxis).Unit
+		local rot = CFrame.fromMatrix(Vector3.zero, rightAxis, upAxis, backAxis)
+
+		shaft.Size = Vector3.new(legInfo.Width, len, legInfo.Depth)
+		shaft.CFrame = rot + ((topPos + botPos) * 0.5)
+		foot.CFrame = (rot * CFrame.Angles(math.rad(-10), 0, 0)) + botPos
+	end
+
+	local startClock = os.clock()
+	local totalDur = math.max(0.14, duration)
+	local impactFired = false
+	local finished = false
+	local conn: RBXScriptConnection
+
+	local function cleanup()
+		if finished then
+			return
+		end
+		finished = true
+		if conn.Connected then
+			conn:Disconnect()
+		end
+		releaseTokenHides(hiddenParts, myToken)
+		if container.Parent then
+			container:Destroy()
+		end
+	end
+
+	conn = RunService.RenderStepped:Connect(function()
+		local elapsed = os.clock() - startClock
+		local p = math.clamp(elapsed / totalDur, 0, 1)
+		if p >= 1 or not character.Parent or not root.Parent or isCharacterInterrupted(character) then
+			cleanup()
+			return
+		end
+
+		local extU: number
+		if p < 0.18 then
+			extU = math.clamp(p / 0.18, 0.08, 1) ^ 0.62
+		elseif p < 0.54 then
+			extU = 1
+		else
+			extU = math.max(0, 1 - (p - 0.54) / 0.46) ^ 1.5
+		end
+
+		local lookHoriz = Vector3.new(root.CFrame.LookVector.X, 0, root.CFrame.LookVector.Z)
+		local curFwd = if lookHoriz.Magnitude > 0.05 then lookHoriz.Unit else fwdDir
+		local curRight = Vector3.new(-curFwd.Z, 0, curFwd.X)
+
+		local topR = if legR.UpperLeg and legR.UpperLeg.Parent
+			then legR.UpperLeg.CFrame:PointToWorldSpace(Vector3.new(0, -legR.UpperLeg.Size.Y * 0.42, 0))
+			else (root.Position + curRight * 0.46 + Vector3.new(0, -1.35, 0))
+		local topL = if legL.UpperLeg and legL.UpperLeg.Parent
+			then legL.UpperLeg.CFrame:PointToWorldSpace(Vector3.new(0, -legL.UpperLeg.Size.Y * 0.42, 0))
+			else (root.Position - curRight * 0.46 + Vector3.new(0, -1.35, 0))
+
+		local jitterY = if p >= 0.18 and p < 0.54 then math.sin(elapsed * 95) * 0.06 else 0
+		local targetBotR = floorPos + curRight * sideSpread + Vector3.new(0, footOffsetR + jitterY, 0)
+		local targetBotL = floorPos - curRight * sideSpread + Vector3.new(0, footOffsetL + jitterY, 0)
+
+		local botR = topR:Lerp(targetBotR, extU)
+		local botL = topL:Lerp(targetBotL, extU)
+
+		alignLegAndFoot(shaftR, footR, legR, topR, botR, curFwd)
+		alignLegAndFoot(shaftL, footL, legL, topL, botL, curFwd)
+
+		if not impactFired and p >= 0.18 then
+			impactFired = true
+			local topMid = (topR + topL) * 0.5
+			local fullDrop = math.max(8.0, (topMid - floorPos).Magnitude)
+			spawnJetStreaksBurst(
+				Vector3.new(originPos.X, topMid.Y, originPos.Z),
+				-Vector3.yAxis,
+				math.max(10.0, fullDrop * 0.92),
+				14,
+				1.35,
+				math.max(0.18, totalDur * 0.85),
+				true
+			)
+			AnimeVFX.SpawnShockwaveRing(
+				CFrame.lookAt(topMid, topMid - Vector3.yAxis) * CFrame.Angles(math.rad(90), 0, 0),
+				1.0,
+				7.6,
+				0.75,
+				Color3.fromRGB(255, 128, 162),
+				0.20
+			)
+			LuffyVFX.SpawnGomuYariImpact(character, impactPos, floorPos, curFwd)
+		end
+	end)
 end
 
 -- Fumaça de atrito nos pés ao ser empurrado para trás defendendo um golpe pesado (Jet Pistol)

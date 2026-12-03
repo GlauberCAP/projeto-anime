@@ -1158,12 +1158,23 @@ function R15Animator.PlaySoruDash(character: Model, fromPos: Vector3, toPos: Vec
 	LuffyVFX.SpawnSoruBlink(character, fromPos, toPos, aimDir, vanishDuration)
 end
 
-function R15Animator.PlayGomuYariTele(character: Model, fromPos: Vector3, toPos: Vector3, aimDir: Vector3, hangTime: number, diveTime: number)
-	LuffyVFX.SpawnGomuYariTele(character, fromPos, toPos, aimDir, hangTime, diveTime)
+function R15Animator.PlayGomuYariTele(character: Model, fromPos: Vector3, toPos: Vector3, aimDir: Vector3, hangTime: number)
+	LuffyVFX.SpawnGomuYariTele(character, fromPos, toPos, aimDir, hangTime)
 end
 
 function R15Animator.PlayGomuYariImpact(character: Model, impactPos: Vector3, floorPos: Vector3, aimDir: Vector3)
 	LuffyVFX.SpawnGomuYariImpact(character, impactPos, floorPos, aimDir)
+end
+
+function R15Animator.PlayGomuYariStrike(
+	character: Model,
+	originPos: Vector3,
+	impactPos: Vector3,
+	floorPos: Vector3,
+	aimDir: Vector3,
+	duration: number
+)
+	LuffyVFX.SpawnGomuYariStrike(character, originPos, impactPos, floorPos, aimDir, duration)
 end
 
 function R15Animator.PlayBlockSkidSmoke(target: Model, pushDir: Vector3?)
