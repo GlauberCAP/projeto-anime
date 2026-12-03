@@ -1,5 +1,11 @@
 --!strict
 
+local Classifications = require(script.Parent:WaitForChild("Classifications"))
+
+export type AnimeId = Classifications.AnimeId
+export type FightingStyleId = Classifications.FightingStyleId
+export type CharacterClassifications = Classifications.CharacterClassifications
+
 export type SkillInfo = {
 	Id: string,
 	Name: string,
@@ -56,6 +62,7 @@ export type CharacterConfig = {
 	Id: string,
 	DisplayName: string,
 	Anime: string,
+	Classifications: CharacterClassifications,
 	MaxHealth: number,
 	AccentColor: Color3,
 	VFXStyle: string,
@@ -72,6 +79,10 @@ local Natsu: CharacterConfig = {
 	Id = "Natsu",
 	DisplayName = "Natsu Dragneel",
 	Anime = "Fairy Tail",
+	Classifications = {
+		Anime = "FairyTail",
+		FightingStyle = "Fists",
+	},
 	MaxHealth = 100,
 	AccentColor = Color3.fromRGB(255, 130, 40),
 	VFXStyle = "Fire",

@@ -10,6 +10,10 @@ local Naruto: CharacterConfig = {
 	Id = "Naruto",
 	DisplayName = "Naruto Uzumaki",
 	Anime = "Naruto Clássico",
+	Classifications = {
+		Anime = "Naruto",
+		FightingStyle = "Fists",
+	},
 	MaxHealth = 100,
 	AccentColor = Color3.fromRGB(255, 138, 35),
 	VFXStyle = "ShinobiChakra",

@@ -6,6 +6,7 @@ local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Constants = require(Shared:WaitForChild("Constants"))
+local CharacterRegistry = require(Shared:WaitForChild("Characters"))
 local RagdollService = require(script.Parent:WaitForChild("RagdollService"))
 local WorldCache = require(script.Parent:WaitForChild("WorldCache"))
 local ProgressionService = require(script.Parent:WaitForChild("ProgressionService"))
@@ -70,10 +71,14 @@ function StateManager.IsCharacterAirborne(character: Model): boolean
 end
 
 function StateManager.InitCharacter(character: Model, characterId: string?)
+	local resolvedCharId = characterId or "Natsu"
+	local cfg = CharacterRegistry.Get(resolvedCharId)
 	character:SetAttribute("State", Constants.States.Idle)
 	character:SetAttribute("Combo", 0)
 	character:SetAttribute("LastM1Time", 0)
-	character:SetAttribute("CharacterId", characterId or "Natsu")
+	character:SetAttribute("CharacterId", resolvedCharId)
+	character:SetAttribute("AnimeId", cfg.Classifications.Anime)
+	character:SetAttribute("FightingStyle", cfg.Classifications.FightingStyle)
 	character:SetAttribute("Awakening", 0)
 	character:SetAttribute("Awakened", false)
 	activeTimers[character] = { StateToken = 0 }

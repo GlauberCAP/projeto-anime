@@ -10,6 +10,10 @@ local Gon: CharacterConfig = {
 	Id = "Gon",
 	DisplayName = "Gon Freecss",
 	Anime = "Hunter x Hunter",
+	Classifications = {
+		Anime = "HunterXHunter",
+		FightingStyle = "Fists",
+	},
 	MaxHealth = 100,
 	AccentColor = Color3.fromRGB(255, 196, 48),
 	VFXStyle = "NenAmber",

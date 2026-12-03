@@ -10,6 +10,10 @@ local Jotaro: CharacterConfig = {
 	Id = "Jotaro",
 	DisplayName = "Jotaro Kujo",
 	Anime = "JoJo Parte 3",
+	Classifications = {
+		Anime = "JoJo",
+		FightingStyle = "Fists",
+	},
 	MaxHealth = 100,
 	AccentColor = Color3.fromRGB(168, 92, 255),
 	VFXStyle = "StandViolet",

@@ -10,6 +10,10 @@ local Ichigo: CharacterConfig = {
 	Id = "Ichigo",
 	DisplayName = "Ichigo Kurosaki",
 	Anime = "Bleach",
+	Classifications = {
+		Anime = "Bleach",
+		FightingStyle = "Sword",
+	},
 	MaxHealth = 100,
 	AccentColor = Color3.fromRGB(65, 190, 255),
 	VFXStyle = "Reiatsu",

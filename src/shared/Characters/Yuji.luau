@@ -10,6 +10,10 @@ local Yuji: CharacterConfig = {
 	Id = "Yuji",
 	DisplayName = "Yuji Itadori",
 	Anime = "Jujutsu Kaisen",
+	Classifications = {
+		Anime = "JujutsuKaisen",
+		FightingStyle = "Fists",
+	},
 	MaxHealth = 100,
 	AccentColor = Color3.fromRGB(55, 195, 255),
 	VFXStyle = "CursedEnergy",

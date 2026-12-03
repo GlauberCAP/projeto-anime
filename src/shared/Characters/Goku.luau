@@ -10,6 +10,10 @@ local Goku: CharacterConfig = {
 	Id = "Goku",
 	DisplayName = "Son Goku",
 	Anime = "Dragon Ball Z",
+	Classifications = {
+		Anime = "DragonBall",
+		FightingStyle = "Fists",
+	},
 	MaxHealth = 100,
 	AccentColor = Color3.fromRGB(255, 145, 35),
 	VFXStyle = "SaiyanKi",

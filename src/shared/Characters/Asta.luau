@@ -10,6 +10,10 @@ local Asta: CharacterConfig = {
 	Id = "Asta",
 	DisplayName = "Asta",
 	Anime = "Black Clover",
+	Classifications = {
+		Anime = "BlackClover",
+		FightingStyle = "Sword",
+	},
 	MaxHealth = 100,
 	AccentColor = Color3.fromRGB(220, 38, 62),
 	VFXStyle = "AntiMagic",

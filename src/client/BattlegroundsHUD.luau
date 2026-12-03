@@ -1130,6 +1130,45 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 	addCorner(charMenu, 4)
 	addOutline(charMenu, PALETTE.MenuBorder, 1.5, 0)
 
+	local selectedAnimeFilter: CharacterRegistry.AnimeId? = nil
+	local selectedStyleFilter: CharacterRegistry.FightingStyleId? = nil
+
+	local function createFilterPill(
+		parent: Instance,
+		order: number,
+		labelText: string,
+		isActive: boolean,
+		accentColor: Color3,
+		onClick: () -> ()
+	)
+		local pill = Instance.new("TextButton")
+		pill.LayoutOrder = order
+		pill.Size = UDim2.fromOffset(0, 22)
+		pill.AutomaticSize = Enum.AutomaticSize.X
+		pill.BackgroundColor3 = if isActive then PALETTE.RowBg:Lerp(accentColor, 0.30) else PALETTE.RowBg
+		pill.Text = labelText
+		pill.TextColor3 = if isActive then PALETTE.TextMain else PALETTE.TextDim
+		pill.Font = if isActive then Enum.Font.GothamBold else Enum.Font.GothamMedium
+		pill.TextSize = 10
+		pill.AutoButtonColor = false
+		pill.Selectable = false
+		pill.Parent = parent
+		addCorner(pill, 3)
+		addOutline(
+			pill,
+			if isActive then accentColor else PALETTE.InkBorder,
+			if isActive then 1.2 else 1,
+			if isActive then 0.05 else 0.35
+		)
+
+		local pillPad = Instance.new("UIPadding")
+		pillPad.PaddingLeft = UDim.new(0, 8)
+		pillPad.PaddingRight = UDim.new(0, 8)
+		pillPad.Parent = pill
+
+		pill.MouseButton1Click:Connect(onClick)
+	end
+
 	local function rebuildCharacterMenu()
 		for _, child in charMenu:GetChildren() do
 			if not child:IsA("UICorner") and not child:IsA("UIStroke") then
@@ -1146,10 +1185,18 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 
 		local layout = Instance.new("UIListLayout")
 		layout.FillDirection = Enum.FillDirection.Vertical
+		layout.SortOrder = Enum.SortOrder.LayoutOrder
 		layout.Padding = UDim.new(0, 6)
 		layout.Parent = charMenu
 
+		local activeCharId = callbacks.GetCharacterId()
+		local activeSkinId = callbacks.GetSkinId()
+		local activeCfg = callbacks.GetConfig()
+		local filteredIds = CharacterRegistry.Filter(selectedAnimeFilter, selectedStyleFilter)
+		local totalCount = #CharacterRegistry.Order
+
 		local headerRow = Instance.new("Frame")
+		headerRow.LayoutOrder = 1
 		headerRow.Size = UDim2.new(1, 0, 0, 20)
 		headerRow.BackgroundTransparency = 1
 		headerRow.Parent = charMenu
@@ -1157,7 +1204,9 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 		local title = Instance.new("TextLabel")
 		title.Size = UDim2.new(1, -24, 1, 0)
 		title.BackgroundTransparency = 1
-		title.Text = "Personagens"
+		title.Text = if #filteredIds == totalCount
+			then string.format("Personagens (%d)", totalCount)
+			else string.format("Personagens (%d/%d)", #filteredIds, totalCount)
 		title.TextColor3 = PALETTE.TextMain
 		title.Font = Enum.Font.GothamBlack
 		title.TextSize = 13
@@ -1181,76 +1230,269 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 			charMenu.Visible = false
 		end)
 
-		local activeCharId = callbacks.GetCharacterId()
-		local activeSkinId = callbacks.GetSkinId()
-		local activeCfg = callbacks.GetConfig()
+		-- Filtro: Estilo de luta (Punhos, Espada e futuros estilos)
+		local styleLabel = Instance.new("TextLabel")
+		styleLabel.LayoutOrder = 2
+		styleLabel.Size = UDim2.new(1, 0, 0, 14)
+		styleLabel.BackgroundTransparency = 1
+		styleLabel.Text = CharacterRegistry.Classifications.CategoryLabels.FightingStyle
+		styleLabel.TextColor3 = PALETTE.TextDim
+		styleLabel.Font = Enum.Font.GothamBold
+		styleLabel.TextSize = 10
+		styleLabel.TextXAlignment = Enum.TextXAlignment.Left
+		styleLabel.Parent = charMenu
+
+		local styleScroll = Instance.new("ScrollingFrame")
+		styleScroll.LayoutOrder = 3
+		styleScroll.Size = UDim2.new(1, 0, 0, 28)
+		styleScroll.BackgroundTransparency = 1
+		styleScroll.BorderSizePixel = 0
+		styleScroll.ScrollBarThickness = 2
+		styleScroll.ScrollBarImageColor3 = PALETTE.TextDim
+		styleScroll.ScrollingDirection = Enum.ScrollingDirection.X
+		styleScroll.CanvasSize = UDim2.fromOffset(0, 0)
+		styleScroll.AutomaticCanvasSize = Enum.AutomaticSize.X
+		styleScroll.Parent = charMenu
+
+		local stylePad = Instance.new("UIPadding")
+		stylePad.PaddingTop = UDim.new(0, 2)
+		stylePad.PaddingBottom = UDim.new(0, 2)
+		stylePad.PaddingLeft = UDim.new(0, 2)
+		stylePad.PaddingRight = UDim.new(0, 2)
+		stylePad.Parent = styleScroll
+
+		local styleRowLayout = Instance.new("UIListLayout")
+		styleRowLayout.FillDirection = Enum.FillDirection.Horizontal
+		styleRowLayout.VerticalAlignment = Enum.VerticalAlignment.Center
+		styleRowLayout.SortOrder = Enum.SortOrder.LayoutOrder
+		styleRowLayout.Padding = UDim.new(0, 5)
+		styleRowLayout.Parent = styleScroll
+
+		createFilterPill(styleScroll, 1, "Todos", selectedStyleFilter == nil, activeCfg.AccentColor, function()
+			if selectedStyleFilter ~= nil then
+				selectedStyleFilter = nil
+				rebuildCharacterMenu()
+			end
+		end)
+		for idxStyle, styleEntry in CharacterRegistry.GetAvailableFightingStyles() do
+			local styleId = styleEntry.Id :: CharacterRegistry.FightingStyleId
+			createFilterPill(
+				styleScroll,
+				idxStyle + 1,
+				styleEntry.DisplayName,
+				selectedStyleFilter == styleId,
+				styleEntry.Color,
+				function()
+					selectedStyleFilter = if selectedStyleFilter == styleId then nil else styleId
+					rebuildCharacterMenu()
+				end
+			)
+		end
+
+		-- Filtro: Animes
+		local animeLabel = Instance.new("TextLabel")
+		animeLabel.LayoutOrder = 4
+		animeLabel.Size = UDim2.new(1, 0, 0, 14)
+		animeLabel.BackgroundTransparency = 1
+		animeLabel.Text = CharacterRegistry.Classifications.CategoryLabels.Anime
+		animeLabel.TextColor3 = PALETTE.TextDim
+		animeLabel.Font = Enum.Font.GothamBold
+		animeLabel.TextSize = 10
+		animeLabel.TextXAlignment = Enum.TextXAlignment.Left
+		animeLabel.Parent = charMenu
+
+		local animeScroll = Instance.new("ScrollingFrame")
+		animeScroll.LayoutOrder = 5
+		animeScroll.Size = UDim2.new(1, 0, 0, 28)
+		animeScroll.BackgroundTransparency = 1
+		animeScroll.BorderSizePixel = 0
+		animeScroll.ScrollBarThickness = 2
+		animeScroll.ScrollBarImageColor3 = PALETTE.TextDim
+		animeScroll.ScrollingDirection = Enum.ScrollingDirection.X
+		animeScroll.CanvasSize = UDim2.fromOffset(0, 0)
+		animeScroll.AutomaticCanvasSize = Enum.AutomaticSize.X
+		animeScroll.Parent = charMenu
+
+		local animePad = Instance.new("UIPadding")
+		animePad.PaddingTop = UDim.new(0, 2)
+		animePad.PaddingBottom = UDim.new(0, 2)
+		animePad.PaddingLeft = UDim.new(0, 2)
+		animePad.PaddingRight = UDim.new(0, 2)
+		animePad.Parent = animeScroll
+
+		local animeRowLayout = Instance.new("UIListLayout")
+		animeRowLayout.FillDirection = Enum.FillDirection.Horizontal
+		animeRowLayout.VerticalAlignment = Enum.VerticalAlignment.Center
+		animeRowLayout.SortOrder = Enum.SortOrder.LayoutOrder
+		animeRowLayout.Padding = UDim.new(0, 5)
+		animeRowLayout.Parent = animeScroll
+
+		createFilterPill(animeScroll, 1, "Todos", selectedAnimeFilter == nil, activeCfg.AccentColor, function()
+			if selectedAnimeFilter ~= nil then
+				selectedAnimeFilter = nil
+				rebuildCharacterMenu()
+			end
+		end)
+		for idxAnime, animeEntry in CharacterRegistry.GetAvailableAnimes() do
+			local animeId = animeEntry.Id :: CharacterRegistry.AnimeId
+			createFilterPill(
+				animeScroll,
+				idxAnime + 1,
+				animeEntry.ShortLabel,
+				selectedAnimeFilter == animeId,
+				animeEntry.Color,
+				function()
+					selectedAnimeFilter = if selectedAnimeFilter == animeId then nil else animeId
+					rebuildCharacterMenu()
+				end
+			)
+		end
 
 		local tabsRow = Instance.new("Frame")
+		tabsRow.LayoutOrder = 6
 		tabsRow.Size = UDim2.new(1, 0, 0, 0)
 		tabsRow.AutomaticSize = Enum.AutomaticSize.Y
 		tabsRow.BackgroundTransparency = 1
 		tabsRow.Parent = charMenu
 
-		local tabGrid = Instance.new("UIGridLayout")
-		tabGrid.CellSize = UDim2.fromOffset(102, 44)
-		tabGrid.CellPadding = UDim2.fromOffset(6, 6)
-		tabGrid.SortOrder = Enum.SortOrder.LayoutOrder
-		tabGrid.Parent = tabsRow
+		if #filteredIds == 0 then
+			local emptyWrap = Instance.new("Frame")
+			emptyWrap.Size = UDim2.new(1, 0, 0, 44)
+			emptyWrap.BackgroundColor3 = PALETTE.RowBg
+			emptyWrap.Parent = tabsRow
+			addCorner(emptyWrap, 3)
 
-		for idxChar, charId in CharacterRegistry.Order do
-			local cfg = CharacterRegistry.Get(charId)
-			local isSelected = (charId == activeCharId)
+			local emptyLbl = Instance.new("TextLabel")
+			emptyLbl.Position = UDim2.fromOffset(8, 4)
+			emptyLbl.Size = UDim2.new(1, -16, 0, 16)
+			emptyLbl.BackgroundTransparency = 1
+			emptyLbl.Text = "Nenhum personagem nessa combinação."
+			emptyLbl.TextColor3 = PALETTE.TextDim
+			emptyLbl.Font = Enum.Font.GothamMedium
+			emptyLbl.TextSize = 10
+			emptyLbl.Parent = emptyWrap
 
-			local tabBtn = Instance.new("TextButton")
-			tabBtn.LayoutOrder = idxChar
-			tabBtn.BackgroundColor3 = if isSelected then PALETTE.RowBg:Lerp(cfg.AccentColor, 0.22) else PALETTE.RowBg
-			tabBtn.Text = ""
-			tabBtn.AutoButtonColor = false
-			tabBtn.Selectable = false
-			tabBtn.Parent = tabsRow
-			addCorner(tabBtn, 3)
-			addOutline(
-				tabBtn,
-				if isSelected then cfg.AccentColor else PALETTE.InkBorder,
-				if isSelected then 1.5 else 1,
-				if isSelected then 0 else 0.25
-			)
-
-			local cTitle = Instance.new("TextLabel")
-			cTitle.Position = UDim2.fromOffset(6, 4)
-			cTitle.Size = UDim2.new(1, -12, 0, 17)
-			cTitle.BackgroundTransparency = 1
-			cTitle.Text = cfg.DisplayName
-			cTitle.TextColor3 = PALETTE.TextMain
-			cTitle.Font = Enum.Font.GothamBold
-			cTitle.TextSize = 11
-			cTitle.TextScaled = true
-			cTitle.TextXAlignment = Enum.TextXAlignment.Left
-			cTitle.Parent = tabBtn
-
-			local cTitleConstraint = Instance.new("UITextSizeConstraint")
-			cTitleConstraint.MinTextSize = 8
-			cTitleConstraint.MaxTextSize = 11
-			cTitleConstraint.Parent = cTitle
-
-			local cSub = Instance.new("TextLabel")
-			cSub.Position = UDim2.fromOffset(6, 21)
-			cSub.Size = UDim2.new(1, -12, 0, 15)
-			cSub.BackgroundTransparency = 1
-			cSub.Text = cfg.Anime
-			cSub.TextColor3 = if isSelected then cfg.AccentColor else PALETTE.TextDim
-			cSub.Font = Enum.Font.GothamMedium
-			cSub.TextSize = 10
-			cSub.TextXAlignment = Enum.TextXAlignment.Left
-			cSub.Parent = tabBtn
-
-			tabBtn.MouseButton1Click:Connect(function()
-				callbacks.SelectCharacter(charId, "Default")
-				charMenu.Visible = false
+			local resetBtn = Instance.new("TextButton")
+			resetBtn.AnchorPoint = Vector2.new(0.5, 1)
+			resetBtn.Position = UDim2.new(0.5, 0, 1, -4)
+			resetBtn.Size = UDim2.fromOffset(96, 18)
+			resetBtn.BackgroundColor3 = PALETTE.RowBg:Lerp(activeCfg.AccentColor, 0.25)
+			resetBtn.Text = "Limpar filtros"
+			resetBtn.TextColor3 = PALETTE.TextMain
+			resetBtn.Font = Enum.Font.GothamBold
+			resetBtn.TextSize = 10
+			resetBtn.AutoButtonColor = false
+			resetBtn.Selectable = false
+			resetBtn.Parent = emptyWrap
+			addCorner(resetBtn, 3)
+			resetBtn.MouseButton1Click:Connect(function()
+				selectedAnimeFilter = nil
+				selectedStyleFilter = nil
+				rebuildCharacterMenu()
 			end)
+		else
+			local tabGrid = Instance.new("UIGridLayout")
+			tabGrid.CellSize = UDim2.fromOffset(102, 56)
+			tabGrid.CellPadding = UDim2.fromOffset(6, 6)
+			tabGrid.SortOrder = Enum.SortOrder.LayoutOrder
+			tabGrid.Parent = tabsRow
+
+			for idxChar, charId in filteredIds do
+				local cfg = CharacterRegistry.Get(charId)
+				local animeInfo = CharacterRegistry.GetAnimeInfo(charId)
+				local styleInfo = CharacterRegistry.GetFightingStyleInfo(charId)
+				local isSelected = (charId == activeCharId)
+
+				local tabBtn = Instance.new("TextButton")
+				tabBtn.LayoutOrder = idxChar
+				tabBtn.BackgroundColor3 = if isSelected then PALETTE.RowBg:Lerp(cfg.AccentColor, 0.22) else PALETTE.RowBg
+				tabBtn.Text = ""
+				tabBtn.AutoButtonColor = false
+				tabBtn.Selectable = false
+				tabBtn.Parent = tabsRow
+				addCorner(tabBtn, 3)
+				addOutline(
+					tabBtn,
+					if isSelected then cfg.AccentColor else PALETTE.InkBorder,
+					if isSelected then 1.5 else 1,
+					if isSelected then 0 else 0.25
+				)
+
+				local cTitle = Instance.new("TextLabel")
+				cTitle.Position = UDim2.fromOffset(6, 4)
+				cTitle.Size = UDim2.new(1, -12, 0, 16)
+				cTitle.BackgroundTransparency = 1
+				cTitle.Text = cfg.DisplayName
+				cTitle.TextColor3 = PALETTE.TextMain
+				cTitle.Font = Enum.Font.GothamBold
+				cTitle.TextSize = 11
+				cTitle.TextScaled = true
+				cTitle.TextXAlignment = Enum.TextXAlignment.Left
+				cTitle.Parent = tabBtn
+
+				local cTitleConstraint = Instance.new("UITextSizeConstraint")
+				cTitleConstraint.MinTextSize = 8
+				cTitleConstraint.MaxTextSize = 11
+				cTitleConstraint.Parent = cTitle
+
+				local cSub = Instance.new("TextLabel")
+				cSub.Position = UDim2.fromOffset(6, 20)
+				cSub.Size = UDim2.new(1, -12, 0, 13)
+				cSub.BackgroundTransparency = 1
+				cSub.Text = animeInfo.ShortLabel
+				cSub.TextColor3 = if isSelected then cfg.AccentColor else PALETTE.TextDim
+				cSub.Font = Enum.Font.GothamMedium
+				cSub.TextSize = 9
+				cSub.TextTruncate = Enum.TextTruncate.AtEnd
+				cSub.TextXAlignment = Enum.TextXAlignment.Left
+				cSub.Parent = tabBtn
+
+				local styleBadge = Instance.new("TextLabel")
+				styleBadge.Position = UDim2.fromOffset(6, 36)
+				styleBadge.Size = UDim2.new(0, 0, 0, 15)
+				styleBadge.AutomaticSize = Enum.AutomaticSize.X
+				styleBadge.BackgroundColor3 = PALETTE.PanelBg:Lerp(styleInfo.Color, 0.22)
+				styleBadge.Text = styleInfo.DisplayName
+				styleBadge.TextColor3 = styleInfo.Color
+				styleBadge.Font = Enum.Font.GothamBold
+				styleBadge.TextSize = 9
+				styleBadge.Parent = tabBtn
+				addCorner(styleBadge, 3)
+
+				local badgePad = Instance.new("UIPadding")
+				badgePad.PaddingLeft = UDim.new(0, 5)
+				badgePad.PaddingRight = UDim.new(0, 5)
+				badgePad.Parent = styleBadge
+
+				tabBtn.MouseButton1Click:Connect(function()
+					callbacks.SelectCharacter(charId, "Default")
+					charMenu.Visible = false
+				end)
+			end
 		end
 
+		local activeAnimeInfo = CharacterRegistry.GetAnimeInfo(activeCharId)
+		local activeStyleInfo = CharacterRegistry.GetFightingStyleInfo(activeCharId)
+
+		local activeMeta = Instance.new("TextLabel")
+		activeMeta.LayoutOrder = 7
+		activeMeta.Size = UDim2.new(1, 0, 0, 15)
+		activeMeta.BackgroundTransparency = 1
+		activeMeta.Text = string.format(
+			"%s  •  %s  •  %s",
+			activeCfg.DisplayName,
+			activeAnimeInfo.DisplayName,
+			activeStyleInfo.DisplayName
+		)
+		activeMeta.TextColor3 = activeCfg.AccentColor
+		activeMeta.Font = Enum.Font.GothamBold
+		activeMeta.TextSize = 10
+		activeMeta.TextTruncate = Enum.TextTruncate.AtEnd
+		activeMeta.TextXAlignment = Enum.TextXAlignment.Left
+		activeMeta.Parent = charMenu
+
 		local skinHeader = Instance.new("TextLabel")
+		skinHeader.LayoutOrder = 8
 		skinHeader.Size = UDim2.new(1, 0, 0, 16)
 		skinHeader.BackgroundTransparency = 1
 		skinHeader.Text = "Skins"
@@ -1260,9 +1502,10 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 		skinHeader.TextXAlignment = Enum.TextXAlignment.Left
 		skinHeader.Parent = charMenu
 
-		for _, skin in CharacterRegistry.GetSkinList(activeCharId) do
+		for idxSkin, skin in CharacterRegistry.GetSkinList(activeCharId) do
 			local isSkinSelected = (skin.Id == activeSkinId)
 			local sBtn = Instance.new("TextButton")
+			sBtn.LayoutOrder = 8 + idxSkin
 			sBtn.Size = UDim2.new(1, 0, 0, 28)
 			sBtn.BackgroundColor3 = if isSkinSelected then PALETTE.RowBg:Lerp(activeCfg.AccentColor, 0.18) else PALETTE.RowBg
 			sBtn.Text = "  " .. skin.DisplayName

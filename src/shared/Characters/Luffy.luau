@@ -10,6 +10,10 @@ local Luffy: CharacterConfig = {
 	Id = "Luffy",
 	DisplayName = "Monkey D. Luffy",
 	Anime = "One Piece (Pré-Timeskip)",
+	Classifications = {
+		Anime = "OnePiece",
+		FightingStyle = "Fists",
+	},
 	MaxHealth = 100,
 	AccentColor = Color3.fromRGB(235, 58, 52),
 	VFXStyle = "Rubber",
