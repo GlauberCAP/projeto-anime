@@ -691,7 +691,6 @@ function CombatUtils.TriggerPerfectBlock(
 	end
 
 	ProgressionService.AddAwakening(defender, Constants.Awakening.GainOnParry)
-	ProgressionService.AwardMasteryAction(defender, "Parry")
 	ProgressionService.RecordQuestAction(defender, "ParryOrBreak", 1)
 	vfxRemote:FireAllClients("PerfectBlock", {
 		Attacker = attacker,
@@ -982,6 +981,7 @@ export type SkillStrikeOpts = {
 	ComboHoldSec: number?,
 	IsAreaAttack: boolean?,
 	DamageCategory: string?,
+	ActivationId: number?,
 }
 
 -- Aplica dano/stun/guard-break/VFX compartilhado para hits de habilidades (bloqueáveis ou quebra-guarda)
@@ -1020,7 +1020,7 @@ function CombatUtils.ApplySkillStrike(
 			local blockedDmg = CombatUtils.ApplyBlockedDamage(hum, finalDamage, true)
 			target:SetAttribute("GuardBrokenUntil", os.clock() + 1.5)
 			StateManager.SetState(target, Constants.States.Stunned, 1.5, true)
-			ProgressionService.AwardMasteryAction(attacker, "GuardBreak")
+			ProgressionService.RegisterSkillHit(attacker, target, opts.SkillId, opts.ActivationId)
 			ProgressionService.RecordQuestAction(attacker, "ParryOrBreak", 1)
 			vfxRemote:FireAllClients("GuardBreak", {
 				Attacker = attacker,
@@ -1045,6 +1045,7 @@ function CombatUtils.ApplySkillStrike(
 	end
 
 	hum:TakeDamage(finalDamage)
+	ProgressionService.RegisterSkillHit(attacker, target, opts.SkillId, opts.ActivationId)
 	StateManager.SetState(target, Constants.States.Stunned, opts.StunDuration or 0.7, opts.GuardBreak == true)
 	local horiz = opts.PushHoriz or 0
 	local up = opts.PushUp or 0

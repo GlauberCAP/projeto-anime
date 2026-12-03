@@ -29,6 +29,7 @@ export type ProjectileOpts = {
 	Owner: Model,
 	OriginalLauncher: Model?,
 	SkillId: string,
+	ActivationId: number?,
 	-- "MagicEnergy" (magia e energia) ou "Physical" (físico)
 	Category: string,
 	IsAntiMagic: boolean?,
@@ -68,6 +69,7 @@ type ActiveProjectile = {
 	Owner: Model,
 	OriginalLauncher: Model?,
 	SkillId: string,
+	ActivationId: number?,
 	Category: string,
 	IsAntiMagic: boolean,
 	ReflectCount: number,
@@ -219,7 +221,7 @@ local function applyDefaultTargetHit(proj: ActiveProjectile, target: Model, hitP
 			tRoot.AssemblyLinearVelocity = Vector3.zero
 			target:SetAttribute("GuardBrokenUntil", os.clock() + 1.5)
 			StateManager.SetState(target, Constants.States.Stunned, 1.5, true)
-			ProgressionService.AwardMasteryAction(proj.Owner, "GuardBreak")
+			ProgressionService.RegisterSkillHit(proj.Owner, target, proj.SkillId, proj.ActivationId)
 			ProgressionService.RecordQuestAction(proj.Owner, "ParryOrBreak", 1)
 			proj.VfxRemote:FireAllClients("GuardBreak", {
 				Attacker = proj.Owner,
@@ -244,6 +246,7 @@ local function applyDefaultTargetHit(proj: ActiveProjectile, target: Model, hitP
 	end
 
 	tHum:TakeDamage(finalDmg)
+	ProgressionService.RegisterSkillHit(proj.Owner, target, proj.SkillId, proj.ActivationId)
 	StateManager.SetState(target, Constants.States.Stunned, proj.StunDuration, proj.GuardBreak)
 	if proj.PushHoriz > 0 or proj.PushUp ~= 0 then
 		proj.ApplyPushFn(tRoot, proj.Dir, proj.PushHoriz, proj.PushUp, proj.PushDur)
@@ -310,6 +313,7 @@ function ProjectileService.Spawn(opts: ProjectileOpts): string
 		Owner = opts.Owner,
 		OriginalLauncher = opts.OriginalLauncher or opts.Owner,
 		SkillId = opts.SkillId,
+		ActivationId = opts.ActivationId or ProgressionService.GetActiveSkillActivationId(opts.Owner),
 		Category = opts.Category,
 		IsAntiMagic = opts.IsAntiMagic == true,
 		ReflectCount = opts.ReflectCount or 0,

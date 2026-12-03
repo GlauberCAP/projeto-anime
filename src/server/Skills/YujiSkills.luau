@@ -117,7 +117,9 @@ function YujiSkills.ExecuteDivergentFist(
 						else
 							ctx.CombatUtils.NotifyDefenseCloneHit(hitTarget, echoDelay + 0.16)
 							local appliedFirst = if sprintBF then (firstDamage * 2) else firstDamage
+							local actId = cast.ActivationId
 							targetHumanoid:TakeDamage(appliedFirst)
+							ctx.ProgressionService.RegisterSkillHit(character, hitTarget, "DivergentFist", actId)
 							ctx.StateManager.SetState(hitTarget, ctx.Constants.States.Stunned, 0.78)
 							ctx.ApplyPush(targetRoot, knockDir, if sprintBF then 24 else 16, 0, 0.12)
 
@@ -189,6 +191,7 @@ function YujiSkills.ExecuteDivergentFist(
 									else echoDamage
 
 								targetHumanoid:TakeDamage(finalEchoDmg)
+								ctx.ProgressionService.RegisterSkillHit(character, hitTarget, "DivergentFist", actId)
 								ctx.StateManager.SetState(hitTarget, ctx.Constants.States.Stunned, if (timingBF or sprintBF) then 1.25 else 1.0)
 								ctx.ApplyPush(currentTargetRoot, knockDir, if (timingBF or sprintBF) then 104 else 84, 22, 0.30)
 								if timingBF or sprintBF then
@@ -295,6 +298,7 @@ function YujiSkills.ExecuteManjiKick(
 								targetRoot.AssemblyLinearVelocity = Vector3.zero
 								local blockedDmg = ctx.CombatUtils.ApplyBlockedDamage(targetHumanoid, finalDmg, true)
 								ctx.StateManager.SetState(hitTarget, ctx.Constants.States.Stunned, 1.5, true)
+								ctx.ProgressionService.RegisterSkillHit(character, hitTarget, "ManjiDropkick", cast.ActivationId)
 								vfxRemote:FireAllClients("GuardBreak", {
 									Attacker = character,
 									Target = hitTarget,
@@ -303,6 +307,7 @@ function YujiSkills.ExecuteManjiKick(
 								})
 							else
 								targetHumanoid:TakeDamage(finalDmg)
+								ctx.ProgressionService.RegisterSkillHit(character, hitTarget, "ManjiDropkick", cast.ActivationId)
 								ctx.StateManager.SetState(hitTarget, ctx.Constants.States.Stunned, 1.15, true)
 								local launchDir = (Vector3.new(dashDir.X, 0, dashDir.Z).Unit * 0.8 + Vector3.new(0, 0.52, 0)).Unit
 								ctx.ApplyPush(targetRoot, launchDir, if isBF then 92 else 74, 22, 0.26)
@@ -404,6 +409,7 @@ function YujiSkills.ExecuteManjiKick(
 				targetRoot.AssemblyLinearVelocity = Vector3.zero
 				local blockedDmg = ctx.CombatUtils.ApplyBlockedDamage(targetHumanoid, skill.Damage, true)
 				ctx.StateManager.SetState(target, ctx.Constants.States.Stunned, 1.5, true)
+				ctx.ProgressionService.RegisterSkillHit(character, target, "ManjiKick", cast.ActivationId)
 				vfxRemote:FireAllClients("GuardBreak", {
 					Attacker = character,
 					Target = target,
@@ -414,6 +420,7 @@ function YujiSkills.ExecuteManjiKick(
 			end
 
 			targetHumanoid:TakeDamage(skill.Damage)
+			ctx.ProgressionService.RegisterSkillHit(character, target, "ManjiKick", cast.ActivationId)
 			if targetHumanoid.Health > 0 then
 				targetRoot.AssemblyLinearVelocity = Vector3.zero
 				ctx.CombatUtils.SlamAndPinTarget(character, target, targetRoot, vfxRemote, {
@@ -569,6 +576,7 @@ function YujiSkills.ExecuteCursedRush(
 		character:SetAttribute("RotationLocked", true)
 		character:SetAttribute("GrabLocked", true)
 		hitTarget:SetAttribute("GrabLocked", true)
+		ctx.ProgressionService.TagHit(character, hitTarget)
 
 		local flatForward = Vector3.new(grabDir.X, 0, grabDir.Z)
 		if flatForward.Magnitude < 0.05 then
@@ -651,6 +659,7 @@ function YujiSkills.ExecuteCursedRush(
 			else
 				targetHumanoid:TakeDamage(dmg)
 			end
+			ctx.ProgressionService.RegisterSkillHit(character, hitTarget, "CursedRush", cast.ActivationId)
 			if isBF then
 				vfxRemote:FireAllClients("BlackFlashHit", {
 					Attacker = character,

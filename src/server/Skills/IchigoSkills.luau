@@ -108,6 +108,7 @@ function IchigoSkills.ExecuteShunpoStrike(
 					})
 				else
 					hum:TakeDamage(skill.Damage)
+					ctx.ProgressionService.RegisterSkillHit(character, target, "ShunpoStrike", cast.ActivationId)
 					ctx.StateManager.SetState(target, ctx.Constants.States.Stunned, 0.72)
 					ctx.ApplyPush(tRoot, safeFlatDir(aimDir), 24, 6, 0.12)
 					vfxRemote:FireAllClients("SkillHit", {
@@ -201,6 +202,7 @@ function IchigoSkills.ExecuteGetsugaTensho(
 				Owner = ownerChar,
 				OriginalLauncher = origLauncher or ownerChar,
 				SkillId = "GetsugaTensho",
+				ActivationId = if reflectCount == 0 then cast.ActivationId else nil,
 				-- Getsuga Tensho é onda cortante de ENERGIA ESPIRITUAL ("MagicEnergy"):
 				-- pode ser apagado pelo Corte Antimagia do Asta ou refletido pela Skill 4 do Asta.
 				Category = ctx.CombatUtils.DamageCategories.MagicEnergy,
@@ -227,7 +229,7 @@ function IchigoSkills.ExecuteGetsugaTensho(
 				CarveRadius = 6.2,
 				VfxRemote = vfxRemote,
 				ApplyPushFn = ctx.ApplyPush,
-				OnHitTarget = function(target: Model, hitPos: Vector3): boolean
+				OnHitTarget = function(target: Model, hitPos: Vector3, proj: any): boolean
 					local hum = target:FindFirstChildOfClass("Humanoid")
 					local tRoot = getRoot(target)
 					if not hum or hum.Health <= 0 or not tRoot then
@@ -239,10 +241,12 @@ function IchigoSkills.ExecuteGetsugaTensho(
 					end
 					local blockOrigin = CFrame.new(hitPos - dirVec * 6.0)
 					local finalDmg = skill.Damage * ctx.CombatUtils.GetDamageMultiplier(ownerChar)
+					local projActId = if proj then proj.ActivationId else nil
 					if ctx.CombatUtils.IsBlockingAttack(blockOrigin, target, tRoot) then
 						local bDmg = ctx.CombatUtils.ApplyBlockedDamage(hum, finalDmg, true)
 						tRoot.AssemblyLinearVelocity = Vector3.zero
 						ctx.StateManager.SetState(target, ctx.Constants.States.Stunned, 1.5)
+						ctx.ProgressionService.RegisterSkillHit(ownerChar, target, "GetsugaTensho", projActId)
 						vfxRemote:FireAllClients("GuardBreak", {
 							Attacker = ownerChar,
 							Target = target,
@@ -251,6 +255,7 @@ function IchigoSkills.ExecuteGetsugaTensho(
 						})
 					else
 						hum:TakeDamage(finalDmg)
+						ctx.ProgressionService.RegisterSkillHit(ownerChar, target, "GetsugaTensho", projActId)
 						ctx.StateManager.SetState(target, ctx.Constants.States.Stunned, 0.95)
 						ctx.ApplyPush(tRoot, safeFlatDir(dirVec), 52, 16, 0.18)
 						vfxRemote:FireAllClients("SkillHit", {
@@ -356,6 +361,7 @@ function IchigoSkills.ExecuteGetsugaGround(
 				local bDmg = ctx.CombatUtils.ApplyBlockedDamage(hum, skill.Damage, true)
 				tRoot.AssemblyLinearVelocity = Vector3.zero
 				ctx.StateManager.SetState(target, ctx.Constants.States.Stunned, 1.5)
+				ctx.ProgressionService.RegisterSkillHit(character, target, "GetsugaGround", cast.ActivationId)
 				vfxRemote:FireAllClients("GuardBreak", {
 					Attacker = character,
 					Target = target,
@@ -365,6 +371,7 @@ function IchigoSkills.ExecuteGetsugaGround(
 			else
 				local away = if flatDelta.Magnitude > 0.05 then flatDelta.Unit else safeFlatDir(curRoot.CFrame.LookVector)
 				hum:TakeDamage(skill.Damage)
+				ctx.ProgressionService.RegisterSkillHit(character, target, "GetsugaGround", cast.ActivationId)
 				ctx.StateManager.SetState(target, ctx.Constants.States.Stunned, 1.10)
 				ctx.ApplyPush(tRoot, away, 54, 22, 0.24)
 				vfxRemote:FireAllClients("SkillHit", {

@@ -78,6 +78,7 @@ local function activateKaiokenForm(ctx: any, character: Model, vfxRemote: Remote
 				return
 			end
 			if hum.Health > 1 then
+				character:SetAttribute("SelfDrainAt", os.clock())
 				hum:TakeDamage(math.min(drainPerTick, hum.Health - 1))
 			end
 		end
@@ -229,6 +230,7 @@ function GokuSkills.ExecuteMeteorFlurry(
 					})
 				else
 					hum:TakeDamage(appliedDmg)
+					ctx.ProgressionService.RegisterSkillHit(character, target, "MeteorFlurry", cast.ActivationId)
 					ctx.StateManager.SetState(target, ctx.Constants.States.Stunned, if isFinal then 0.95 else 0.34)
 					if isFinal then
 						ctx.ApplyPush(tRoot, flatDir, 60, 18, 0.22)
@@ -572,6 +574,7 @@ function GokuSkills.ExecuteKaiokenAssault(
 				local dmg1 = 8 * ctx.CombatUtils.GetDamageMultiplier(character)
 				if targetHumanoid.Parent and targetHumanoid.Health > 1 then
 					targetHumanoid:TakeDamage(math.min(dmg1, targetHumanoid.Health - 1))
+					ctx.ProgressionService.RegisterSkillHit(character, hitTarget, "KaiokenAssault", cast.ActivationId)
 				end
 				vfxRemote:FireAllClients("SkillHit", {
 					Attacker = character,
@@ -595,6 +598,7 @@ function GokuSkills.ExecuteKaiokenAssault(
 					if targetHumanoid.Parent and targetHumanoid.Health > 0 then
 						local dmg2 = 20 * ctx.CombatUtils.GetDamageMultiplier(character)
 						targetHumanoid:TakeDamage(dmg2)
+						ctx.ProgressionService.RegisterSkillHit(character, hitTarget, "KaiokenAssault", cast.ActivationId)
 						ctx.StateManager.SetState(hitTarget, ctx.Constants.States.Stunned, 1.25)
 						if targetRoot.Parent then
 							-- Joga para BAIXO à frente como quem larga uma carga pesada
@@ -839,6 +843,7 @@ function GokuSkills.ExecuteKamehameha(
 						guardBrokenMap[target] = true
 						tRoot.AssemblyLinearVelocity = Vector3.zero
 						ctx.StateManager.SetState(target, ctx.Constants.States.Stunned, 1.5, true)
+						ctx.ProgressionService.RegisterSkillHit(character, target, "Kamehameha", cast.ActivationId)
 						vfxRemote:FireAllClients("GuardBreak", {
 							Attacker = character,
 							Target = target,
@@ -854,6 +859,7 @@ function GokuSkills.ExecuteKamehameha(
 					end
 				else
 					hum:TakeDamage(perTickDmg)
+					ctx.ProgressionService.RegisterSkillHit(character, target, "Kamehameha", cast.ActivationId)
 					ctx.StateManager.SetState(target, ctx.Constants.States.Stunned, 0.48, true)
 					local pushPow = if tickIdx == tickCount then (48 + 26 * chargeFrac) else 22
 					ctx.ApplyPush(tRoot, safeFlatDir(fixedAim), pushPow, if tickIdx == tickCount then 14 else 0, 0.16)

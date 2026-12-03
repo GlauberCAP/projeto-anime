@@ -114,6 +114,7 @@ function AstaSkills.ExecuteBlackHurricane(
 							})
 						else
 							hum:TakeDamage(perPulseDmg)
+							ctx.ProgressionService.RegisterSkillHit(character, model, "BlackHurricane", cast.ActivationId)
 							ctx.StateManager.SetState(model, ctx.Constants.States.Stunned, if isFinalPulse then 0.85 else 0.45)
 							if isFinalPulse then
 								ctx.ApplyPush(tRoot, pushDir, 46, 16, 0.18)
@@ -226,6 +227,7 @@ function AstaSkills.ExecuteBlackSlash(
 				Owner = ownerChar,
 				OriginalLauncher = origLauncher or ownerChar,
 				SkillId = "BlackSlash",
+				ActivationId = if reflectCount == 0 then cast.ActivationId else nil,
 				-- Corte de Antimagia (IsAntiMagic = true):
 				-- Apaga projéteis "MagicEnergy" e segue reto; se anula com projéteis "Physical" (ex: Shuriken/Kunai).
 				-- Somente some ao colidir com personagem/NPC ou projétil físico ou alcance máximo.
@@ -361,6 +363,7 @@ function AstaSkills.ExecuteBlackMeteorite(
 							})
 						else
 							targetHumanoid:TakeDamage(skill.Damage)
+							ctx.ProgressionService.RegisterSkillHit(character, hitTarget, "BlackMeteorite", cast.ActivationId)
 							ctx.StateManager.SetState(hitTarget, ctx.Constants.States.Stunned, 1.05)
 							ctx.ApplyPush(targetRoot, knockDir, 50, 16, 0.2)
 							vfxRemote:FireAllClients("SkillHit", {

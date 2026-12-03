@@ -164,6 +164,7 @@ function GonSkills.ExecuteJajankenPaper(
 				Owner = ownerChar,
 				OriginalLauncher = origLauncher or ownerChar,
 				SkillId = "JajankenPaper",
+				ActivationId = if reflectCount == 0 then cast.ActivationId else nil,
 				-- Jajanken Papel é projétil puro de NEN / ENERGIA ("MagicEnergy")
 				Category = ctx.CombatUtils.DamageCategories.MagicEnergy,
 				IsAntiMagic = false,
@@ -189,7 +190,7 @@ function GonSkills.ExecuteJajankenPaper(
 				CarveRadius = 5.4,
 				VfxRemote = vfxRemote,
 				ApplyPushFn = ctx.ApplyPush,
-				OnHitTarget = function(hitTarget: Model, hitPos: Vector3): boolean
+				OnHitTarget = function(hitTarget: Model, hitPos: Vector3, proj: any): boolean
 					local splashCF = CFrame.new(hitPos)
 					local splashSize = Vector3.new(8.5, 8.5, 8.5)
 					local splashRaw = ctx.CollectModelsInOrientedBox(ownerChar, splashCF, splashSize)
@@ -210,6 +211,7 @@ function GonSkills.ExecuteJajankenPaper(
 							BlockPushHoriz = 18,
 							Heavy = true,
 							IsAreaAttack = (t ~= hitTarget),
+							ActivationId = if proj then proj.ActivationId else nil,
 						})
 					end
 					vfxRemote:FireAllClients("JajankenPaperEnd", {

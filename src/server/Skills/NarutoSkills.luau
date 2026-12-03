@@ -248,8 +248,10 @@ function NarutoSkills.ExecuteUzumakiBarrage(
 							if targetHumanoid.Parent and targetHumanoid.Health > 0 then
 								if not isLast and targetHumanoid.Health > 1 then
 									targetHumanoid:TakeDamage(math.min(dmg, targetHumanoid.Health - 1))
+									ctx.ProgressionService.RegisterSkillHit(character, hitTarget, "UzumakiBarrage", cast.ActivationId)
 								elseif isLast then
 									targetHumanoid:TakeDamage(dmg)
+									ctx.ProgressionService.RegisterSkillHit(character, hitTarget, "UzumakiBarrage", cast.ActivationId)
 								end
 							end
 							vfxRemote:FireAllClients("SkillHit", {
@@ -629,7 +631,8 @@ function NarutoSkills.ExecuteCloneRush(
 		for _, offset in spawnOffsets do
 			local desiredPos = root.Position + offset
 			local spawnPos = groundCloneSpawnPos(desiredPos, rayExclude)
-			local clone, cRoot, cHum = spawnSingleCloneModel(spawnPos, fwd, "_DefenseClone", rayExclude, spawnedClones)
+			local clone, cRoot, cHum = spawnSingleCloneModel(
+				spawnPos, fwd, "_DefenseClone", rayExclude, spawnedClones)
 			if clone and cRoot and cHum then
 				cHum.MaxHealth = 500
 				cHum.Health = 500
@@ -795,8 +798,10 @@ function NarutoSkills.ExecuteCloneRush(
 		for idx, offset in spawnOffsets do
 			local desiredPos = curRoot.Position + offset
 			local spawnPos = groundCloneSpawnPos(desiredPos, rayExclude)
-			local clone, cRoot, cHum = spawnSingleCloneModel(spawnPos, baseLookDir, "_ShadowClone", rayExclude, spawnedClones)
+			local clone, cRoot, cHum = spawnSingleCloneModel(
+				spawnPos, baseLookDir, "_ShadowClone", rayExclude, spawnedClones)
 			if clone and cRoot and cHum then
+				clone:SetAttribute("SkillActivationId", cast.ActivationId)
 				cHum.MaxHealth = 1
 				cHum.Health = 1
 				cHum.AutoRotate = true
@@ -1041,6 +1046,7 @@ function NarutoSkills.ExecuteRasengan(
 			local bDmg = ctx.CombatUtils.ApplyBlockedDamage(tHum, skill.Damage, true)
 			tRoot.AssemblyLinearVelocity = Vector3.zero
 			ctx.StateManager.SetState(hitTarget, ctx.Constants.States.Stunned, 1.5)
+			ctx.ProgressionService.RegisterSkillHit(character, hitTarget, "Rasengan", cast.ActivationId)
 			vfxRemote:FireAllClients("SkillImpact", {
 				Attacker = character,
 				Target = hitTarget,
@@ -1065,6 +1071,7 @@ function NarutoSkills.ExecuteRasengan(
 		local launchDir = safeFlatDir(curRoot.CFrame.LookVector)
 
 		tHum:TakeDamage(hitDamage)
+		ctx.ProgressionService.RegisterSkillHit(character, hitTarget, "Rasengan", cast.ActivationId)
 		vfxRemote:FireAllClients("SkillImpact", {
 			Attacker = character,
 			Target = hitTarget,
@@ -1142,6 +1149,7 @@ function NarutoSkills.ExecuteRasengan(
 				tRoot.CFrame = CFrame.lookAt(pinnedPos, pinnedPos - launchDir)
 
 				tHum:TakeDamage(wallBonusDmg)
+				ctx.ProgressionService.RegisterSkillHit(character, hitTarget, "Rasengan", cast.ActivationId)
 				vfxRemote:FireAllClients("SkillHit", {
 					Attacker = character,
 					Target = hitTarget,
@@ -1421,8 +1429,10 @@ function NarutoSkills.ExecuteKyuubiFury(
 					if targetHumanoid.Parent and targetHumanoid.Health > 0 then
 						if not entry.Heavy and targetHumanoid.Health > 1 then
 							targetHumanoid:TakeDamage(math.min(entry.Dmg, targetHumanoid.Health - 1))
+							ctx.ProgressionService.RegisterSkillHit(character, hitTarget, "KyuubiFury", cast.ActivationId)
 						elseif entry.Heavy then
 							targetHumanoid:TakeDamage(entry.Dmg)
+							ctx.ProgressionService.RegisterSkillHit(character, hitTarget, "KyuubiFury", cast.ActivationId)
 						end
 					end
 					vfxRemote:FireAllClients("SkillHit", {
@@ -1466,7 +1476,8 @@ local function runFuumaGrindTicks(
 	totalDamage: number,
 	isRed: boolean,
 	vfxRemote: RemoteEvent,
-	onFrame: ((tRoot: BasePart) -> ())?
+	onFrame: ((tRoot: BasePart) -> ())?,
+	activationId: number?
 ): boolean
 	local tHum = target:FindFirstChildOfClass("Humanoid")
 	local tRoot = getRoot(target)
@@ -1507,6 +1518,7 @@ local function runFuumaGrindTicks(
 		else
 			anyUnblocked = true
 			tHum:TakeDamage(perTickDmg)
+			ctx.ProgressionService.RegisterSkillHit(attacker, target, "FuumaShuriken", activationId)
 			ctx.StateManager.SetState(target, ctx.Constants.States.Stunned, 0.70)
 			tRoot.AssemblyLinearVelocity = Vector3.zero
 			vfxRemote:FireAllClients("SkillHit", {
@@ -1546,6 +1558,7 @@ local function runBlockableProjectile(
 	opts: {
 		ProjId: string,
 		SkillId: string,
+		ActivationId: number?,
 		Damage: number,
 		Distance: number,
 		Duration: number,
@@ -1573,6 +1586,7 @@ local function runBlockableProjectile(
 		Owner = attacker,
 		OriginalLauncher = attacker,
 		SkillId = opts.SkillId,
+		ActivationId = opts.ActivationId,
 		-- Projéteis físicos (Fuuma Shuriken e Kunai):
 		-- * Se anulam e explodem mutuamente ao colidir com Corte de Antimagia do Asta ou outros projéteis;
 		-- * Na Skill 4 do Asta (Defesa Antimagia), funcionam apenas como block comum do jogo.
@@ -1599,12 +1613,13 @@ local function runBlockableProjectile(
 		CarveRadius = opts.CarveRadius or 2.8,
 		VfxRemote = vfxRemote,
 		ApplyPushFn = ctx.ApplyPush,
-		OnHitTarget = function(target: Model, curPos: Vector3): boolean
+		OnHitTarget = function(target: Model, curPos: Vector3, proj: any): boolean
 			local tHum = target:FindFirstChildOfClass("Humanoid")
 			local tRoot = getRoot(target)
 			if not tHum or tHum.Health <= 0 or not tRoot then
 				return false
 			end
+			local projActId = if proj then proj.ActivationId else opts.ActivationId
 
 			local isDefClone = ctx.CombatUtils.GetDefenseCloneOwner(target) ~= nil
 			if isDefClone then
@@ -1629,7 +1644,7 @@ local function runBlockableProjectile(
 					IsRed = opts.IsRed == true,
 				})
 				task.spawn(function()
-					local anyUnblocked = runFuumaGrindTicks(ctx, attacker, target, dir, opts.Damage, opts.IsRed == true, vfxRemote, nil)
+					local anyUnblocked = runFuumaGrindTicks(ctx, attacker, target, dir, opts.Damage, opts.IsRed == true, vfxRemote, nil, projActId)
 					if anyUnblocked and target.Parent and tRoot.Parent and tHum.Health > 0 then
 						ctx.ApplyPush(tRoot, pushDir, opts.PushHoriz, opts.PushUp, 0.18)
 					end
@@ -1662,6 +1677,7 @@ local function runBlockableProjectile(
 				})
 			else
 				tHum:TakeDamage(opts.Damage)
+				ctx.ProgressionService.RegisterSkillHit(attacker, target, opts.SkillId, projActId)
 				ctx.StateManager.SetState(target, ctx.Constants.States.Stunned, opts.StunDuration)
 				ctx.ApplyPush(tRoot, pushDir, opts.PushHoriz, opts.PushUp, 0.18)
 				vfxRemote:FireAllClients("SkillHit", {
@@ -1712,7 +1728,8 @@ local function applyM1FinisherKick(
 	attackerRoot: BasePart,
 	target: Model,
 	kickDir: Vector3,
-	vfxRemote: RemoteEvent
+	vfxRemote: RemoteEvent,
+	activationId: number?
 )
 	local tHum = target:FindFirstChildOfClass("Humanoid")
 	local tRoot = getRoot(target)
@@ -1726,6 +1743,7 @@ local function applyM1FinisherKick(
 		local blockedDmg = ctx.CombatUtils.ApplyBlockedDamage(tHum, kickDmg, true)
 		tRoot.AssemblyLinearVelocity = Vector3.zero
 		ctx.StateManager.SetState(target, ctx.Constants.States.Stunned, 1.5)
+		ctx.ProgressionService.RegisterSkillHit(attacker, target, "FuumaShuriken", activationId)
 		vfxRemote:FireAllClients("GuardBreak", {
 			Attacker = attacker,
 			Target = target,
@@ -1736,6 +1754,7 @@ local function applyM1FinisherKick(
 	end
 
 	tHum:TakeDamage(kickDmg)
+	ctx.ProgressionService.RegisterSkillHit(attacker, target, "FuumaShuriken", activationId)
 	ctx.StateManager.SetState(target, ctx.Constants.States.Stunned, kickStun)
 	ctx.ApplyPush(tRoot, safeFlatDir(kickDir), 55, 18, 0.22)
 	vfxRemote:FireAllClients("M1Hit", {
@@ -1881,6 +1900,7 @@ function NarutoSkills.ExecuteFuumaShuriken(
 			runBlockableProjectile(ctx, character, startPos, aimDir, {
 				ProjId = projId,
 				SkillId = "FuumaShuriken",
+				ActivationId = cast.ActivationId,
 				Damage = skill.Damage,
 				Distance = dist,
 				Duration = flyDur,
@@ -2251,7 +2271,7 @@ function NarutoSkills.ExecuteFuumaShuriken(
 						local stickPos = liveRoot.Position - flatFlyDir * 2.1
 						launchRoot.CFrame = CFrame.lookAt(Vector3.new(stickPos.X, liveRoot.Position.Y + 0.35, stickPos.Z), liveRoot.Position)
 					end
-				end)
+				end, cast.ActivationId)
 
 				if launchRoot.Parent then
 					launchRoot.Anchored = prevAnchored
@@ -2285,7 +2305,7 @@ function NarutoSkills.ExecuteFuumaShuriken(
 					if character.Parent and launchRoot.Parent and attHum.Health > 0 and tRoot.Parent and tHum.Health > 0 then
 						if (tRoot.Position - launchRoot.Position).Magnitude <= 8.5 then
 							local kickDir = safeFlatDir(tRoot.Position - launchRoot.Position)
-							applyM1FinisherKick(ctx, character, launchRoot, hitTarget, kickDir, vfxRemote)
+							applyM1FinisherKick(ctx, character, launchRoot, hitTarget, kickDir, vfxRemote, cast.ActivationId)
 							vfxRemote:FireAllClients("SkillImpact", {
 								Attacker = character,
 								Target = hitTarget,
@@ -2352,6 +2372,7 @@ function NarutoSkills.ExecuteFuumaShuriken(
 					runBlockableProjectile(ctx, character, kStart, kDir, {
 						ProjId = kProjId,
 						SkillId = "FuumaKunai",
+						ActivationId = cast.ActivationId,
 						Damage = 12,
 						Distance = kDist,
 						Duration = kDur,

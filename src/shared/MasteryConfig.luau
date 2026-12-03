@@ -33,14 +33,9 @@ MasteryConfig.Tiers = {
 } :: { MasteryTierInfo }
 
 MasteryConfig.Rewards = {
-	XPPerDamageRatio = 0.22,
-	PlayerKillXP = 40,
-	DummyKillXP = 20,
-	ShutdownBonusPerStreak = 12,
-	ParryXP = 14,
-	GuardBreakXP = 12,
-	FinisherOrClashXP = 5,
-	AwakeningXP = 18,
+	SkillHitXP = 1,
+	EliminationXP = 5,
+	AssistXP = 3,
 }
 
 function MasteryConfig.GetRequiredXP(level: number): number

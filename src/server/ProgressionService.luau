@@ -44,22 +44,37 @@ type HitTag = {
 	At: number,
 }
 
-export type MasteryActionKind = "Parry" | "GuardBreak" | "Finisher" | "Clash" | "Awakening"
+type AssistRecord = {
+	Player: Player,
+	CharacterId: string,
+	LastDamagedAt: number,
+}
+
+type SkillActivationRecord = {
+	Owner: Model,
+	CharId: string,
+	SkillId: string,
+	HitTargets: { [Model]: boolean },
+	CreatedAt: number,
+}
 
 local ProgressionService = {}
 
 local DATASTORE_NAME = "AnimeBattlegrounds_MasteryV1"
 local QUEST_POOL: { QuestDef } = {
-	{ Id = "Damage", Title = "Causar 350 de dano em combate", Goal = 350, XPReward = 85 },
-	{ Id = "Eliminations", Title = "Derrotar 4 oponentes ou dummies", Goal = 4, XPReward = 95 },
-	{ Id = "ParryOrBreak", Title = "Acertar 3 Parries ou Quebras de Defesa", Goal = 3, XPReward = 90 },
-	{ Id = "Destruction", Title = "Destruir 12 estruturas do cenário", Goal = 12, XPReward = 80 },
-	{ Id = "Awakening", Title = "Ativar o Despertar [G] 1 vez", Goal = 1, XPReward = 110 },
-	{ Id = "Finishers", Title = "Acertar 5 5º M1 ou Clashes", Goal = 5, XPReward = 80 },
+	{ Id = "Damage", Title = "Causar 350 de dano em combate", Goal = 350, XPReward = 6 },
+	{ Id = "Eliminations", Title = "Derrotar 4 oponentes ou dummies", Goal = 4, XPReward = 8 },
+	{ Id = "ParryOrBreak", Title = "Acertar 3 Parries ou Quebras de Defesa", Goal = 3, XPReward = 7 },
+	{ Id = "Destruction", Title = "Destruir 12 estruturas do cenário", Goal = 12, XPReward = 6 },
+	{ Id = "Awakening", Title = "Ativar o Despertar [G] 1 vez", Goal = 1, XPReward = 8 },
+	{ Id = "Finishers", Title = "Acertar 5 5º M1 ou Clashes", Goal = 5, XPReward = 6 },
 }
 
 local profiles: { [Player]: PlayerProfile } = {}
 local lastHitMap: { [Model]: HitTag } = {}
+local assistContributors: { [Model]: { [Player]: AssistRecord } } = {}
+local skillActivations: { [number]: SkillActivationRecord } = {}
+local nextSkillActivationId = 0
 local awakeningTokens: { [Model]: number } = {}
 local lastSyncClock: { [Player]: number } = {}
 local queuedSyncPending: { [Player]: boolean } = {}
@@ -446,31 +461,92 @@ function ProgressionService.GetCharacterMastery(player: Player, characterId: str
 	return ensureMasteryEntry(profile, targetId)
 end
 
-function ProgressionService.AwardMasteryAction(actor: Instance?, actionKind: MasteryActionKind, charIdOverride: string?)
-	local player, charId = resolvePlayerAndCharId(actor, charIdOverride)
-	if not player or not charId then
+local function isNonCombatTargetModel(model: Model?): boolean
+	if not model or not model.Parent then
+		return true
+	end
+	if model:GetAttribute("IsShadowClone") == true or model:FindFirstChild("CloneOwner") ~= nil then
+		return true
+	end
+	return false
+end
+
+local function pruneExpiredSkillActivations(now: number)
+	for actId, rec in skillActivations do
+		if (now - rec.CreatedAt) > 45 then
+			skillActivations[actId] = nil
+		end
+	end
+end
+
+function ProgressionService.BeginSkillActivation(character: Model?, skillId: string): number
+	nextSkillActivationId += 1
+	local actId = nextSkillActivationId
+	if actId % 50 == 0 then
+		pruneExpiredSkillActivations(os.clock())
+	end
+	if character and character.Parent then
+		local realChar = resolveRealCharacter(character) or character
+		local charId = resolveValidCharacterId(realChar:GetAttribute("CharacterId") :: string?)
+		skillActivations[actId] = {
+			Owner = realChar,
+			CharId = charId,
+			SkillId = skillId,
+			HitTargets = {},
+			CreatedAt = os.clock(),
+		}
+		realChar:SetAttribute("ActiveSkillActivationId", actId)
+	end
+	return actId
+end
+
+function ProgressionService.GetActiveSkillActivationId(character: Model?): number?
+	if not character then
+		return nil
+	end
+	local realChar = resolveRealCharacter(character) or character
+	local attr = realChar:GetAttribute("ActiveSkillActivationId")
+	return if typeof(attr) == "number" then attr else nil
+end
+
+function ProgressionService.RegisterSkillHit(
+	attacker: Model?,
+	target: Model?,
+	skillId: string?,
+	explicitActivationId: number?
+)
+	local realAttacker = resolveRealCharacter(attacker)
+	if not realAttacker or not target or realAttacker == target or isNonCombatTargetModel(target) then
 		return
 	end
 
-	local xp = 0
-	local throttle = true
-	if actionKind == "Parry" then
-		xp = MasteryConfig.Rewards.ParryXP
-		throttle = false
-	elseif actionKind == "GuardBreak" then
-		xp = MasteryConfig.Rewards.GuardBreakXP
-		throttle = false
-	elseif actionKind == "Finisher" or actionKind == "Clash" then
-		xp = MasteryConfig.Rewards.FinisherOrClashXP
-		throttle = true
-	elseif actionKind == "Awakening" then
-		xp = MasteryConfig.Rewards.AwakeningXP
-		throttle = false
+	ProgressionService.TagHit(realAttacker, target, skillId)
+
+	local actId = explicitActivationId
+	if not actId and attacker and attacker:GetAttribute("IsShadowClone") == true then
+		local cloneAct = attacker:GetAttribute("SkillActivationId")
+		if typeof(cloneAct) == "number" then
+			actId = cloneAct
+		end
+	end
+	if not actId then
+		actId = ProgressionService.GetActiveSkillActivationId(realAttacker)
+	end
+	if not actId then
+		return
 	end
 
-	if xp > 0 then
-		grantMasteryXP(player, charId, xp, nil, throttle)
+	local actRecord = skillActivations[actId]
+	if not actRecord or actRecord.HitTargets[target] then
+		return
 	end
+	actRecord.HitTargets[target] = true
+
+	local player, charId = resolvePlayerAndCharId(realAttacker, actRecord.CharId)
+	if not player or not charId then
+		return
+	end
+	grantMasteryXP(player, charId, MasteryConfig.Rewards.SkillHitXP, nil, true)
 end
 
 function ProgressionService.RecordQuestAction(actor: Instance?, questId: string, amount: number?)
@@ -556,7 +632,7 @@ end
 
 function ProgressionService.TagHit(attacker: Model?, target: Model?, moveName: string?)
 	local realAttacker = resolveRealCharacter(attacker)
-	if not realAttacker or not target or realAttacker == target then
+	if not realAttacker or not target or realAttacker == target or isNonCombatTargetModel(target) then
 		return
 	end
 	local resolvedMove = moveName
@@ -598,7 +674,6 @@ function ProgressionService.StartAwakeningState(character: Model, onEnded: (() -
 		hum.Health = math.min(hum.MaxHealth, hum.Health + Constants.Awakening.HealAmount)
 	end
 
-	ProgressionService.AwardMasteryAction(character, "Awakening")
 	ProgressionService.RecordQuestAction(character, "Awakening", 1)
 
 	task.spawn(function()
@@ -628,6 +703,9 @@ function ProgressionService.StartAwakeningState(character: Model, onEnded: (() -
 end
 
 function ProgressionService.HookCharacter(character: Model)
+	if isNonCombatTargetModel(character) then
+		return
+	end
 	local hum = character:FindFirstChildOfClass("Humanoid")
 	if not hum then
 		return
@@ -648,28 +726,43 @@ function ProgressionService.HookCharacter(character: Model)
 		local deltaLoss = prevHealth - newHealth
 		prevHealth = math.max(0, newHealth)
 
+		-- Caso o personagem recupere 100% do HP, reseta todas as assistências acumuladas contra ele
+		if deltaLoss <= 0 and newHealth >= (hum.MaxHealth - 0.01) then
+			assistContributors[character] = nil
+			lastHitMap[character] = nil
+			return
+		end
+
 		if deltaLoss > 0.05 then
-			local tag = lastHitMap[character]
-			local validTag = if tag and (os.clock() - tag.At) <= 5.0 and tag.Attacker.Parent then tag else nil
+			local selfDrainAt = character:GetAttribute("SelfDrainAt")
+			local isSelfDrain = typeof(selfDrainAt) == "number" and (os.clock() - selfDrainAt) <= 0.08
+			if not isSelfDrain then
+				local tag = lastHitMap[character]
+				local validTag = if tag and (os.clock() - tag.At) <= 8.0 and tag.Attacker.Parent then tag else nil
 
-			-- Carrega Despertar e Maestria do personagem atacante ao causar dano real
-			if validTag then
-				ProgressionService.AddAwakening(character, deltaLoss * Constants.Awakening.GainPerDamageTaken)
-				ProgressionService.AddAwakening(validTag.Attacker, deltaLoss * Constants.Awakening.GainPerDamageDealt)
+				if validTag then
+					ProgressionService.AddAwakening(character, deltaLoss * Constants.Awakening.GainPerDamageTaken)
+					ProgressionService.AddAwakening(validTag.Attacker, deltaLoss * Constants.Awakening.GainPerDamageDealt)
 
-				local attackerPlayer = Players:GetPlayerFromCharacter(validTag.Attacker)
-				if attackerPlayer and profiles[attackerPlayer] then
-					local attEntry = ensureMasteryEntry(profiles[attackerPlayer], validTag.AttackerCharId)
-					attEntry.DamageDealt += deltaLoss
-					grantMasteryXP(
-						attackerPlayer,
-						validTag.AttackerCharId,
-						deltaLoss * MasteryConfig.Rewards.XPPerDamageRatio,
-						nil,
-						true
-					)
+					local attackerPlayer = Players:GetPlayerFromCharacter(validTag.Attacker)
+					if attackerPlayer and profiles[attackerPlayer] then
+						local attEntry = ensureMasteryEntry(profiles[attackerPlayer], validTag.AttackerCharId)
+						attEntry.DamageDealt += deltaLoss
+						if attackerPlayer ~= ownerPlayer then
+							local bucket = assistContributors[character]
+							if not bucket then
+								bucket = {}
+								assistContributors[character] = bucket
+							end
+							bucket[attackerPlayer] = {
+								Player = attackerPlayer,
+								CharacterId = validTag.AttackerCharId,
+								LastDamagedAt = os.clock(),
+							}
+						end
+					end
+					ProgressionService.RecordQuestAction(validTag.Attacker, "Damage", deltaLoss)
 				end
-				ProgressionService.RecordQuestAction(validTag.Attacker, "Damage", deltaLoss)
 			end
 		end
 
@@ -686,7 +779,9 @@ function ProgressionService.HookCharacter(character: Model)
 			end
 
 			local tag = lastHitMap[character]
-			local validTag = if tag and (os.clock() - tag.At) <= 8.0 and tag.Attacker.Parent then tag else nil
+			local validTag = if tag and (os.clock() - tag.At) <= 10.0 and tag.Attacker.Parent then tag else nil
+			local killerPlayer: Player? = nil
+
 			if validTag then
 				local killerChar = validTag.Attacker
 				local killerCharId = validTag.AttackerCharId
@@ -701,12 +796,9 @@ function ProgressionService.HookCharacter(character: Model)
 				ProgressionService.AddAwakening(killerChar, Constants.Awakening.GainOnKill)
 				ProgressionService.RecordQuestAction(killerChar, "Eliminations", 1)
 
-				local killerPlayer = Players:GetPlayerFromCharacter(killerChar)
+				killerPlayer = Players:GetPlayerFromCharacter(killerChar)
 				local newStreak = 0
-				local xpEarned = if vicPlayer then MasteryConfig.Rewards.PlayerKillXP else MasteryConfig.Rewards.DummyKillXP
-				if victimPrevStreak >= 3 then
-					xpEarned += victimPrevStreak * MasteryConfig.Rewards.ShutdownBonusPerStreak
-				end
+				local xpEarned = MasteryConfig.Rewards.EliminationXP
 
 				if killerPlayer and profiles[killerPlayer] then
 					local kProf = profiles[killerPlayer]
@@ -746,11 +838,28 @@ function ProgressionService.HookCharacter(character: Model)
 					})
 				end
 			end
+
+			-- Assistências silenciosas (+3 XP para quem reduziu parte do HP desde o último HP cheio, exceto o autor do golpe final)
+			local contribs = assistContributors[character]
+			assistContributors[character] = nil
+			lastHitMap[character] = nil
+			if contribs then
+				for assistPlayer, assistRec in contribs do
+					if assistPlayer ~= killerPlayer
+						and assistPlayer ~= vicPlayer
+						and assistPlayer.Parent
+						and profiles[assistPlayer]
+					then
+						grantMasteryXP(assistPlayer, assistRec.CharacterId, MasteryConfig.Rewards.AssistXP, nil, true)
+					end
+				end
+			end
 		end
 	end)
 
 	character.Destroying:Connect(function()
 		lastHitMap[character] = nil
+		assistContributors[character] = nil
 		awakeningTokens[character] = nil
 	end)
 end
@@ -877,7 +986,7 @@ local function setupPlayer(player: Player)
 				grantMasteryXP(
 					player,
 					bonusCharId,
-					25 + math.min(50, dailyStreak * 5),
+					4 + math.min(6, dailyStreak),
 					("BÔNUS DIÁRIO (%d DIAS SEGUIDOS!)"):format(dailyStreak),
 					false
 				)

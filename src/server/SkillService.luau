@@ -45,6 +45,7 @@ type ActiveCast = {
 	TimingWindowOpen: boolean?,
 	TimingHit: boolean?,
 	TimingFailed: boolean?,
+	ActivationId: number?,
 }
 
 local lastUsed: { [Player]: { [string]: number } } = {}
@@ -133,6 +134,12 @@ local function setupAirSkillControl(character: Model, cast: ActiveCast, initialA
 	end)
 end
 
+local function registerCastActivation(character: Model, cast: ActiveCast): number
+	local actId = ProgressionService.BeginSkillActivation(character, cast.SkillId)
+	cast.ActivationId = actId
+	return actId
+end
+
 local function cleanupCast(player: Player, character: Model?, cast: ActiveCast)
 	local wasActiveCast = activeCasts[player] == cast
 	if wasActiveCast then
@@ -145,6 +152,9 @@ local function cleanupCast(player: Player, character: Model?, cast: ActiveCast)
 		character:SetAttribute("SuperArmorHits", nil)
 		if wasActiveCast then
 			character:SetAttribute("ActiveSkillId", nil)
+			if cast.ActivationId ~= nil and character:GetAttribute("ActiveSkillActivationId") == cast.ActivationId then
+				character:SetAttribute("ActiveSkillActivationId", nil)
+			end
 		end
 		if wasActiveCast and StateManager.GetState(character) == Constants.States.Attacking then
 			StateManager.SetState(character, Constants.States.Idle)
@@ -350,6 +360,7 @@ local function executeRoar(
 		StateConn = nil,
 	}
 	activeCasts[player] = cast
+	local roarActId = registerCastActivation(character, cast)
 
 	StateManager.SetState(character, Constants.States.Attacking, maxTotalDuration)
 	setupAirSkillControl(character, cast, initialAimDir)
@@ -461,6 +472,7 @@ local function executeRoar(
 					if isGB then
 						targetRoot.AssemblyLinearVelocity = Vector3.zero
 						StateManager.SetState(target, Constants.States.Stunned, 1.5)
+						ProgressionService.RegisterSkillHit(character, target, "Roar", roarActId)
 						vfxRemote:FireAllClients("GuardBreak", {
 							Attacker = character,
 							Target = target,
@@ -478,6 +490,7 @@ local function executeRoar(
 				end
 
 				targetHumanoid:TakeDamage(tickDamage)
+				ProgressionService.RegisterSkillHit(character, target, "Roar", roarActId)
 				StateManager.SetState(target, Constants.States.Stunned, 0.24)
 				applyPush(targetRoot, pushDir, 3.2, 0, 0.07)
 
@@ -557,6 +570,7 @@ local function executeIronFist(
 		StateConn = nil,
 	}
 	activeCasts[player] = cast
+	local ironFistActId = registerCastActivation(character, cast)
 
 	StateManager.SetState(character, Constants.States.Attacking, maxTotalDuration)
 	setupAirSkillControl(character, cast, initialAimDir)
@@ -632,6 +646,7 @@ local function executeIronFist(
 							targetRoot.AssemblyLinearVelocity = Vector3.zero
 							local blockedDmg = CombatUtils.ApplyBlockedDamage(targetHumanoid, skill.Damage, true)
 							StateManager.SetState(hitTarget, Constants.States.Stunned, 1.5)
+							ProgressionService.RegisterSkillHit(character, hitTarget, "IronFist", ironFistActId)
 							vfxRemote:FireAllClients("GuardBreak", {
 								Attacker = character,
 								Target = hitTarget,
@@ -640,6 +655,7 @@ local function executeIronFist(
 							})
 						else
 							targetHumanoid:TakeDamage(skill.Damage)
+							ProgressionService.RegisterSkillHit(character, hitTarget, "IronFist", ironFistActId)
 							StateManager.SetState(hitTarget, Constants.States.Stunned, 1.15)
 							applyPush(targetRoot, knockDir, 95, 24, 0.32)
 							vfxRemote:FireAllClients("SkillHit", {
@@ -707,6 +723,7 @@ local function executeExplodingFlameBlade(
 		StateConn = nil,
 	}
 	activeCasts[player] = cast
+	local efbActId = registerCastActivation(character, cast)
 
 	StateManager.SetState(character, Constants.States.Attacking, windupTime + recoveryTime + 0.1)
 	setupAirSkillControl(character, cast, initialAimDir)
@@ -870,6 +887,7 @@ local function executeExplodingFlameBlade(
 	character:SetAttribute("AstaSwordBlock", false)
 		character:SetAttribute("GrabLocked", true)
 		hitTarget:SetAttribute("GrabLocked", true)
+		ProgressionService.TagHit(character, hitTarget)
 
 		local flatForward = Vector3.new(grabDir.X, 0, grabDir.Z)
 		if flatForward.Magnitude < 0.05 then
@@ -985,6 +1003,7 @@ local function executeExplodingFlameBlade(
 
 					if targetHumanoid.Parent and targetHumanoid.Health > 0 then
 						targetHumanoid:TakeDamage(skill.Damage)
+						ProgressionService.RegisterSkillHit(character, hitTarget, "ExplodingFlameBlade", efbActId)
 						StateManager.SetState(hitTarget, Constants.States.Stunned, 1.35)
 						if targetRoot.Parent then
 							local blastDir = (originCF.LookVector * 0.88 + Vector3.new(0, 0.38, 0)).Unit
@@ -1097,6 +1116,7 @@ local function executeWingAttack(
 		StateConn = nil,
 	}
 	activeCasts[player] = cast
+	local wingActId = registerCastActivation(character, cast)
 
 	StateManager.SetState(character, Constants.States.Attacking, totalAnimDur)
 	setupAirSkillControl(character, cast, initialAimDir)
@@ -1170,6 +1190,7 @@ local function executeWingAttack(
 			local awayDir = if away.Magnitude > 0.1 then away.Unit else aimDir
 			local knockDir = (awayDir * 0.6 + aimDir * 0.4).Unit
 			targetHumanoid:TakeDamage(skill.Damage)
+			ProgressionService.RegisterSkillHit(character, target, "WingAttack", wingActId)
 			StateManager.SetState(target, Constants.States.Stunned, 0.65)
 			applyPush(targetRoot, knockDir, 32, 12, 0.2)
 
@@ -1297,6 +1318,7 @@ local function executeWingAttack(
 								})
 							else
 								targetHumanoid:TakeDamage(tickDamage)
+								ProgressionService.RegisterSkillHit(character, model, "WingAttack", wingActId)
 								vfxRemote:FireAllClients("SkillHit", {
 									Attacker = character,
 									Target = model,
@@ -1626,6 +1648,7 @@ local skillCtx = {
 	ProjectileService = ProjectileService,
 	HitboxDebugger = HitboxDebugger,
 	DestructionService = DestructionService,
+	ProgressionService = ProgressionService,
 	IsSlotHeld = function(player: Player, slotIndex: number): boolean
 		local map = slotHeld[player]
 		return map ~= nil and map[slotIndex] == true
@@ -1672,6 +1695,7 @@ local skillCtx = {
 		}
 		pendingLockedTarget[player] = nil
 		activeCasts[player] = cast
+		registerCastActivation(character, cast)
 		character:SetAttribute("ActiveSkillId", skillId)
 		StateManager.SetState(character, Constants.States.Attacking, totalDuration)
 		if skipAirLock then
