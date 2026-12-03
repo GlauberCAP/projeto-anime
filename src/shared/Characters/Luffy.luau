@@ -83,7 +83,9 @@ local Luffy: CharacterConfig = {
 			Cooldown = 11,
 			Damage = 26,
 			GuardBreak = false,
-			Description = "Desfere uma rajada frenética de dezenas de socos elásticos esticados à frente em alta pressão de vento.",
+			Holdable = true,
+			MaxHoldDuration = 5,
+			Description = "Segure para desferir uma rajada contínua (até 5s) de socos multiplicados em alta pressão à frente.",
 		},
 		{
 			Id = "GomuWhip",

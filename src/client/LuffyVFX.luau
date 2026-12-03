@@ -586,8 +586,13 @@ type GatlingArmSlot = {
 	PeakShocked: boolean,
 }
 
--- Efeito de braços se multiplicando em leque (estilo Blox Fruits / Shonen Unleashed)
-function LuffyVFX.SpawnGomuGatling(character: Model, aimDir: Vector3, duration: number)
+-- Efeito de braços se multiplicando em leque encaixado na hitbox (10.0 x 6.8 x 15.5, Z = 1.0..16.5)
+function LuffyVFX.SpawnGomuGatling(
+	character: Model,
+	aimDir: Vector3,
+	duration: number,
+	isStoppedFn: (() -> boolean)?
+)
 	local root = character:FindFirstChild("HumanoidRootPart") :: BasePart?
 	if not root then
 		return
@@ -658,25 +663,26 @@ function LuffyVFX.SpawnGomuGatling(character: Model, aimDir: Vector3, duration: 
 			Life = 0.095,
 			BaseOffsetX = 0,
 			BaseOffsetY = 0,
-			BaseDepthZ = 1.5,
+			BaseDepthZ = 1.0,
 			YawOffset = 0,
 			PitchOffset = 0,
-			ArmLen = 2.6,
+			ArmLen = 2.8,
 			SurgeDist = 3.2,
 			BaseAlpha = 0.12,
 			PeakShocked = false,
 		})
 	end
 
-	local initPitchY = if aimDir.Magnitude > 0.05 then aimDir.Unit.Y else 0
 	local startClock = os.clock()
 	local totalDur = math.max(0.24, duration)
-	local finisherStart = math.max(0.12, totalDur - 0.18)
+	local maxChannelDur = math.max(0.12, totalDur - 0.18)
 	local lastSpawnAt = -1
 	local nextSlotIdx = 1
 	local nextSide = 1
 	local punchCounter = 0
 	local lastDustAt = 0
+	local stopping = false
+	local stopAtClock = 0
 	local finisherBurstDone = false
 	local finished = false
 
@@ -714,19 +720,20 @@ function LuffyVFX.SpawnGomuGatling(character: Model, aimDir: Vector3, duration: 
 		surgeDist: number,
 		life: number
 	)
-		local radial = (math.random() ^ 0.65)
+		local radial = (math.random() ^ 0.7)
 		local angle = math.random() * math.pi * 2
-		local offX = side * (1.05 + math.abs(math.cos(angle)) * spreadRadiusX * radial)
-		local offY = 0.25 + math.sin(angle) * spreadRadiusY * radial
+		-- Limites calculados para todas as pontas ficarem dentro da hitbox (X +-4.7, Y +-3.0, Z 1..16.5)
+		local offX = side * (0.95 + math.abs(math.cos(angle)) * spreadRadiusX * radial)
+		local offY = math.sin(angle) * spreadRadiusY * radial
 		slot.Active = true
 		slot.StartAt = now
 		slot.Life = life
 		slot.BaseOffsetX = offX
 		slot.BaseOffsetY = offY
 		slot.BaseDepthZ = depthMin + math.random() * (depthMax - depthMin)
-		slot.YawOffset = side * (0.08 + radial * 0.28)
-		slot.PitchOffset = math.sin(angle) * radial * 0.22
-		slot.ArmLen = 2.35 + math.random() * 0.95
+		slot.YawOffset = side * (0.04 + radial * 0.08)
+		slot.PitchOffset = math.sin(angle) * radial * 0.08
+		slot.ArmLen = 2.45 + math.random() * 0.90
 		slot.SurgeDist = surgeDist
 		slot.BaseAlpha = 0.08 + math.random() * 0.14
 		slot.PeakShocked = false
@@ -735,22 +742,22 @@ function LuffyVFX.SpawnGomuGatling(character: Model, aimDir: Vector3, duration: 
 	conn = RunService.RenderStepped:Connect(function()
 		local now = os.clock()
 		local elapsed = now - startClock
-		if elapsed >= totalDur or not character.Parent or not root.Parent or isCharacterInterrupted(character) then
+		if not character.Parent or not root.Parent or isCharacterInterrupted(character) then
 			cleanup()
 			return
 		end
 
-		local look = root.CFrame.LookVector
-		local liveDir = look
-		if character:GetAttribute("SkillFreeAim") == true and math.abs(initPitchY) > 0.08 then
-			local flat = Vector3.new(look.X, 0, look.Z)
-			local flatMag = flat.Magnitude
-			if flatMag > 0.05 then
-				local horizScale = math.sqrt(math.max(0.08, 1 - initPitchY * initPitchY))
-				liveDir = ((flat / flatMag) * horizScale + Vector3.new(0, initPitchY, 0)).Unit
-			end
+		local externalStop = isStoppedFn ~= nil and elapsed > 0.05 and isStoppedFn()
+		if not stopping and (externalStop or elapsed >= maxChannelDur) then
+			stopping = true
+			stopAtClock = now
+		end
+		if stopping and (now - stopAtClock) >= 0.22 then
+			cleanup()
+			return
 		end
 
+		local liveDir = if root.CFrame.LookVector.Magnitude > 0.05 then root.CFrame.LookVector.Unit else aimDir.Unit
 		local right = liveDir:Cross(Vector3.new(0, 1, 0))
 		if right.Magnitude < 0.05 then
 			right = root.CFrame.RightVector
@@ -759,48 +766,43 @@ function LuffyVFX.SpawnGomuGatling(character: Model, aimDir: Vector3, duration: 
 		end
 		local up = right:Cross(liveDir).Unit
 
-		-- Spawna múltiplos braços em pares (esquerdo e direito simultâneos) em leque na frente do Luffy
-		if elapsed < finisherStart and (elapsed - lastSpawnAt) >= spawnInterval then
+		-- Spawna múltiplos braços em pares dentro da caixa exata da hitbox (Z = 1.0..16.5)
+		if not stopping and (elapsed - lastSpawnAt) >= spawnInterval then
 			lastSpawnAt = elapsed
 			for _ = 1, spawnPerBatch do
 				local slot = slots[nextSlotIdx]
 				nextSlotIdx = (nextSlotIdx % slotCount) + 1
 				nextSide = -nextSide
 				punchCounter += 1
-				activateMultipliedArm(slot, now, nextSide, 0.8, 7.6, 2.7, 1.85, 3.4, 0.078 + math.random() * 0.032)
+				activateMultipliedArm(slot, now, nextSide, 0.2, 9.6, 2.35, 2.0, 3.2, 0.082 + math.random() * 0.030)
 			end
 		end
 
-		if not perf and elapsed < finisherStart and (elapsed - lastDustAt) >= 0.16 then
+		if not perf and not stopping and (elapsed - lastDustAt) >= 0.16 then
 			lastDustAt = elapsed
 			AnimeVFX.SpawnDustBurst(root.Position - Vector3.new(0, 2.35, 0) - liveDir * 0.6, nil, 4)
 		end
 
-		-- Clímax final: leque sincronizado de múltiplos braços convergindo à frente + explosão de choque
-		if elapsed >= finisherStart and not finisherBurstDone then
+		-- Clímax final ao soltar ou completar 5s: leque de braços convergindo até a frente da hitbox + onda de choque
+		if stopping and not finisherBurstDone then
 			finisherBurstDone = true
 			local burstCount = if perf then 4 else 6
 			for b = 1, burstCount do
 				local slot = slots[nextSlotIdx]
 				nextSlotIdx = (nextSlotIdx % slotCount) + 1
 				local bSide = if b % 2 == 0 then 1 else -1
-				activateMultipliedArm(slot, now, bSide, 2.2, 6.2, 2.2, 1.4, 5.4, 0.16)
+				activateMultipliedArm(slot, now, bSide, 5.2, 9.4, 2.1, 1.5, 4.1, 0.17)
 				slot.BaseAlpha = 0.04
 			end
-			local slamOrigin = root.Position + liveDir * 9.5 + up * 0.35
+			local slamOrigin = root.Position + liveDir * 12.2 + up * 0.30
 			local ringCF = CFrame.lookAt(slamOrigin, slamOrigin + liveDir) * CFrame.Angles(math.rad(90), 0, 0)
-			AnimeVFX.SpawnShockwaveRing(ringCF, 1.8, 12.2, 1.0, auraCol, 0.26)
-			AnimeVFX.SpawnCelBurst(slamOrigin, 2.0, 10.5, auraCol, if isGear2 then VEST_RED else skinCol, 0.24, if perf then 6 else 10)
+			AnimeVFX.SpawnShockwaveRing(ringCF, 1.6, 10.6, 0.95, auraCol, 0.24)
+			AnimeVFX.SpawnCelBurst(slamOrigin, 1.9, 9.6, auraCol, if isGear2 then VEST_RED else skinCol, 0.22, if perf then 6 else 10)
 			AnimeVFX.FlashCharacterRim(character, auraCol, 0.18)
 		end
 
-		local rShPos = if armR.UpperArm and armR.UpperArm.Parent
-			then (armR.UpperArm.CFrame * CFrame.new(0, armR.UpperArm.Size.Y * 0.15, 0)).Position
-			else (root.CFrame * CFrame.new(1.45, 0.52, 0)).Position
-		local lShPos = if armL.UpperArm and armL.UpperArm.Parent
-			then (armL.UpperArm.CFrame * CFrame.new(0, armL.UpperArm.Size.Y * 0.15, 0)).Position
-			else (root.CFrame * CFrame.new(-1.45, 0.52, 0)).Position
-		local chestCenter = (rShPos + lShPos) * 0.5
+		-- Centro vertical exato da hitbox (+0.3 acima do root)
+		local boxCenterOrigin = root.Position + up * 0.30
 
 		for idx, slot in slots do
 			if not slot.Active then
@@ -816,13 +818,12 @@ function LuffyVFX.SpawnGomuGatling(character: Model, aimDir: Vector3, duration: 
 			end
 
 			local punchDir = (liveDir + right * slot.YawOffset + up * slot.PitchOffset).Unit
-			-- Snap rápido para frente nos primeiros 35% da vida e desaparece em rastro fantasma
 			local snapT = math.min(1, u / 0.35)
 			local invSnap = 1 - snapT
 			local snapEase = 1 - (invSnap * invSnap * invSnap)
 			local travel = slot.BaseDepthZ + slot.SurgeDist * snapEase
 
-			local armBackPos = chestCenter + right * slot.BaseOffsetX + up * slot.BaseOffsetY + punchDir * travel
+			local armBackPos = boxCenterOrigin + right * slot.BaseOffsetX + up * slot.BaseOffsetY + punchDir * travel
 			local tipPos = armBackPos + punchDir * slot.ArmLen
 
 			local fade = if u < 0.45 then 0 else ((u - 0.45) / 0.55)
@@ -852,8 +853,8 @@ function LuffyVFX.SpawnGomuGatling(character: Model, aimDir: Vector3, duration: 
 					AnimeVFX.SpawnShockwaveRing(
 						CFrame.lookAt(tipPos + punchDir * 0.4, tipPos + punchDir * 1.4) * CFrame.Angles(math.rad(90), 0, 0),
 						0.60,
-						3.2,
-						0.30,
+						3.0,
+						0.28,
 						auraCol,
 						0.11
 					)

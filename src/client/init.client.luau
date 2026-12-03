@@ -1368,9 +1368,6 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 				CombatSFX.PlayGuardRaise(castRoot.Position)
 				R15Animator.PlayGomuGatlingWindup(data.Character, windup, isCharInterrupted)
 				CombatSFX.StartLoop("GomuGatling", data.Character, "AirWhooshLoop", castRoot, dur, 0.56, 1.38, isCharInterrupted)
-				playAt(windup + 0.94, function(p)
-					CombatSFX.PlaySwing(p, false, true, "Wind")
-				end)
 			elseif skillId == "GomuWhip" then
 				CombatSFX.PlayCharge(castRoot.Position, "Wind")
 				playAt(windup, function(p)
@@ -1434,6 +1431,12 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 		local skillId = (data.SkillId :: string?) or ""
 		local recovery = (data.Recovery :: number?) or 0.22
 		R15Animator.StopSkill(data.Character, skillId, recovery)
+		if skillId == "GomuGatling" and data.Interrupted ~= true then
+			local stopRoot = data.Character:FindFirstChild("HumanoidRootPart")
+			if stopRoot and stopRoot:IsA("BasePart") then
+				CombatSFX.PlaySwing(stopRoot.Position, false, true, "Wind")
+			end
+		end
 		if data.Character == localPlayer.Character and skillId == "ShunpoOrbit" then
 			isOrbitingLocal = false
 			localOrbit = nil
@@ -2205,6 +2208,9 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 				while (os.clock() - t0) < math.max(0.1, dur - 0.16) do
 					if not castChar.Parent or castChar:GetAttribute("State") ~= Constants.States.Attacking then
 						return
+					end
+					if (os.clock() - t0) >= 0.14 and castChar:GetAttribute("GomuGatlingChanneling") ~= true then
+						break
 					end
 					shakeCamera(0.22)
 					task.wait(0.11)

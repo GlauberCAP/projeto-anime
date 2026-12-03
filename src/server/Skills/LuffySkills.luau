@@ -199,7 +199,7 @@ function LuffySkills.ExecuteGomuBazooka(
 	end)
 end
 
--- 3: Gum-Gum no Gatling Gun (rajada contínua de socos elásticos à frente)
+-- 3: Gum-Gum no Gatling Gun (segure até 5s para rajada contínua de socos multiplicados)
 function LuffySkills.ExecuteGomuGatling(
 	ctx: any,
 	player: Player,
@@ -215,21 +215,33 @@ function LuffySkills.ExecuteGomuGatling(
 	end
 
 	local windupTime = 0.14
-	local tickCount = 13
-	local tickInterval = 0.08
-	local barrageTime = (tickCount - 1) * tickInterval
+	local maxChannelTime = (skill.MaxHoldDuration :: number?) or 5.0
 	local recoveryTime = 0.20
-	local totalDur = windupTime + barrageTime + recoveryTime
-	local perTickDmg = math.max(1, math.floor((skill.Damage or 26) / tickCount))
+	local maxTotalDuration = windupTime + maxChannelTime + recoveryTime
+	local maxTicks = 40
+	local tickInterval = maxChannelTime / maxTicks -- 0.125s -> 40 ticks em 5.0s
 
-	local cast = ctx.BeginCast(player, character, "GomuGatling", slotIndex, skill.Cooldown, totalDur, initialAimDir)
-	ctx.StartCooldown(player, skill.Id, slotIndex, skill.Cooldown, vfxRemote)
+	local totalDmg = skill.Damage or 26
+	local finisherDmg = math.max(2, math.round(totalDmg * 0.15))
+	local perTickDmg = math.max(0.25, (totalDmg - finisherDmg) / maxTicks)
+
+	local boxSize = Vector3.new(10.0, 6.8, 15.5)
+	local forwardOffset = 8.75 -- cobre Z = 1.0 .. 16.5 studs à frente
+
+	local cast = ctx.BeginCast(player, character, "GomuGatling", slotIndex, skill.Cooldown, maxTotalDuration, initialAimDir)
+
+	local initHum = character:FindFirstChildOfClass("Humanoid")
+	if initHum then
+		initHum.WalkSpeed = 2
+		initHum.JumpPower = 0
+	end
 
 	vfxRemote:FireAllClients("SkillCast", {
 		Character = character,
 		SkillId = "GomuGatling",
-		Duration = totalDur,
+		Duration = maxTotalDuration,
 		Windup = windupTime,
+		MaxChannel = maxChannelTime,
 	})
 
 	task.spawn(function()
@@ -246,71 +258,109 @@ function LuffySkills.ExecuteGomuGatling(
 		end
 
 		local startAim = ctx.GetSkillAimDirection(character, cast)
-		local startHoriz = flatUnit(startAim, latestRoot.CFrame.LookVector)
-		latestRoot.CFrame = ctx.SafeLookAt(latestRoot.Position, startHoriz)
+		if not cast.IsAirborne then
+			local startHoriz = flatUnit(startAim, latestRoot.CFrame.LookVector)
+			latestRoot.CFrame = ctx.SafeLookAt(latestRoot.Position, startHoriz)
+		end
 
+		character:SetAttribute("GomuGatlingChanneling", true)
 		vfxRemote:FireAllClients("GomuGatling", {
 			Character = character,
 			AimDir = startAim,
-			Duration = barrageTime + 0.12,
+			Duration = maxChannelTime + 0.15,
 		})
 
-		local boxSize = Vector3.new(10.5, 7.6, 20)
-		local hitboxPart = ctx.CreateAttachedHitbox(
-			character,
-			latestRoot,
-			CFrame.new(0, 0.3, -10.5),
-			boxSize,
-			"Block",
-			Color3.fromRGB(255, 110, 80),
-			barrageTime + 0.08,
-			"GomuGatling",
-			vfxRemote
-		)
+		local channelStart = os.clock()
+		local minBurstTime = 0.28
+		local tickCount = 0
 
-		for tickIdx = 1, tickCount do
-			if not ctx.IsCastAlive(player, character, cast) then
+		while ctx.IsCastAlive(player, character, cast) do
+			local channelElapsed = os.clock() - channelStart
+			if tickCount >= maxTicks or channelElapsed >= (maxChannelTime + 0.15) then
 				break
 			end
+			if cast.Released and channelElapsed >= minBurstTime then
+				break
+			end
+
+			local curRoot = getRoot(character)
+			if not curRoot then
+				break
+			end
+			tickCount += 1
+
+			local aimDir = ctx.GetSkillAimDirection(character, cast)
+			local boxCF = CFrame.lookAt(curRoot.Position, curRoot.Position + aimDir) * CFrame.new(0, 0.3, -forwardOffset)
+			ctx.HitboxDebugger.EmitBox(vfxRemote, boxCF, boxSize, Color3.fromRGB(255, 110, 80), tickInterval)
+
+			local rawHits = ctx.CollectModelsInOrientedBox(character, boxCF, boxSize)
+			local hits = ctx.CombatUtils.SortAndFilterDefenseBarriers(curRoot.Position, rawHits)
+			local holdSec = tickInterval + 0.14
+
+			for _, target in hits do
+				ctx.CombatUtils.ApplySkillStrike(ctx.ApplyPush, character, target, curRoot, vfxRemote, {
+					SkillId = "GomuGatling",
+					Damage = perTickDmg,
+					GuardBreak = false,
+					StunDuration = 0.26,
+					PushDir = aimDir,
+					PushHoriz = 4,
+					PushUp = 0,
+					PushDur = 0.08,
+					BlockPushHoriz = 0,
+					Heavy = false,
+					ComboHoldSec = holdSec,
+				})
+			end
+
+			task.wait(tickInterval)
+		end
+
+		character:SetAttribute("GomuGatlingChanneling", nil)
+
+		local stillAttacking = ctx.IsCastAlive(player, character, cast)
+		if stillAttacking then
 			local curRoot = getRoot(character)
 			if curRoot then
 				local aimDir = ctx.GetSkillAimDirection(character, cast)
-				local horizDir = flatUnit(aimDir, curRoot.CFrame.LookVector)
-				curRoot.CFrame = ctx.SafeLookAt(curRoot.Position, horizDir)
+				local boxCF = CFrame.lookAt(curRoot.Position, curRoot.Position + aimDir) * CFrame.new(0, 0.3, -forwardOffset)
+				ctx.HitboxDebugger.EmitBox(vfxRemote, boxCF, boxSize, Color3.fromRGB(255, 110, 80), 0.18)
 
-				local boxCF = CFrame.lookAt(curRoot.Position, curRoot.Position + aimDir) * CFrame.new(0, 0.3, -10.5)
 				local rawHits = ctx.CollectModelsInOrientedBox(character, boxCF, boxSize)
 				local hits = ctx.CombatUtils.SortAndFilterDefenseBarriers(curRoot.Position, rawHits)
-				local isLast = (tickIdx == tickCount)
-				local holdTime = (tickCount - tickIdx) * tickInterval + 0.14
-
 				for _, target in hits do
 					ctx.CombatUtils.ApplySkillStrike(ctx.ApplyPush, character, target, curRoot, vfxRemote, {
 						SkillId = "GomuGatling",
-						Damage = perTickDmg,
+						Damage = finisherDmg,
 						GuardBreak = false,
-						StunDuration = if isLast then 0.90 else 0.42,
+						StunDuration = 0.85,
 						PushDir = aimDir,
-						PushHoriz = if isLast then 64 else 8,
-						PushUp = if isLast then 20 else 0,
-						PushDur = if isLast then 0.22 else 0.08,
-						BlockPushHoriz = if isLast then 18 else 0,
-						Heavy = isLast,
-						ComboHoldSec = holdTime,
+						PushHoriz = 60,
+						PushUp = 20,
+						PushDur = 0.22,
+						BlockPushHoriz = 18,
+						Heavy = true,
 					})
 				end
 			end
+		end
 
-			if tickIdx < tickCount then
-				task.wait(tickInterval)
+		vfxRemote:FireAllClients("SkillStop", {
+			Character = character,
+			SkillId = "GomuGatling",
+			Recovery = recoveryTime,
+			Interrupted = not stillAttacking,
+		})
+
+		ctx.StartCooldown(player, skill.Id, slotIndex, skill.Cooldown, vfxRemote)
+
+		if character.Parent and stillAttacking then
+			ctx.StateManager.SetState(character, ctx.Constants.States.Attacking, recoveryTime)
+			local postHum = character:FindFirstChildOfClass("Humanoid")
+			if postHum then
+				postHum.WalkSpeed = 2
+				postHum.JumpPower = 0
 			end
-		end
-
-		if hitboxPart.Parent then
-			hitboxPart:Destroy()
-		end
-		if latestRoot.Parent then
-			ctx.ClearAttachedHitbox(vfxRemote, latestRoot, "GomuGatling")
 		end
 
 		task.delay(recoveryTime, function()

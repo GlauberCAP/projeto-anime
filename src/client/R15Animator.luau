@@ -1142,7 +1142,10 @@ function R15Animator.PlayGomuGatling(character: Model, aimDir: Vector3, duration
 	if rig and aimDir.Magnitude > 0.05 then
 		rig.SkillAimPitch = math.clamp(aimDir.Unit.Y, -0.92, 0.92)
 	end
-	LuffyVFX.SpawnGomuGatling(character, aimDir, duration)
+	LuffyVFX.SpawnGomuGatling(character, aimDir, duration, function(): boolean
+		local r = rigs[character]
+		return r == nil or r.ActionName ~= "Skill" or r.SkillId ~= "GomuGatling" or r.SkillStopped
+	end)
 end
 
 function R15Animator.PlayStarFinger(character: Model, aimDir: Vector3, range: number, duration: number)
@@ -1217,7 +1220,7 @@ function R15Animator.StopSkill(character: Model, skillId: string, recovery: numb
 	rig.SkillStopped = true
 	local now = os.clock()
 	local rec = math.max(0.05, recovery)
-	if skillId == "UzumakiBarrage" then
+	if skillId == "UzumakiBarrage" or skillId == "GomuGatling" then
 		rig.ActionStartPose = table.clone(rig.LastPose)
 		rig.ActionDuration = rec
 		rig.ActionEnd = now + rec
@@ -1792,7 +1795,10 @@ local function computeActionOffsets(rig: TrackedRig, now: number): { [string]: C
 		elseif rig.SkillId == "GomuBazooka" then
 			return (pack.GetGomuBazookaPose or AnimationPacks.LuffyStyle.GetGomuBazookaPose)(rig.Joints, elapsed, rig.SkillWindup, rig.ActionDuration, rig.SkillAimPitch)
 		elseif rig.SkillId == "GomuGatling" then
-			return (pack.GetGomuGatlingPose or AnimationPacks.LuffyStyle.GetGomuGatlingPose)(rig.Joints, elapsed, rig.SkillWindup, rig.ActionDuration, rig.SkillAimPitch)
+			if not rig.SkillStopped and rig.Character:GetAttribute("SkillFreeAim") == true then
+				rig.SkillAimPitch = math.clamp(rig.RootPart.CFrame.LookVector.Y, -0.92, 0.92)
+			end
+			return (pack.GetGomuGatlingPose or AnimationPacks.LuffyStyle.GetGomuGatlingPose)(rig.Joints, elapsed, rig.SkillWindup, rig.ActionDuration, rig.SkillAimPitch, rig.SkillStopped)
 		elseif rig.SkillId == "OraBarrage" then
 			return (pack.GetOraBarragePose or AnimationPacks.JotaroStyle.GetOraBarragePose)(rig.Joints, elapsed, rig.SkillWindup, rig.ActionDuration)
 		elseif rig.SkillId == "GomuWhip" then

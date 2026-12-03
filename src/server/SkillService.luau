@@ -150,6 +150,7 @@ local function cleanupCast(player: Player, character: Model?, cast: ActiveCast)
 		character:SetAttribute("SkillFreeAim", false)
 		character:SetAttribute("RotationLocked", false)
 		character:SetAttribute("AstaSwordBlock", false)
+		character:SetAttribute("GomuGatlingChanneling", nil)
 		character:SetAttribute("SuperArmorHits", nil)
 		if wasActiveCast then
 			character:SetAttribute("ActiveSkillId", nil)
