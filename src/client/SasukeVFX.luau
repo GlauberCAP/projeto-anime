@@ -81,11 +81,19 @@ end
 -- ============================================================================
 
 type RigPartEntry = {
-	Part: Part,
+	Part: BasePart,
 	Offset: CFrame,
 }
 
-local function attachWeaponTrail(part: Part, p0: Vector3, p1: Vector3, c0: Color3, c1: Color3, lifetime: number): Trail
+local KUNAI_IRON = Color3.fromRGB(54, 58, 70)
+local KUNAI_STEEL = Color3.fromRGB(220, 226, 236)
+local KUNAI_WRAP = Color3.fromRGB(238, 240, 244)
+local KUNAI_STRAP = Color3.fromRGB(38, 42, 52)
+local SHURIKEN_DARK = Color3.fromRGB(40, 44, 54)
+local WIND_TRAIL_HEAD = Color3.fromRGB(236, 242, 250)
+local WIND_TRAIL_TAIL = Color3.fromRGB(170, 192, 218)
+
+local function attachWeaponTrail(part: BasePart, p0: Vector3, p1: Vector3, c0: Color3, c1: Color3, lifetime: number): Trail
 	local a0 = Instance.new("Attachment")
 	a0.Position = p0
 	a0.Parent = part
@@ -99,27 +107,27 @@ local function attachWeaponTrail(part: Part, p0: Vector3, p1: Vector3, c0: Color
 	tr.Lifetime = lifetime
 	tr.MinLength = 0.05
 	tr.FaceCamera = true
-	tr.LightEmission = 0.85
+	tr.LightEmission = 0.25
 	tr.Color = ColorSequence.new(c0, c1)
 	tr.Transparency = NumberSequence.new({
-		NumberSequenceKeypoint.new(0, 0.12),
-		NumberSequenceKeypoint.new(0.45, 0.45),
+		NumberSequenceKeypoint.new(0, 0.50),
+		NumberSequenceKeypoint.new(0.45, 0.72),
 		NumberSequenceKeypoint.new(1, 1.0),
 	})
 	tr.WidthScale = NumberSequence.new({
-		NumberSequenceKeypoint.new(0, 1.0),
-		NumberSequenceKeypoint.new(1, 0.08),
+		NumberSequenceKeypoint.new(0, 0.9),
+		NumberSequenceKeypoint.new(1, 0.05),
 	})
 	tr.Parent = part
 	return tr
 end
 
-local function createKunaiRig(parent: Instance, initialCF: CFrame): (Model, Part, { RigPartEntry }, Trail)
+local function createKunaiRig(parent: Instance, initialCF: CFrame): (Model, BasePart, { RigPartEntry }, Trail)
 	local model = Instance.new("Model")
 	model.Name = "SasukeKunaiModel"
 	local entries: { RigPartEntry } = {}
 
-	local function makeAnchoredPart(name: string, size: Vector3, localCF: CFrame, col: Color3, mat: Enum.Material, shape: Enum.PartType?): Part
+	local function makePart(name: string, size: Vector3, localCF: CFrame, col: Color3, mat: Enum.Material, shape: Enum.PartType?): Part
 		local p = Instance.new("Part")
 		p.Name = name
 		p.Shape = shape or Enum.PartType.Block
@@ -138,69 +146,146 @@ local function createKunaiRig(parent: Instance, initialCF: CFrame): (Model, Part
 		return p
 	end
 
-	local core = makeAnchoredPart("KunaiCore", Vector3.new(0.24, 0.24, 1.10), CFrame.identity, Color3.fromRGB(28, 30, 42), Enum.Material.Fabric)
-	makeAnchoredPart("KunaiRing", Vector3.new(0.38, 0.38, 0.22), CFrame.new(0, 0, 0.66), Color3.fromRGB(215, 224, 240), Enum.Material.Metal)
-	local blade = makeAnchoredPart("KunaiBlade", Vector3.new(0.46, 0.14, 1.40), CFrame.new(0, 0, -1.06), Color3.fromRGB(200, 212, 232), Enum.Material.Metal)
-	makeAnchoredPart("KunaiTip", Vector3.new(0.32, 0.12, 0.82), CFrame.new(0, 0, -1.80), CHIDORI_WHITE, Enum.Material.Neon)
-	makeAnchoredPart("KunaiGlowEdge", Vector3.new(0.52, 0.08, 1.15), CFrame.new(0, 0, -1.04), CHIDORI_BLUE, Enum.Material.Neon)
+	local function makeWedge(name: string, size: Vector3, localCF: CFrame, col: Color3): WedgePart
+		local w = Instance.new("WedgePart")
+		w.Name = name
+		w.Size = size
+		w.Color = col
+		w.Material = Enum.Material.Metal
+		w.Anchored = true
+		w.CanCollide = false
+		w.CanQuery = false
+		w.CanTouch = false
+		w.Massless = true
+		w.CastShadow = false
+		w.CFrame = initialCF * localCF
+		w.Parent = model
+		table.insert(entries, { Part = w, Offset = localCF })
+		return w
+	end
 
-	local trail = attachWeaponTrail(blade, Vector3.new(-0.26, 0, 0), Vector3.new(0.26, 0, 0), CHIDORI_WHITE, CHIDORI_BLUE, 0.17)
+	-- Cabo cilíndrico branco enrolado (eixo local X do Cylinder alinhado ao eixo Z)
+	local handle = makePart("KunaiHandle", Vector3.new(0.72, 0.11, 0.11), CFrame.new(0, 0, 0.40) * CFrame.Angles(0, math.rad(90), 0), KUNAI_WRAP, Enum.Material.Fabric, Enum.PartType.Cylinder)
+	makePart("HandleStrapA", Vector3.new(0.07, 0.122, 0.122), CFrame.new(0, 0, 0.12) * CFrame.Angles(0, math.rad(90), 0), KUNAI_STRAP, Enum.Material.Metal, Enum.PartType.Cylinder)
+	makePart("HandleStrapB", Vector3.new(0.07, 0.122, 0.122), CFrame.new(0, 0, 0.68) * CFrame.Angles(0, math.rad(90), 0), KUNAI_STRAP, Enum.Material.Metal, Enum.PartType.Cylinder)
+	makePart("KunaiCollar", Vector3.new(0.16, 0.09, 0.08), CFrame.new(0, 0, 0.02), SHURIKEN_DARK, Enum.Material.Metal)
+
+	-- Argola oca do pomo no final do cabo (+Z), aberta no plano X-Z
+	local ringR = 0.125
+	local ringCenter = Vector3.new(0, 0, 0.90)
+	for i = 0, 7 do
+		local ang = math.rad(i * 45)
+		local segCF = CFrame.new(ringCenter) * CFrame.Angles(0, ang, 0) * CFrame.new(0, 0, -ringR)
+		makePart("PommelRing" .. i, Vector3.new(0.115, 0.055, 0.052), segCF, SHURIKEN_DARK, Enum.Material.Metal)
+	end
+
+	-- Lâmina em losango afiada: núcleo escuro + fio de corte prateado polido apontando para -Z
+	local zShoulder = -0.32
+	local frontOutL, frontOutW = 1.06, 0.23
+	local rearOutL, rearOutW = 0.34, 0.23
+	local zFrontOut = zShoulder - frontOutL * 0.5
+	local zRearOut = zShoulder + rearOutL * 0.5
+	makeWedge("EdgeFL", Vector3.new(0.038, frontOutW, frontOutL), CFrame.new(-frontOutW * 0.5, 0, zFrontOut) * CFrame.Angles(0, 0, math.rad(90)), KUNAI_STEEL)
+	makeWedge("EdgeFR", Vector3.new(0.038, frontOutW, frontOutL), CFrame.new(frontOutW * 0.5, 0, zFrontOut) * CFrame.Angles(0, 0, math.rad(-90)), KUNAI_STEEL)
+	makeWedge("EdgeRL", Vector3.new(0.038, rearOutW, rearOutL), CFrame.new(-rearOutW * 0.5, 0, zRearOut) * CFrame.Angles(0, math.pi, 0) * CFrame.Angles(0, 0, math.rad(-90)), KUNAI_STEEL)
+	makeWedge("EdgeRR", Vector3.new(0.038, rearOutW, rearOutL), CFrame.new(rearOutW * 0.5, 0, zRearOut) * CFrame.Angles(0, math.pi, 0) * CFrame.Angles(0, 0, math.rad(90)), KUNAI_STEEL)
+
+	local frontInL, frontInW = 0.90, 0.135
+	local rearInL, rearInW = 0.29, 0.135
+	local zFrontIn = zShoulder - frontInL * 0.5
+	local zRearIn = zShoulder + rearInL * 0.5
+	makeWedge("SpineFL", Vector3.new(0.074, frontInW, frontInL), CFrame.new(-frontInW * 0.5, 0, zFrontIn) * CFrame.Angles(0, 0, math.rad(90)), KUNAI_IRON)
+	makeWedge("SpineFR", Vector3.new(0.074, frontInW, frontInL), CFrame.new(frontInW * 0.5, 0, zFrontIn) * CFrame.Angles(0, 0, math.rad(-90)), KUNAI_IRON)
+	makeWedge("SpineRL", Vector3.new(0.074, rearInW, rearInL), CFrame.new(-rearInW * 0.5, 0, zRearIn) * CFrame.Angles(0, math.pi, 0) * CFrame.Angles(0, 0, math.rad(-90)), KUNAI_IRON)
+	makeWedge("SpineRR", Vector3.new(0.074, rearInW, rearInL), CFrame.new(rearInW * 0.5, 0, zRearIn) * CFrame.Angles(0, math.pi, 0) * CFrame.Angles(0, 0, math.rad(90)), KUNAI_IRON)
+
+	local trailPivot = makePart("TrailPivot", Vector3.new(0.04, 0.04, 0.04), CFrame.new(0, 0, -0.34), KUNAI_IRON, Enum.Material.Metal)
+	trailPivot.Transparency = 1
+	local trail = attachWeaponTrail(trailPivot, Vector3.new(-0.19, 0, 0), Vector3.new(0.19, 0, 0), WIND_TRAIL_HEAD, WIND_TRAIL_TAIL, 0.14)
+
+	model.PrimaryPart = handle
+	model.Parent = parent
+	return model, handle, entries, trail
+end
+
+local function createSmallShurikenRig(parent: Instance, initialCF: CFrame): (Model, BasePart, { RigPartEntry }, Trail)
+	local model = Instance.new("Model")
+	model.Name = "SasukeSmallShurikenModel"
+	local entries: { RigPartEntry } = {}
+
+	local function makePart(name: string, size: Vector3, localCF: CFrame, col: Color3): Part
+		local p = Instance.new("Part")
+		p.Name = name
+		p.Size = size
+		p.Color = col
+		p.Material = Enum.Material.Metal
+		p.Anchored = true
+		p.CanCollide = false
+		p.CanQuery = false
+		p.CanTouch = false
+		p.Massless = true
+		p.CastShadow = false
+		p.CFrame = initialCF * localCF
+		p.Parent = model
+		table.insert(entries, { Part = p, Offset = localCF })
+		return p
+	end
+
+	local function makeWedge(name: string, size: Vector3, localCF: CFrame, col: Color3): WedgePart
+		local w = Instance.new("WedgePart")
+		w.Name = name
+		w.Size = size
+		w.Color = col
+		w.Material = Enum.Material.Metal
+		w.Anchored = true
+		w.CanCollide = false
+		w.CanQuery = false
+		w.CanTouch = false
+		w.Massless = true
+		w.CastShadow = false
+		w.CFrame = initialCF * localCF
+		w.Parent = model
+		table.insert(entries, { Part = w, Offset = localCF })
+		return w
+	end
+
+	-- Núcleo invisível para referência de posição e rastro de vento plano no disco X-Z
+	local core = makePart("ShurikenCore", Vector3.new(0.14, 0.04, 0.14), CFrame.identity, SHURIKEN_DARK)
+	core.Transparency = 1
+
+	-- Anel central oco (furo característico das shurikens clássicas do anime)
+	local ringR = 0.18
+	for k = 0, 7 do
+		local segCF = CFrame.Angles(0, math.rad(k * 45), 0) * CFrame.new(0, 0, -ringR)
+		makePart("CenterRing" .. k, Vector3.new(0.165, 0.068, 0.072), segCF, SHURIKEN_DARK)
+	end
+
+	-- 4 pontas coplanares em forma de estrela metálica: corpo escuro + gume prateado afiado
+	for i = 0, 3 do
+		local rot = CFrame.Angles(0, math.rad(i * 90), 0)
+		local outerW, outerL = 0.21, 0.56
+		local outerZ = -0.20 - outerL * 0.5
+		makeWedge("EdgeL" .. i, Vector3.new(0.036, outerW, outerL), rot * CFrame.new(-outerW * 0.5, 0, outerZ) * CFrame.Angles(0, 0, math.rad(90)), KUNAI_STEEL)
+		makeWedge("EdgeR" .. i, Vector3.new(0.036, outerW, outerL), rot * CFrame.new(outerW * 0.5, 0, outerZ) * CFrame.Angles(0, 0, math.rad(-90)), KUNAI_STEEL)
+
+		local innerW, innerL = 0.14, 0.43
+		local innerZ = -0.19 - innerL * 0.5
+		makeWedge("CoreL" .. i, Vector3.new(0.066, innerW, innerL), rot * CFrame.new(-innerW * 0.5, 0, innerZ) * CFrame.Angles(0, 0, math.rad(90)), KUNAI_IRON)
+		makeWedge("CoreR" .. i, Vector3.new(0.066, innerW, innerL), rot * CFrame.new(innerW * 0.5, 0, innerZ) * CFrame.Angles(0, 0, math.rad(-90)), KUNAI_IRON)
+	end
+
+	local trail = attachWeaponTrail(core, Vector3.new(-0.34, 0, 0), Vector3.new(0.34, 0, 0), WIND_TRAIL_HEAD, WIND_TRAIL_TAIL, 0.14)
 
 	model.PrimaryPart = core
 	model.Parent = parent
 	return model, core, entries, trail
 end
 
-local function createSmallShurikenRig(parent: Instance, initialCF: CFrame): (Model, Part, { RigPartEntry }, Trail)
-	local model = Instance.new("Model")
-	model.Name = "SasukeSmallShurikenModel"
-	local entries: { RigPartEntry } = {}
-
-	local function makeAnchoredPart(name: string, size: Vector3, localCF: CFrame, col: Color3, mat: Enum.Material, shape: Enum.PartType?): Part
-		local p = Instance.new("Part")
-		p.Name = name
-		p.Shape = shape or Enum.PartType.Block
-		p.Size = size
-		p.Color = col
-		p.Material = mat
-		p.Anchored = true
-		p.CanCollide = false
-		p.CanQuery = false
-		p.CanTouch = false
-		p.Massless = true
-		p.CastShadow = false
-		p.CFrame = initialCF * localCF
-		p.Parent = model
-		table.insert(entries, { Part = p, Offset = localCF })
-		return p
+local function createShotgunRig(isKunai: boolean, parent: Instance, initialCF: CFrame): (Model, BasePart, { RigPartEntry }, Trail)
+	if isKunai then
+		return createKunaiRig(parent, initialCF)
 	end
-
-	local hub = makeAnchoredPart("ShurikenHub", Vector3.new(0.18, 0.66, 0.66), CFrame.identity, Color3.fromRGB(32, 36, 48), Enum.Material.Metal, Enum.PartType.Cylinder)
-	makeAnchoredPart("ShurikenCenter", Vector3.new(0.22, 0.34, 0.34), CFrame.identity, CHIDORI_BLUE, Enum.Material.Neon, Enum.PartType.Cylinder)
-
-	for i = 0, 3 do
-		local rot = CFrame.Angles(math.rad(i * 90), 0, 0)
-		makeAnchoredPart(
-			"PointBase" .. tostring(i),
-			Vector3.new(0.11, 0.96, 0.34),
-			rot * CFrame.new(0, 0.66, 0.12) * CFrame.Angles(math.rad(-20), 0, 0),
-			Color3.fromRGB(215, 226, 244),
-			Enum.Material.Metal
-		)
-		makeAnchoredPart(
-			"PointEdge" .. tostring(i),
-			Vector3.new(0.08, 0.54, 0.24),
-			rot * CFrame.new(0, 1.02, 0.26) * CFrame.Angles(math.rad(-32), 0, 0),
-			CHIDORI_WHITE,
-			Enum.Material.Neon
-		)
-	end
-
-	local trail = attachWeaponTrail(hub, Vector3.new(0, -0.52, 0), Vector3.new(0, 0.52, 0), CHIDORI_WHITE, CHIDORI_BLUE, 0.17)
-
-	model.PrimaryPart = hub
-	model.Parent = parent
-	return model, hub, entries, trail
+	return createSmallShurikenRig(parent, initialCF)
 end
 
 local function createFuumaRig(parent: Instance, scale: number): (Model, Part)
@@ -208,13 +293,12 @@ local function createFuumaRig(parent: Instance, scale: number): (Model, Part)
 	local model = Instance.new("Model")
 	model.Name = "SasukeFuumaModel"
 
-	local steelCol = Color3.fromRGB(220, 228, 242)
-	local darkIron = Color3.fromRGB(26, 28, 40)
 	local hub = Instance.new("Part")
 	hub.Name = "FuumaHub"
 	hub.Shape = Enum.PartType.Cylinder
 	hub.Size = Vector3.new(0.22 * s, 0.96 * s, 0.96 * s)
-	hub.Color = darkIron
+	hub.Transparency = 1
+	hub.Color = SHURIKEN_DARK
 	hub.Material = Enum.Material.Metal
 	hub.CanCollide = false
 	hub.CanQuery = false
@@ -224,13 +308,9 @@ local function createFuumaRig(parent: Instance, scale: number): (Model, Part)
 	hub.CFrame = CFrame.Angles(0, 0, math.rad(90))
 	hub.Parent = model
 
-	local function attachPart(name: string, size: Vector3, localCF: CFrame, col: Color3, mat: Enum.Material, shape: Enum.PartType?)
-		local p = Instance.new("Part")
-		p.Name = name
-		p.Shape = shape or Enum.PartType.Block
-		p.Size = size
+	local function weldPart(p: BasePart, localCF: CFrame, col: Color3)
 		p.Color = col
-		p.Material = mat
+		p.Material = Enum.Material.Metal
 		p.CanCollide = false
 		p.CanQuery = false
 		p.CanTouch = false
@@ -242,15 +322,37 @@ local function createFuumaRig(parent: Instance, scale: number): (Model, Part)
 		w.Part0 = hub
 		w.Part1 = p
 		w.Parent = p
+	end
+
+	local function attachPart(name: string, size: Vector3, localCF: CFrame, col: Color3): Part
+		local p = Instance.new("Part")
+		p.Name = name
+		p.Size = size
+		weldPart(p, localCF, col)
 		return p
 	end
 
-	attachPart("CenterRivet", Vector3.new(0.28 * s, 0.44 * s, 0.44 * s), CFrame.identity, CHIDORI_BLUE, Enum.Material.Neon, Enum.PartType.Cylinder)
+	local function attachWedge(name: string, size: Vector3, localCF: CFrame, col: Color3): WedgePart
+		local w = Instance.new("WedgePart")
+		w.Name = name
+		w.Size = size
+		weldPart(w, localCF, col)
+		return w
+	end
+
+	-- Anel central aberto da Fūma Shuriken no plano Y-Z de hub
+	local ringR = 0.44 * s
+	for k = 0, 7 do
+		local ringCF = CFrame.Angles(math.rad(k * 45), 0, 0) * CFrame.new(0, ringR, 0)
+		attachPart("CenterRing" .. k, Vector3.new(0.16 * s, 0.16 * s, 0.38 * s), ringCF, SHURIKEN_DARK)
+	end
+
+	-- 4 lâminas gigantes curvas da Demon Wind Shuriken (metal escuro + gume prateado em cunha)
 	for i = 0, 3 do
 		local dirCF = CFrame.Angles(math.rad(i * 90), 0, 0)
-		attachPart("BladeSpine" .. i, Vector3.new(0.14 * s, 1.65 * s, 0.36 * s), dirCF * CFrame.new(0, 1.38 * s, 0.24 * s) * CFrame.Angles(math.rad(-22), 0, 0), darkIron, Enum.Material.Metal)
-		attachPart("BladeEdge" .. i, Vector3.new(0.08 * s, 1.85 * s, 0.16 * s), dirCF * CFrame.new(0, 1.56 * s, 0.36 * s) * CFrame.Angles(math.rad(-26), 0, 0), steelCol, Enum.Material.Metal)
-		attachPart("BladeTip" .. i, Vector3.new(0.07 * s, 0.72 * s, 0.20 * s), dirCF * CFrame.new(0, 2.24 * s, 0.68 * s) * CFrame.Angles(math.rad(-42), 0, 0), CHIDORI_BLUE, Enum.Material.Neon)
+		attachPart("BladeSpine" .. i, Vector3.new(0.13 * s, 1.30 * s, 0.32 * s), dirCF * CFrame.new(0, 1.00 * s, 0.22 * s) * CFrame.Angles(math.rad(22), 0, 0), SHURIKEN_DARK)
+		attachWedge("BladeEdge" .. i, Vector3.new(0.065 * s, 0.34 * s, 1.56 * s), dirCF * CFrame.new(0, 1.98 * s, 0.62 * s) * CFrame.Angles(math.rad(126), 0, 0), KUNAI_STEEL)
+		attachWedge("BladeCoreTip" .. i, Vector3.new(0.105 * s, 0.22 * s, 1.12 * s), dirCF * CFrame.new(0, 1.78 * s, 0.50 * s) * CFrame.Angles(math.rad(124), 0, 0), KUNAI_IRON)
 	end
 
 	model.PrimaryPart = hub
@@ -258,7 +360,7 @@ local function createFuumaRig(parent: Instance, scale: number): (Model, Part)
 	return model, hub
 end
 
-local activeShotgunProjs: { [string]: { Model: Model, Core: Part, Entries: { RigPartEntry }, Trail: Trail, Conn: RBXScriptConnection?, Done: boolean } } = {}
+local activeShotgunProjs: { [string]: { Model: Model, Core: BasePart, Entries: { RigPartEntry }, Trail: Trail, Conn: RBXScriptConnection?, Done: boolean } } = {}
 local activeFuumaProjs: { [string]: { Model: Model, Hub: Part, Conn: RBXScriptConnection?, Done: boolean } } = {}
 
 function SasukeVFX.StopShotgunProjectile(projId: string, hitPos: Vector3?)
@@ -272,20 +374,22 @@ function SasukeVFX.StopShotgunProjectile(projId: string, hitPos: Vector3?)
 		st.Conn:Disconnect()
 		st.Conn = nil
 	end
-	local pPos = hitPos or (if st.Core.Parent then st.Core.Position else nil)
-	if st.Trail.Parent then
+	local pPos = hitPos or (if st.Core and st.Core.Parent then st.Core.Position else nil)
+	if st.Trail and st.Trail.Parent then
 		st.Trail.Enabled = false
 	end
-	for _, e in st.Entries do
-		if e.Part.Parent then
-			e.Part.Transparency = 1
+	if st.Entries then
+		for _, e in st.Entries do
+			if e.Part.Parent then
+				e.Part.Transparency = 1
+			end
 		end
 	end
-	if st.Model.Parent then
+	if st.Model and st.Model.Parent then
 		Debris:AddItem(st.Model, 0.20)
 	end
 	if pPos then
-		AnimeVFX.SpawnSparkShards(pPos, 6, CHIDORI_WHITE, CHIDORI_BLUE, 20, 0.30, 0)
+		AnimeVFX.SpawnSparkShards(pPos, 6, WIND_TRAIL_HEAD, WIND_TRAIL_TAIL, 20, 0.26, 0)
 	end
 end
 
@@ -296,20 +400,19 @@ function SasukeVFX.SpawnShotgunVolley(
 	items: { { ProjId: string, Origin: Vector3?, Dir: Vector3, IsKunai: boolean } }
 )
 	local folder = makeVFXFolder()
-	AnimeVFX.SpawnCrescentSlash(CFrame.lookAt(startPos, startPos + (if items[1] then items[1].Dir else Vector3.new(0, 0, -1))), 1.0, 4.8, 105, 0.60, CHIDORI_WHITE, CHIDORI_BLUE, 0.18, 20)
-	AnimeVFX.SpawnSparkShards(startPos, 8, CHIDORI_WHITE, CHIDORI_BLUE, 22, 0.28, 0.04)
+	AnimeVFX.SpawnCrescentSlash(CFrame.lookAt(startPos, startPos + (if items[1] then items[1].Dir else Vector3.new(0, 0, -1))), 1.0, 4.4, 105, 0.48, WIND_TRAIL_HEAD, WIND_TRAIL_TAIL, 0.16, 20)
+	AnimeVFX.SpawnSparkShards(startPos, 6, WIND_TRAIL_HEAD, WIND_TRAIL_TAIL, 20, 0.22, 0.03)
 
 	for _, item in items do
 		SasukeVFX.StopShotgunProjectile(item.ProjId, nil)
 		local origin = item.Origin or startPos
 		local dir = if item.Dir.Magnitude > 0.05 then item.Dir.Unit else Vector3.new(0, 0, -1)
 		local baseRot = CFrame.lookAt(origin, origin + dir).Rotation
-		local initCF = if item.IsKunai
+		local isKunai = item.IsKunai
+		local initCF = if isKunai
 			then CFrame.new(origin) * baseRot
-			else CFrame.new(origin) * baseRot * CFrame.Angles(0, 0, math.rad(90))
-		local model, core, entries, trail = if item.IsKunai
-			then createKunaiRig(folder, initCF)
-			else createSmallShurikenRig(folder, initCF)
+			else CFrame.new(origin) * baseRot * CFrame.Angles(0, 0, math.rad(16))
+		local model, core, entries, trail = createShotgunRig(isKunai, folder, initCF)
 
 		local st = {
 			Model = model,
@@ -322,7 +425,6 @@ function SasukeVFX.SpawnShotgunVolley(
 		activeShotgunProjs[item.ProjId] = st
 
 		local t0 = os.clock()
-		local isKunai = item.IsKunai
 		st.Conn = RunService.RenderStepped:Connect(function()
 			if st.Done then
 				return
@@ -331,8 +433,8 @@ function SasukeVFX.SpawnShotgunVolley(
 			local p = math.clamp(elapsed / math.max(0.04, duration), 0, 1)
 			local pos = origin + dir * (distance * p)
 			local rootCF = if isKunai
-				then CFrame.new(pos) * baseRot * CFrame.Angles(0, 0, elapsed * math.rad(1100))
-				else CFrame.new(pos) * baseRot * CFrame.Angles(0, elapsed * math.rad(1850), math.rad(90))
+				then CFrame.new(pos) * baseRot * CFrame.Angles(0, 0, elapsed * math.rad(720))
+				else CFrame.new(pos) * baseRot * CFrame.Angles(0, 0, math.rad(16)) * CFrame.Angles(0, elapsed * math.rad(2100), 0)
 			for _, e in entries do
 				if e.Part.Parent then
 					e.Part.CFrame = rootCF * e.Offset
