@@ -26,3 +26,20 @@ Ao criar ou melhorar animações, habilidades e VFX neste projeto, siga sempre e
   - **Arcos crescentes e vórtices circulares**: combinar múltiplos `AnimeVFX.SpawnCrescentSlash` em planos levemente inclinados, `SpawnShockwaveRing` de pressão, `SpawnDustBurst` no solo, `SpawnSparkShards` e `FlashCharacterRim`.
 - Sincronizar câmera e áudio com o frame exato do impacto/estalo em `src/client/init.client.luau` (`CombatSFX`, `shakeCamera`, `kickFOV`, `FlashSpeedLines`, `PlayImpactFrame`).
 - Garantir coerência com destruição de estruturas via `DestructionService.TriggerImpact` quando aplicável às variações base e despertadas (`Awakened`).
+
+## 5. Padrão de Chamas do Natsu (`src/client/NatsuVFX.luau` + `AnimeVFX` + `StatusEffectVFX`)
+- **Gradiente de calor em 4 camadas**:
+  - Núcleo branco incandescente `FIRE_WHITE` `(255, 250, 220)`, núcleo dourado `FIRE_CORE` `(255, 240, 155)`, chama média laranja `FIRE_MID` `(255, 130, 28)` e borda externa vermelha/carmesim `FIRE_OUTER` `(235, 55, 15)`.
+- **Chamas esculpidas em geometria 3D (`Wedge` + `Neon`)**:
+  - Usar `AnimeVFX.SpawnFlameTongues` (subida com giro, afunilamento e interpolação `core -> outer`) e `AnimeVFX.SpawnFlameWedgeBurst` para jatos cônicos contínuos (`Roar`), evitando blocos estáticos.
+  - Em golpes de punho (`AttachHandFire`), combinar núcleo esférico interno (`Sphere`, `FIRE_CORE`) + coroa externa pontuda (`SpecialMesh` `MeshType.Wedge`, `FIRE_OUTER`) + `PointLight` quente + `AttachLimbTrail`.
+  - Em impactos e bursts (`SpawnEnemyFlameTrail`, `SpawnIronFistDash`), somar `SpawnShockwaveRing` inclinados bicolores, `SpawnCelBurst`, `SpawnSparkShards`, pós-imagens (`SpawnAfterimage`), `FlashCharacterRim`, `PlayImpactFrame` e fogo contínuo no queimado (`StatusEffectVFX.luau`).
+- **Áudio em ataques contínuos de fogo**: ticks contínuos (`Roar`, queimadura) usam chiado/chama (`CombatSFX.PlayNatsuBurnTick`) sem repetir som de soco em cada tick.
+
+## 6. Padrão do Shunpo do Ichigo — Skill 1 (`ShunpoStrike`: `IchigoVFX` + `IchigoSkills` + `IchigoStyle`)
+- **Desaparecimento autêntico com "riscos pretos"** (`IchigoVFX.SpawnShunpoBlink` / `hideCharacterTemporarily` / `spawnShunpoStreaks`):
+  - Na partida, ocultar temporariamente partes, `Decal`/`Texture` e o `Highlight` (`AnimeCelOutline`) durante `vanishDuration`, restaurando tudo de forma idempotente ao reaparecer.
+  - Deixar na origem (`VanishPos`) **`14` riscos pretos finos e afiados** (`Color3.fromRGB(5, 5, 8)`, `SmoothPlastic`, mix horizontal/vertical com leves inclinações que se esticam, afinam e derivam rápido) + **anel preto circular no solo** expandindo rapidamente.
+- **Velocidade, pós-reaparição e corte bicolor** (`IchigoSkills.ExecuteShunpoStrike`, `IchigoStyle.GetSkillImpactPose`):
+  - Ritmo instantâneo (`windupTime = 0.08`, `dashTime = 0.14`, `DashSpeed = 175`, `StopOnHit = false` atravessando o trajeto) com `kickFOV(9, 0.20)`.
+  - Ao reaparecer, armar o `Trail` da `ZangetsuSword` (`AttachSwordTrail`), encaixar a pose de corte torcido (`Root` `46°`, `Waist` `42°`) e disparar `AnimeVFX.SpawnCrescentSlash` conforme a forma (**Shikai**: núcleo `(235, 250, 255)` + borda `(65, 195, 255)`; **Bankai / HollowMask**: núcleo negro `(12, 8, 14)`/`(18, 12, 22)` + borda carmesim `(225, 28, 52)`/`(235, 28, 56)`), com áudio seco de dash e corte (`PlayDash` + `PlaySwing`).
