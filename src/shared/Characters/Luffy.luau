@@ -96,6 +96,42 @@ local Luffy: CharacterConfig = {
 			Description = "Estica a perna em um arco gigante de 270 graus que varre e arremessa todos os inimigos ao redor.",
 		},
 	},
+	AwakenedSkills = {
+		{
+			Id = "GomuPistol",
+			Name = "Gomu Gomu no Jet Pistol",
+			Cooldown = 7,
+			Damage = 22,
+			GuardBreak = false,
+			Description = "Dispara um soco a jato em super velocidade com riscos supersônicos que atingem o alvo instantaneamente.",
+		},
+		{
+			Id = "GomuBazooka",
+			Name = "Gomu Gomu no Jet Bazooka",
+			Cooldown = 10,
+			Damage = 28,
+			GuardBreak = true,
+			Description = "Avança com um dash relâmpago (Soru) e explode o oponente com impacto duplo supersônico que quebra defesas.",
+		},
+		{
+			Id = "GomuGatling",
+			Name = "Gomu Gomu no Jet Gatling",
+			Cooldown = 11,
+			Damage = 26,
+			GuardBreak = false,
+			Holdable = true,
+			MaxHoldDuration = 5,
+			Description = "Segure por até 5s para disparar uma tempestade de riscos supersônicos invisíveis à frente.",
+		},
+		{
+			Id = "GomuYari",
+			Name = "Gomu Gomu no Yari",
+			Cooldown = 12,
+			Damage = 32,
+			GuardBreak = true,
+			Description = "Teleporta acima do inimigo e despenca cravando os dois pés juntos como uma lança supersônica que quebra defesas.",
+		},
+	},
 }
 
 return Luffy

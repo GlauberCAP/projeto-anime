@@ -1443,6 +1443,74 @@ function CombatService.HandleDash(player: Player, moveDirection: Vector3, vfxRem
 
 	local dashDir = resolveDashDirName(root, flatDir)
 	character:SetAttribute("DashDirection", dashDir)
+
+	if character:GetAttribute("CharacterId") == "Luffy" and character:GetAttribute("Awakened") == true then
+		local soruDist = 28.0
+		local vanishDur = 0.11
+		local fromPos = root.Position
+
+		local rayExclude: { Instance } = { character }
+		local vfxF = Workspace:FindFirstChild("AnimeVFXFolder")
+		local poolF = Workspace:FindFirstChild("AnimeVFXPool")
+		if vfxF then
+			table.insert(rayExclude, vfxF)
+		end
+		if poolF then
+			table.insert(rayExclude, poolF)
+		end
+
+		local rp = RaycastParams.new()
+		rp.FilterType = Enum.RaycastFilterType.Exclude
+		rp.FilterDescendantsInstances = rayExclude
+
+		local maxTravel = soruDist
+		for _ = 1, 8 do
+			local hit = Workspace:Raycast(fromPos, flatDir * soruDist, rp)
+			if not hit then
+				break
+			end
+			local hitModel = hit.Instance:FindFirstAncestorOfClass("Model")
+			local isChar = hitModel ~= nil and hitModel:FindFirstChildOfClass("Humanoid") ~= nil
+			if hit.Instance.CanCollide and not isChar then
+				maxTravel = math.max(0, (hit.Position - fromPos):Dot(flatDir) - 1.8)
+				break
+			end
+			table.insert(rayExclude, hit.Instance)
+			rp.FilterDescendantsInstances = rayExclude
+		end
+
+		local toPos = fromPos + flatDir * maxTravel
+		local curFlatLook = Vector3.new(root.CFrame.LookVector.X, 0, root.CFrame.LookVector.Z)
+		local keepLook = if curFlatLook.Magnitude > 0.05 then curFlatLook.Unit else flatDir
+
+		for _, child in root:GetChildren() do
+			if child:IsA("BodyVelocity") then
+				child:Destroy()
+			end
+		end
+		root.AssemblyLinearVelocity = Vector3.zero
+		root.CFrame = CFrame.lookAt(toPos, toPos + keepLook)
+
+		local hoverBV = Instance.new("BodyVelocity")
+		hoverBV.MaxForce = Vector3.new(0, 1e5, 0)
+		hoverBV.Velocity = Vector3.zero
+		hoverBV.Parent = root
+		Debris:AddItem(hoverBV, vanishDur)
+
+		StateManager.SetState(character, Constants.States.Dashing, 0.14)
+		vfxRemote:FireAllClients("Dash", {
+			Character = character,
+			Direction = dashDir,
+			DashCancel = canM1Cancel,
+			Soru = true,
+			FromPos = fromPos,
+			ToPos = toPos,
+			AimDir = flatDir,
+			VanishDuration = vanishDur,
+		})
+		return
+	end
+
 	StateManager.SetState(character, Constants.States.Dashing, Constants.Movement.DashDuration)
 
 	for _, child in root:GetChildren() do

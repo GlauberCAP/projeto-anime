@@ -751,7 +751,7 @@ function R15Animator.PlayParry(character: Model, isSword: boolean?)
 	rig.ActionEnd = os.clock() + 0.34
 end
 
-function R15Animator.PlaySkill(character: Model, skillId: string, duration: number, windup: number)
+function R15Animator.PlaySkill(character: Model, skillId: string, duration: number, windup: number, isJet: boolean?)
 	R15Animator.BindCharacter(character)
 	local rig = rigs[character]
 	if not rig then
@@ -781,6 +781,7 @@ function R15Animator.PlaySkill(character: Model, skillId: string, duration: numb
 		and skillId ~= "FuumaKick"
 		and skillId ~= "FuumaKunai"
 		and skillId ~= "GearSecondAwaken"
+		and skillId ~= "GomuYari"
 	then
 		local footPos = rig.RootPart.Position - Vector3.new(0, 2.2, 0)
 		local accent = if cfg and cfg.AccentColor then cfg.AccentColor else Color3.fromRGB(255, 160, 70)
@@ -846,7 +847,7 @@ function R15Animator.PlaySkill(character: Model, skillId: string, duration: numb
 	elseif skillId == "GomuBazooka" then
 		LuffyVFX.SpawnGomuBazookaCharge(character, windup, function()
 			return rig.ActionName ~= "Skill" or rig.SkillStopped
-		end)
+		end, isJet)
 	elseif skillId == "GomuWhip" then
 		LuffyVFX.SpawnGomuWhip(character, windup, duration, 18.5)
 	elseif skillId == "JajankenRock" or skillId == "JajankenPaper" then
@@ -1118,27 +1119,31 @@ function R15Animator.EndShunpoOrbit(character: Model)
 	IchigoVFX.StopContinuousOrbitInvis(character)
 end
 
-function R15Animator.PlayGomuPistol(character: Model, aimDir: Vector3, range: number, duration: number)
+function R15Animator.PlayGomuPistol(character: Model, aimDir: Vector3, range: number, duration: number, isJet: boolean?)
 	local rig = rigs[character]
 	if rig and aimDir.Magnitude > 0.05 then
 		rig.SkillAimPitch = math.clamp(aimDir.Unit.Y, -0.92, 0.92)
 	end
-	LuffyVFX.SpawnGomuPistol(character, aimDir, range, duration)
+	LuffyVFX.SpawnGomuPistol(character, aimDir, range, duration, isJet)
 end
 
-function R15Animator.PlayGomuBazookaSlam(character: Model, aimDir: Vector3, duration: number)
+function R15Animator.PlayGomuBazookaDash(character: Model, aimDir: Vector3, duration: number)
+	LuffyVFX.SpawnGomuBazookaDash(character, aimDir, duration)
+end
+
+function R15Animator.PlayGomuBazookaSlam(character: Model, aimDir: Vector3, duration: number, isJet: boolean?)
 	local rig = rigs[character]
 	if rig and aimDir.Magnitude > 0.05 then
 		rig.SkillAimPitch = math.clamp(aimDir.Unit.Y, -0.92, 0.92)
 	end
-	LuffyVFX.SpawnGomuBazookaSlam(character, aimDir, duration)
+	LuffyVFX.SpawnGomuBazookaSlam(character, aimDir, duration, isJet)
 end
 
 function R15Animator.PlayGomuGatlingWindup(character: Model, windup: number, isStoppedFn: (() -> boolean)?)
 	LuffyVFX.SpawnGomuGatlingWindup(character, windup, isStoppedFn)
 end
 
-function R15Animator.PlayGomuGatling(character: Model, aimDir: Vector3, duration: number)
+function R15Animator.PlayGomuGatling(character: Model, aimDir: Vector3, duration: number, isJet: boolean?)
 	local rig = rigs[character]
 	if rig and aimDir.Magnitude > 0.05 then
 		rig.SkillAimPitch = math.clamp(aimDir.Unit.Y, -0.92, 0.92)
@@ -1146,7 +1151,19 @@ function R15Animator.PlayGomuGatling(character: Model, aimDir: Vector3, duration
 	LuffyVFX.SpawnGomuGatling(character, aimDir, duration, function(): boolean
 		local r = rigs[character]
 		return r == nil or r.ActionName ~= "Skill" or r.SkillId ~= "GomuGatling" or r.SkillStopped
-	end)
+	end, isJet)
+end
+
+function R15Animator.PlaySoruDash(character: Model, fromPos: Vector3, toPos: Vector3, aimDir: Vector3, vanishDuration: number)
+	LuffyVFX.SpawnSoruBlink(character, fromPos, toPos, aimDir, vanishDuration)
+end
+
+function R15Animator.PlayGomuYariTele(character: Model, fromPos: Vector3, toPos: Vector3, aimDir: Vector3, hangTime: number, diveTime: number)
+	LuffyVFX.SpawnGomuYariTele(character, fromPos, toPos, aimDir, hangTime, diveTime)
+end
+
+function R15Animator.PlayGomuYariImpact(character: Model, impactPos: Vector3, floorPos: Vector3, aimDir: Vector3)
+	LuffyVFX.SpawnGomuYariImpact(character, impactPos, floorPos, aimDir)
 end
 
 function R15Animator.PlayGearSecondAwaken(character: Model, duration: number, poseDuration: number?)
@@ -1814,6 +1831,8 @@ local function computeActionOffsets(rig: TrackedRig, now: number): { [string]: C
 			return (pack.GetOraBarragePose or AnimationPacks.JotaroStyle.GetOraBarragePose)(rig.Joints, elapsed, rig.SkillWindup, rig.ActionDuration)
 		elseif rig.SkillId == "GomuWhip" then
 			return (pack.GetGomuWhipPose or AnimationPacks.LuffyStyle.GetGomuWhipPose)(rig.Joints, elapsed, rig.SkillWindup, rig.ActionDuration)
+		elseif rig.SkillId == "GomuYari" then
+			return (pack.GetGomuYariPose or AnimationPacks.LuffyStyle.GetGomuYariPose)(rig.Joints, elapsed, rig.SkillWindup, rig.ActionDuration)
 		elseif rig.SkillId == "GearSecondAwaken" then
 			return (pack.GetGearSecondTransformPose or AnimationPacks.LuffyStyle.GetGearSecondTransformPose)(rig.Joints, elapsed, rig.ActionDuration)
 		elseif rig.SkillId == "UzumakiBarrage" then

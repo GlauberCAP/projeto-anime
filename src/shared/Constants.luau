@@ -63,6 +63,7 @@ Constants.Awakening = {
 	Duration = 18.0,
 	DamageMultiplier = 1.35,
 	SpeedMultiplier = 1.22,
+	LuffySpeedMultiplier = 2.50,
 	CooldownMultiplier = 0.75,
 	HealAmount = 35,
 	GainPerDamageDealt = 0.90,

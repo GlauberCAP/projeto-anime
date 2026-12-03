@@ -307,7 +307,11 @@ local function updateSprintSpeed()
 		humanoid.WalkSpeed = 0
 		return
 	end
-	local awakeMult = if character:GetAttribute("Awakened") == true then Constants.Awakening.SpeedMultiplier else 1.0
+	local awakeMult = if character:GetAttribute("Awakened") == true
+		then (if character:GetAttribute("CharacterId") == "Luffy"
+			then Constants.Awakening.LuffySpeedMultiplier
+			else Constants.Awakening.SpeedMultiplier)
+		else 1.0
 	if character:GetAttribute("YujiSprinting") == true then
 		humanoid.WalkSpeed = Constants.Movement.SprintSpeed * 2.0 * awakeMult
 		return
@@ -377,6 +381,10 @@ local function createBasicHUD()
 		GetCharacterId = getActiveCharacterId,
 		GetSkinId = getActiveSkinId,
 		GetConfig = getActiveConfig,
+		IsAwakened = function(): boolean
+			local char = localPlayer.Character
+			return char ~= nil and char:GetAttribute("Awakened") == true
+		end,
 		SelectCharacter = function(charId: string, skinId: string)
 			combatActionRemote:FireServer("SelectCharacter", {
 				CharacterId = charId,
@@ -730,6 +738,7 @@ local SKILL_VISUALS: { [string]: SkillVisualSpec } = {
 	GomuBazooka = { Spark = Color3.fromRGB(255, 85, 70), Damage = Color3.fromRGB(255, 145, 95), HeavyImpactFrame = true, HeavyDust = true },
 	GomuGatling = { Spark = Color3.fromRGB(255, 120, 85), Damage = Color3.fromRGB(255, 180, 110) },
 	GomuWhip = { Spark = Color3.fromRGB(255, 185, 65), Damage = Color3.fromRGB(255, 220, 95), HeavyImpactFrame = true, HeavyDust = true },
+	GomuYari = { Spark = Color3.fromRGB(255, 130, 165), Damage = Color3.fromRGB(255, 190, 212), HeavyImpactFrame = true, HeavyDust = true },
 	-- Jotaro
 	StarFinger = { Spark = Color3.fromRGB(165, 95, 255), Damage = Color3.fromRGB(205, 150, 255), HeavyImpactFrame = true },
 	StarBreaker = { Spark = Color3.fromRGB(145, 75, 255), Damage = Color3.fromRGB(190, 130, 255), HeavyImpactFrame = true, HeavyDust = true },
@@ -782,6 +791,7 @@ local SKILL_AUDIO: { [string]: SkillAudioRule } = {
 	GomuBazooka = { Style = "Punch", Element = "Wind" },
 	GomuGatling = { Style = "Punch", Element = "Wind" },
 	GomuWhip = { Style = "Punch", Element = "Wind" },
+	GomuYari = { Style = "Punch", Element = "Wind", ExplosionOnHeavy = true },
 	-- Jotaro: impactos densos de Stand com pressão de energia
 	StarFinger = { Style = "Punch", Element = "Energy" },
 	StarBreaker = { Style = "Punch", Element = "Energy", ExplosionOnHeavy = true },
@@ -1182,20 +1192,49 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 			shakeCamera(0.28)
 		end
 	elseif eventType == "Dash" and typeof(data.Character) == "Instance" and data.Character:IsA("Model") then
-		R15Animator.PlayDash(data.Character, (data.Direction :: string?) or "Forward")
-		local dashRoot = data.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
-		if dashRoot then
-			CombatSFX.PlayDash(dashRoot.Position, nil)
+		if
+			data.Soru == true
+			and typeof(data.FromPos) == "Vector3"
+			and typeof(data.ToPos) == "Vector3"
+			and typeof(data.AimDir) == "Vector3"
+		then
+			local fromPos = data.FromPos :: Vector3
+			local toPos = data.ToPos :: Vector3
+			local aimDir = data.AimDir :: Vector3
+			local vanishDur = (data.VanishDuration :: number?) or 0.11
+			R15Animator.PlaySoruDash(data.Character, fromPos, toPos, aimDir, vanishDur)
+			CombatSFX.PlayDash(fromPos, "Wind")
+			task.delay(vanishDur, function()
+				if (data.Character :: Model).Parent then
+					CombatSFX.PlaySwing(toPos, false, false, "Wind")
+				end
+			end)
 			if data.DashCancel == true then
-				AnimeVFX.SpawnShockwaveRing(dashRoot.CFrame, 0.8, 5.4, 0.6, Color3.fromRGB(255, 255, 255), 0.22)
+				AnimeVFX.SpawnShockwaveRing(CFrame.new(fromPos), 0.8, 5.6, 0.6, Color3.fromRGB(255, 190, 210), 0.20)
 			end
-		end
-		if data.Character == localPlayer.Character then
-			if not noCooldowns then
-				localDashReadyAt = os.clock() + Constants.Movement.DashCooldown
+			if data.Character == localPlayer.Character then
+				if not noCooldowns then
+					localDashReadyAt = os.clock() + Constants.Movement.DashCooldown
+				end
+				kickFOV(if data.DashCancel then 9 else 8, 0.22)
+				AnimeVFX.FlashSpeedLines(Color3.fromRGB(255, 168, 195), 0.20, 0.58)
 			end
-			kickFOV(if data.DashCancel then 7 else 6, 0.26)
-			AnimeVFX.FlashSpeedLines(getActiveConfig().AccentColor, 0.22, 0.45)
+		else
+			R15Animator.PlayDash(data.Character, (data.Direction :: string?) or "Forward")
+			local dashRoot = data.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
+			if dashRoot then
+				CombatSFX.PlayDash(dashRoot.Position, nil)
+				if data.DashCancel == true then
+					AnimeVFX.SpawnShockwaveRing(dashRoot.CFrame, 0.8, 5.4, 0.6, Color3.fromRGB(255, 255, 255), 0.22)
+				end
+			end
+			if data.Character == localPlayer.Character then
+				if not noCooldowns then
+					localDashReadyAt = os.clock() + Constants.Movement.DashCooldown
+				end
+				kickFOV(if data.DashCancel then 7 else 6, 0.26)
+				AnimeVFX.FlashSpeedLines(getActiveConfig().AccentColor, 0.22, 0.45)
+			end
 		end
 	elseif eventType == "DoubleJump" and typeof(data.Character) == "Instance" and data.Character:IsA("Model") then
 		if data.Character ~= localPlayer.Character then
@@ -1213,7 +1252,7 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 		local skillId = (data.SkillId :: string?) or ""
 		local dur = (data.Duration :: number?) or 1.28
 		local windup = (data.Windup :: number?) or 0.28
-		R15Animator.PlaySkill(data.Character, skillId, dur, windup)
+		R15Animator.PlaySkill(data.Character, skillId, dur, windup, data.Jet == true)
 		local castRoot = data.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
 		if castRoot then
 			local function isCharInterrupted(): boolean
@@ -1374,6 +1413,8 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 				playAt(windup, function(p)
 					CombatSFX.PlaySwing(p, false, true, "Wind")
 				end)
+			elseif skillId == "GomuYari" then
+				CombatSFX.PlayGuardRaise(castRoot.Position)
 
 			-- Jotaro: manifestação do Star Platinum, rajada Ora e sucção de vento
 			elseif skillId == "StarFinger" or skillId == "StarBreaker" then
@@ -2177,23 +2218,42 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 	then
 		local range = (data.Range :: number?) or 36
 		local dur = (data.Duration :: number?) or 0.28
-		R15Animator.PlayGomuPistol(data.Character, data.AimDir :: Vector3, range, dur)
+		local isJet = data.Jet == true or (data.Character :: Model):GetAttribute("Awakened") == true
+		R15Animator.PlayGomuPistol(data.Character, data.AimDir :: Vector3, range, dur, isJet)
 		if data.Character == localPlayer.Character then
-			kickFOV(6, 0.22)
+			kickFOV(if isJet then 8 else 6, 0.22)
+			if isJet then
+				shakeCamera(0.45)
+				AnimeVFX.FlashSpeedLines(Color3.fromRGB(255, 175, 200), 0.16, 0.45)
+			end
+		end
+	elseif eventType == "GomuBazookaDash"
+		and typeof(data.Character) == "Instance" and data.Character:IsA("Model")
+		and typeof(data.AimDir) == "Vector3"
+	then
+		local dur = (data.Duration :: number?) or 0.13
+		R15Animator.PlayGomuBazookaDash(data.Character, data.AimDir :: Vector3, dur)
+		local dashRoot = (data.Character :: Model):FindFirstChild("HumanoidRootPart") :: BasePart?
+		if dashRoot then
+			CombatSFX.PlayDash(dashRoot.Position, "Wind")
+		end
+		if data.Character == localPlayer.Character then
+			kickFOV(7, 0.18)
 		end
 	elseif eventType == "GomuBazookaSlam"
 		and typeof(data.Character) == "Instance" and data.Character:IsA("Model")
 		and typeof(data.AimDir) == "Vector3"
 	then
 		local dur = (data.Duration :: number?) or 0.36
-		R15Animator.PlayGomuBazookaSlam(data.Character, data.AimDir :: Vector3, dur)
+		local isJet = data.Jet == true or (data.Character :: Model):GetAttribute("Awakened") == true
+		R15Animator.PlayGomuBazookaSlam(data.Character, data.AimDir :: Vector3, dur, isJet)
 		local rootP = (data.Character :: Model):FindFirstChild("HumanoidRootPart") :: BasePart?
 		if rootP then
 			CombatSFX.PlayImpact(rootP.Position, { Style = "Punch", Heavy = true, Element = "Wind" })
 		end
 		if data.Character == localPlayer.Character then
-			shakeCamera(0.95)
-			kickFOV(9, 0.24)
+			shakeCamera(if isJet then 1.1 else 0.95)
+			kickFOV(if isJet then 10 else 9, 0.24)
 		end
 	elseif eventType == "GomuGatling"
 		and typeof(data.Character) == "Instance" and data.Character:IsA("Model")
@@ -2201,9 +2261,11 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 	then
 		local dur = (data.Duration :: number?) or 1.08
 		local castChar = data.Character :: Model
-		R15Animator.PlayGomuGatling(castChar, data.AimDir :: Vector3, dur)
+		local isJet = data.Jet == true or castChar:GetAttribute("Awakened") == true
+		R15Animator.PlayGomuGatling(castChar, data.AimDir :: Vector3, dur, isJet)
 		if castChar == localPlayer.Character then
-			AnimeVFX.FlashSpeedLines(Color3.fromRGB(245, 248, 255), math.min(0.85, dur * 0.8), 0.30)
+			local slCol = if isJet then Color3.fromRGB(255, 182, 206) else Color3.fromRGB(245, 248, 255)
+			AnimeVFX.FlashSpeedLines(slCol, math.min(0.85, dur * 0.8), if isJet then 0.38 else 0.30)
 			task.spawn(function()
 				local t0 = os.clock()
 				while (os.clock() - t0) < math.max(0.1, dur - 0.16) do
@@ -2221,6 +2283,46 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 					kickFOV(7.5, 0.24)
 				end
 			end)
+		end
+	elseif eventType == "GomuYariTele"
+		and typeof(data.Character) == "Instance" and data.Character:IsA("Model")
+		and typeof(data.FromPos) == "Vector3"
+		and typeof(data.ToPos) == "Vector3"
+		and typeof(data.AimDir) == "Vector3"
+	then
+		local fromPos = data.FromPos :: Vector3
+		local toPos = data.ToPos :: Vector3
+		local aimDir = data.AimDir :: Vector3
+		local hangTime = (data.HangTime :: number?) or 0.15
+		local diveTime = (data.DiveTime :: number?) or 0.16
+		local yariChar = data.Character :: Model
+		CombatSFX.PlayDash(fromPos, "Wind")
+		task.delay(hangTime, function()
+			if yariChar.Parent then
+				CombatSFX.PlaySwing(toPos, false, true, "Wind")
+			end
+		end)
+		R15Animator.PlayGomuYariTele(yariChar, fromPos, toPos, aimDir, hangTime, diveTime)
+		if yariChar == localPlayer.Character then
+			kickFOV(9, 0.24)
+			AnimeVFX.FlashSpeedLines(Color3.fromRGB(255, 178, 204), 0.22, 0.55)
+		end
+	elseif eventType == "GomuYariImpact"
+		and typeof(data.Character) == "Instance" and data.Character:IsA("Model")
+		and typeof(data.ImpactPos) == "Vector3"
+		and typeof(data.FloorPos) == "Vector3"
+		and typeof(data.AimDir) == "Vector3"
+	then
+		local impactPos = data.ImpactPos :: Vector3
+		local floorPos = data.FloorPos :: Vector3
+		local aimDir = data.AimDir :: Vector3
+		CombatSFX.PlayImpact(impactPos, { Style = "Punch", Heavy = true, Element = "Wind", HasExplosion = true })
+		CombatSFX.PlayExplosion(floorPos, true, "Wind", 0.72)
+		R15Animator.PlayGomuYariImpact(data.Character :: Model, impactPos, floorPos, aimDir)
+		if data.Character == localPlayer.Character then
+			shakeCamera(1.25)
+			kickFOV(11, 0.28)
+			AnimeVFX.PlayImpactFrame(Color3.fromRGB(255, 130, 165), 0.055, false)
 		end
 	elseif eventType == "StarFinger"
 		and typeof(data.Character) == "Instance" and data.Character:IsA("Model")
@@ -2521,6 +2623,7 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 			end)
 			if awkChar == localPlayer.Character then
 				shakeCamera(0.45)
+				refreshHUDForCharacter()
 				if hudController then
 					hudController.ShowAwakeningCutIn(awkName, g2Color)
 				end
@@ -2544,6 +2647,7 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 		R15Animator.StopGearSecondAwaken(data.Character :: Model)
 		if data.Character == localPlayer.Character then
 			updateSprintSpeed()
+			refreshHUDForCharacter()
 		end
 	elseif eventType == "StatusEffectApplied" and typeof(data.Target) == "Instance" and data.Target:IsA("Model") and typeof(data.StatusId) == "string" then
 		StatusEffectVFX.OnApplied(data.Target :: Model, data.StatusId :: string)
@@ -2843,7 +2947,9 @@ UserInputService.InputEnded:Connect(function(input: InputObject)
 			elseif input.KeyCode == Enum.KeyCode.Two then 2
 			elseif input.KeyCode == Enum.KeyCode.Three then 3
 			else 4
-		local skill = getActiveConfig().BaseSkills[releaseSlot]
+		local curChar = localPlayer.Character
+		local isAwk = curChar ~= nil and curChar:GetAttribute("Awakened") == true
+		local skill = CharacterRegistry.ResolveSkill(getActiveConfig(), releaseSlot, isAwk)
 		if heldSkillSlots[releaseSlot] or (skill and skill.Holdable) then
 			heldSkillSlots[releaseSlot] = false
 			useSkillRemote:FireServer(releaseSlot, false)
@@ -3450,7 +3556,10 @@ local function bindCharacter(character: Model)
 	character:GetAttributeChangedSignal("RasenganActive"):Connect(updateSprintSpeed)
 	character:GetAttributeChangedSignal("YujiSprinting"):Connect(updateSprintSpeed)
 	character:GetAttributeChangedSignal("GokuExhausted"):Connect(updateSprintSpeed)
-	character:GetAttributeChangedSignal("Awakened"):Connect(updateSprintSpeed)
+	character:GetAttributeChangedSignal("Awakened"):Connect(function()
+		updateSprintSpeed()
+		refreshHUDForCharacter()
+	end)
 	character:GetAttributeChangedSignal("CharacterId"):Connect(refreshHUDForCharacter)
 	character:GetAttributeChangedSignal("SkinId"):Connect(refreshHUDForCharacter)
 	refreshHUDForCharacter()

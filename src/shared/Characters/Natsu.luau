@@ -74,6 +74,7 @@ export type CharacterConfig = {
 	Skins: { [string]: SkinConfig },
 	Animations: CharacterAnimations,
 	BaseSkills: { SkillInfo },
+	AwakenedSkills: { SkillInfo }?,
 }
 
 local Natsu: CharacterConfig = {

@@ -21,6 +21,7 @@ export type Callbacks = {
 	GetCharacterId: () -> string,
 	GetSkinId: () -> string,
 	GetConfig: () -> any,
+	IsAwakened: (() -> boolean)?,
 	SelectCharacter: (charId: string, skinId: string) -> (),
 	UseSkill: (slotIndex: number, isPressed: boolean) -> (),
 	TriggerAwaken: () -> (),
@@ -476,7 +477,8 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 			return
 		end
 		local cfg = callbacks.GetConfig()
-		local skill = cfg.BaseSkills[slotIndex]
+		local isAwk = if callbacks.IsAwakened then callbacks.IsAwakened() else false
+		local skill = CharacterRegistry.ResolveSkill(cfg, slotIndex, isAwk)
 		if not skill then
 			skillTooltip.Visible = false
 			return
@@ -614,7 +616,8 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 			if hoveredSlot == i then
 				updateTooltip(nil)
 			end
-			local skill = callbacks.GetConfig().BaseSkills[i]
+			local isAwk = if callbacks.IsAwakened then callbacks.IsAwakened() else false
+			local skill = CharacterRegistry.ResolveSkill(callbacks.GetConfig(), i, isAwk)
 			if skill and skill.Holdable then
 				callbacks.UseSkill(i, false)
 			end
@@ -625,7 +628,8 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 		end)
 		btn.MouseButton1Up:Connect(function()
 			tweenProp(scale, 0.1, { Scale = 1 })
-			local skill = callbacks.GetConfig().BaseSkills[i]
+			local isAwk = if callbacks.IsAwakened then callbacks.IsAwakened() else false
+			local skill = CharacterRegistry.ResolveSkill(callbacks.GetConfig(), i, isAwk)
 			if skill and skill.Holdable then
 				callbacks.UseSkill(i, false)
 			end
@@ -2111,18 +2115,26 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 		end)
 	end
 
+	local lastRefreshedKey = ""
+
 	local function refreshCharacter()
 		local cfg = callbacks.GetConfig()
 		local accent = cfg.AccentColor :: Color3
+		local isAwk = if callbacks.IsAwakened then callbacks.IsAwakened() else false
+		local charKey = tostring(cfg.Id) .. ":" .. callbacks.GetSkinId()
+		local skills = CharacterRegistry.ResolveSkills(cfg, isAwk)
 
 		fightersAccent.BackgroundColor3 = accent
 		awakenFill.BackgroundColor3 = accent
 		awakenNameLabel.Text = "[G] " .. (cfg.AwakeningName or "Despertar")
 
-		clearCooldowns()
+		if lastRefreshedKey ~= charKey then
+			lastRefreshedKey = charKey
+			clearCooldowns()
+		end
 		for i = 1, 4 do
 			local refs = skillSlots[i]
-			local skill = cfg.BaseSkills[i]
+			local skill = skills[i]
 			if refs then
 				refs.AccentLine.BackgroundColor3 = accent
 				refs.KeyLabel.TextColor3 = accent

@@ -9,6 +9,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Constants = require(Shared:WaitForChild("Constants"))
 local GrabPaths = require(Shared:WaitForChild("GrabPaths"))
 local CharactersFolder = Shared:WaitForChild("Characters")
+local CharacterRegistry = require(CharactersFolder)
 local StateManager = require(script.Parent:WaitForChild("StateManager"))
 local CombatUtils = require(script.Parent:WaitForChild("CombatUtils"))
 local CombatService = require(script.Parent:WaitForChild("CombatService"))
@@ -172,6 +173,14 @@ local function cleanupCast(player: Player, character: Model?, cast: ActiveCast)
 			local orphanHold = r:FindFirstChild("SkillAirHold")
 			if orphanHold then
 				orphanHold:Destroy()
+			end
+			local orphanYari = r:FindFirstChild("LuffyYariBV")
+			if orphanYari then
+				orphanYari:Destroy()
+			end
+			local orphanBaz = r:FindFirstChild("LuffyBazookaDashBV")
+			if orphanBaz then
+				orphanBaz:Destroy()
 			end
 		end
 	end
@@ -1825,7 +1834,7 @@ function SkillService.HandleUseSkill(
 	end
 
 	local config = getCharacterConfig(character)
-	local skill = config.BaseSkills[slotIndex]
+	local skill = CharacterRegistry.ResolveSkill(config, slotIndex, character:GetAttribute("Awakened") == true)
 	if not skill then
 		return
 	end
@@ -1952,6 +1961,8 @@ function SkillService.HandleUseSkill(
 		LuffySkills.ExecuteGomuGatling(skillCtx, player, character, skill, slotIndex, resolvedAimDir, vfxRemote)
 	elseif skill.Id == "GomuWhip" then
 		LuffySkills.ExecuteGomuWhip(skillCtx, player, character, skill, slotIndex, resolvedAimDir, vfxRemote)
+	elseif skill.Id == "GomuYari" then
+		LuffySkills.ExecuteGomuYari(skillCtx, player, character, skill, slotIndex, resolvedAimDir, targetHint, vfxRemote)
 	elseif skill.Id == "StarFinger" then
 		JotaroSkills.ExecuteStarFinger(skillCtx, player, character, skill, slotIndex, resolvedAimDir, vfxRemote)
 	elseif skill.Id == "StarBreaker" then

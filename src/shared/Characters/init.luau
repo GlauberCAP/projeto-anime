@@ -43,6 +43,17 @@ function CharacterRegistry.Get(characterId: string?): Natsu.CharacterConfig
 	return Natsu
 end
 
+function CharacterRegistry.ResolveSkills(cfg: Natsu.CharacterConfig, isAwakened: boolean?): { Natsu.SkillInfo }
+	if isAwakened and cfg.AwakenedSkills then
+		return cfg.AwakenedSkills
+	end
+	return cfg.BaseSkills
+end
+
+function CharacterRegistry.ResolveSkill(cfg: Natsu.CharacterConfig, slotIndex: number, isAwakened: boolean?): Natsu.SkillInfo?
+	return CharacterRegistry.ResolveSkills(cfg, isAwakened)[slotIndex]
+end
+
 function CharacterRegistry.GetAnimeInfo(characterId: string?): ClassificationEntry
 	local cfg = CharacterRegistry.Get(characterId)
 	return Classifications.GetAnime(cfg.Classifications.Anime)

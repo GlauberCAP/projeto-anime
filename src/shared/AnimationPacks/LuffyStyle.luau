@@ -440,6 +440,55 @@ function LuffyStyle.GetGearSecondTransformPose(_j: any, elapsed: number, totalDu
 	end
 end
 
+function LuffyStyle.GetGomuYariPose(_j: any, elapsed: number, windup: number?, totalDur: number?): PoseMap
+	local hang = math.max(0.08, windup or 0.15)
+	local dur = math.max(hang + 0.22, totalDur or 0.53)
+	local recStart = math.max(hang + 0.14, dur - 0.18)
+
+	local tuckPose: PoseMap = {
+		Root = CFrame.new(0, 0.08, 0) * LuffyStyle.AnglesDeg(-18, 0, 0),
+		Waist = LuffyStyle.AnglesDeg(-14, 0, 0),
+		Neck = LuffyStyle.AnglesDeg(-24, 0, 0),
+		RightShoulder = LuffyStyle.AnglesDeg(-34, -14, 38),
+		RightElbow = LuffyStyle.ElbowBend(48),
+		LeftShoulder = LuffyStyle.AnglesDeg(-34, 14, -38),
+		LeftElbow = LuffyStyle.ElbowBend(48),
+		RightHip = LuffyStyle.AnglesDeg(82, 0, -4),
+		RightKnee = LuffyStyle.KneeBend(104),
+		RightAnkle = LuffyStyle.AnglesDeg(-22, 0, 0),
+		LeftHip = LuffyStyle.AnglesDeg(82, 0, 4),
+		LeftKnee = LuffyStyle.KneeBend(104),
+		LeftAnkle = LuffyStyle.AnglesDeg(-22, 0, 0),
+	}
+
+	local spearPose: PoseMap = {
+		Root = CFrame.new(0, 0.12, 0) * LuffyStyle.AnglesDeg(32, 0, 0),
+		Waist = LuffyStyle.AnglesDeg(10, 0, 0),
+		Neck = LuffyStyle.AnglesDeg(-48, 0, 0),
+		RightShoulder = LuffyStyle.AnglesDeg(-42, -18, 52),
+		RightElbow = LuffyStyle.ElbowBend(16),
+		LeftShoulder = LuffyStyle.AnglesDeg(-42, 18, -52),
+		LeftElbow = LuffyStyle.ElbowBend(16),
+		RightHip = LuffyStyle.AnglesDeg(16, 0, -3.5),
+		RightKnee = LuffyStyle.KneeBend(0),
+		RightAnkle = LuffyStyle.AnglesDeg(-44, 0, 0),
+		LeftHip = LuffyStyle.AnglesDeg(16, 0, 3.5),
+		LeftKnee = LuffyStyle.KneeBend(0),
+		LeftAnkle = LuffyStyle.AnglesDeg(-44, 0, 0),
+	}
+
+	if elapsed < hang then
+		local t = LuffyStyle.EaseOutCubic(math.clamp(elapsed / math.max(0.04, hang * 0.72), 0, 1))
+		return lerpPoseMap(LuffyStyle.Idle(nil, elapsed), tuckPose, t)
+	elseif elapsed < recStart then
+		local snapU = LuffyStyle.EaseOutQuint(math.clamp((elapsed - hang) / 0.032, 0, 1))
+		return lerpPoseMap(tuckPose, spearPose, snapU)
+	else
+		local recU = LuffyStyle.EaseInOutSine(math.clamp((elapsed - recStart) / math.max(0.06, dur - recStart), 0, 1))
+		return lerpPoseMap(spearPose, LuffyStyle.Idle(nil, elapsed), recU)
+	end
+end
+
 function LuffyStyle.GetSkillImpactPose(_j: any, skillId: string): PoseMap
 	if skillId == "GomuPistol" or skillId == "GomuBazooka" then
 		local _, fire = LuffyStyle.GetSkillKeyframes(nil, skillId, os.clock())

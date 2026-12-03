@@ -232,7 +232,11 @@ function StateManager.SetState(
 	if humanoid then
 		local m1LockUntil = character:GetAttribute("M1LockUntil")
 		local m1Locked = typeof(m1LockUntil) == "number" and os.clock() < m1LockUntil
-		local awakeMult = if character:GetAttribute("Awakened") == true then Constants.Awakening.SpeedMultiplier else 1.0
+		local awakeMult = if character:GetAttribute("Awakened") == true
+			then (if character:GetAttribute("CharacterId") == "Luffy"
+				then Constants.Awakening.LuffySpeedMultiplier
+				else Constants.Awakening.SpeedMultiplier)
+			else 1.0
 		if newState == Constants.States.Stunned or newState == Constants.States.Ragdolled then
 			humanoid.WalkSpeed = 2
 			humanoid.JumpPower = 0

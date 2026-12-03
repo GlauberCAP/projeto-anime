@@ -305,12 +305,144 @@ local function updateWeldedArmExtension(
 	ext.Fist.CFrame = CFrame.lookAt(tip, tip + dir) * CFrame.Angles(math.rad(90), 0, 0)
 end
 
--- Estica o braço direito do próprio boneco em alinhamento perfeito até `range` e recua elástico
-function LuffyVFX.SpawnGomuPistol(character: Model, aimDir: Vector3, range: number, duration: number)
+local function spawnJetStreaksBurst(
+	origin: Vector3,
+	dir: Vector3,
+	length: number,
+	count: number,
+	spreadRadius: number,
+	duration: number,
+	twinParallel: boolean?
+)
+	local folder = makeVFXFolder()
+	local uDir = if dir.Magnitude > 0.05 then dir.Unit else Vector3.new(0, 0, -1)
+	local right = uDir:Cross(Vector3.yAxis)
+	if right.Magnitude < 0.05 then
+		right = Vector3.xAxis
+	else
+		right = right.Unit
+	end
+	local up = right:Cross(uDir).Unit
+
+	local model = Instance.new("Model")
+	model.Name = "Gear2JetStreaks"
+	model.Parent = folder
+
+	type StreakItem = {
+		Part: Part,
+		StartPos: Vector3,
+		EndPos: Vector3,
+		W: number,
+		L: number,
+		BaseTrans: number,
+		Rot: CFrame,
+	}
+	local items: { StreakItem } = {}
+	local colors = {
+		Color3.fromRGB(255, 250, 253),
+		Color3.fromRGB(255, 118, 152),
+		Color3.fromRGB(255, 198, 216),
+		Color3.fromRGB(32, 18, 28),
+	}
+
+	for i = 1, count do
+		local sideOff = if twinParallel
+			then ((if i % 2 == 0 then 1 else -1) * (1.15 + (math.random() - 0.5) * 0.7))
+			else ((math.random() - 0.5) * spreadRadius * 2)
+		local upOff = (math.random() - 0.5) * spreadRadius * 1.4
+		local basePos = origin + right * sideOff + up * upOff
+		local pitchJ = math.rad((math.random() - 0.5) * 5)
+		local yawJ = math.rad((math.random() - 0.5) * 6)
+		local rot = CFrame.lookAt(Vector3.zero, uDir) * CFrame.Angles(pitchJ, yawJ, 0)
+		local segDir = rot.LookVector
+
+		local isCore = (i == 1 or i == 2)
+		local w = if isCore then (0.20 + math.random() * 0.08) else (0.06 + math.random() * 0.08)
+		local l = if isCore then math.max(8, length * 0.72) else math.max(4.5, length * (0.28 + math.random() * 0.42))
+		local col = if isCore then colors[1] else colors[((i - 1) % #colors) + 1]
+		local baseT = if col == colors[4] then 0.16 else (0.04 + math.random() * 0.12)
+
+		local p = Instance.new("Part")
+		p.Name = "JetStreak_" .. i
+		p.Shape = Enum.PartType.Block
+		p.Color = col
+		p.Material = if col == colors[4] then Enum.Material.SmoothPlastic else Enum.Material.Neon
+		p.Transparency = baseT
+		p.TopSurface = Enum.SurfaceType.Smooth
+		p.BottomSurface = Enum.SurfaceType.Smooth
+		p.Anchored = true
+		p.CanCollide = false
+		p.CanQuery = false
+		p.CanTouch = false
+		p.CastShadow = false
+		p.Size = Vector3.new(w, w, l * 0.4)
+		p.CFrame = CFrame.new(basePos) * rot
+		p.Parent = model
+
+		local startOffset = if isCore then l * 0.42 else (math.random() * 4.0)
+		local travelSpan = math.max(4, length - l * 0.35)
+		table.insert(items, {
+			Part = p,
+			StartPos = basePos + segDir * startOffset,
+			EndPos = basePos + segDir * travelSpan,
+			W = w,
+			L = l,
+			BaseTrans = baseT,
+			Rot = rot,
+		})
+	end
+
+	local t0 = os.clock()
+	local dur = math.max(0.10, duration)
+	local conn: RBXScriptConnection
+	conn = RunService.RenderStepped:Connect(function()
+		local p = math.clamp((os.clock() - t0) / dur, 0, 1)
+		if p >= 1 then
+			conn:Disconnect()
+			if model.Parent then
+				model:Destroy()
+			end
+			return
+		end
+		local shootEase = 1 - ((1 - math.min(1, p / 0.45)) ^ 3)
+		local thin = math.max(0.12, 1 - p * 0.85)
+		local lenScale = if p < 0.35 then (0.55 + (p / 0.35) * 0.70) else (1.25 - (p - 0.35) * 0.55)
+		local fade = (p ^ 1.35)
+		for _, it in items do
+			local pos = it.StartPos:Lerp(it.EndPos, shootEase)
+			it.Part.Size = Vector3.new(it.W * thin, it.W * thin, math.max(0.5, it.L * lenScale))
+			it.Part.CFrame = CFrame.new(pos) * it.Rot
+			it.Part.Transparency = math.clamp(it.BaseTrans + (1 - it.BaseTrans) * fade, 0, 1)
+		end
+	end)
+end
+
+-- Estica o braço direito do próprio boneco em alinhamento perfeito até `range` (ou dispara riscos supersônicos no Gear Second)
+function LuffyVFX.SpawnGomuPistol(character: Model, aimDir: Vector3, range: number, duration: number, isJet: boolean?)
 	local dir = if aimDir.Magnitude > 0.05 then aimDir.Unit else Vector3.new(0, 0, -1)
 	local _, auraCol = getSkinColor(character)
 	local root = character:FindFirstChild("HumanoidRootPart") :: BasePart?
 	if not root then
+		return
+	end
+
+	if isJet == true or character:GetAttribute("Awakened") == true then
+		local shoulderOrigin = (root.CFrame * CFrame.new(1.15, 0.32, -0.8)).Position
+		local jetPink = Color3.fromRGB(255, 128, 160)
+		local jetWhite = Color3.fromRGB(255, 248, 252)
+		spawnJetStreaksBurst(shoulderOrigin, dir, range, 9, 1.35, math.max(0.18, duration * 0.85), false)
+		for _, d in { 2.8, range * 0.42, range * 0.86 } do
+			local rPos = shoulderOrigin + dir * d
+			AnimeVFX.SpawnShockwaveRing(
+				CFrame.lookAt(rPos, rPos + dir) * CFrame.Angles(math.rad(90), 0, 0),
+				0.9,
+				if d > 20 then 7.2 else 5.2,
+				0.65,
+				if d > 20 then jetWhite else jetPink,
+				0.18
+			)
+		end
+		AnimeVFX.SpawnCelBurst(shoulderOrigin + dir * (range * 0.90), 1.4, 7.0, jetWhite, jetPink, 0.20, 8)
 		return
 	end
 
@@ -383,13 +515,28 @@ function LuffyVFX.SpawnGomuPistol(character: Model, aimDir: Vector3, range: numb
 	end)
 end
 
--- Carregamento dos dois braços esticando para trás colados aos antebraços (Gomu Gomu no Bazooka)
-function LuffyVFX.SpawnGomuBazookaCharge(character: Model, duration: number, isStoppedFn: (() -> boolean)?)
+-- Carregamento dos dois braços (ou concentração de pressão supersônica no Gear Second)
+function LuffyVFX.SpawnGomuBazookaCharge(character: Model, duration: number, isStoppedFn: (() -> boolean)?, isJet: boolean?)
 	local root = character:FindFirstChild("HumanoidRootPart") :: BasePart?
 	if not root then
 		return
 	end
 	local _, auraCol = getSkinColor(character)
+
+	if isJet == true or character:GetAttribute("Awakened") == true then
+		local jetPink = Color3.fromRGB(255, 128, 160)
+		AnimeVFX.FlashCharacterRim(character, jetPink, math.max(0.14, duration))
+		AnimeVFX.SpawnShockwaveRing(
+			CFrame.lookAt(root.Position, root.Position + root.CFrame.LookVector) * CFrame.Angles(math.rad(90), 0, 0),
+			3.8,
+			0.9,
+			0.38,
+			jetPink,
+			math.max(0.12, duration * 0.85)
+		)
+		return
+	end
+
 	local armR = measureArmParts(character, "Right")
 	local armL = measureArmParts(character, "Left")
 
@@ -457,12 +604,44 @@ function LuffyVFX.SpawnGomuBazookaCharge(character: Model, duration: number, isS
 	end)
 end
 
--- Disparo frontal duplo das duas palmas esticadas (Bazooka Slam)
-function LuffyVFX.SpawnGomuBazookaSlam(character: Model, aimDir: Vector3, duration: number)
+-- Dash relâmpago antes do impacto do Jet Bazooka
+function LuffyVFX.SpawnGomuBazookaDash(character: Model, aimDir: Vector3, duration: number)
+	local root = character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if not root then
+		return
+	end
+	local dir = if aimDir.Magnitude > 0.05 then aimDir.Unit else root.CFrame.LookVector
+	local jetPink = Color3.fromRGB(255, 130, 162)
+	AnimeVFX.SpawnShockwaveRing(
+		CFrame.lookAt(root.Position, root.Position + dir) * CFrame.Angles(math.rad(90), 0, 0),
+		1.0,
+		7.2,
+		0.7,
+		jetPink,
+		0.18
+	)
+	spawnJetStreaksBurst(root.Position - dir * 1.5, dir, 18.0, 8, 1.8, math.max(0.14, duration + 0.06), false)
+	AnimeVFX.SpawnAfterimage(character, jetPink, 0.16)
+end
+
+-- Disparo frontal duplo das duas palmas (ou riscos duplos supersônicos no Gear Second)
+function LuffyVFX.SpawnGomuBazookaSlam(character: Model, aimDir: Vector3, duration: number, isJet: boolean?)
 	local dir = if aimDir.Magnitude > 0.05 then aimDir.Unit else Vector3.new(0, 0, -1)
 	local _, auraCol = getSkinColor(character)
 	local root = character:FindFirstChild("HumanoidRootPart") :: BasePart?
 	if not root then
+		return
+	end
+
+	if isJet == true or character:GetAttribute("Awakened") == true then
+		local jetPink = Color3.fromRGB(255, 122, 156)
+		local jetWhite = Color3.fromRGB(255, 248, 252)
+		local launchPos = root.Position + Vector3.new(0, 0.35, 0) + dir * 1.4
+		spawnJetStreaksBurst(launchPos, dir, 17.5, 12, 2.2, math.max(0.22, duration * 0.9), true)
+		AnimeVFX.SpawnShockwaveRing(CFrame.lookAt(launchPos + dir * 3.0, launchPos + dir * 8) * CFrame.Angles(math.rad(90), 0, 0), 1.4, 12.8, 1.1, jetPink, 0.26)
+		AnimeVFX.SpawnShockwaveRing(CFrame.lookAt(launchPos + dir * 8.0, launchPos + dir * 14) * CFrame.Angles(math.rad(90), 0, 0), 1.2, 10.5, 0.9, jetWhite, 0.22)
+		AnimeVFX.SpawnCelBurst(launchPos + dir * 7.5, 2.0, 11.5, jetWhite, jetPink, 0.24, 12)
+		AnimeVFX.FlashCharacterRim(character, jetWhite, 0.20)
 		return
 	end
 
@@ -590,12 +769,13 @@ type GatlingArmSlot = {
 	PeakShocked: boolean,
 }
 
--- Efeito de braços se multiplicando em leque encaixado na hitbox (10.0 x 6.8 x 15.5, Z = 1.0..16.5)
+-- Efeito de braços se multiplicando (ou riscos supersônicos de Jet Gatling) encaixado na hitbox (10.0 x 6.8 x 15.5, Z = 1.0..16.5)
 function LuffyVFX.SpawnGomuGatling(
 	character: Model,
 	aimDir: Vector3,
 	duration: number,
-	isStoppedFn: (() -> boolean)?
+	isStoppedFn: (() -> boolean)?,
+	isJet: boolean?
 )
 	local root = character:FindFirstChild("HumanoidRootPart") :: BasePart?
 	if not root then
@@ -604,6 +784,7 @@ function LuffyVFX.SpawnGomuGatling(
 
 	local _, auraCol = getSkinColor(character)
 	local isGear2 = isGearSecondActive(character)
+	local jetMode = isJet == true or character:GetAttribute("Awakened") == true
 	local armR = measureArmParts(character, "Right")
 	local armL = measureArmParts(character, "Left")
 	local baseW = armR.Width
@@ -612,52 +793,71 @@ function LuffyVFX.SpawnGomuGatling(
 	local skinMat = armR.Material
 
 	local perf = AnimeVFX.IsPerformanceMode()
-	local slotCount = if perf then 14 else 26
-	local spawnInterval = if perf then 0.022 else 0.016
+	local slotCount = if jetMode then (if perf then 18 else 32) else (if perf then 14 else 26)
+	local spawnInterval = if jetMode then (if perf then 0.018 else 0.012) else (if perf then 0.022 else 0.016)
 	local spawnPerBatch = if perf then 1 else 2
 	local hideCF = CFrame.new(0, -5000, 0)
 
 	local container = Instance.new("Folder")
-	container.Name = "GomuGatlingMultipliedArms"
+	container.Name = if jetMode then "GomuJetGatlingStreaks" else "GomuGatlingMultipliedArms"
 	container.Parent = makeVFXFolder()
+
+	local jetColors = {
+		Color3.fromRGB(255, 250, 253),
+		Color3.fromRGB(255, 118, 152),
+		Color3.fromRGB(255, 202, 220),
+		Color3.fromRGB(28, 16, 26),
+	}
 
 	local fistH = math.max(armR.HandLen * 1.35, baseW * 0.58)
 	local slots: { GatlingArmSlot } = {}
 	for i = 1, slotCount do
-		local armSeg = makeChildPart(container, "GatMultArm_" .. i, Vector3.new(baseW, 2.4, baseD), skinCol, skinMat, 0.14)
+		local armSeg: Part
 		local fistPart: BasePart
-		local refHand = if i % 2 == 0 then armR.Hand else armL.Hand
-		if refHand and refHand:IsA("BasePart") then
-			local cloned = refHand:Clone()
-			for _, child in cloned:GetChildren() do
-				child:Destroy()
-			end
-			cloned.Name = "GatMultFist_" .. i
-			cloned.Size = Vector3.new(baseW * 1.04, fistH, baseD * 1.04)
-			cloned.Color = skinCol
-			cloned.Material = skinMat
-			cloned.LocalTransparencyModifier = 0
-			cloned.Transparency = 0.08
-			cloned.CanCollide = false
-			cloned.CanQuery = false
-			cloned.CanTouch = false
-			cloned.CastShadow = false
-			cloned.Anchored = true
-			cloned.CFrame = hideCF
-			cloned.Parent = container
-			fistPart = cloned
+		local windStreak: Part
+
+		if jetMode then
+			local jCol = jetColors[((i - 1) % #jetColors) + 1]
+			local jMat = if jCol == jetColors[4] then Enum.Material.SmoothPlastic else Enum.Material.Neon
+			armSeg = makeChildPart(container, "JetGatStreak_" .. i, Vector3.new(0.11, 3.8, 0.11), jCol, jMat, 0.06)
+			fistPart = makeChildPart(container, "JetGatTip_" .. i, Vector3.new(0.20, 0.52, 0.20), jetColors[1], Enum.Material.Neon, 0.08)
+			windStreak = makeChildPart(container, "JetGatLine_" .. i, Vector3.new(0.05, 4.6, 0.05), jetColors[2], Enum.Material.Neon, 0.24)
 		else
-			fistPart = makeChildPart(container, "GatMultFist_" .. i, Vector3.new(baseW * 1.04, fistH, baseD * 1.04), skinCol, skinMat, 0.08)
+			armSeg = makeChildPart(container, "GatMultArm_" .. i, Vector3.new(baseW, 2.4, baseD), skinCol, skinMat, 0.14)
+			local refHand = if i % 2 == 0 then armR.Hand else armL.Hand
+			if refHand and refHand:IsA("BasePart") then
+				local cloned = refHand:Clone()
+				for _, child in cloned:GetChildren() do
+					child:Destroy()
+				end
+				cloned.Name = "GatMultFist_" .. i
+				cloned.Size = Vector3.new(baseW * 1.04, fistH, baseD * 1.04)
+				cloned.Color = skinCol
+				cloned.Material = skinMat
+				cloned.LocalTransparencyModifier = 0
+				cloned.Transparency = 0.08
+				cloned.CanCollide = false
+				cloned.CanQuery = false
+				cloned.CanTouch = false
+				cloned.CastShadow = false
+				cloned.Anchored = true
+				cloned.CFrame = hideCF
+				cloned.Parent = container
+				fistPart = cloned
+			else
+				fistPart = makeChildPart(container, "GatMultFist_" .. i, Vector3.new(baseW * 1.04, fistH, baseD * 1.04), skinCol, skinMat, 0.08)
+			end
+
+			windStreak = makeChildPart(
+				container,
+				"GatMultWind_" .. i,
+				Vector3.new(baseW * 1.18, 2.8, baseD * 1.18),
+				if isGear2 then VEST_RED else auraCol,
+				Enum.Material.Neon,
+				0.72
+			)
 		end
 
-		local windStreak = makeChildPart(
-			container,
-			"GatMultWind_" .. i,
-			Vector3.new(baseW * 1.18, 2.8, baseD * 1.18),
-			if isGear2 then VEST_RED else auraCol,
-			Enum.Material.Neon,
-			0.72
-		)
 		table.insert(slots, {
 			Arm = armSeg,
 			Fist = fistPart,
@@ -695,7 +895,7 @@ function LuffyVFX.SpawnGomuGatling(
 		1.2,
 		7.8,
 		0.7,
-		auraCol,
+		if jetMode then Color3.fromRGB(255, 132, 166) else auraCol,
 		0.20
 	)
 
@@ -737,9 +937,9 @@ function LuffyVFX.SpawnGomuGatling(
 		slot.BaseDepthZ = depthMin + math.random() * (depthMax - depthMin)
 		slot.YawOffset = side * (0.04 + radial * 0.08)
 		slot.PitchOffset = math.sin(angle) * radial * 0.08
-		slot.ArmLen = 2.45 + math.random() * 0.90
+		slot.ArmLen = if jetMode then (3.6 + math.random() * 1.8) else (2.45 + math.random() * 0.90)
 		slot.SurgeDist = surgeDist
-		slot.BaseAlpha = 0.08 + math.random() * 0.14
+		slot.BaseAlpha = if jetMode then (0.04 + math.random() * 0.12) else (0.08 + math.random() * 0.14)
 		slot.PeakShocked = false
 	end
 
@@ -770,7 +970,7 @@ function LuffyVFX.SpawnGomuGatling(
 		end
 		local up = right:Cross(liveDir).Unit
 
-		-- Spawna múltiplos braços em pares dentro da caixa exata da hitbox (Z = 1.0..16.5)
+		-- Spawna múltiplos socos (ou riscos supersônicos no Gear Second) dentro da caixa exata da hitbox (Z = 1.0..16.5)
 		if not stopping and (elapsed - lastSpawnAt) >= spawnInterval then
 			lastSpawnAt = elapsed
 			for _ = 1, spawnPerBatch do
@@ -778,7 +978,11 @@ function LuffyVFX.SpawnGomuGatling(
 				nextSlotIdx = (nextSlotIdx % slotCount) + 1
 				nextSide = -nextSide
 				punchCounter += 1
-				activateMultipliedArm(slot, now, nextSide, 0.2, 9.6, 2.35, 2.0, 3.2, 0.082 + math.random() * 0.030)
+				if jetMode then
+					activateMultipliedArm(slot, now, nextSide, 0.2, 6.8, 2.55, 2.1, 4.2, 0.068 + math.random() * 0.024)
+				else
+					activateMultipliedArm(slot, now, nextSide, 0.2, 9.6, 2.35, 2.0, 3.2, 0.082 + math.random() * 0.030)
+				end
 			end
 		end
 
@@ -787,22 +991,27 @@ function LuffyVFX.SpawnGomuGatling(
 			AnimeVFX.SpawnDustBurst(root.Position - Vector3.new(0, 2.35, 0) - liveDir * 0.6, nil, 4)
 		end
 
-		-- Clímax final ao soltar ou completar 5s: leque de braços convergindo até a frente da hitbox + onda de choque
+		-- Clímax final ao soltar ou completar 5s
 		if stopping and not finisherBurstDone then
 			finisherBurstDone = true
-			local burstCount = if perf then 4 else 6
+			local burstCount = if jetMode then (if perf then 5 else 8) else (if perf then 4 else 6)
 			for b = 1, burstCount do
 				local slot = slots[nextSlotIdx]
 				nextSlotIdx = (nextSlotIdx % slotCount) + 1
 				local bSide = if b % 2 == 0 then 1 else -1
-				activateMultipliedArm(slot, now, bSide, 5.2, 9.4, 2.1, 1.5, 4.1, 0.17)
+				if jetMode then
+					activateMultipliedArm(slot, now, bSide, 3.8, 6.8, 2.3, 1.7, 4.6, 0.16)
+				else
+					activateMultipliedArm(slot, now, bSide, 5.2, 9.4, 2.1, 1.5, 4.1, 0.17)
+				end
 				slot.BaseAlpha = 0.04
 			end
 			local slamOrigin = root.Position + liveDir * 12.2 + up * 0.30
 			local ringCF = CFrame.lookAt(slamOrigin, slamOrigin + liveDir) * CFrame.Angles(math.rad(90), 0, 0)
-			AnimeVFX.SpawnShockwaveRing(ringCF, 1.6, 10.6, 0.95, auraCol, 0.24)
-			AnimeVFX.SpawnCelBurst(slamOrigin, 1.9, 9.6, auraCol, if isGear2 then VEST_RED else skinCol, 0.22, if perf then 6 else 10)
-			AnimeVFX.FlashCharacterRim(character, auraCol, 0.18)
+			local burstCol = if jetMode then Color3.fromRGB(255, 132, 166) else auraCol
+			AnimeVFX.SpawnShockwaveRing(ringCF, 1.6, 10.6, 0.95, burstCol, 0.24)
+			AnimeVFX.SpawnCelBurst(slamOrigin, 1.9, 9.6, burstCol, if isGear2 then VEST_RED else skinCol, 0.22, if perf then 6 else 10)
+			AnimeVFX.FlashCharacterRim(character, burstCol, 0.18)
 		end
 
 		-- Centro vertical exato da hitbox (+0.3 acima do root)
@@ -835,20 +1044,37 @@ function LuffyVFX.SpawnGomuGatling(
 
 			local segRot = CFrame.lookAt(Vector3.zero, punchDir) * CFrame.Angles(math.rad(90), 0, 0)
 			local armCenter = (armBackPos + tipPos) * 0.5
-			slot.Arm.Size = Vector3.new(baseW, slot.ArmLen, baseD)
-			slot.Arm.Transparency = trans
-			slot.Arm.CFrame = CFrame.new(armCenter) * segRot
 
-			slot.Fist.Transparency = math.clamp(trans * 0.85, 0, 1)
-			slot.Fist.CFrame = CFrame.new(tipPos + punchDir * (fistH * 0.42)) * segRot
+			if jetMode then
+				local thin = math.max(0.28, 1 - u * 0.65)
+				slot.Arm.Size = Vector3.new(0.11 * thin, slot.ArmLen * (0.75 + snapEase * 0.35), 0.11 * thin)
+				slot.Arm.Transparency = trans
+				slot.Arm.CFrame = CFrame.new(armCenter) * segRot
 
-			if u < 0.72 then
-				local windFade = u / 0.72
-				slot.WindStreak.Size = Vector3.new(baseW * 1.18, slot.ArmLen * 1.15, baseD * 1.18)
-				slot.WindStreak.Transparency = 0.70 + windFade * 0.28
-				slot.WindStreak.CFrame = CFrame.new(armCenter - punchDir * 0.28) * segRot
+				slot.Fist.Size = Vector3.new(0.22 * thin, 0.56, 0.22 * thin)
+				slot.Fist.Transparency = math.clamp(trans + 0.08, 0, 1)
+				slot.Fist.CFrame = CFrame.new(tipPos) * segRot
+
+				local sideShift = right * (0.14 * (if idx % 2 == 0 then 1 else -1))
+				slot.WindStreak.Size = Vector3.new(0.05 * thin, slot.ArmLen * 1.18, 0.05 * thin)
+				slot.WindStreak.Transparency = math.clamp(trans + 0.18, 0, 1)
+				slot.WindStreak.CFrame = CFrame.new(armCenter + sideShift - punchDir * 0.35) * segRot
 			else
-				slot.WindStreak.CFrame = hideCF
+				slot.Arm.Size = Vector3.new(baseW, slot.ArmLen, baseD)
+				slot.Arm.Transparency = trans
+				slot.Arm.CFrame = CFrame.new(armCenter) * segRot
+
+				slot.Fist.Transparency = math.clamp(trans * 0.85, 0, 1)
+				slot.Fist.CFrame = CFrame.new(tipPos + punchDir * (fistH * 0.42)) * segRot
+
+				if u < 0.72 then
+					local windFade = u / 0.72
+					slot.WindStreak.Size = Vector3.new(baseW * 1.18, slot.ArmLen * 1.15, baseD * 1.18)
+					slot.WindStreak.Transparency = 0.70 + windFade * 0.28
+					slot.WindStreak.CFrame = CFrame.new(armCenter - punchDir * 0.28) * segRot
+				else
+					slot.WindStreak.CFrame = hideCF
+				end
 			end
 
 			if not slot.PeakShocked and u >= 0.32 then
@@ -857,9 +1083,9 @@ function LuffyVFX.SpawnGomuGatling(
 					AnimeVFX.SpawnShockwaveRing(
 						CFrame.lookAt(tipPos + punchDir * 0.4, tipPos + punchDir * 1.4) * CFrame.Angles(math.rad(90), 0, 0),
 						0.60,
-						3.0,
+						if jetMode then 3.4 else 3.0,
 						0.28,
-						auraCol,
+						if jetMode then Color3.fromRGB(255, 138, 170) else auraCol,
 						0.11
 					)
 				end
@@ -990,6 +1216,7 @@ type Gear2State = {
 	Character: Model,
 	StartedAt: number,
 	Duration: number,
+	PoseDuration: number,
 	ClimaxAt: number,
 	Pump1Fired: boolean,
 	Pump2Fired: boolean,
@@ -1127,9 +1354,12 @@ local function spawnSteamCloudCluster(
 	accel: Vector3,
 	scale: number,
 	duration: number,
-	curlRadius: number
+	curlRadius: number,
+	transBoost: number?,
+	skipHalo: boolean?
 )
 	local perf = AnimeVFX.IsPerformanceMode()
+	local tb = transBoost or 0
 	local s0 = (0.36 + math.random() * 0.14) * scale
 	local s1 = (1.55 + math.random() * 0.65) * scale
 
@@ -1141,7 +1371,7 @@ local function spawnSteamCloudCluster(
 		Vector3.new(s0, s0 * 0.92, s0),
 		Vector3.new(s1 * 1.12, s1 * 0.92, s1 * 1.12),
 		STEAM_WHITE,
-		0.30,
+		math.clamp(0.30 + tb, 0.1, 0.94),
 		duration,
 		curlRadius,
 		3.6 + math.random() * 2.0,
@@ -1158,7 +1388,7 @@ local function spawnSteamCloudCluster(
 		Vector3.new(s0 * 0.82, s0, s0 * 0.82),
 		Vector3.new(s1 * 0.90, s1 * 1.16, s1 * 0.90),
 		STEAM_ROSE,
-		0.38,
+		math.clamp(0.38 + tb, 0.1, 0.94),
 		duration * 0.94,
 		curlRadius * 1.15,
 		4.2 + math.random() * 2.2,
@@ -1166,7 +1396,7 @@ local function spawnSteamCloudCluster(
 	)
 
 	-- Véu externo suave para suavizar as bordas do vapor
-	if not perf then
+	if not perf and not skipHalo then
 		addSteamPuff(
 			origin + Vector3.new(0, 0.12 * scale, 0),
 			vel * 0.92,
@@ -1174,7 +1404,7 @@ local function spawnSteamCloudCluster(
 			Vector3.new(s0 * 1.25, s0 * 1.15, s0 * 1.25),
 			Vector3.new(s1 * 1.38, s1 * 1.25, s1 * 1.38),
 			STEAM_MIST,
-			0.62,
+			math.clamp(0.62 + tb, 0.1, 0.95),
 			duration * 1.06,
 			curlRadius * 0.85,
 			3.0,
@@ -1183,15 +1413,23 @@ local function spawnSteamCloudCluster(
 	end
 end
 
-local function spawnSteamWisp(origin: Vector3, vel: Vector3, accel: Vector3, scale: number, duration: number, curlRadius: number)
+local function spawnSteamWisp(
+	origin: Vector3,
+	vel: Vector3,
+	accel: Vector3,
+	scale: number,
+	duration: number,
+	curlRadius: number,
+	transBoost: number?
+)
 	addSteamPuff(
 		origin,
 		vel,
 		accel,
-		Vector3.new(0.24, 0.88, 0.24) * scale,
-		Vector3.new(0.58, 2.75, 0.58) * scale,
+		Vector3.new(0.22, 0.85, 0.22) * scale,
+		Vector3.new(0.46, 2.55, 0.46) * scale,
 		STEAM_WHITE,
-		0.50,
+		math.clamp(0.50 + (transBoost or 0), 0.1, 0.94),
 		duration,
 		curlRadius,
 		5.4 + math.random() * 2.4,
@@ -1264,7 +1502,7 @@ local function spawnGear2EruptionVFX(character: Model, root: BasePart)
 	end
 end
 
-local function emitContinuousBodySteam(character: Model, state: Gear2State, root: BasePart)
+local function emitContinuousBodySteam(character: Model, state: Gear2State, root: BasePart, elapsed: number)
 	local perf = AnimeVFX.IsPerformanceMode()
 	local limbCount = #STEAM_BODY_LIMBS
 	state.LimbIdx = (state.LimbIdx % limbCount) + 1
@@ -1272,40 +1510,55 @@ local function emitContinuousBodySteam(character: Model, state: Gear2State, root
 	local limbInst = character:FindFirstChild(limbName)
 	local limbPart = if limbInst and limbInst:IsA("BasePart") then limbInst else root
 
+	-- Após o fim da animação de transformação, afina o vapor contínuo para fios/nuvens mais leves e limpos
+	local thinBlend = math.clamp((elapsed - state.PoseDuration) / 0.35, 0, 1)
+	local scaleMult = 0.78 - 0.36 * thinBlend
+	local transBoost = 0.22 * thinBlend
+	local skipHalo = thinBlend >= 0.5
+
 	local spawnPos = limbPart.Position
-		+ Vector3.new((math.random() - 0.5) * 0.72, (math.random() - 0.35) * 0.65, (math.random() - 0.5) * 0.72)
+		+ Vector3.new((math.random() - 0.5) * 0.58, (math.random() - 0.35) * 0.55, (math.random() - 0.5) * 0.58)
 
 	local vel = root.AssemblyLinearVelocity
 	local horizVel = Vector3.new(vel.X, 0, vel.Z)
 	local speed = horizVel.Magnitude
 
-	local baseVel = Vector3.new((math.random() - 0.5) * 2.2, 3.2 + math.random() * 2.6, (math.random() - 0.5) * 2.2)
-		+ horizVel * 0.16
-	local accel = Vector3.new(0, 5.2 + math.random() * 3.4, 0)
-	spawnSteamCloudCluster(spawnPos, baseVel, accel, 0.78 + math.random() * 0.26, 0.56 + math.random() * 0.22, 0.55)
-
-	if state.LimbIdx % 2 == 0 or not perf then
-		spawnSteamWisp(
-			spawnPos + Vector3.new(0, 0.2, 0),
-			baseVel + Vector3.new(0, 4.4 + math.random() * 2.2, 0),
-			Vector3.new(0, 4.2, 0),
-			0.82 + math.random() * 0.25,
-			0.44 + math.random() * 0.14,
-			0.48
+	local baseVel = Vector3.new((math.random() - 0.5) * 1.6, 3.0 + math.random() * 2.4, (math.random() - 0.5) * 1.6)
+		+ horizVel * 0.12
+	local accel = Vector3.new(0, 5.2 + math.random() * 3.0, 0)
+	if not skipHalo or state.LimbIdx % 2 == 1 then
+		spawnSteamCloudCluster(
+			spawnPos,
+			baseVel,
+			accel,
+			scaleMult * (0.85 + math.random() * 0.28),
+			0.48 + math.random() * 0.18,
+			0.42,
+			transBoost,
+			skipHalo
 		)
 	end
 
-	-- Rastro aerodinâmico contínuo ao correr/dar dash no Gear Second
-	if speed > 13 then
+	if state.LimbIdx % 2 == 0 or thinBlend > 0.35 or not perf then
+		spawnSteamWisp(
+			spawnPos + Vector3.new(0, 0.18, 0),
+			baseVel + Vector3.new(0, 4.4 + math.random() * 2.2, 0),
+			Vector3.new(0, 4.2, 0),
+			(0.76 - 0.24 * thinBlend) + math.random() * 0.18,
+			0.40 + math.random() * 0.14,
+			0.40,
+			transBoost * 0.45
+		)
+	end
+
+	-- Rastro aerodinâmico contínuo mais fino ao correr em alta velocidade
+	if speed > 18 then
 		local trailBack = -(horizVel.Unit)
 		local wakePos = root.Position
 			+ trailBack * 0.9
-			+ Vector3.new((math.random() - 0.5) * 1.1, (math.random() - 0.5) * 1.2, (math.random() - 0.5) * 1.1)
-		local wakeVel = trailBack * (5.5 + math.min(12, speed * 0.28)) + Vector3.new(0, 2.2 + math.random() * 1.8, 0)
-		if not perf then
-			spawnSteamCloudCluster(wakePos, wakeVel, Vector3.new(0, 4.0, 0), 0.74, 0.44, 0.35)
-		end
-		spawnSteamWisp(wakePos, wakeVel * 1.25, Vector3.new(0, 2.5, 0), 0.90, 0.32, 0.22)
+			+ Vector3.new((math.random() - 0.5) * 0.95, (math.random() - 0.5) * 1.0, (math.random() - 0.5) * 0.95)
+		local wakeVel = trailBack * (5.5 + math.min(12, speed * 0.22)) + Vector3.new(0, 2.0 + math.random() * 1.4, 0)
+		spawnSteamWisp(wakePos, wakeVel * 1.25, Vector3.new(0, 2.2, 0), 0.62, 0.28, 0.18, 0.12)
 	end
 end
 
@@ -1487,8 +1740,12 @@ local function ensureSteamLoop()
 			applyGear2SkinProgress(state, flushProgress, now)
 
 			if now >= state.NextEmitAt then
-				state.NextEmitAt = now + (if elapsed < state.ClimaxAt then emitStep * 1.4 else emitStep)
-				emitContinuousBodySteam(char, state, root)
+				local stepSec = if elapsed >= state.PoseDuration
+					then (if perf then 0.11 else 0.064)
+					elseif elapsed < state.ClimaxAt then emitStep * 1.4
+					else emitStep
+				state.NextEmitAt = now + stepSec
+				emitContinuousBodySteam(char, state, root, elapsed)
 			end
 		end
 
@@ -1556,6 +1813,7 @@ function LuffyVFX.StartGearSecondMode(character: Model, duration: number, poseDu
 		Character = character,
 		StartedAt = os.clock(),
 		Duration = math.max(1.0, duration),
+		PoseDuration = poseDur,
 		ClimaxAt = climaxAt,
 		Pump1Fired = false,
 		Pump2Fired = false,
@@ -1577,6 +1835,216 @@ function LuffyVFX.StartGearSecondMode(character: Model, duration: number, poseDu
 	AnimeVFX.SetCharacterPersistentGlow(character, true, GEAR2_GLOW_FILL, 0.78, GEAR2_GLOW_RIM, 0.16, 4.8, 0.04)
 	AnimeVFX.SpawnShockwaveRing(CFrame.new(root.Position - Vector3.new(0, 2.2, 0)), 0.7, 5.2, 0.45, STEAM_ROSE, 0.24)
 	ensureSteamLoop()
+end
+
+local activeSoruRestores: { [Model]: () -> () } = {}
+
+local function restoreSoruVisibility(character: Model)
+	local fn = activeSoruRestores[character]
+	if fn then
+		activeSoruRestores[character] = nil
+		fn()
+	end
+end
+
+local function hideCharacterSoruTemporarily(character: Model): () -> ()
+	restoreSoruVisibility(character)
+
+	local savedPartT: { [BasePart]: number } = {}
+	local savedDecalT: { [Decal]: number } = {}
+	for _, desc in character:GetDescendants() do
+		if desc:IsA("BasePart") then
+			if desc.Transparency < 0.99 then
+				savedPartT[desc] = desc.Transparency
+				desc.Transparency = 1
+			end
+		elseif desc:IsA("Decal") or desc:IsA("Texture") then
+			if (desc :: Decal).Transparency < 0.99 then
+				savedDecalT[desc :: Decal] = (desc :: Decal).Transparency
+				;(desc :: Decal).Transparency = 1
+			end
+		end
+	end
+
+	local outline = character:FindFirstChild("AnimeCelOutline")
+	local outlineWasEnabled = false
+	if outline and outline:IsA("Highlight") then
+		outlineWasEnabled = outline.Enabled
+		outline.Enabled = false
+	end
+
+	local restored = false
+	local function restoreNow()
+		if restored then
+			return
+		end
+		restored = true
+		if activeSoruRestores[character] == restoreNow then
+			activeSoruRestores[character] = nil
+		end
+		for part, origT in savedPartT do
+			if part.Parent then
+				part.Transparency = origT
+			end
+		end
+		for dec, origT in savedDecalT do
+			if dec.Parent then
+				dec.Transparency = origT
+			end
+		end
+		if outline and outline:IsA("Highlight") and outline.Parent then
+			outline.Enabled = outlineWasEnabled
+		end
+	end
+	activeSoruRestores[character] = restoreNow
+	return restoreNow
+end
+
+local function spawnSoruOriginStreaks(originPos: Vector3, aimDir: Vector3)
+	local dir = if aimDir.Magnitude > 0.05 then aimDir.Unit else Vector3.new(0, 0, -1)
+	local folder = makeVFXFolder()
+	local originCF = CFrame.lookAt(originPos, originPos + dir)
+	local streakModel = Instance.new("Model")
+	streakModel.Name = "Gear2SoruStreaks"
+	streakModel.Parent = folder
+
+	type SoruStreak = {
+		Part: Part,
+		BaseCF: CFrame,
+		W: number,
+		H: number,
+		L: number,
+		Drift: Vector3,
+		BaseTrans: number,
+	}
+	local items: { SoruStreak } = {}
+	local palette = {
+		Color3.fromRGB(16, 12, 20),
+		Color3.fromRGB(255, 118, 152),
+		Color3.fromRGB(255, 248, 252),
+	}
+
+	for i = 1, 14 do
+		local col = palette[((i - 1) % #palette) + 1]
+		local isInk = col == palette[1]
+		local st = Instance.new("Part")
+		st.Color = col
+		st.Material = if isInk then Enum.Material.SmoothPlastic else Enum.Material.Neon
+		st.TopSurface = Enum.SurfaceType.Smooth
+		st.BottomSurface = Enum.SurfaceType.Smooth
+		st.Transparency = if isInk then 0.06 else 0.14
+		st.Anchored = true
+		st.CanCollide = false
+		st.CanQuery = false
+		st.CanTouch = false
+		st.CastShadow = false
+
+		local ox = (math.random() - 0.5) * 3.0
+		local oy = (math.random() - 0.5) * 3.6
+		local oz = (math.random() - 0.5) * 1.4
+		local isVert = (i % 4 == 0)
+		local w = 0.05 + math.random() * 0.04
+		local h = if isVert then (3.2 + math.random() * 2.2) else (0.06 + math.random() * 0.05)
+		local l = if isVert then (0.08 + math.random() * 0.06) else (3.8 + math.random() * 3.2)
+		local tilt = CFrame.Angles(
+			math.rad((math.random() - 0.5) * 14),
+			math.rad((math.random() - 0.5) * 16),
+			math.rad((math.random() - 0.5) * 10)
+		)
+		local baseCF = originCF * CFrame.new(ox, oy, oz) * tilt
+		st.Size = Vector3.new(w, h, l)
+		st.CFrame = baseCF
+		st.Parent = streakModel
+
+		table.insert(items, {
+			Part = st,
+			BaseCF = baseCF,
+			W = w,
+			H = h,
+			L = l,
+			Drift = dir * (2.5 + math.random() * 3.0) + Vector3.new(0, (math.random() - 0.4) * 1.2, 0),
+			BaseTrans = st.Transparency,
+		})
+	end
+
+	AnimeVFX.SpawnShockwaveRing(CFrame.new(originPos - Vector3.new(0, 2.2, 0)), 0.7, 5.2, 0.45, Color3.fromRGB(22, 16, 26), 0.24)
+	spawnFloorMistRing(originPos, 5, 11.5, 0.52, 0.36)
+
+	local life = 0.34
+	local t0 = os.clock()
+	local conn: RBXScriptConnection
+	conn = RunService.RenderStepped:Connect(function()
+		local p = math.clamp((os.clock() - t0) / life, 0, 1)
+		if p >= 1 then
+			conn:Disconnect()
+			if streakModel.Parent then
+				streakModel:Destroy()
+			end
+			return
+		end
+		local stretch = if p < 0.25 then (0.85 + p * 1.5) else (1.22 - (p - 0.25) * 0.55)
+		local thin = math.max(0.15, 1 - p * 0.82)
+		local fade = p ^ 1.35
+		for _, it in items do
+			it.Part.Size = Vector3.new(it.W * thin, it.H * thin, it.L * stretch)
+			it.Part.CFrame = it.BaseCF + it.Drift * (p * 0.35)
+			it.Part.Transparency = math.clamp(it.BaseTrans + fade * (1 - it.BaseTrans), 0, 1)
+		end
+	end)
+end
+
+-- Teleporte Soru (Dash Q do Luffy em Gear Second, semelhante ao Shunpo do Ichigo)
+function LuffyVFX.SpawnSoruBlink(character: Model, fromPos: Vector3, toPos: Vector3, aimDir: Vector3, vanishDuration: number)
+	local restoreNow = hideCharacterSoruTemporarily(character)
+	spawnSoruOriginStreaks(fromPos, aimDir)
+
+	task.delay(math.max(0.04, vanishDuration), function()
+		if activeSoruRestores[character] == restoreNow then
+			restoreNow()
+		end
+		local arrRoot = character:FindFirstChild("HumanoidRootPart") :: BasePart?
+		local arrPos = if arrRoot and arrRoot.Parent then arrRoot.Position else toPos
+		local jetPink = Color3.fromRGB(255, 132, 166)
+		AnimeVFX.SpawnShockwaveRing(CFrame.lookAt(arrPos, arrPos + aimDir) * CFrame.Angles(math.rad(90), 0, 0), 0.9, 5.8, 0.5, jetPink, 0.18)
+		spawnJetStreaksBurst(arrPos - aimDir * 1.8, aimDir, 10.5, 6, 1.3, 0.18, false)
+	end)
+end
+
+-- Teleporte acima do inimigo e descida com os dois pés juntos (Gomu Gomu no Yari)
+function LuffyVFX.SpawnGomuYariTele(
+	character: Model,
+	fromPos: Vector3,
+	toPos: Vector3,
+	aimDir: Vector3,
+	hangTime: number,
+	diveTime: number
+)
+	LuffyVFX.SpawnSoruBlink(character, fromPos, toPos, aimDir, math.min(0.10, hangTime * 0.72))
+
+	task.delay(hangTime, function()
+		if not character.Parent or isCharacterInterrupted(character) then
+			return
+		end
+		local curRoot = character:FindFirstChild("HumanoidRootPart") :: BasePart?
+		local startPos = if curRoot and curRoot.Parent then curRoot.Position else toPos
+		local downDir = -Vector3.yAxis
+		spawnJetStreaksBurst(startPos + Vector3.new(0, 1.0, 0), downDir, 16.5, 10, 1.25, diveTime + 0.16, true)
+		AnimeVFX.SpawnShockwaveRing(CFrame.lookAt(startPos, startPos + downDir) * CFrame.Angles(math.rad(90), 0, 0), 1.0, 7.6, 0.75, Color3.fromRGB(255, 128, 162), 0.20)
+	end)
+end
+
+-- Cratera e onda de impacto do Gomu Gomu no Yari ao atingir o inimigo/solo
+function LuffyVFX.SpawnGomuYariImpact(character: Model, impactPos: Vector3, floorPos: Vector3, aimDir: Vector3)
+	local jetPink = Color3.fromRGB(255, 124, 158)
+	local jetWhite = Color3.fromRGB(255, 248, 252)
+
+	AnimeVFX.FlashCharacterRim(character, jetWhite, 0.24)
+	AnimeVFX.SpawnShockwaveRing(CFrame.new(floorPos + Vector3.new(0, 0.15, 0)), 1.4, 15.0, 1.2, jetPink, 0.34)
+	AnimeVFX.SpawnShockwaveRing(CFrame.new(impactPos) * CFrame.Angles(math.rad(68), math.random() * math.pi, 0), 1.1, 10.5, 0.85, jetWhite, 0.26)
+	AnimeVFX.SpawnCelBurst(impactPos, 2.0, 13.0, jetWhite, jetPink, 0.30, 14)
+	AnimeVFX.SpawnGroundCrater(floorPos, 6.2, 10)
+	AnimeVFX.SpawnGroundCrack(floorPos, aimDir, 12.0, jetPink)
+	spawnFloorMistRing(floorPos + Vector3.new(0, 2.2, 0), 10, 16.0, 0.95, 0.62)
 end
 
 return LuffyVFX
