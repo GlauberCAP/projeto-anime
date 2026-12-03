@@ -586,7 +586,13 @@ function CombatUtils.GetDamageMultiplier(attacker: Model?): number
 	return baseMult
 end
 
-function CombatUtils.IsPerfectBlock(targetCharacter: Model): boolean
+function CombatUtils.IsPerfectBlock(targetCharacter: Model, attackKind: ("M1" | "Skill" | "Projectile")?): boolean
+	-- Por padrão, Parry funciona SOMENTE em M1; skills e projéteis exigem característica específica do personagem
+	if attackKind == "Skill" and targetCharacter:GetAttribute("CanParrySkills") ~= true then
+		return false
+	elseif attackKind == "Projectile" and targetCharacter:GetAttribute("CanParryProjectiles") ~= true then
+		return false
+	end
 	local started = targetCharacter:GetAttribute("BlockStartedAt")
 	if typeof(started) ~= "number" then
 		return false
@@ -972,7 +978,7 @@ function CombatUtils.ApplySkillStrike(
 				Damage = blockedDmg,
 				Duration = 1.5,
 			})
-		elseif CombatUtils.IsPerfectBlock(target) then
+		elseif CombatUtils.IsPerfectBlock(target, "Skill") then
 			CombatUtils.TriggerPerfectBlock(target, attacker, tRoot.Position, vfxRemote)
 		else
 			local blockedDmg = CombatUtils.ApplyBlockedDamage(hum, finalDamage, false)

@@ -226,7 +226,7 @@ local function applyDefaultTargetHit(proj: ActiveProjectile, target: Model, hitP
 				Damage = blockedDmg,
 				Duration = 1.5,
 			})
-		elseif CombatUtils.IsPerfectBlock(target) then
+		elseif CombatUtils.IsPerfectBlock(target, "Projectile") then
 			CombatUtils.TriggerPerfectBlock(target, proj.Owner, tRoot.Position, proj.VfxRemote)
 		else
 			local blockedDmg = CombatUtils.ApplyBlockedDamage(tHum, finalDmg, false)

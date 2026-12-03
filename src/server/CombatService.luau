@@ -843,7 +843,7 @@ function CombatService.ExecuteM1(character: Model, vfxRemote: RemoteEvent, isNpc
 							Damage = blockedDmg,
 							Duration = 1.5,
 						})
-					elseif CombatUtils.IsPerfectBlock(target) then
+					elseif CombatUtils.IsPerfectBlock(target, "M1") then
 						swingRecord.Clashed = true
 						CombatUtils.TriggerPerfectBlock(
 							target,
