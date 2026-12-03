@@ -2066,6 +2066,16 @@ function SkillService.HandleAwaken(player: Player, vfxRemote: RemoteEvent)
 	local transformDur = if isLuffy then 0.92 else 0.34
 	local iframeDur = if isLuffy then 1.05 else 0.55
 
+	local savedPreSkin = character:GetAttribute("PreAwakeningSkin")
+	local preAwakeningSkin = if typeof(savedPreSkin) == "string" and savedPreSkin ~= ""
+		then savedPreSkin :: string
+		else ((character:GetAttribute("SkinId") :: string?) or "Default")
+	local swappedToSharingan = cfg.Id == "Sasuke" and preAwakeningSkin ~= "Sharingan"
+	if swappedToSharingan then
+		character:SetAttribute("PreAwakeningSkin", preAwakeningSkin)
+		task.spawn(RigBuilder.SwapCharacterSkin, character, "Sasuke", "Sharingan")
+	end
+
 	CombatUtils.CancelSurfaceMonitor(character)
 	character:SetAttribute("M1LockUntil", nil)
 	character:SetAttribute("EvasiveIFrameUntil", os.clock() + iframeDur)
@@ -2086,6 +2096,10 @@ function SkillService.HandleAwaken(player: Player, vfxRemote: RemoteEvent)
 
 	ProgressionService.StartAwakeningState(character, function()
 		if character.Parent then
+			if swappedToSharingan and character:GetAttribute("CharacterId") == "Sasuke" then
+				character:SetAttribute("PreAwakeningSkin", nil)
+				task.spawn(RigBuilder.SwapCharacterSkin, character, "Sasuke", preAwakeningSkin)
+			end
 			if StateManager.GetState(character) == Constants.States.Idle then
 				StateManager.SetState(character, Constants.States.Idle)
 			end

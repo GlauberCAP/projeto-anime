@@ -2880,6 +2880,9 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 			if cRoot then
 				CombatSFX.PlayAwakening(cRoot.Position)
 			end
+			if charId == "Sasuke" then
+				R15Animator.PlaySharinganAwaken(awkChar)
+			end
 			AnimeVFX.StartAwakeningAura(awkChar, accent, vfxStyle, dur)
 			if awkChar == localPlayer.Character then
 				AnimeVFX.PlayImpactFrame(accent, 0.065, false)

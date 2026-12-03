@@ -1257,4 +1257,16 @@ function SasukeVFX.SpawnShishiRendanCutscene(
 	end)
 end
 
+function SasukeVFX.SpawnSharinganActivation(character: Model)
+	local head = (character:FindFirstChild("Head") or character:FindFirstChild("HumanoidRootPart")) :: BasePart?
+	if not head then
+		return
+	end
+	local sharinganRed = Color3.fromRGB(225, 28, 38)
+	local eyeOrigin = head.CFrame * CFrame.new(0, 0.14, -0.52)
+	AnimeVFX.SpawnShockwaveRing(eyeOrigin * CFrame.Angles(math.rad(90), 0, 0), 0.25, 3.6, 0.42, sharinganRed, 0.24)
+	AnimeVFX.SpawnCelBurst(eyeOrigin.Position, 0.45, 2.8, Color3.fromRGB(255, 195, 195), sharinganRed, 0.22, 8)
+	AnimeVFX.SpawnSparkShards(eyeOrigin.Position, 6, Color3.fromRGB(255, 225, 225), sharinganRed, 16, 0.26, 0.04)
+end
+
 return SasukeVFX

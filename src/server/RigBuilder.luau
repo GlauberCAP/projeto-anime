@@ -1,5 +1,6 @@
 --!strict
 
+local AssetService = game:GetService("AssetService")
 local PhysicsService = game:GetService("PhysicsService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -35,9 +36,12 @@ type SkinPreset = {
 	},
 	ShirtId: number?,
 	PantsId: number?,
+	HeadId: number?,
+	HeadBundleId: number?,
+	MoodAnimationId: number?,
 	HairOffset: Vector3?,
 	HatOffset: Vector3?,
-	Layered: { LayeredAccessoryConfig }?,
+	Layered: { LayeredAccessorySpec }?,
 	Accessories: {
 		Hat: string?,
 		Hair: string?,
@@ -50,6 +54,15 @@ type SkinPreset = {
 	}?,
 }
 
+type BundleHeadData = {
+	Head: number,
+	MoodAnimation: number,
+	Accessories: { any },
+}
+
+local bundleHeadCache: { [number]: BundleHeadData } = {}
+local skinSwapTokens: { [Model]: number } = {}
+
 local LAYERED_TYPE_MAP: { [string]: Enum.AccessoryType } = {
 	Jacket = Enum.AccessoryType.Jacket,
 	Shirt = Enum.AccessoryType.Shirt,
@@ -59,6 +72,64 @@ local LAYERED_TYPE_MAP: { [string]: Enum.AccessoryType } = {
 	Sweater = Enum.AccessoryType.Sweater,
 	DressSkirt = Enum.AccessoryType.DressSkirt,
 }
+
+local function resolveBundleHeadData(bundleId: number, fallbackHeadId: number?, fallbackMoodId: number?): BundleHeadData
+	local cached = bundleHeadCache[bundleId]
+	if cached then
+		return cached
+	end
+
+	local headId = fallbackHeadId or 0
+	local moodId = fallbackMoodId or 0
+	local accessories: { any } = {}
+
+	local okBundle, details = pcall(function()
+		return AssetService:GetBundleDetailsAsync(bundleId)
+	end)
+	if okBundle and typeof(details) == "table" and typeof(details.Items) == "table" then
+		local outfitId: number? = nil
+		for _, item in details.Items do
+			if typeof(item) == "table" and item.Type == "UserOutfit" and typeof(item.Id) == "number" then
+				outfitId = item.Id
+				break
+			end
+		end
+		if outfitId then
+			local okOutfit, outfitDesc = pcall(function()
+				return Players:GetHumanoidDescriptionFromOutfitIdAsync(outfitId)
+			end)
+			if not okOutfit then
+				okOutfit, outfitDesc = pcall(function()
+					return Players:GetHumanoidDescriptionFromOutfitId(outfitId)
+				end)
+			end
+			if okOutfit and typeof(outfitDesc) == "Instance" and outfitDesc:IsA("HumanoidDescription") then
+				if outfitDesc.Head > 0 then
+					headId = outfitDesc.Head
+				end
+				if outfitDesc.MoodAnimation > 0 then
+					moodId = outfitDesc.MoodAnimation
+				end
+				local okAcc, accList = pcall(function()
+					return outfitDesc:GetAccessories(false)
+				end)
+				if okAcc and typeof(accList) == "table" then
+					accessories = accList
+				end
+			end
+		end
+	end
+
+	local resolved: BundleHeadData = {
+		Head = headId,
+		MoodAnimation = moodId,
+		Accessories = accessories,
+	}
+	if resolved.Head > 0 then
+		bundleHeadCache[bundleId] = resolved
+	end
+	return resolved
+end
 
 local function getCharacterSkin(characterId: string, skinId: string?): SkinPreset?
 	local configModule = CharactersFolder:FindFirstChild(characterId)
@@ -100,6 +171,25 @@ local function buildR15Description(_player: Player?, characterId: string, skinId
 			desc.Pants = skin.PantsId
 		end
 
+		local combinedAccessories: { any } = {}
+		if skin.HeadBundleId and skin.HeadBundleId > 0 then
+			local bundleData = resolveBundleHeadData(skin.HeadBundleId, skin.HeadId, skin.MoodAnimationId)
+			if bundleData.Head > 0 then
+				desc.Head = bundleData.Head
+			end
+			if bundleData.MoodAnimation > 0 then
+				desc.MoodAnimation = bundleData.MoodAnimation
+			end
+			for _, accEntry in bundleData.Accessories do
+				table.insert(combinedAccessories, accEntry)
+			end
+		elseif skin.HeadId and skin.HeadId > 0 then
+			desc.Head = skin.HeadId
+			if skin.MoodAnimationId and skin.MoodAnimationId > 0 then
+				desc.MoodAnimation = skin.MoodAnimationId
+			end
+		end
+
 		local acc = skin.Accessories
 		if acc then
 			if acc.Hat and acc.Hat ~= "" then
@@ -130,11 +220,10 @@ local function buildR15Description(_player: Player?, characterId: string, skinId
 
 		-- Layered Clothing (Jacket, Pants, etc.) deforma nativamente com todas as articulações R15 sem atravessar o torso
 		if skin.Layered and #skin.Layered > 0 then
-			local layeredList = {}
 			for index, item in skin.Layered do
 				local accType = LAYERED_TYPE_MAP[item.Type]
 				if accType and item.Id > 0 then
-					table.insert(layeredList, {
+					table.insert(combinedAccessories, {
 						AssetId = item.Id,
 						AccessoryType = accType,
 						IsLayered = true,
@@ -143,11 +232,11 @@ local function buildR15Description(_player: Player?, characterId: string, skinId
 					})
 				end
 			end
-			if #layeredList > 0 then
-				pcall(function()
-					desc:SetAccessories(layeredList, false)
-				end)
-			end
+		end
+		if #combinedAccessories > 0 then
+			pcall(function()
+				desc:SetAccessories(combinedAccessories, false)
+			end)
 		end
 	end
 
@@ -246,16 +335,19 @@ local function applySkinVisualCleanup(
 	end
 
 	-- Se a skin usa rosto 3D completo do catálogo (FaceAccessory), remove o decal padrão e oculta a Head interna
-	-- para que bochechas/testa da Head R15 não atravessem o rosto anime
-	if hideHeadForFace then
-		local head = character:FindFirstChild("Head")
-		if head and head:IsA("BasePart") then
+	-- para que bochechas/testa da Head R15 não atravessem o rosto anime; caso contrário, mantém Head visível (ex: DynamicHead)
+	local head = character:FindFirstChild("Head")
+	if head and head:IsA("BasePart") then
+		if hideHeadForFace then
 			local faceDecal = head:FindFirstChild("face")
 			if faceDecal and faceDecal:IsA("Decal") then
 				faceDecal:Destroy()
 			end
 			head.Transparency = 1
 			head.CastShadow = false
+		else
+			head.Transparency = 0
+			head.CastShadow = true
 		end
 	end
 
@@ -415,6 +507,12 @@ local function createR15FromDescWithFallback(desc: HumanoidDescription): Model
 		coreDesc.HatAccessory = desc.HatAccessory
 		coreDesc.HairAccessory = desc.HairAccessory
 		coreDesc.FaceAccessory = desc.FaceAccessory
+		if desc.Head > 0 then
+			coreDesc.Head = desc.Head
+		end
+		if desc.MoodAnimation > 0 then
+			coreDesc.MoodAnimation = desc.MoodAnimation
+		end
 		local okLayered, layeredEntries = pcall(function()
 			return desc:GetAccessories(false)
 		end)
@@ -484,6 +582,76 @@ function RigBuilder.CreateCharacterRig(player: Player?, characterId: string, ski
 	AnimeAppearance.Apply(character, characterId, skinId)
 	character.Archivable = true
 	return character
+end
+
+function RigBuilder.SwapCharacterSkin(character: Model, characterId: string, skinId: string)
+	if not character.Parent or not character:IsDescendantOf(game) then
+		return
+	end
+	local hum = character:FindFirstChildOfClass("Humanoid")
+	if not hum or hum.Health <= 0 then
+		return
+	end
+	local skin = getCharacterSkin(characterId, skinId)
+	if not skin then
+		return
+	end
+
+	local token = (skinSwapTokens[character] or 0) + 1
+	skinSwapTokens[character] = token
+	if not character:GetAttribute("SkinSwapDestroyingHooked") then
+		character:SetAttribute("SkinSwapDestroyingHooked", true)
+		character.Destroying:Connect(function()
+			skinSwapTokens[character] = nil
+		end)
+	end
+
+	local desc = buildR15Description(nil, characterId, skin.Id)
+	local ok = pcall(function()
+		(hum :: any):ApplyDescriptionAsync(desc)
+	end)
+	if not ok then
+		pcall(function()
+			hum:ApplyDescription(desc)
+		end)
+	end
+
+	if not character.Parent or skinSwapTokens[character] ~= token or hum.Health <= 0 then
+		return
+	end
+	if character:GetAttribute("CharacterId") ~= characterId then
+		return
+	end
+
+	local defaultAnimate = character:FindFirstChild("Animate")
+	if defaultAnimate then
+		defaultAnimate:Destroy()
+	end
+
+	RigBuilder.ApplySkinColors(character, characterId, skin.Id)
+	AnimeAppearance.Apply(character, characterId, skin.Id)
+end
+
+local bundlePrewarmStarted = false
+
+function RigBuilder.PrewarmBundleSkins()
+	if bundlePrewarmStarted then
+		return
+	end
+	bundlePrewarmStarted = true
+
+	for _, mod in CharactersFolder:GetChildren() do
+		if mod:IsA("ModuleScript") and mod.Name ~= "Classifications" and mod.Name ~= "init" then
+			local ok, cfg = pcall(require, mod)
+			if ok and typeof(cfg) == "table" and typeof(cfg.Skins) == "table" then
+				for _, skin in cfg.Skins do
+					if typeof(skin) == "table" and typeof(skin.HeadBundleId) == "number" and skin.HeadBundleId > 0 then
+						pcall(resolveBundleHeadData, skin.HeadBundleId, skin.HeadId, skin.MoodAnimationId)
+					end
+				end
+			end
+		end
+	end
 end
 
 local standPrewarmStarted = false

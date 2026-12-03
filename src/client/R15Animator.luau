@@ -383,6 +383,44 @@ local function endRigGrabAction(rig: TrackedRig, now: number)
 	resetRigLocomotionBasis(rig)
 end
 
+local activeFaceControlLoops: { [FaceControls]: boolean } = {}
+
+local function startDynamicHeadBlink(character: Model, fc: FaceControls)
+	if activeFaceControlLoops[fc] then
+		return
+	end
+	activeFaceControlLoops[fc] = true
+
+	task.spawn(function()
+		while character.Parent and fc.Parent do
+			local isAwk = character:GetAttribute("Awakened") == true
+			pcall(function()
+				local ctrl: any = fc
+				ctrl.BrowLowererL = if isAwk then 0.28 else 0
+				ctrl.BrowLowererR = if isAwk then 0.28 else 0
+				ctrl.LeftEyeClosed = 0
+				ctrl.RightEyeClosed = 0
+			end)
+			task.wait(2.4 + math.random() * 2.2)
+			if not character.Parent or not fc.Parent then
+				break
+			end
+			pcall(function()
+				local ctrl: any = fc
+				ctrl.LeftEyeClosed = 1
+				ctrl.RightEyeClosed = 1
+			end)
+			task.wait(0.09)
+			pcall(function()
+				local ctrl: any = fc
+				ctrl.LeftEyeClosed = 0
+				ctrl.RightEyeClosed = 0
+			end)
+		end
+		activeFaceControlLoops[fc] = nil
+	end)
+end
+
 function R15Animator.BindCharacter(character: Model)
 	if rigs[character] then
 		refreshJoints(rigs[character])
@@ -410,6 +448,8 @@ function R15Animator.BindCharacter(character: Model)
 			desc.CanQuery = false
 			desc.CanTouch = false
 			desc.Massless = true
+		elseif desc:IsA("FaceControls") then
+			startDynamicHeadBlink(character, desc)
 		end
 	end
 	character.DescendantAdded:Connect(function(inst: Instance)
@@ -418,6 +458,15 @@ function R15Animator.BindCharacter(character: Model)
 			inst.CanQuery = false
 			inst.CanTouch = false
 			inst.Massless = true
+		elseif inst:IsA("Motor6D") or inst:IsA("AnimationConstraint") then
+			local existing = rigs[character]
+			if existing then
+				refreshJoints(existing)
+			end
+		elseif inst:IsA("FaceControls") then
+			startDynamicHeadBlink(character, inst)
+		elseif inst:IsA("LocalScript") and inst.Name == "Animate" then
+			inst.Enabled = false
 		end
 	end)
 
@@ -1286,6 +1335,15 @@ end
 
 function R15Animator.StopGearSecondAwaken(character: Model)
 	LuffyVFX.StopGearSecondMode(character)
+end
+
+function R15Animator.PlaySharinganAwaken(character: Model)
+	R15Animator.BindCharacter(character)
+	local rig = rigs[character]
+	if rig then
+		refreshJoints(rig)
+	end
+	SasukeVFX.SpawnSharinganActivation(character)
 end
 
 function R15Animator.PlayStarFinger(character: Model, aimDir: Vector3, range: number, duration: number)
@@ -2329,7 +2387,7 @@ function R15Animator.Start()
 				end
 			end
 
-			if rig.JointCount < #JOINT_SPECS then
+			if rig.JointCount < #JOINT_SPECS or (rig.Joints.Neck ~= nil and not rig.Joints.Neck.Parent) then
 				refreshJoints(rig)
 			end
 

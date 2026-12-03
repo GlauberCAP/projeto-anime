@@ -35,7 +35,25 @@ local Sasuke: CharacterConfig = {
 			PantsId = 7675516654,
 			Accessories = {
 				Hair = "14457857134",
-				Face = "13608584218",
+				Face = "88523068819662",
+			},
+		},
+		Sharingan = {
+			Id = "Sharingan",
+			DisplayName = "Sharingan (Desperto)",
+			Colors = {
+				Head = Color3.fromRGB(246, 212, 184),
+				Torso = Color3.fromRGB(246, 212, 184),
+				Arms = Color3.fromRGB(246, 212, 184),
+				Legs = Color3.fromRGB(246, 212, 184),
+			},
+			ShirtId = 7675508200,
+			PantsId = 7675516654,
+			HeadBundleId = 220514041532351,
+			HeadId = 128875185007328,
+			MoodAnimationId = 14618207727,
+			Accessories = {
+				Hair = "14457857134",
 			},
 		},
 	},

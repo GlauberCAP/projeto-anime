@@ -26,6 +26,7 @@ DestructionService.Init()
 ProgressionService.Init()
 StatusEffectService.Init()
 task.spawn(RigBuilder.PrewarmStandTemplates)
+task.spawn(RigBuilder.PrewarmBundleSkins)
 
 -- Garante que todos os jogadores usem nosso Rig R15 padronizado (pronto para seleção de personagens e skins)
 Players.CharacterAutoLoads = false
