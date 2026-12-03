@@ -18,6 +18,33 @@ local function flatUnit(v: Vector3, fallback: Vector3): Vector3
 	return if fb.Magnitude > 0.01 then fb.Unit else Vector3.new(0, 0, -1)
 end
 
+local function triggerSkillDestruction(
+	ctx: any,
+	character: Model,
+	vfxRemote: RemoteEvent,
+	pos: Vector3,
+	dir: Vector3,
+	radius: number,
+	power: number,
+	tier: string,
+	cause: string,
+	ignoreCooldown: boolean?
+)
+	if ctx.DestructionService then
+		ctx.DestructionService.TriggerImpact({
+			Position = pos,
+			Direction = dir,
+			Radius = radius,
+			Power = power,
+			Tier = tier,
+			Cause = cause,
+			Attacker = character,
+			VfxRemote = vfxRemote,
+			IgnoreCooldown = ignoreCooldown,
+		})
+	end
+end
+
 local function findNearestAimEnemy(ctx: any, character: Model, originPos: Vector3, aimDir: Vector3, maxDist: number): Model?
 	local best: Model? = nil
 	local bestScore = math.huge
@@ -178,6 +205,17 @@ function LuffySkills.ExecuteGomuPistol(
 				local centerDist = (step - 0.5) * sliceLen
 				local sliceCF = CFrame.lookAt(curRoot.Position, curRoot.Position + aimDir) * CFrame.new(0, 0.25, -centerDist)
 				local sliceSize = Vector3.new(5.4, 5.6, sliceLen + 2.0)
+				triggerSkillDestruction(
+					ctx,
+					character,
+					vfxRemote,
+					curRoot.Position + Vector3.new(0, 0.25, 0) + aimDir * centerDist,
+					aimDir,
+					if isGear2 then 8.4 else 7.6,
+					if isGear2 then 94 else 80,
+					"Heavy",
+					if isGear2 then "JetPistol" else "GomuPistol"
+				)
 				local rawHits = ctx.CollectModelsInOrientedBox(character, sliceCF, sliceSize)
 				local hits = ctx.CombatUtils.SortAndFilterDefenseBarriers(curRoot.Position, rawHits)
 				for _, target in hits do
@@ -304,6 +342,19 @@ function LuffySkills.ExecuteGomuBazooka(
 						curHum.JumpPower = 0
 					end
 
+					triggerSkillDestruction(
+						ctx,
+						character,
+						vfxRemote,
+						finalRoot.Position + Vector3.new(0, 0.3, 0) + dashDir * 5.2,
+						dashDir,
+						9.8,
+						98,
+						"Shatter",
+						"JetBazooka",
+						true
+					)
+
 					if hitTarget then
 						vfxRemote:FireAllClients("SkillImpact", {
 							Character = character,
@@ -363,6 +414,19 @@ function LuffySkills.ExecuteGomuBazooka(
 		local boxCF = CFrame.lookAt(latestRoot.Position, latestRoot.Position + horizDir) * CFrame.new(0, 0.3, -8.5)
 		ctx.HitboxDebugger.EmitBox(vfxRemote, boxCF, boxSize, Color3.fromRGB(255, 85, 85), 0.26)
 
+		triggerSkillDestruction(
+			ctx,
+			character,
+			vfxRemote,
+			latestRoot.Position + Vector3.new(0, 0.3, 0) + horizDir * 8.5,
+			horizDir,
+			9.5,
+			90,
+			"Heavy",
+			"GomuBazooka",
+			true
+		)
+
 		local rawHits = ctx.CollectModelsInOrientedBox(character, boxCF, boxSize)
 		local hits = ctx.CombatUtils.SortAndFilterDefenseBarriers(latestRoot.Position, rawHits)
 		for _, target in hits do
@@ -405,17 +469,17 @@ function LuffySkills.ExecuteGomuGatling(
 	local maxChannelTime = (skill.MaxHoldDuration :: number?) or 5.0
 	local recoveryTime = 0.20
 	local maxTotalDuration = windupTime + maxChannelTime + recoveryTime
-	local maxTicks = 40
-	local tickInterval = maxChannelTime / maxTicks -- 0.125s -> 40 ticks em 5.0s
+	local maxTicks = 30
+	local tickInterval = maxChannelTime / maxTicks -- ~0.167s -> 30 ticks em 5.0s
 
-	local totalDmg = skill.Damage or 26
+	local totalDmg = skill.Damage or 35
 	local finisherDmg = math.max(2, math.round(totalDmg * 0.15))
-	local perTickDmg = math.max(0.25, (totalDmg - finisherDmg) / maxTicks)
+	local perTickDmg = math.max(0.25, (totalDmg - finisherDmg) / maxTicks) -- 30 * 1.0 + 5 = 35 no total
 
 	local boxSize = Vector3.new(10.0, 6.8, 15.5)
 	local forwardOffset = 8.75 -- cobre Z = 1.0 .. 16.5 studs à frente
 
-	local cast = ctx.BeginCast(player, character, "GomuGatling", slotIndex, skill.Cooldown, maxTotalDuration, initialAimDir)
+	local cast = ctx.BeginCast(player, character, "GomuGatling", slotIndex, skill.Cooldown, maxTotalDuration + 0.65, initialAimDir)
 
 	local initHum = character:FindFirstChildOfClass("Humanoid")
 	if initHum then
@@ -465,7 +529,7 @@ function LuffySkills.ExecuteGomuGatling(
 
 		while ctx.IsCastAlive(player, character, cast) do
 			local channelElapsed = os.clock() - channelStart
-			if tickCount >= maxTicks or channelElapsed >= (maxChannelTime + 0.15) then
+			if tickCount >= maxTicks or channelElapsed >= (maxChannelTime + 0.35) then
 				break
 			end
 			if cast.Released and channelElapsed >= minBurstTime then
@@ -481,6 +545,19 @@ function LuffySkills.ExecuteGomuGatling(
 			local aimDir = ctx.GetSkillAimDirection(character, cast)
 			local boxCF = CFrame.lookAt(curRoot.Position, curRoot.Position + aimDir) * CFrame.new(0, 0.3, -forwardOffset)
 			ctx.HitboxDebugger.EmitBox(vfxRemote, boxCF, boxSize, Color3.fromRGB(255, 110, 80), tickInterval)
+
+			local probeDist = if (tickCount % 2 == 1) then 6.0 else 12.0
+			triggerSkillDestruction(
+				ctx,
+				character,
+				vfxRemote,
+				curRoot.Position + Vector3.new(0, 0.3, 0) + aimDir * probeDist,
+				aimDir,
+				if isGear2 then 7.6 else 6.8,
+				if isGear2 then 86 else 74,
+				"Heavy",
+				if isGear2 then "JetGatling" else "GomuGatling"
+			)
 
 			local rawHits = ctx.CollectModelsInOrientedBox(character, boxCF, boxSize)
 			local hits = ctx.CombatUtils.SortAndFilterDefenseBarriers(curRoot.Position, rawHits)
@@ -502,7 +579,9 @@ function LuffySkills.ExecuteGomuGatling(
 				})
 			end
 
-			task.wait(tickInterval)
+			local nextStepTarget = tickCount * tickInterval
+			local sleepSec = math.clamp(nextStepTarget - (os.clock() - channelStart), 0.01, tickInterval)
+			task.wait(sleepSec)
 		end
 
 		character:SetAttribute("GomuGatlingChanneling", nil)
@@ -514,6 +593,19 @@ function LuffySkills.ExecuteGomuGatling(
 				local aimDir = ctx.GetSkillAimDirection(character, cast)
 				local boxCF = CFrame.lookAt(curRoot.Position, curRoot.Position + aimDir) * CFrame.new(0, 0.3, -forwardOffset)
 				ctx.HitboxDebugger.EmitBox(vfxRemote, boxCF, boxSize, Color3.fromRGB(255, 110, 80), 0.18)
+
+				triggerSkillDestruction(
+					ctx,
+					character,
+					vfxRemote,
+					curRoot.Position + Vector3.new(0, 0.3, 0) + aimDir * forwardOffset,
+					aimDir,
+					if isGear2 then 9.6 else 8.8,
+					if isGear2 then 96 else 86,
+					"Heavy",
+					if isGear2 then "JetGatlingFinisher" else "GomuGatlingFinisher",
+					true
+				)
 
 				local rawHits = ctx.CollectModelsInOrientedBox(character, boxCF, boxSize)
 				local hits = ctx.CombatUtils.SortAndFilterDefenseBarriers(curRoot.Position, rawHits)
