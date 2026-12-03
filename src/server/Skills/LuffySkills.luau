@@ -83,7 +83,7 @@ local function raycastWorldDist(character: Model, origin: Vector3, dir: Vector3,
 	return maxDist, nil
 end
 
--- 1: Gum-Gum no Pistol / Jet Pistol
+-- 1: Gum-Gum no Pistol / Jet Pistol (mira automática no inimigo sob o mouse; Jet empurra quem bloquear com fumaça nos pés)
 function LuffySkills.ExecuteGomuPistol(
 	ctx: any,
 	player: Player,
@@ -91,6 +91,7 @@ function LuffySkills.ExecuteGomuPistol(
 	skill: any,
 	slotIndex: number,
 	initialAimDir: Vector3?,
+	targetHint: Model?,
 	vfxRemote: RemoteEvent
 )
 	local root = getRoot(character)
@@ -105,7 +106,26 @@ function LuffySkills.ExecuteGomuPistol(
 	local totalDur = windupTime + stretchTime + recoveryTime
 	local maxRange = 36
 
+	local lockedEnemy: Model? = nil
+	if
+		targetHint
+		and targetHint.Parent
+		and ctx.CombatUtils.IsHostileTarget(character, targetHint)
+		and not targetHint:GetAttribute("GrabLocked")
+		and not targetHint:GetAttribute("IsShadowClone")
+	then
+		local hHum = targetHint:FindFirstChildOfClass("Humanoid")
+		local hRoot = getRoot(targetHint)
+		if hHum and hHum.Health > 0 and hRoot and (hRoot.Position - root.Position).Magnitude <= 95 then
+			lockedEnemy = targetHint
+			root.CFrame = ctx.SafeLookAt(root.Position, flatUnit(hRoot.Position - root.Position, root.CFrame.LookVector))
+		end
+	end
+
 	local cast = ctx.BeginCast(player, character, "GomuPistol", slotIndex, skill.Cooldown, totalDur, initialAimDir)
+	if lockedEnemy then
+		cast.LockedTarget = lockedEnemy
+	end
 	ctx.StartCooldown(player, skill.Id, slotIndex, skill.Cooldown, vfxRemote)
 
 	vfxRemote:FireAllClients("SkillCast", {
@@ -173,7 +193,9 @@ function LuffySkills.ExecuteGomuPistol(
 						PushHoriz = 68,
 						PushUp = 16,
 						PushDur = 0.22,
-						BlockPushHoriz = 20,
+						BlockPushHoriz = if isGear2 then 54 else 0,
+						BlockPushDur = if isGear2 then 0.24 else 0.12,
+						BlockFootSmoke = isGear2,
 						Heavy = true,
 					}) then
 						hitMap[target] = true
@@ -191,7 +213,7 @@ function LuffySkills.ExecuteGomuPistol(
 	end)
 end
 
--- 2: Gum-Gum no Bazooka / Jet Bazooka (em Gear Second dá dash rápido antes do impacto duplo)
+-- 2: Gum-Gum no Bazooka / Jet Bazooka (em Gear Second dá dash rápido com hitbox fixa ~2 bonecos à frente)
 function LuffySkills.ExecuteGomuBazooka(
 	ctx: any,
 	player: Player,
@@ -242,6 +264,21 @@ function LuffySkills.ExecuteGomuBazooka(
 		latestRoot.CFrame = ctx.SafeLookAt(latestRoot.Position, horizDir)
 
 		if isGear2 then
+			local attachOffset = CFrame.new(0, 0.3, -5.2)
+			local jetBoxSize = Vector3.new(7.5, 7.2, 9.8) -- ~9.8 studs (sobra de ~2 bonecos à frente do Luffy)
+			local slamHitWindow = 0.14
+			local bazookaHB = ctx.CreateAttachedHitbox(
+				character,
+				latestRoot,
+				attachOffset,
+				jetBoxSize,
+				"Block",
+				Color3.fromRGB(255, 85, 85),
+				dashTime + slamHitWindow,
+				"GomuBazooka",
+				vfxRemote
+			)
+
 			vfxRemote:FireAllClients("SkillDashStart", {
 				Character = character,
 				SkillId = "GomuBazooka",
@@ -258,6 +295,33 @@ function LuffySkills.ExecuteGomuBazooka(
 			bv.MaxForce = Vector3.new(1e5, 0, 1e5)
 			bv.Velocity = horizDir * 145
 			bv.Parent = latestRoot
+
+			local hitMap: { [Model]: boolean } = {}
+			local function sweepAttachedBazookaHits(curRoot: BasePart)
+				if not bazookaHB.Parent then
+					return
+				end
+				local rawHits = ctx.CollectModelsInOrientedBox(character, bazookaHB.CFrame, bazookaHB.Size)
+				local hits = ctx.CombatUtils.SortAndFilterDefenseBarriers(curRoot.Position, rawHits)
+				for _, target in hits do
+					if hitMap[target] then
+						continue
+					end
+					if ctx.CombatUtils.ApplySkillStrike(ctx.ApplyPush, character, target, curRoot, vfxRemote, {
+						SkillId = "GomuBazooka",
+						Damage = skill.Damage,
+						GuardBreak = true,
+						StunDuration = 1.05,
+						PushDir = horizDir,
+						PushHoriz = 92,
+						PushUp = 28,
+						PushDur = 0.28,
+						Heavy = true,
+					}) then
+						hitMap[target] = true
+					end
+				end
+			end
 
 			local dashStart = os.clock()
 			while (os.clock() - dashStart) < dashTime do
@@ -279,22 +343,56 @@ function LuffySkills.ExecuteGomuBazooka(
 			if bv.Parent then
 				bv:Destroy()
 			end
-			if latestRoot.Parent then
-				latestRoot.AssemblyLinearVelocity = Vector3.zero
-			end
 			if not ctx.IsCastAlive(player, character, cast) or not latestRoot.Parent then
+				if bazookaHB.Parent then
+					bazookaHB:Destroy()
+				end
+				if latestRoot.Parent then
+					latestRoot.AssemblyLinearVelocity = Vector3.zero
+					ctx.ClearAttachedHitbox(vfxRemote, latestRoot, "GomuBazooka")
+				end
 				ctx.CleanupCast(player, character, cast)
 				return
 			end
-		else
-			ctx.ApplyPush(latestRoot, horizDir, 28, 0, 0.14)
+
+			latestRoot.AssemblyLinearVelocity = Vector3.zero
+			vfxRemote:FireAllClients("GomuBazookaSlam", {
+				Character = character,
+				AimDir = horizDir,
+				Duration = 0.30,
+				Jet = true,
+			})
+
+			local slamStart = os.clock()
+			while (os.clock() - slamStart) < slamHitWindow do
+				if not ctx.IsCastAlive(player, character, cast) or not latestRoot.Parent then
+					break
+				end
+				sweepAttachedBazookaHits(latestRoot)
+				RunService.Heartbeat:Wait()
+			end
+
+			if bazookaHB.Parent then
+				bazookaHB:Destroy()
+			end
+			if latestRoot.Parent then
+				ctx.ClearAttachedHitbox(vfxRemote, latestRoot, "GomuBazooka")
+			end
+
+			local remRec = math.max(0.05, slamTime + recoveryTime - slamHitWindow)
+			task.delay(remRec, function()
+				ctx.CleanupCast(player, character, cast)
+			end)
+			return
 		end
+
+		ctx.ApplyPush(latestRoot, horizDir, 28, 0, 0.14)
 
 		vfxRemote:FireAllClients("GomuBazookaSlam", {
 			Character = character,
 			AimDir = horizDir,
-			Duration = if isGear2 then 0.30 else 0.36,
-			Jet = isGear2,
+			Duration = 0.36,
+			Jet = false,
 		})
 
 		local boxSize = Vector3.new(10.5, 7.6, 16)
@@ -723,6 +821,56 @@ function LuffySkills.ExecuteGomuYari(
 		local diveDir = if diveDist > 0.05 then diveDelta.Unit else -Vector3.yAxis
 		local diveSpeed = math.clamp(diveDist / math.max(0.06, diveTime), 95, 165)
 
+		local footOffset = CFrame.new(0, -7.2, -0.3)
+		local yariBoxSize = Vector3.new(10.5, 11.0, 10.5) -- fixa nos pés do Luffy com ~10 studs de sobra para baixo
+		local yariImpactWindow = 0.08
+		local yariHB = ctx.CreateAttachedHitbox(
+			character,
+			curRoot,
+			footOffset,
+			yariBoxSize,
+			"Block",
+			Color3.fromRGB(255, 120, 155),
+			diveTime + yariImpactWindow + 0.06,
+			"GomuYari",
+			vfxRemote
+		)
+
+		local hitMap: { [Model]: boolean } = {}
+		local function sweepAttachedYariHits(refRoot: BasePart, centerRef: Vector3)
+			if not yariHB.Parent then
+				return
+			end
+			local rawHits = ctx.CollectModelsInOrientedBox(character, yariHB.CFrame, yariHB.Size)
+			local hits = ctx.CombatUtils.SortAndFilterDefenseBarriers(centerRef, rawHits)
+			for _, target in hits do
+				if hitMap[target] then
+					continue
+				end
+				local tRoot = getRoot(target)
+				if not tRoot then
+					continue
+				end
+				local away = Vector3.new(tRoot.Position.X - centerRef.X, 0, tRoot.Position.Z - centerRef.Z)
+				local pushDir = if away.Magnitude > 0.05 then away.Unit else faceDir
+				local inAir = tRoot.Position.Y > (floorY + 3.8)
+				if ctx.CombatUtils.ApplySkillStrike(ctx.ApplyPush, character, target, refRoot, vfxRemote, {
+					SkillId = "GomuYari",
+					Damage = skill.Damage,
+					GuardBreak = true,
+					StunDuration = 1.15,
+					PushDir = pushDir,
+					PushHoriz = if inAir then 24 else 38,
+					PushUp = if inAir then -20 else 22,
+					PushDur = 0.24,
+					Heavy = true,
+					IsAreaAttack = true,
+				}) then
+					hitMap[target] = true
+				end
+			end
+		end
+
 		if yariBV.Parent then
 			yariBV.Velocity = diveDir * diveSpeed
 		end
@@ -732,6 +880,7 @@ function LuffySkills.ExecuteGomuYari(
 			if not ctx.IsCastAlive(player, character, cast) or not curRoot.Parent then
 				break
 			end
+			sweepAttachedYariHits(curRoot, curRoot.Position - Vector3.new(0, 3.0, 0))
 			local rem = (strikePos - curRoot.Position).Magnitude
 			if rem <= 3.0 or curRoot.Position.Y <= (floorY + 3.0) then
 				break
@@ -743,6 +892,12 @@ function LuffySkills.ExecuteGomuYari(
 			yariBV:Destroy()
 		end
 		if not ctx.IsCastAlive(player, character, cast) or not curRoot.Parent then
+			if yariHB.Parent then
+				yariHB:Destroy()
+			end
+			if curRoot.Parent then
+				ctx.ClearAttachedHitbox(vfxRemote, curRoot, "GomuYari")
+			end
 			ctx.CleanupCast(player, character, cast)
 			return
 		end
@@ -760,33 +915,6 @@ function LuffySkills.ExecuteGomuYari(
 			AimDir = faceDir,
 		})
 
-		local boxSize = Vector3.new(11.5, 9.5, 11.5)
-		local boxCF = CFrame.lookAt(impactCenter, impactCenter + faceDir)
-		ctx.HitboxDebugger.EmitBox(vfxRemote, boxCF, boxSize, Color3.fromRGB(255, 120, 155), 0.24)
-
-		local rawHits = ctx.CollectModelsInOrientedBox(character, boxCF, boxSize)
-		local hits = ctx.CombatUtils.SortAndFilterDefenseBarriers(impactCenter, rawHits)
-		for _, target in hits do
-			local tRoot = getRoot(target)
-			if not tRoot then
-				continue
-			end
-			local away = Vector3.new(tRoot.Position.X - impactCenter.X, 0, tRoot.Position.Z - impactCenter.Z)
-			local pushDir = if away.Magnitude > 0.05 then away.Unit else faceDir
-			ctx.CombatUtils.ApplySkillStrike(ctx.ApplyPush, character, target, curRoot, vfxRemote, {
-				SkillId = "GomuYari",
-				Damage = skill.Damage,
-				GuardBreak = true,
-				StunDuration = 1.15,
-				PushDir = pushDir,
-				PushHoriz = 38,
-				PushUp = 22,
-				PushDur = 0.24,
-				Heavy = true,
-				IsAreaAttack = true,
-			})
-		end
-
 		ctx.DestructionService.TriggerImpact({
 			Position = floorSpot + Vector3.new(0, 0.5, 0),
 			Direction = -Vector3.yAxis,
@@ -798,7 +926,23 @@ function LuffySkills.ExecuteGomuYari(
 			VfxRemote = vfxRemote,
 		})
 
-		task.delay(recoveryTime, function()
+		local impactStart = os.clock()
+		while (os.clock() - impactStart) < yariImpactWindow do
+			if not ctx.IsCastAlive(player, character, cast) or not curRoot.Parent then
+				break
+			end
+			sweepAttachedYariHits(curRoot, impactCenter)
+			RunService.Heartbeat:Wait()
+		end
+
+		if yariHB.Parent then
+			yariHB:Destroy()
+		end
+		if curRoot.Parent then
+			ctx.ClearAttachedHitbox(vfxRemote, curRoot, "GomuYari")
+		end
+
+		task.delay(math.max(0.05, recoveryTime - yariImpactWindow), function()
 			ctx.CleanupCast(player, character, cast)
 		end)
 	end)

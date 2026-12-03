@@ -978,6 +978,8 @@ export type SkillStrikeOpts = {
 	PushUp: number?,
 	PushDur: number?,
 	BlockPushHoriz: number?,
+	BlockPushDur: number?,
+	BlockFootSmoke: boolean?,
 	Heavy: boolean?,
 	ComboHoldSec: number?,
 	IsAreaAttack: boolean?,
@@ -1039,13 +1041,17 @@ function CombatUtils.ApplySkillStrike(
 			CombatUtils.TriggerPerfectBlock(target, attacker, tRoot.Position, vfxRemote)
 		else
 			local blockedDmg = CombatUtils.ApplyBlockedDamage(hum, finalDamage, false)
+			local pushFlat = Vector3.new(opts.PushDir.X, 0, opts.PushDir.Z)
+			local bPushDir = if pushFlat.Magnitude > 0.05 then pushFlat.Unit else tRoot.CFrame.LookVector
 			if opts.BlockPushHoriz and opts.BlockPushHoriz > 0 then
-				applyPushFn(tRoot, opts.PushDir, opts.BlockPushHoriz, 0, 0.12)
+				CombatUtils.ApplyKnockback(tRoot, bPushDir, opts.BlockPushHoriz, 0, opts.BlockPushDur or 0.14, { Ragdoll = false })
 			end
 			vfxRemote:FireAllClients("BlockedHit", {
 				Attacker = attacker,
 				Target = target,
 				Damage = blockedDmg,
+				FootSmoke = opts.BlockFootSmoke == true,
+				PushDir = bPushDir,
 			})
 		end
 		return true

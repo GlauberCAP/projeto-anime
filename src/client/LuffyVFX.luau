@@ -2047,4 +2047,52 @@ function LuffyVFX.SpawnGomuYariImpact(character: Model, impactPos: Vector3, floo
 	spawnFloorMistRing(floorPos + Vector3.new(0, 2.2, 0), 10, 16.0, 0.95, 0.62)
 end
 
+-- Fumaça de atrito nos pés ao ser empurrado para trás defendendo um golpe pesado (Jet Pistol)
+function LuffyVFX.SpawnBlockSkidSmoke(target: Model, pushDir: Vector3?)
+	local root = target:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if not root then
+		return
+	end
+	local rawFlat = if pushDir then Vector3.new(pushDir.X, 0, pushDir.Z) else -root.CFrame.LookVector
+	local pushFlat = if rawFlat.Magnitude > 0.05 then rawFlat.Unit else -root.CFrame.LookVector
+
+	local initFloor = Vector3.new(root.Position.X, root.Position.Y - 2.3, root.Position.Z)
+	AnimeVFX.SpawnShockwaveRing(CFrame.new(initFloor), 0.7, 5.2, 0.45, Color3.fromRGB(235, 238, 246), 0.22)
+
+	task.spawn(function()
+		local perf = AnimeVFX.IsPerformanceMode()
+		local steps = if perf then 3 else 5
+		for i = 1, steps do
+			if not target.Parent or not root.Parent then
+				break
+			end
+			local lFoot = target:FindFirstChild("LeftFoot") :: BasePart?
+			local rFoot = target:FindFirstChild("RightFoot") :: BasePart?
+			local points: { Vector3 }
+			if lFoot and rFoot then
+				points = { lFoot.Position, rFoot.Position }
+			else
+				local right = root.CFrame.RightVector
+				local baseF = root.Position - Vector3.new(0, 2.45, 0)
+				points = { baseF - right * 0.55, baseF + right * 0.55 }
+			end
+
+			for _, fp in points do
+				local skidPos = fp - pushFlat * 0.3 + Vector3.new(0, 0.15, 0)
+				local skidVel = -pushFlat * (4.2 + math.random() * 2.6)
+					+ Vector3.new((math.random() - 0.5) * 3.0, 2.2 + math.random() * 1.8, (math.random() - 0.5) * 3.0)
+				spawnSteamCloudCluster(skidPos, skidVel, Vector3.new(0, 4.5, 0), 0.58 + math.random() * 0.14, 0.38 + math.random() * 0.12, 0.35, 0.06, true)
+				if not perf then
+					spawnSteamWisp(skidPos, skidVel * 1.15, Vector3.new(0, 3.0, 0), 0.55, 0.26, 0.2, 0.10)
+				end
+			end
+			ensureSteamLoop()
+
+			if i < steps then
+				task.wait(0.052)
+			end
+		end
+	end)
+end
+
 return LuffyVFX

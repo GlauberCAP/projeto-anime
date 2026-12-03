@@ -190,10 +190,15 @@ local function triggerSkillSlot(slotIndex: number, isPressed: boolean)
 	local charId = if char then (char:GetAttribute("CharacterId") :: string?) else nil
 	local needsAimTarget = isPressed and (
 		slotIndex == 4
+		or (slotIndex == 1 and charId == "Luffy")
 		or (slotIndex == 2 and (charId == "Naruto" or charId == "Goku"))
 	)
 	if needsAimTarget then
-		local perp = if slotIndex == 2 and charId == "Naruto" then 9.5 elseif slotIndex == 2 then 16.0 else 15.0
+		local perp = if slotIndex == 1 and charId == "Luffy"
+			then 13.5
+			elseif slotIndex == 2 and charId == "Naruto" then 9.5
+			elseif slotIndex == 2 then 16.0
+			else 15.0
 		local foundTarget, mouseAim = findMouseAimTarget(perp)
 		targetHint = foundTarget
 		if mouseAim then
@@ -1173,6 +1178,10 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 		spawnHitEffect(data.Target, Color3.fromRGB(110, 190, 255), false)
 		AnimeVFX.SpawnBlockShield(data.Target, false)
 		R15Animator.PlayHitReaction(data.Target, "BlockRecoil", 0.20, false)
+		if data.FootSmoke == true then
+			local pushDir = if typeof(data.PushDir) == "Vector3" then data.PushDir :: Vector3 else nil
+			R15Animator.PlayBlockSkidSmoke(data.Target, pushDir)
+		end
 		if typeof(data.Attacker) == "Instance" and data.Attacker:IsA("Model") and data.SkillId == "ShunpoStrike" then
 			lastShunpoCutAt[data.Attacker] = os.clock()
 		end

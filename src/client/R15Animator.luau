@@ -1166,6 +1166,10 @@ function R15Animator.PlayGomuYariImpact(character: Model, impactPos: Vector3, fl
 	LuffyVFX.SpawnGomuYariImpact(character, impactPos, floorPos, aimDir)
 end
 
+function R15Animator.PlayBlockSkidSmoke(target: Model, pushDir: Vector3?)
+	LuffyVFX.SpawnBlockSkidSmoke(target, pushDir)
+end
+
 function R15Animator.PlayGearSecondAwaken(character: Model, duration: number, poseDuration: number?)
 	local poseDur = poseDuration or 0.92
 	R15Animator.PlaySkill(character, "GearSecondAwaken", poseDur, 0.20)

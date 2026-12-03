@@ -183,6 +183,12 @@ local function cleanupCast(player: Player, character: Model?, cast: ActiveCast)
 				orphanBaz:Destroy()
 			end
 		end
+		for _, tagName in { "GomuBazookaHitbox", "GomuYariHitbox" } do
+			local orphanHB = character:FindFirstChild(tagName)
+			if orphanHB then
+				orphanHB:Destroy()
+			end
+		end
 	end
 	if cast.StateConn then
 		cast.StateConn:Disconnect()
@@ -1954,7 +1960,7 @@ function SkillService.HandleUseSkill(
 	elseif skill.Id == "ShunpoOrbit" then
 		IchigoSkills.ExecuteShunpoOrbit(skillCtx, player, character, skill, slotIndex, resolvedAimDir, targetHint, vfxRemote)
 	elseif skill.Id == "GomuPistol" then
-		LuffySkills.ExecuteGomuPistol(skillCtx, player, character, skill, slotIndex, resolvedAimDir, vfxRemote)
+		LuffySkills.ExecuteGomuPistol(skillCtx, player, character, skill, slotIndex, resolvedAimDir, targetHint, vfxRemote)
 	elseif skill.Id == "GomuBazooka" then
 		LuffySkills.ExecuteGomuBazooka(skillCtx, player, character, skill, slotIndex, resolvedAimDir, vfxRemote)
 	elseif skill.Id == "GomuGatling" then
