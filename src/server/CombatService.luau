@@ -577,9 +577,53 @@ local function tryResolveM1Clash(
 	StateManager.SetState(attacker, Constants.States.Idle)
 	StateManager.SetState(target, Constants.States.Idle)
 
-	-- Micro-recuo curto mantém os dois lutadores frente a frente dentro do alcance de Clash
-	CombatUtils.ApplyKnockback(attackerRoot, -sepDir, Constants.Combat.ClashKnockback, 0, 0.08, { Ragdoll = false })
-	CombatUtils.ApplyKnockback(targetRoot, sepDir, Constants.Combat.ClashKnockback, 0, 0.08, { Ragdoll = false })
+	-- Limpa qualquer impulso frontal de M1 em andamento para os corpos não continuarem entrando um no outro
+	for _, r in { attackerRoot, targetRoot } do
+		for _, child in r:GetChildren() do
+			if child:IsA("BodyVelocity") then
+				child:Destroy()
+			end
+		end
+	end
+
+	-- Reajuste suave de distância para a zona perfeita de Clash (sem teleporte brusco e respeitando paredes atrás)
+	local idealDist = Constants.Combat.ClashIdealDistance
+	local curDist = flatAxis.Magnitude
+	local adjustDur = 0.11
+	if curDist < idealDist then
+		local totalNeed = idealDist - curDist
+		local rp = buildWorldRayParams({ attacker, target })
+		local maxBackA = math.max(0, totalNeed * 0.5 + 0.35)
+		local maxBackB = math.max(0, totalNeed * 0.5 + 0.35)
+		local wallA = Workspace:Raycast(attackerRoot.Position, -sepDir * (maxBackA + 1.6), rp)
+		local wallB = Workspace:Raycast(targetRoot.Position, sepDir * (maxBackB + 1.6), rp)
+		local roomA = if wallA then math.max(0, wallA.Distance - 1.5) else maxBackA
+		local roomB = if wallB then math.max(0, wallB.Distance - 1.5) else maxBackB
+
+		local moveA = math.min(roomA, totalNeed * 0.5)
+		local moveB = math.min(roomB, totalNeed * 0.5)
+		local rem = totalNeed - (moveA + moveB)
+		if rem > 0.05 then
+			if roomA > moveA then
+				moveA = math.min(roomA, moveA + rem)
+			elseif roomB > moveB then
+				moveB = math.min(roomB, moveB + rem)
+			end
+		end
+
+		local spdA = math.clamp((moveA / adjustDur) + 2.5, 4.5, 22)
+		local spdB = math.clamp((moveB / adjustDur) + 2.5, 4.5, 22)
+		if roomA > 0.1 then
+			CombatUtils.ApplyKnockback(attackerRoot, -sepDir, spdA, 0, adjustDur, { Ragdoll = false })
+		end
+		if roomB > 0.1 then
+			CombatUtils.ApplyKnockback(targetRoot, sepDir, spdB, 0, adjustDur, { Ragdoll = false })
+		end
+	elseif curDist <= (idealDist + 0.85) then
+		-- Já na distância ideal: micro-pulso mínimo apenas para sensação de impacto sem afastar do alcance
+		CombatUtils.ApplyKnockback(attackerRoot, -sepDir, 3.2, 0, 0.06, { Ragdoll = false })
+		CombatUtils.ApplyKnockback(targetRoot, sepDir, 3.2, 0, 0.06, { Ragdoll = false })
+	end
 
 	ProgressionService.AddAwakening(attacker, 5)
 	ProgressionService.AddAwakening(target, 5)
@@ -744,22 +788,29 @@ function CombatService.ExecuteM1(character: Model, vfxRemote: RemoteEvent, isNpc
 
 	-- Assistência sutil de alinhamento + avanço do M1 para encaixar combos corpo a corpo com precisão
 	if not isNpc then
-		if character:GetAttribute("RotationLocked") ~= true then
-			local assistTarget = getNearestAssistTarget(character, root, 7.2)
-			local tRoot = if assistTarget then getRoot(assistTarget) else nil
+		local assistTarget = getNearestAssistTarget(character, root, 7.2)
+		local assistDist = math.huge
+		if assistTarget then
+			local tRoot = getRoot(assistTarget)
 			if tRoot then
-				local flatT = Vector3.new(tRoot.Position.X, root.Position.Y, tRoot.Position.Z)
-				if (flatT - root.Position).Magnitude > 0.35 then
-					root.CFrame = CFrame.lookAt(root.Position, flatT)
+				local flatDelta = Vector3.new(tRoot.Position.X - root.Position.X, 0, tRoot.Position.Z - root.Position.Z)
+				assistDist = flatDelta.Magnitude
+				if character:GetAttribute("RotationLocked") ~= true and assistDist > 0.35 then
+					root.CFrame = CFrame.lookAt(root.Position, Vector3.new(tRoot.Position.X, root.Position.Y, tRoot.Position.Z))
 				end
 			end
 		end
 
+		local inActiveClash = (m1ClashProtectedUntil[character] or 0) > now
+		local suppressCloseLunge = inActiveClash and assistDist <= (Constants.Combat.ClashIdealDistance + 0.35)
 		local flatLook = Vector3.new(root.CFrame.LookVector.X, 0, root.CFrame.LookVector.Z)
-		if flatLook.Magnitude > 0.05 then
+		if flatLook.Magnitude > 0.05 and not suppressCloseLunge then
 			local lunge = Instance.new("BodyVelocity")
 			lunge.MaxForce = Vector3.new(5.5e4, 0, 5.5e4)
 			local spd = if wasYujiSprinting then 64 elseif canDashStrike then 44 elseif isFinisher then 22 else 11
+			if inActiveClash and assistDist < 6.8 then
+				spd = math.min(spd, 6)
+			end
 			lunge.Velocity = flatLook.Unit * spd
 			lunge.Parent = root
 			Debris:AddItem(lunge, if wasYujiSprinting or canDashStrike then 0.16 else 0.10)

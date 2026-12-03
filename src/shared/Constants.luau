@@ -50,6 +50,7 @@ Constants.Combat = {
 	ClashChainWindow = 0.28,
 	ClashHitboxScale = 1.10,
 	ClashKnockback = 7,
+	ClashIdealDistance = 4.6,
 	ClashExchangeImmunity = 0.72,
 	PerfectBlockWindow = 0.18,
 	PerfectBlockStun = 2.25,
