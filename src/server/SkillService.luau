@@ -653,11 +653,21 @@ local function executeIronFist(
 					end
 
 					StateManager.SetState(character, Constants.States.Attacking, impactHoldTime)
+					local postHum = character:FindFirstChildOfClass("Humanoid")
+					if postHum then
+						postHum.WalkSpeed = 0
+						postHum.JumpPower = 0
+					end
 					task.delay(impactHoldTime, function()
 						cleanupCast(player, character, cast)
 					end)
 				else
 					StateManager.SetState(character, Constants.States.Attacking, recoveryTime)
+					local postHum = character:FindFirstChildOfClass("Humanoid")
+					if postHum then
+						postHum.WalkSpeed = 0
+						postHum.JumpPower = 0
+					end
 					task.delay(recoveryTime, function()
 						cleanupCast(player, character, cast)
 					end)
@@ -1472,6 +1482,41 @@ runPathDashSkill = function(opts: {
 		if not liveRoot then
 			break
 		end
+
+		-- Se iniciou no ar e tocou o chão durante o mergulho, desativa inclinação 3D e nivela no piso
+		-- para nunca cravar o corpo inclinado no chão nem travar/recuar pelo solver de colisão do Humanoid.
+		if cast.IsAirborne then
+			local dashHum = character:FindFirstChildOfClass("Humanoid")
+			local hitY, distBelow = StateManager.RaycastFloorBelow(character, liveRoot, 4.5)
+			local touchedGround = (dashHum ~= nil and dashHum.FloorMaterial ~= Enum.Material.Air)
+				or (dashDir.Y < -0.04 and hitY ~= nil and distBelow ~= nil and distBelow <= 0.85)
+			if touchedGround then
+				cast.IsAirborne = false
+				character:SetAttribute("SkillFreeAim", false)
+				local flatDir = Vector3.new(dashDir.X, 0, dashDir.Z)
+				local uprightDir = if flatDir.Magnitude > 0.05 then flatDir.Unit else Vector3.new(0, 0, -1)
+				local curPos = liveRoot.Position
+				if dashHum and hitY ~= nil then
+					local minStandY = hitY + liveRoot.Size.Y * 0.5 + dashHum.HipHeight + 0.08
+					if curPos.Y < minStandY then
+						curPos = Vector3.new(curPos.X, minStandY, curPos.Z)
+					end
+				end
+				liveRoot.AssemblyAngularVelocity = Vector3.zero
+				liveRoot.CFrame = safeLookAt(curPos, uprightDir)
+				if dashDir.Y < -0.62 or flatDir.Magnitude < 0.25 then
+					-- Mergulho quase vertical no chão: encerra o dash limpo sem perfurar o piso
+					break
+				end
+				dashDir = uprightDir
+				if bv.Parent then
+					bv.MaxForce = Vector3.new(1e5, 0, 1e5)
+					local curSpd = if (not switchedToMainSpeed and hasBurst) then burstSpeed else opts.DashSpeed
+					bv.Velocity = dashDir * curSpd
+				end
+			end
+		end
+
 		local elapsedDash = os.clock() - startClock
 		if not switchedToMainSpeed and elapsedDash >= burstTime then
 			switchedToMainSpeed = true
@@ -1528,13 +1573,36 @@ runPathDashSkill = function(opts: {
 	local finalRoot = character:FindFirstChild("HumanoidRootPart") :: BasePart?
 	if finalRoot then
 		finalRoot.AssemblyLinearVelocity = Vector3.zero
-		if cast.IsAirborne then
+		finalRoot.AssemblyAngularVelocity = Vector3.zero
+		local finalHum = character:FindFirstChildOfClass("Humanoid")
+		local endFloorY, endDistBelow = StateManager.RaycastFloorBelow(character, finalRoot, 4.5)
+		local groundedNow = (finalHum ~= nil and finalHum.FloorMaterial ~= Enum.Material.Air)
+			or (endFloorY ~= nil and endDistBelow ~= nil and endDistBelow <= 2.2)
+
+		if cast.IsAirborne and not groundedNow then
 			local pauseHold = Instance.new("BodyVelocity")
 			pauseHold.Name = "SkillAirHold"
 			pauseHold.Velocity = Vector3.zero
 			pauseHold.MaxForce = Vector3.new(1.5e4, 1e6, 1.5e4)
 			pauseHold.Parent = finalRoot
 			cast.AirHold = pauseHold
+		else
+			-- No chão (ou encostando nele): nunca cria SkillAirHold nem deixa SkillFreeAim inclinado
+			cast.IsAirborne = false
+			character:SetAttribute("SkillFreeAim", false)
+			local flatLook = Vector3.new(finalRoot.CFrame.LookVector.X, 0, finalRoot.CFrame.LookVector.Z)
+			if flatLook.Magnitude < 0.05 then
+				flatLook = Vector3.new(dashDir.X, 0, dashDir.Z)
+			end
+			local uprightDir = if flatLook.Magnitude > 0.05 then flatLook.Unit else Vector3.new(0, 0, -1)
+			local pos = finalRoot.Position
+			if finalHum and endFloorY ~= nil then
+				local minStandY = endFloorY + finalRoot.Size.Y * 0.5 + finalHum.HipHeight + 0.08
+				if pos.Y < minStandY then
+					pos = Vector3.new(pos.X, minStandY, pos.Z)
+				end
+			end
+			finalRoot.CFrame = safeLookAt(pos, uprightDir)
 		end
 	end
 

@@ -2956,6 +2956,57 @@ RunService.RenderStepped:Connect(function(dt: number)
 		wasFreeAim = true
 		humanoid.AutoRotate = false
 
+		-- Proteção instantânea (0ms no dono da física) ao tocar o chão durante mergulho aéreo (ex.: Punho de Ferro no ar)
+		local touchingFloor = humanoid.FloorMaterial ~= Enum.Material.Air
+		local floorYClient: number? = nil
+		if not touchingFloor and root.AssemblyLinearVelocity.Y < -6 then
+			local fRp = RaycastParams.new()
+			fRp.FilterType = Enum.RaycastFilterType.Exclude
+			local fEx: { Instance } = { character }
+			local vfxF = Workspace:FindFirstChild("AnimeVFXFolder")
+			local poolF = Workspace:FindFirstChild("AnimeVFXPool")
+			if vfxF then
+				table.insert(fEx, vfxF)
+			end
+			if poolF then
+				table.insert(fEx, poolF)
+			end
+			fRp.FilterDescendantsInstances = fEx
+			fRp.RespectCanCollide = true
+			local fHit = Workspace:Raycast(root.Position + Vector3.new(0, 1.0, 0), Vector3.new(0, -(root.Size.Y * 0.5 + humanoid.HipHeight + 2.2), 0), fRp)
+			if fHit then
+				touchingFloor = true
+				floorYClient = fHit.Position.Y
+			end
+		end
+
+		if touchingFloor then
+			for _, child in root:GetChildren() do
+				if child:IsA("BodyVelocity") and child.Name ~= "SkillAirHold" and child.MaxForce.Y > 0 and child.Velocity.Y < -2 then
+					local flatV = Vector3.new(child.Velocity.X, 0, child.Velocity.Z)
+					child.MaxForce = Vector3.new(child.MaxForce.X, 0, child.MaxForce.Z)
+					child.Velocity = flatV
+				end
+			end
+			if floorYClient ~= nil then
+				local minStandY = floorYClient + root.Size.Y * 0.5 + humanoid.HipHeight + 0.08
+				if root.Position.Y < minStandY then
+					local curLook = Vector3.new(root.CFrame.LookVector.X, 0, root.CFrame.LookVector.Z)
+					local uDir = if curLook.Magnitude > 0.05 then curLook.Unit else Vector3.new(0, 0, -1)
+					root.CFrame = CFrame.lookAt(Vector3.new(root.Position.X, minStandY, root.Position.Z), Vector3.new(root.Position.X, minStandY, root.Position.Z) + uDir)
+				end
+			end
+		end
+
+		-- Limita a inclinação do corpo (nunca deixa inclinar para dentro do chão ao tocar o piso)
+		local camLook = cam.CFrame.LookVector
+		local flatCam = Vector3.new(camLook.X, 0, camLook.Z)
+		local horizDir = if flatCam.Magnitude > 0.05 then flatCam.Unit else Vector3.new(0, 0, -1)
+		local maxDownPitch = if touchingFloor then 0 else -0.92
+		local clampedY = math.clamp(camLook.Y, maxDownPitch, 0.92)
+		local horizScale = math.sqrt(math.max(0.05, 1 - clampedY * clampedY))
+		local safeAimDir = (horizDir * horizScale + Vector3.new(0, clampedY, 0)).Unit
+
 		local gyro = root:FindFirstChild("SkillAirGyro") :: BodyGyro?
 		if not gyro then
 			gyro = Instance.new("BodyGyro")
@@ -2965,12 +3016,12 @@ RunService.RenderStepped:Connect(function(dt: number)
 			gyro.D = 500
 			gyro.Parent = root
 		end
-		gyro.CFrame = cam.CFrame.Rotation
+		gyro.CFrame = CFrame.lookAt(Vector3.zero, safeAimDir)
 
 		local now = os.clock()
 		if now - lastAimSyncClock >= 0.05 then
 			lastAimSyncClock = now
-			combatActionRemote:FireServer("SkillAim", cam.CFrame.LookVector)
+			combatActionRemote:FireServer("SkillAim", camLook)
 		end
 		return
 	end
@@ -2981,11 +3032,41 @@ RunService.RenderStepped:Connect(function(dt: number)
 		if oldGyro then
 			oldGyro:Destroy()
 		end
-		-- Endireita o personagem na vertical ao terminar a habilidade no ar
+		-- Endireita o personagem na vertical ao terminar a habilidade no ar e garante altura segura acima do chão
 		local flat = Vector3.new(root.CFrame.LookVector.X, 0, root.CFrame.LookVector.Z)
-		if flat.Magnitude > 0.05 then
-			local pos = root.Position
-			root.CFrame = CFrame.lookAt(pos, pos + flat.Unit)
+		if flat.Magnitude <= 0.05 then
+			flat = Vector3.new(cam.CFrame.LookVector.X, 0, cam.CFrame.LookVector.Z)
+		end
+		local uprightDir = if flat.Magnitude > 0.05 then flat.Unit else Vector3.new(0, 0, -1)
+		local pos = root.Position
+
+		local rp = RaycastParams.new()
+		rp.FilterType = Enum.RaycastFilterType.Exclude
+		local ex: { Instance } = { character }
+		local vfxF = Workspace:FindFirstChild("AnimeVFXFolder")
+		local poolF = Workspace:FindFirstChild("AnimeVFXPool")
+		if vfxF then
+			table.insert(ex, vfxF)
+		end
+		if poolF then
+			table.insert(ex, poolF)
+		end
+		rp.FilterDescendantsInstances = ex
+		rp.RespectCanCollide = true
+
+		local floorHit = Workspace:Raycast(pos + Vector3.new(0, 2.5, 0), Vector3.new(0, -6.5, 0), rp)
+		if floorHit then
+			local minStandY = floorHit.Position.Y + root.Size.Y * 0.5 + humanoid.HipHeight + 0.08
+			if pos.Y < minStandY then
+				pos = Vector3.new(pos.X, minStandY, pos.Z)
+			end
+		end
+
+		root.AssemblyAngularVelocity = Vector3.zero
+		root.CFrame = CFrame.lookAt(pos, pos + uprightDir)
+		local curHumState = humanoid:GetState()
+		if curHumState == Enum.HumanoidStateType.FallingDown or curHumState == Enum.HumanoidStateType.Ragdoll then
+			humanoid:ChangeState(Enum.HumanoidStateType.GettingUp)
 		end
 		humanoid.AutoRotate = not isShiftLock
 	end

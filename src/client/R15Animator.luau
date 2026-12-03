@@ -1319,16 +1319,31 @@ local function updateRigKinematics(rig: TrackedRig, dt: number, now: number)
 	end
 	rig.PrevFlatSpeed = flatSpeed
 
-	-- Direção local suavizada em relação ao HumanoidRootPart (-Z = Frente, +Z = Trás, +X = Direita, -X = Esquerda)
-	if flatSpeed > 0.55 then
-		local localVel = rig.RootPart.CFrame:VectorToObjectSpace(flatVel)
-		local flatLocal = Vector3.new(localVel.X, 0, localVel.Z)
+	-- Direção local responsiva: prioriza MoveDirection (intenção imediata do jogador no ShiftLock)
+	-- e usa velocidade física como fallback (NPCs/empurrões), sem atraso ao trocar lados/trás.
+	local moveDir = rig.Humanoid.MoveDirection
+	local flatMove = Vector3.new(moveDir.X, 0, moveDir.Z)
+	local refWorldDir: Vector3? = if flatMove.Magnitude > 0.08
+		then flatMove.Unit
+		elseif flatSpeed > 0.55 then flatVel.Unit
+		else nil
+	if refWorldDir then
+		local localDir = rig.RootPart.CFrame:VectorToObjectSpace(refWorldDir)
+		local flatLocal = Vector3.new(localDir.X, 0, localDir.Z)
 		if flatLocal.Magnitude > 0.05 then
 			local targetDir = flatLocal.Unit
-			local dirAlpha = 1 - math.exp(-clampedDt * 16)
-			local nextDir = rig.SmoothedLocalDir:Lerp(targetDir, dirAlpha)
-			if nextDir.Magnitude > 0.01 then
-				rig.SmoothedLocalDir = nextDir.Unit
+			local dot = rig.SmoothedLocalDir:Dot(targetDir)
+			if dot < -0.82 then
+				-- Reversão direta (ex.: W -> S ou A -> D): evita passar pelo vetor nulo no Lerp
+				rig.SmoothedLocalDir = targetDir
+			else
+				local dirAlpha = 1 - math.exp(-clampedDt * 38)
+				local nextDir = rig.SmoothedLocalDir:Lerp(targetDir, dirAlpha)
+				if nextDir.Magnitude > 0.01 then
+					rig.SmoothedLocalDir = nextDir.Unit
+				else
+					rig.SmoothedLocalDir = targetDir
+				end
 			end
 		end
 	end
@@ -1960,7 +1975,7 @@ function R15Animator.Start()
 	RunService.PreSimulation:Connect(function(dt: number)
 		local now = os.clock()
 		lodTick += 1
-		local stateAlpha = math.clamp(1 - math.exp(-dt * 18), 0, 1)
+		local stateAlpha = math.clamp(1 - math.exp(-dt * 28), 0, 1)
 		local cam = Workspace.CurrentCamera
 		local camPos = if cam then cam.CFrame.Position else nil
 
@@ -2024,7 +2039,7 @@ function R15Animator.Start()
 					applyPose(rig, crossfaded, 1)
 				else
 					local isDodging = rig.DodgeEnd ~= nil and now < (rig.DodgeEnd :: number)
-					local alpha = if isDodging then 1 elseif effectiveDt ~= dt then math.clamp(1 - math.exp(-effectiveDt * 18), 0, 1) else stateAlpha
+					local alpha = if isDodging then 1 elseif effectiveDt ~= dt then math.clamp(1 - math.exp(-effectiveDt * 28), 0, 1) else stateAlpha
 					applyPose(rig, targetStatePose, alpha)
 				end
 			end
