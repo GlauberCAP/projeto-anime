@@ -324,36 +324,69 @@ function LuffyStyle.GetGomuGatlingPose(
 	}
 end
 
-function LuffyStyle.GetGomuWhipPose(_j: any, elapsed: number, windup: number, totalDur: number): PoseMap
-	local w = math.max(0.08, windup)
-	if elapsed < w then
-		local t = LuffyStyle.EaseOutCubic(elapsed / w)
+function LuffyStyle.GetGomuWhipPose(_j: any, elapsed: number, windup: number?, totalDur: number?): PoseMap
+	local w = math.max(0.08, windup or 0.14)
+	local dur = math.max(w + 0.24, totalDur or 0.55)
+	local recStart = math.max(w + 0.16, dur - 0.16)
+
+	local idle = LuffyStyle.Idle(nil, elapsed)
+	local windPose: PoseMap = {
+		Root = CFrame.new(0, -0.22, 0.08) * LuffyStyle.AnglesDeg(-14, -62, -10),
+		Waist = LuffyStyle.AnglesDeg(-12, -38, 8),
+		Neck = LuffyStyle.AnglesDeg(16, 26, 0),
+		RightShoulder = LuffyStyle.AnglesDeg(36, 18, 48),
+		RightElbow = LuffyStyle.ElbowBend(42),
+		RightWrist = CFrame.identity,
+		LeftShoulder = LuffyStyle.AnglesDeg(-18, -22, -52),
+		LeftElbow = LuffyStyle.ElbowBend(64),
+		LeftWrist = CFrame.identity,
+		RightHip = LuffyStyle.AnglesDeg(46, -24, 20),
+		RightKnee = LuffyStyle.KneeBend(92),
+		RightAnkle = LuffyStyle.AnglesDeg(-18, 0, 0),
+		LeftHip = LuffyStyle.AnglesDeg(-20, 0, -14),
+		LeftKnee = LuffyStyle.KneeBend(54),
+		LeftAnkle = LuffyStyle.AnglesDeg(16, 0, 0),
+	}
+
+	local function makeSpinPose(spinU: number): PoseMap
+		local whipEase = 1 - ((1 - math.clamp(spinU, 0, 1)) ^ 2.2)
+		local yawDeg = -62 + whipEase * 360
+		local bank = math.sin(math.clamp(spinU, 0, 1) * math.pi)
 		return {
-			Root = CFrame.new(0, -0.20 * t, 0) * LuffyStyle.AnglesDeg(-10 * t, -42 * t, 0),
-			Waist = LuffyStyle.AnglesDeg(-12 * t, -26 * t, 0),
-			RightShoulder = LuffyStyle.AnglesDeg(44, 0, 38),
-			RightElbow = LuffyStyle.ElbowBend(32),
-			LeftShoulder = LuffyStyle.AnglesDeg(44, 0, -38),
-			LeftElbow = LuffyStyle.ElbowBend(32),
-			RightHip = LuffyStyle.AnglesDeg(-36 * t, 0, 28 * t),
-			RightKnee = LuffyStyle.KneeBend(56 * t),
+			Root = CFrame.new(0, -0.14 + 0.08 * bank, -0.06 * bank) * LuffyStyle.AnglesDeg(-12, yawDeg, 26 * bank + 10),
+			Waist = LuffyStyle.AnglesDeg(12, 22, -20 * bank - 6),
+			Neck = LuffyStyle.AnglesDeg(8, -26, 0),
+			RightShoulder = LuffyStyle.AnglesDeg(18, -14, 68),
+			RightElbow = LuffyStyle.ElbowBend(22),
+			RightWrist = CFrame.identity,
+			LeftShoulder = LuffyStyle.AnglesDeg(24, 16, -68),
+			LeftElbow = LuffyStyle.ElbowBend(28),
+			LeftWrist = CFrame.identity,
+			RightHip = LuffyStyle.AnglesDeg(6, -12, 92),
+			RightKnee = LuffyStyle.KneeBend(8),
+			RightAnkle = LuffyStyle.AnglesDeg(-22, 0, 0),
+			LeftHip = LuffyStyle.AnglesDeg(-22, 0, -14),
+			LeftKnee = LuffyStyle.KneeBend(38),
+			LeftAnkle = LuffyStyle.AnglesDeg(12, 0, 0),
 		}
 	end
-	local spinT = math.clamp((elapsed - w) / math.max(0.12, totalDur - w), 0, 1)
-	local yawDeg = -42 + spinT * 315
-	return {
-		Root = CFrame.new(0, -0.14, 0) * LuffyStyle.AnglesDeg(-8, yawDeg, 18),
-		Waist = LuffyStyle.AnglesDeg(8, 12, -16),
-		Neck = LuffyStyle.AnglesDeg(6, -12, 0),
-		RightShoulder = LuffyStyle.AnglesDeg(22, 0, 56),
-		RightElbow = LuffyStyle.ElbowBend(18),
-		LeftShoulder = LuffyStyle.AnglesDeg(22, 0, -56),
-		LeftElbow = LuffyStyle.ElbowBend(18),
-		RightHip = LuffyStyle.AnglesDeg(12, 0, 84),
-		RightKnee = LuffyStyle.KneeBend(6),
-		LeftHip = LuffyStyle.AnglesDeg(-18, 0, -12),
-		LeftKnee = LuffyStyle.KneeBend(28),
-	}
+
+	if elapsed < w then
+		local t = LuffyStyle.EaseOutCubic(math.clamp(elapsed / w, 0, 1))
+		return lerpPoseMap(idle, windPose, t)
+	elseif elapsed < recStart then
+		local spinU = (elapsed - w) / math.max(0.10, recStart - w)
+		local snapBlend = math.clamp((elapsed - w) / 0.032, 0, 1)
+		local spinPose = makeSpinPose(spinU)
+		if snapBlend < 1 then
+			return lerpPoseMap(windPose, spinPose, LuffyStyle.EaseOutQuint(snapBlend))
+		end
+		return spinPose
+	else
+		local endSpinPose = makeSpinPose(1)
+		local recU = LuffyStyle.EaseInOutSine(math.clamp((elapsed - recStart) / math.max(0.06, dur - recStart), 0, 1))
+		return lerpPoseMap(endSpinPose, idle, recU)
+	end
 end
 
 function LuffyStyle.GetGearSecondTransformPose(_j: any, elapsed: number, totalDur: number?): PoseMap

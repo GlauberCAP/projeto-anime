@@ -733,6 +733,75 @@ local function makeChildPart(
 	return p
 end
 
+type LegParts = {
+	UpperLeg: BasePart?,
+	LowerLeg: BasePart?,
+	Foot: BasePart?,
+	Width: number,
+	Depth: number,
+	Color: Color3,
+	Material: Enum.Material,
+}
+
+local function measureLegParts(character: Model, side: string): LegParts
+	local upperLeg = character:FindFirstChild(side .. "UpperLeg") :: BasePart?
+	local lowerLeg = character:FindFirstChild(side .. "LowerLeg") :: BasePart?
+	local foot = character:FindFirstChild(side .. "Foot") :: BasePart?
+	local skinCol, _ = getSkinColor(character)
+	local width = if lowerLeg then lowerLeg.Size.X elseif upperLeg then upperLeg.Size.X * 0.92 else 0.90
+	local depth = if lowerLeg then lowerLeg.Size.Z elseif upperLeg then upperLeg.Size.Z * 0.92 else 0.90
+	local col = if lowerLeg then lowerLeg.Color else skinCol
+	local mat = if lowerLeg then lowerLeg.Material else Enum.Material.SmoothPlastic
+	return {
+		UpperLeg = upperLeg,
+		LowerLeg = lowerLeg,
+		Foot = foot,
+		Width = math.max(0.55, width),
+		Depth = math.max(0.55, depth),
+		Color = col,
+		Material = mat,
+	}
+end
+
+local function createClonedFootPart(
+	footPart: BasePart?,
+	legW: number,
+	legD: number,
+	col: Color3,
+	mat: Enum.Material,
+	parent: Instance,
+	name: string
+): BasePart
+	if footPart and footPart:IsA("BasePart") then
+		local cloned = footPart:Clone()
+		for _, child in cloned:GetChildren() do
+			if
+				child:IsA("Motor6D")
+				or child:IsA("Weld")
+				or child:IsA("WeldConstraint")
+				or child:IsA("Attachment")
+				or child:IsA("Constraint")
+				or child:IsA("WrapTarget")
+				or child:IsA("WrapLayer")
+			then
+				child:Destroy()
+			end
+		end
+		cloned.Name = name
+		cloned.LocalTransparencyModifier = 0
+		cloned.Transparency = 0
+		cloned.CanCollide = false
+		cloned.CanQuery = false
+		cloned.CanTouch = false
+		cloned.CastShadow = false
+		cloned.Anchored = true
+		cloned.CFrame = CFrame.new(0, -5000, 0)
+		cloned.Parent = parent
+		return cloned
+	end
+	return makeChildPart(parent, name, Vector3.new(legW * 1.04, 0.52, legD * 1.28), col, mat, 0, Enum.PartType.Block)
+end
+
 -- Windup enxuto do Gatling Gun: concentra pressão de vento ao redor do corpo antes da rajada multiplicada
 function LuffyVFX.SpawnGomuGatlingWindup(character: Model, windup: number, _isStoppedFn: (() -> boolean)?)
 	local root = character:FindFirstChild("HumanoidRootPart") :: BasePart?
@@ -1094,52 +1163,292 @@ function LuffyVFX.SpawnGomuGatling(
 	end)
 end
 
--- Perna esticada giratória varrendo 270 graus em volta do Luffy (Gomu Gomu no Whip)
+-- Perna de borracha curva em cilindros + pé real + rastro contínuo e vórtices circulares de vento (Gomu Gomu no Whip)
 function LuffyVFX.SpawnGomuWhip(character: Model, windup: number, totalDuration: number, radius: number)
 	local root = character:FindFirstChild("HumanoidRootPart") :: BasePart?
 	if not root then
 		return
 	end
-	local skinCol, auraCol = getSkinColor(character)
-	local legShaft = makePart("GomuWhipLeg", Vector3.new(0.86, 0.86, 1.0), skinCol, Enum.Material.SmoothPlastic, 0.04)
-	local footBall = makePart("GomuWhipFoot", Vector3.new(1.85, 1.2, 2.4), Color3.fromRGB(168, 120, 66), Enum.Material.Wood, 0.02)
+
+	local legR = measureLegParts(character, "Right")
+	local _, auraCol = getSkinColor(character)
+	local isGear2 = isGearSecondActive(character)
+	local windCol = if isGear2 then Color3.fromRGB(255, 146, 184) else Color3.fromRGB(190, 232, 255)
+	local coreWhite = Color3.fromRGB(255, 252, 246)
+
+	local container = Instance.new("Folder")
+	container.Name = "GomuWhipVFX"
+	container.Parent = makeVFXFolder()
+
+	nextHideToken += 1
+	local myToken = nextHideToken
+	local hiddenParts: { BasePart } = {}
+	hideLimbForToken(legR.LowerLeg, myToken, hiddenParts)
+	hideLimbForToken(legR.Foot, myToken, hiddenParts)
+
+	local SEG_COUNT = 6
+	local TRAIL_SLOTS = 10
+	local hideCF = CFrame.new(0, -5000, 0)
+	local baseDiam = math.max(0.55, math.min(legR.Width, legR.Depth) * 1.04)
+
+	local segments: { Part } = {}
+	for i = 1, SEG_COUNT do
+		segments[i] = makeChildPart(container, "WhipSeg" .. tostring(i), Vector3.new(1, baseDiam, baseDiam), legR.Color, legR.Material, 0.02, Enum.PartType.Cylinder)
+	end
+	local joints: { Part } = {}
+	for i = 1, SEG_COUNT - 1 do
+		joints[i] = makeChildPart(container, "WhipJoint" .. tostring(i), Vector3.new(baseDiam, baseDiam, baseDiam), legR.Color, legR.Material, 0.02, Enum.PartType.Ball)
+	end
+
+	local footPart = createClonedFootPart(legR.Foot, legR.Width, legR.Depth, legR.Color, legR.Material, container, "GomuWhipFoot")
+	local baseFootSize = footPart.Size
+
+	local trailOuters: { Part } = {}
+	local trailCores: { Part } = {}
+	for i = 1, TRAIL_SLOTS do
+		trailOuters[i] = makeChildPart(container, "WhipTrailOut" .. tostring(i), Vector3.new(0.4, 0.16, 1), windCol, Enum.Material.Neon, 0.25, Enum.PartType.Block)
+		trailCores[i] = makeChildPart(container, "WhipTrailCore" .. tostring(i), Vector3.new(0.2, 0.20, 1), coreWhite, Enum.Material.Neon, 0.10, Enum.PartType.Block)
+	end
 
 	local startClock = os.clock()
-	local crescentFired = false
+	local totalDur = math.max(0.24, totalDuration)
+	local sweepStart = math.max(0.06, windup)
+	local sweepEnd = math.max(sweepStart + 0.18, totalDur - 0.09)
 	local startYaw = math.atan2(-root.CFrame.LookVector.X, -root.CFrame.LookVector.Z)
 
+	local windupFired = false
+	local sweepFired = false
+	local pulse1Fired = false
+	local pulse2Fired = false
+	local tipHistory: { Vector3 } = {}
+	local finished = false
 	local conn: RBXScriptConnection
+
+	local function hideVisuals()
+		for i = 1, SEG_COUNT do
+			segments[i].CFrame = hideCF
+		end
+		for i = 1, SEG_COUNT - 1 do
+			joints[i].CFrame = hideCF
+		end
+		footPart.CFrame = hideCF
+		for i = 1, TRAIL_SLOTS do
+			trailOuters[i].CFrame = hideCF
+			trailCores[i].CFrame = hideCF
+		end
+	end
+
+	local function cleanup()
+		if finished then
+			return
+		end
+		finished = true
+		if conn.Connected then
+			conn:Disconnect()
+		end
+		releaseTokenHides(hiddenParts, myToken)
+		if container.Parent then
+			container:Destroy()
+		end
+	end
+
+	local function orientCylinderSegment(part: Part, p0: Vector3, p1: Vector3, diam: number)
+		local seg = p1 - p0
+		local len = math.max(0.18, seg.Magnitude)
+		local xAxis = if len > 0.001 then seg.Unit else Vector3.xAxis
+		local refUp = if math.abs(xAxis.Y) > 0.94 then Vector3.zAxis else Vector3.yAxis
+		local zAxis = xAxis:Cross(refUp).Unit
+		local yAxis = zAxis:Cross(xAxis).Unit
+		part.Size = Vector3.new(len + diam * 0.10, diam, diam)
+		part.CFrame = CFrame.fromMatrix((p0 + p1) * 0.5, xAxis, yAxis, zAxis)
+	end
+
 	conn = RunService.RenderStepped:Connect(function()
 		local elapsed = os.clock() - startClock
-		local p = math.clamp(elapsed / math.max(0.1, totalDuration), 0, 1)
-		if p >= 1 or not character.Parent or not root.Parent then
-			conn:Disconnect()
-			legShaft:Destroy()
-			footBall:Destroy()
+		local p = math.clamp(elapsed / totalDur, 0, 1)
+		if p >= 1 or not character.Parent or not root.Parent or isCharacterInterrupted(character) then
+			cleanup()
 			return
-		end
-		if elapsed < windup then
-			legShaft.Transparency = 1
-			footBall.Transparency = 1
-			return
-		end
-		legShaft.Transparency = 0.04
-		footBall.Transparency = 0.02
-		local sweepT = math.clamp((elapsed - windup) / math.max(0.08, totalDuration - windup), 0, 1)
-		if not crescentFired then
-			crescentFired = true
-			AnimeVFX.SpawnCrescentSlash(CFrame.new(root.Position) * CFrame.Angles(0, startYaw, 0), radius * 0.45, radius, 250, 1.45, auraCol, VEST_RED, 0.34, 240)
-			AnimeVFX.SpawnDustBurst(root.Position - Vector3.new(0, 2.2, 0), nil, 10)
 		end
 
-		local curYaw = startYaw - math.rad(115) + math.rad(275) * sweepT
-		local legDir = Vector3.new(-math.sin(curYaw), 0, -math.cos(curYaw))
-		local hipPos = root.Position + Vector3.new(0, -0.45, 0)
-		local len = radius * math.sin(math.clamp(sweepT * math.pi, 0.15, math.pi * 0.85))
-		local tipPos = hipPos + legDir * math.max(4.0, len)
-		legShaft.Size = Vector3.new(0.84, 0.84, math.max(2.0, (tipPos - hipPos).Magnitude))
-		legShaft.CFrame = CFrame.lookAt((hipPos + tipPos) * 0.5, tipPos)
-		footBall.CFrame = CFrame.lookAt(tipPos, tipPos + legDir)
+		if elapsed < sweepStart then
+			hideVisuals()
+			if not windupFired then
+				windupFired = true
+				AnimeVFX.FlashCharacterRim(character, windCol, sweepStart)
+				AnimeVFX.SpawnShockwaveRing(CFrame.new(root.Position - Vector3.new(0, 1.4, 0)), 4.6, 1.2, 0.45, windCol, math.max(0.08, sweepStart))
+			end
+			return
+		end
+
+		local hipBasePos = if legR.UpperLeg and legR.UpperLeg.Parent
+			then legR.UpperLeg.CFrame:PointToWorldSpace(Vector3.new(0, -legR.UpperLeg.Size.Y * 0.36, 0))
+			else (root.Position + Vector3.new(0, -0.55, 0))
+
+		local sweepT = math.clamp((elapsed - sweepStart) / math.max(0.08, sweepEnd - sweepStart), 0, 1)
+		local retractT = if elapsed > sweepEnd
+			then math.clamp((elapsed - sweepEnd) / math.max(0.04, totalDur - sweepEnd), 0, 1)
+			else 0
+
+		local angleU = 1 - ((1 - sweepT) ^ 2.15)
+		local ext: number
+		if retractT > 0 then
+			ext = math.max(0.04, (1 - retractT) ^ 1.8) * 0.32
+		elseif sweepT < 0.24 then
+			ext = 1 - ((1 - sweepT / 0.24) ^ 2.2)
+		elseif sweepT < 0.72 then
+			local midU = (sweepT - 0.24) / 0.48
+			ext = 1 - (midU * midU) * 0.16
+		else
+			local endU = (sweepT - 0.72) / 0.28
+			ext = 0.84 * (1 - endU * 0.62)
+		end
+
+		local tipYaw = startYaw - math.rad(130) + math.rad(325) * angleU
+		local curLen = math.max(1.6, radius * ext)
+		local lagMaxDeg = 34 * (0.45 + 0.55 * (1 - sweepT))
+		local tipArcY = math.sin(angleU * math.pi) * 1.15 - 0.35
+
+		local pts: { Vector3 } = table.create(SEG_COUNT + 1)
+		for i = 0, SEG_COUNT do
+			local u = i / SEG_COUNT
+			local lagDeg = lagMaxDeg * math.sin(u * math.pi)
+			local ang = tipYaw - math.rad(lagDeg)
+			local r = curLen * u
+			local ptY = hipBasePos.Y + tipArcY * (u ^ 0.9) + math.sin(u * math.pi) * math.cos(sweepT * math.pi * 2) * 0.42
+			pts[i + 1] = Vector3.new(hipBasePos.X - math.sin(ang) * r, ptY, hipBasePos.Z - math.cos(ang) * r)
+		end
+
+		for i = 1, SEG_COUNT do
+			local uMid = (i - 0.5) / SEG_COUNT
+			local diam = baseDiam * (1.02 - 0.16 * uMid)
+			orientCylinderSegment(segments[i], pts[i], pts[i + 1], diam)
+		end
+		for i = 1, SEG_COUNT - 1 do
+			local uKnot = i / SEG_COUNT
+			local diam = baseDiam * (1.02 - 0.16 * uKnot)
+			joints[i].Size = Vector3.new(diam, diam, diam)
+			joints[i].CFrame = CFrame.new(pts[i + 1])
+		end
+
+		local tipPos = pts[SEG_COUNT + 1]
+		local prevPt = pts[SEG_COUNT]
+		local legVec = tipPos - prevPt
+		local legOut = if legVec.Magnitude > 0.05 then Vector3.new(legVec.X, 0, legVec.Z).Unit else Vector3.new(-math.sin(tipYaw), 0, -math.cos(tipYaw))
+		local sweepTang = Vector3.new(-math.cos(tipYaw), 0, math.sin(tipYaw))
+		local footScale = 1 + 0.28 * ext
+		footPart.Size = baseFootSize * footScale
+		footPart.CFrame = CFrame.lookAt(tipPos, tipPos + (sweepTang * 0.85 + legOut * 0.52).Unit, Vector3.yAxis)
+			* CFrame.Angles(0, 0, math.rad(-14))
+
+		if retractT == 0 then
+			table.insert(tipHistory, 1, tipPos)
+			if #tipHistory > (TRAIL_SLOTS + 1) then
+				table.remove(tipHistory)
+			end
+		elseif #tipHistory > 0 then
+			table.remove(tipHistory)
+		end
+
+		for i = 1, TRAIL_SLOTS do
+			local pA = tipHistory[i]
+			local pB = tipHistory[i + 1]
+			if pA and pB and (pB - pA).Magnitude > 0.05 then
+				local segVec = pB - pA
+				local segLen = segVec.Magnitude
+				local fwd = segVec.Unit
+				local radRight = Vector3.yAxis:Cross(fwd)
+				if radRight.Magnitude < 0.01 then
+					radRight = Vector3.xAxis
+				else
+					radRight = radRight.Unit
+				end
+				local upAxis = fwd:Cross(radRight).Unit
+				local trailCF = CFrame.fromMatrix((pA + pB) * 0.5, radRight, upAxis, -fwd)
+				local age = (i - 1) / TRAIL_SLOTS
+				local fadeW = (1 - age) ^ 1.25
+				local bladeW = math.max(0.14, 2.35 * fadeW)
+
+				trailOuters[i].Size = Vector3.new(bladeW, 0.16, segLen + 0.35)
+				trailOuters[i].CFrame = trailCF
+				trailOuters[i].Transparency = 0.22 + age * 0.76
+
+				trailCores[i].Size = Vector3.new(bladeW * 0.42, 0.20, segLen + 0.25)
+				trailCores[i].CFrame = trailCF
+				trailCores[i].Transparency = 0.08 + age * 0.90
+			else
+				trailOuters[i].CFrame = hideCF
+				trailCores[i].CFrame = hideCF
+			end
+		end
+
+		if not sweepFired then
+			sweepFired = true
+			AnimeVFX.SpawnDustBurst(root.Position - Vector3.new(0, 2.2, 0), Color3.fromRGB(228, 236, 248), 14)
+			AnimeVFX.SpawnShockwaveRing(CFrame.new(root.Position - Vector3.new(0, 1.8, 0)), 1.6, radius * 0.95, 0.95, windCol, 0.24)
+			AnimeVFX.SpawnCrescentSlash(
+				CFrame.new(hipBasePos) * CFrame.Angles(math.rad(3), startYaw - math.rad(25), 0),
+				radius * 0.38,
+				radius * 1.06,
+				285,
+				1.75,
+				coreWhite,
+				windCol,
+				0.24,
+				300
+			)
+			AnimeVFX.SpawnCrescentSlash(
+				CFrame.new(hipBasePos) * CFrame.Angles(math.rad(-7), startYaw + math.rad(20), math.rad(5)),
+				radius * 0.48,
+				radius * 1.14,
+				240,
+				1.15,
+				windCol,
+				VEST_RED,
+				0.26,
+				270
+			)
+		end
+
+		if not pulse1Fired and sweepT >= 0.28 then
+			pulse1Fired = true
+			AnimeVFX.SpawnCrescentSlash(
+				CFrame.new(hipBasePos + Vector3.new(0, 0.55, 0)) * CFrame.Angles(math.rad(6), tipYaw + math.rad(30), math.rad(-4)),
+				radius * 0.52,
+				radius * 1.18,
+				165,
+				1.25,
+				coreWhite,
+				windCol,
+				0.22,
+				220
+			)
+			AnimeVFX.SpawnShockwaveRing(
+				CFrame.new(root.Position) * CFrame.Angles(math.rad(10), tipYaw, 0),
+				2.4,
+				radius * 0.72,
+				0.65,
+				windCol,
+				0.20
+			)
+		end
+
+		if not pulse2Fired and sweepT >= 0.56 then
+			pulse2Fired = true
+			AnimeVFX.SpawnCrescentSlash(
+				CFrame.new(hipBasePos - Vector3.new(0, 0.2, 0)) * CFrame.Angles(math.rad(-8), tipYaw + math.rad(15), math.rad(6)),
+				radius * 0.64,
+				radius * 1.26,
+				150,
+				1.35,
+				coreWhite,
+				auraCol,
+				0.24,
+				200
+			)
+			AnimeVFX.SpawnShockwaveRing(CFrame.new(hipBasePos), radius * 0.58, radius * 1.18, 1.05, windCol, 0.25)
+			AnimeVFX.SpawnSparkShards(tipPos, 8, coreWhite, windCol, 12, 0.35, 0.16)
+		end
 	end)
 end
 
@@ -2035,75 +2344,6 @@ function LuffyVFX.SpawnGomuYariImpact(character: Model, impactPos: Vector3, floo
 	spawnFloorMistRing(floorPos + Vector3.new(0, 2.2, 0), 10, 16.0, 0.95, 0.62)
 end
 
-type LegParts = {
-	UpperLeg: BasePart?,
-	LowerLeg: BasePart?,
-	Foot: BasePart?,
-	Width: number,
-	Depth: number,
-	Color: Color3,
-	Material: Enum.Material,
-}
-
-local function measureLegParts(character: Model, side: string): LegParts
-	local upperLeg = character:FindFirstChild(side .. "UpperLeg") :: BasePart?
-	local lowerLeg = character:FindFirstChild(side .. "LowerLeg") :: BasePart?
-	local foot = character:FindFirstChild(side .. "Foot") :: BasePart?
-	local skinCol, _ = getSkinColor(character)
-	local width = if lowerLeg then lowerLeg.Size.X elseif upperLeg then upperLeg.Size.X * 0.92 else 0.90
-	local depth = if lowerLeg then lowerLeg.Size.Z elseif upperLeg then upperLeg.Size.Z * 0.92 else 0.90
-	local col = if lowerLeg then lowerLeg.Color else skinCol
-	local mat = if lowerLeg then lowerLeg.Material else Enum.Material.SmoothPlastic
-	return {
-		UpperLeg = upperLeg,
-		LowerLeg = lowerLeg,
-		Foot = foot,
-		Width = math.max(0.55, width),
-		Depth = math.max(0.55, depth),
-		Color = col,
-		Material = mat,
-	}
-end
-
-local function createClonedYariFoot(
-	footPart: BasePart?,
-	legW: number,
-	legD: number,
-	col: Color3,
-	mat: Enum.Material,
-	parent: Instance,
-	name: string
-): BasePart
-	if footPart and footPart:IsA("BasePart") then
-		local cloned = footPart:Clone()
-		for _, child in cloned:GetChildren() do
-			if
-				child:IsA("Motor6D")
-				or child:IsA("Weld")
-				or child:IsA("WeldConstraint")
-				or child:IsA("Attachment")
-				or child:IsA("Constraint")
-				or child:IsA("WrapTarget")
-				or child:IsA("WrapLayer")
-			then
-				child:Destroy()
-			end
-		end
-		cloned.Name = name
-		cloned.LocalTransparencyModifier = 0
-		cloned.Transparency = 0
-		cloned.CanCollide = false
-		cloned.CanQuery = false
-		cloned.CanTouch = false
-		cloned.CastShadow = false
-		cloned.Anchored = true
-		cloned.CFrame = CFrame.new(0, -5000, 0)
-		cloned.Parent = parent
-		return cloned
-	end
-	return makeChildPart(parent, name, Vector3.new(legW * 1.04, 0.52, legD * 1.28), col, mat, 0, Enum.PartType.Block)
-end
-
 -- Estica as duas pernas juntas lá de cima até o solo no estilo Gear Second contra o Blueno (Gomu Gomu no Yari)
 function LuffyVFX.SpawnGomuYariStrike(
 	character: Model,
@@ -2135,8 +2375,8 @@ function LuffyVFX.SpawnGomuYariStrike(
 
 	local shaftR = makeChildPart(container, "YariShaftR", Vector3.new(legR.Width, 1.0, legR.Depth), legR.Color, legR.Material, 0, Enum.PartType.Block)
 	local shaftL = makeChildPart(container, "YariShaftL", Vector3.new(legL.Width, 1.0, legL.Depth), legL.Color, legL.Material, 0, Enum.PartType.Block)
-	local footR = createClonedYariFoot(legR.Foot, legR.Width, legR.Depth, legR.Color, legR.Material, container, "YariFootR")
-	local footL = createClonedYariFoot(legL.Foot, legL.Width, legL.Depth, legL.Color, legL.Material, container, "YariFootL")
+	local footR = createClonedFootPart(legR.Foot, legR.Width, legR.Depth, legR.Color, legR.Material, container, "YariFootR")
+	local footL = createClonedFootPart(legL.Foot, legL.Width, legL.Depth, legL.Color, legL.Material, container, "YariFootL")
 
 	local flatAim = Vector3.new(aimDir.X, 0, aimDir.Z)
 	local fwdDir = if flatAim.Magnitude > 0.05 then flatAim.Unit else root.CFrame.LookVector

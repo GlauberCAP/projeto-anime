@@ -1421,6 +1421,12 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 				CombatSFX.PlayCharge(castRoot.Position, "Wind")
 				playAt(windup, function(p)
 					CombatSFX.PlaySwing(p, false, true, "Wind")
+					if data.Character == localPlayer.Character then
+						AnimeVFX.FlashSpeedLines(Color3.fromRGB(220, 240, 255), 0.22, 0.42)
+					end
+				end)
+				playAt(windup + 0.14, function(p)
+					CombatSFX.PlayDash(p, "Wind")
 				end)
 			elseif skillId == "GomuYari" then
 				CombatSFX.PlayGuardRaise(castRoot.Position)

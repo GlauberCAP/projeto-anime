@@ -665,9 +665,9 @@ function LuffySkills.ExecuteGomuWhip(
 		return
 	end
 
-	local windupTime = 0.24
-	local sweepTime = 0.36
-	local recoveryTime = 0.22
+	local windupTime = 0.14
+	local sweepTime = 0.25
+	local recoveryTime = 0.16
 	local totalDur = windupTime + sweepTime + recoveryTime
 	local whipRadius = 18.5
 
@@ -691,6 +691,7 @@ function LuffySkills.ExecuteGomuWhip(
 		local boxSize = Vector3.new(whipRadius * 2, 7.6, whipRadius * 2)
 		local hitMap: { [Model]: boolean } = {}
 		local waveCount = 2
+		local waveDelay = 0.10
 
 		for wave = 1, waveCount do
 			if not ctx.IsCastAlive(player, character, cast) then
@@ -699,7 +700,7 @@ function LuffySkills.ExecuteGomuWhip(
 			local curRoot = getRoot(character)
 			if curRoot then
 				local centerCF = CFrame.new(curRoot.Position + Vector3.new(0, 0.2, 0))
-				ctx.HitboxDebugger.EmitBox(vfxRemote, centerCF, boxSize, Color3.fromRGB(255, 195, 70), 0.16)
+				ctx.HitboxDebugger.EmitBox(vfxRemote, centerCF, boxSize, Color3.fromRGB(255, 195, 70), 0.14)
 
 				local rawHits = ctx.CollectModelsInOrientedBox(character, centerCF, boxSize)
 				local hits = ctx.CombatUtils.SortAndFilterDefenseBarriers(curRoot.Position, rawHits)
@@ -736,11 +737,11 @@ function LuffySkills.ExecuteGomuWhip(
 			end
 
 			if wave < waveCount then
-				task.wait(0.14)
+				task.wait(waveDelay)
 			end
 		end
 
-		task.delay(sweepTime + recoveryTime - 0.14, function()
+		task.delay(math.max(0.05, sweepTime + recoveryTime - waveDelay), function()
 			ctx.CleanupCast(player, character, cast)
 		end)
 	end)
