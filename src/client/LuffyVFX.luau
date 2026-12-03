@@ -550,99 +550,43 @@ local function makeChildPart(
 	return p
 end
 
--- Puxada elástica rápida dos dois punhos para trás no windup do Gatling Gun
-function LuffyVFX.SpawnGomuGatlingWindup(character: Model, windup: number, isStoppedFn: (() -> boolean)?)
+-- Windup enxuto do Gatling Gun: concentra pressão de vento ao redor do corpo antes da rajada multiplicada
+function LuffyVFX.SpawnGomuGatlingWindup(character: Model, windup: number, _isStoppedFn: (() -> boolean)?)
 	local root = character:FindFirstChild("HumanoidRootPart") :: BasePart?
 	if not root then
 		return
 	end
 	local _, auraCol = getSkinColor(character)
-	local armR = measureArmParts(character, "Right")
-	local armL = measureArmParts(character, "Left")
-
-	local container = Instance.new("Folder")
-	container.Name = "GatlingWindupVFX"
-	container.Parent = makeVFXFolder()
-
-	nextHideToken += 1
-	local myToken = nextHideToken
-	local hiddenParts: { BasePart } = {}
-	hideLimbForToken(armR.Hand, myToken, hiddenParts)
-	hideLimbForToken(armL.Hand, myToken, hiddenParts)
-
-	local extR = createWeldedArmExtension(container, armR, "GatWindR", 1, false)
-	local extL = createWeldedArmExtension(container, armL, "GatWindL", -1, false)
-	local backDir0 = -root.CFrame.LookVector
-	updateWeldedArmExtension(extR, root, backDir0, 0.20, 0, nil)
-	updateWeldedArmExtension(extL, root, backDir0, 0.20, 0, nil)
-
 	AnimeVFX.FlashCharacterRim(character, auraCol, math.max(0.12, windup))
-	local startClock = os.clock()
-	local dur = math.max(0.06, windup)
-	local ringFired = false
-	local finished = false
-
-	local conn: RBXScriptConnection
-	local function cleanup()
-		if finished then
-			return
-		end
-		finished = true
-		if conn.Connected then
-			conn:Disconnect()
-		end
-		releaseTokenHides(hiddenParts, myToken)
-		if container.Parent then
-			container:Destroy()
-		end
-	end
-
-	conn = RunService.RenderStepped:Connect(function()
-		local elapsed = os.clock() - startClock
-		local p = math.clamp(elapsed / dur, 0, 1)
-		if p >= 1 or not character.Parent or not root.Parent or isCharacterInterrupted(character) or (isStoppedFn and isStoppedFn()) then
-			cleanup()
-			return
-		end
-
-		local windDelay = 0.035
-		local pullP = if elapsed < windDelay
-			then 0
-			else math.clamp((elapsed - windDelay) / math.max(0.04, dur - windDelay), 0, 1)
-		local pull = if pullP <= 0 then 0.20 else (0.6 + 4.6 * (1 - ((1 - pullP) ^ 3)))
-		local backDir = -root.CFrame.LookVector
-		updateWeldedArmExtension(extR, root, backDir, pull, 0, nil)
-		updateWeldedArmExtension(extL, root, backDir, pull, 0, nil)
-
-		if not ringFired and p > 0.35 then
-			ringFired = true
-			AnimeVFX.SpawnShockwaveRing(
-				CFrame.lookAt(root.Position, root.Position - backDir) * CFrame.Angles(math.rad(90), 0, 0),
-				3.6,
-				1.1,
-				0.35,
-				auraCol,
-				0.14
-			)
-		end
-	end)
+	AnimeVFX.SpawnShockwaveRing(
+		CFrame.lookAt(root.Position, root.Position + root.CFrame.LookVector) * CFrame.Angles(math.rad(90), 0, 0),
+		3.2,
+		0.9,
+		0.32,
+		auraCol,
+		math.max(0.10, windup)
+	)
 end
 
 type GatlingArmSlot = {
-	Shaft: Part,
-	Fist: Part,
-	MachCap: Part,
+	Arm: Part,
+	Fist: BasePart,
+	WindStreak: Part,
 	Active: boolean,
 	StartAt: number,
 	Life: number,
-	Side: number,
-	SpreadX: number,
-	SpreadY: number,
-	MaxReach: number,
+	BaseOffsetX: number,
+	BaseOffsetY: number,
+	BaseDepthZ: number,
+	YawOffset: number,
+	PitchOffset: number,
+	ArmLen: number,
+	SurgeDist: number,
+	BaseAlpha: number,
 	PeakShocked: boolean,
 }
 
--- Rajada frenética de socos elásticos na mesma grossura dos braços + golpe duplo final soldado aos antebraços
+-- Efeito de braços se multiplicando em leque (estilo Blox Fruits / Shonen Unleashed)
 function LuffyVFX.SpawnGomuGatling(character: Model, aimDir: Vector3, duration: number)
 	local root = character:FindFirstChild("HumanoidRootPart") :: BasePart?
 	if not root then
@@ -659,55 +603,75 @@ function LuffyVFX.SpawnGomuGatling(character: Model, aimDir: Vector3, duration: 
 	local skinMat = armR.Material
 
 	local perf = AnimeVFX.IsPerformanceMode()
-	local slotCount = if perf then 6 else 11
-	local spawnInterval = if perf then 0.028 else 0.017
+	local slotCount = if perf then 14 else 26
+	local spawnInterval = if perf then 0.022 else 0.016
+	local spawnPerBatch = if perf then 1 else 2
 	local hideCF = CFrame.new(0, -5000, 0)
 
 	local container = Instance.new("Folder")
-	container.Name = "GomuGatlingVolley"
+	container.Name = "GomuGatlingMultipliedArms"
 	container.Parent = makeVFXFolder()
 
 	local fistH = math.max(armR.HandLen * 1.35, baseW * 0.58)
 	local slots: { GatlingArmSlot } = {}
 	for i = 1, slotCount do
-		local shaft = makeChildPart(container, "GatArm_" .. i, Vector3.new(baseW, 1.0, baseD), skinCol, skinMat, 0.08)
-		local fist = makeChildPart(container, "GatFist_" .. i, Vector3.new(baseW * 1.04, fistH, baseD * 1.04), skinCol, skinMat, 0.02)
-		local machCap = makeChildPart(
+		local armSeg = makeChildPart(container, "GatMultArm_" .. i, Vector3.new(baseW, 2.4, baseD), skinCol, skinMat, 0.14)
+		local fistPart: BasePart
+		local refHand = if i % 2 == 0 then armR.Hand else armL.Hand
+		if refHand and refHand:IsA("BasePart") then
+			local cloned = refHand:Clone()
+			for _, child in cloned:GetChildren() do
+				child:Destroy()
+			end
+			cloned.Name = "GatMultFist_" .. i
+			cloned.Size = Vector3.new(baseW * 1.04, fistH, baseD * 1.04)
+			cloned.Color = skinCol
+			cloned.Material = skinMat
+			cloned.LocalTransparencyModifier = 0
+			cloned.Transparency = 0.08
+			cloned.CanCollide = false
+			cloned.CanQuery = false
+			cloned.CanTouch = false
+			cloned.CastShadow = false
+			cloned.Anchored = true
+			cloned.CFrame = hideCF
+			cloned.Parent = container
+			fistPart = cloned
+		else
+			fistPart = makeChildPart(container, "GatMultFist_" .. i, Vector3.new(baseW * 1.04, fistH, baseD * 1.04), skinCol, skinMat, 0.08)
+		end
+
+		local windStreak = makeChildPart(
 			container,
-			"GatMach_" .. i,
-			Vector3.new(baseW * 1.35, baseD * 1.35, fistH * 1.6),
+			"GatMultWind_" .. i,
+			Vector3.new(baseW * 1.18, 2.8, baseD * 1.18),
 			if isGear2 then VEST_RED else auraCol,
 			Enum.Material.Neon,
-			0.66,
-			Enum.PartType.Ball
+			0.72
 		)
 		table.insert(slots, {
-			Shaft = shaft,
-			Fist = fist,
-			MachCap = machCap,
+			Arm = armSeg,
+			Fist = fistPart,
+			WindStreak = windStreak,
 			Active = false,
 			StartAt = 0,
-			Life = 0.115,
-			Side = if i % 2 == 0 then 1 else -1,
-			SpreadX = 0,
-			SpreadY = 0,
-			MaxReach = 15,
+			Life = 0.095,
+			BaseOffsetX = 0,
+			BaseOffsetY = 0,
+			BaseDepthZ = 1.5,
+			YawOffset = 0,
+			PitchOffset = 0,
+			ArmLen = 2.6,
+			SurgeDist = 3.2,
+			BaseAlpha = 0.12,
 			PeakShocked = false,
 		})
 	end
 
-	-- Golpe duplo final soldado diretamente nos antebraços (escondendo as mãos apenas na fase final)
-	nextHideToken += 1
-	local myToken = nextHideToken
-	local hiddenParts: { BasePart } = {}
-	local finArmsCreated = false
-	local finExtR: WeldedArmExt? = nil
-	local finExtL: WeldedArmExt? = nil
-
 	local initPitchY = if aimDir.Magnitude > 0.05 then aimDir.Unit.Y else 0
 	local startClock = os.clock()
 	local totalDur = math.max(0.24, duration)
-	local finisherStart = math.max(0.12, totalDur - 0.20)
+	local finisherStart = math.max(0.12, totalDur - 0.18)
 	local lastSpawnAt = -1
 	local nextSlotIdx = 1
 	local nextSide = 1
@@ -734,10 +698,38 @@ function LuffyVFX.SpawnGomuGatling(character: Model, aimDir: Vector3, duration: 
 		if conn.Connected then
 			conn:Disconnect()
 		end
-		releaseTokenHides(hiddenParts, myToken)
 		if container.Parent then
 			container:Destroy()
 		end
+	end
+
+	local function activateMultipliedArm(
+		slot: GatlingArmSlot,
+		now: number,
+		side: number,
+		depthMin: number,
+		depthMax: number,
+		spreadRadiusX: number,
+		spreadRadiusY: number,
+		surgeDist: number,
+		life: number
+	)
+		local radial = (math.random() ^ 0.65)
+		local angle = math.random() * math.pi * 2
+		local offX = side * (1.05 + math.abs(math.cos(angle)) * spreadRadiusX * radial)
+		local offY = 0.25 + math.sin(angle) * spreadRadiusY * radial
+		slot.Active = true
+		slot.StartAt = now
+		slot.Life = life
+		slot.BaseOffsetX = offX
+		slot.BaseOffsetY = offY
+		slot.BaseDepthZ = depthMin + math.random() * (depthMax - depthMin)
+		slot.YawOffset = side * (0.08 + radial * 0.28)
+		slot.PitchOffset = math.sin(angle) * radial * 0.22
+		slot.ArmLen = 2.35 + math.random() * 0.95
+		slot.SurgeDist = surgeDist
+		slot.BaseAlpha = 0.08 + math.random() * 0.14
+		slot.PeakShocked = false
 	end
 
 	conn = RunService.RenderStepped:Connect(function()
@@ -767,23 +759,16 @@ function LuffyVFX.SpawnGomuGatling(character: Model, aimDir: Vector3, duration: 
 		end
 		local up = right:Cross(liveDir).Unit
 
+		-- Spawna múltiplos braços em pares (esquerdo e direito simultâneos) em leque na frente do Luffy
 		if elapsed < finisherStart and (elapsed - lastSpawnAt) >= spawnInterval then
 			lastSpawnAt = elapsed
-			local slot = slots[nextSlotIdx]
-			nextSlotIdx = (nextSlotIdx % slotCount) + 1
-			nextSide = -nextSide
-			punchCounter += 1
-
-			local radial = (math.random() ^ 0.75)
-			local angle = math.random() * math.pi * 2
-			slot.Active = true
-			slot.StartAt = now
-			slot.Life = 0.095 + math.random() * 0.035
-			slot.Side = nextSide
-			slot.SpreadX = math.cos(angle) * 4.0 * radial + nextSide * 0.45
-			slot.SpreadY = math.sin(angle) * 2.4 * radial + 0.22
-			slot.MaxReach = 12.8 + math.random() * 5.2
-			slot.PeakShocked = false
+			for _ = 1, spawnPerBatch do
+				local slot = slots[nextSlotIdx]
+				nextSlotIdx = (nextSlotIdx % slotCount) + 1
+				nextSide = -nextSide
+				punchCounter += 1
+				activateMultipliedArm(slot, now, nextSide, 0.8, 7.6, 2.7, 1.85, 3.4, 0.078 + math.random() * 0.032)
+			end
 		end
 
 		if not perf and elapsed < finisherStart and (elapsed - lastDustAt) >= 0.16 then
@@ -791,13 +776,31 @@ function LuffyVFX.SpawnGomuGatling(character: Model, aimDir: Vector3, duration: 
 			AnimeVFX.SpawnDustBurst(root.Position - Vector3.new(0, 2.35, 0) - liveDir * 0.6, nil, 4)
 		end
 
-		-- Origem viva nos ombros reais do boneco
+		-- Clímax final: leque sincronizado de múltiplos braços convergindo à frente + explosão de choque
+		if elapsed >= finisherStart and not finisherBurstDone then
+			finisherBurstDone = true
+			local burstCount = if perf then 4 else 6
+			for b = 1, burstCount do
+				local slot = slots[nextSlotIdx]
+				nextSlotIdx = (nextSlotIdx % slotCount) + 1
+				local bSide = if b % 2 == 0 then 1 else -1
+				activateMultipliedArm(slot, now, bSide, 2.2, 6.2, 2.2, 1.4, 5.4, 0.16)
+				slot.BaseAlpha = 0.04
+			end
+			local slamOrigin = root.Position + liveDir * 9.5 + up * 0.35
+			local ringCF = CFrame.lookAt(slamOrigin, slamOrigin + liveDir) * CFrame.Angles(math.rad(90), 0, 0)
+			AnimeVFX.SpawnShockwaveRing(ringCF, 1.8, 12.2, 1.0, auraCol, 0.26)
+			AnimeVFX.SpawnCelBurst(slamOrigin, 2.0, 10.5, auraCol, if isGear2 then VEST_RED else skinCol, 0.24, if perf then 6 else 10)
+			AnimeVFX.FlashCharacterRim(character, auraCol, 0.18)
+		end
+
 		local rShPos = if armR.UpperArm and armR.UpperArm.Parent
-			then (armR.UpperArm.CFrame * CFrame.new(0, armR.UpperArm.Size.Y * 0.20, 0)).Position
+			then (armR.UpperArm.CFrame * CFrame.new(0, armR.UpperArm.Size.Y * 0.15, 0)).Position
 			else (root.CFrame * CFrame.new(1.45, 0.52, 0)).Position
 		local lShPos = if armL.UpperArm and armL.UpperArm.Parent
-			then (armL.UpperArm.CFrame * CFrame.new(0, armL.UpperArm.Size.Y * 0.20, 0)).Position
+			then (armL.UpperArm.CFrame * CFrame.new(0, armL.UpperArm.Size.Y * 0.15, 0)).Position
 			else (root.CFrame * CFrame.new(-1.45, 0.52, 0)).Position
+		local chestCenter = (rShPos + lShPos) * 0.5
 
 		for idx, slot in slots do
 			if not slot.Active then
@@ -806,94 +809,55 @@ function LuffyVFX.SpawnGomuGatling(character: Model, aimDir: Vector3, duration: 
 			local u = (now - slot.StartAt) / slot.Life
 			if u >= 1 then
 				slot.Active = false
-				slot.Shaft.CFrame = hideCF
+				slot.Arm.CFrame = hideCF
 				slot.Fist.CFrame = hideCF
-				slot.MachCap.CFrame = hideCF
+				slot.WindStreak.CFrame = hideCF
 				continue
 			end
 
-			local baseShoulder = if slot.Side > 0 then rShPos else lShPos
-			local shoulderOrigin = baseShoulder + right * (slot.SpreadX * 0.12) + up * (slot.SpreadY * 0.12)
-			local fullTarget = baseShoulder + liveDir * slot.MaxReach + right * slot.SpreadX + up * slot.SpreadY
+			local punchDir = (liveDir + right * slot.YawOffset + up * slot.PitchOffset).Unit
+			-- Snap rápido para frente nos primeiros 35% da vida e desaparece em rastro fantasma
+			local snapT = math.min(1, u / 0.35)
+			local invSnap = 1 - snapT
+			local snapEase = 1 - (invSnap * invSnap * invSnap)
+			local travel = slot.BaseDepthZ + slot.SurgeDist * snapEase
 
-			local ext: number
-			if u < 0.44 then
-				local k = 1 - (u / 0.44)
-				ext = 1 - (k * k * k)
+			local armBackPos = chestCenter + right * slot.BaseOffsetX + up * slot.BaseOffsetY + punchDir * travel
+			local tipPos = armBackPos + punchDir * slot.ArmLen
+
+			local fade = if u < 0.45 then 0 else ((u - 0.45) / 0.55)
+			local trans = math.clamp(slot.BaseAlpha + fade * (1 - slot.BaseAlpha), 0, 1)
+
+			local segRot = CFrame.lookAt(Vector3.zero, punchDir) * CFrame.Angles(math.rad(90), 0, 0)
+			local armCenter = (armBackPos + tipPos) * 0.5
+			slot.Arm.Size = Vector3.new(baseW, slot.ArmLen, baseD)
+			slot.Arm.Transparency = trans
+			slot.Arm.CFrame = CFrame.new(armCenter) * segRot
+
+			slot.Fist.Transparency = math.clamp(trans * 0.85, 0, 1)
+			slot.Fist.CFrame = CFrame.new(tipPos + punchDir * (fistH * 0.42)) * segRot
+
+			if u < 0.72 then
+				local windFade = u / 0.72
+				slot.WindStreak.Size = Vector3.new(baseW * 1.18, slot.ArmLen * 1.15, baseD * 1.18)
+				slot.WindStreak.Transparency = 0.70 + windFade * 0.28
+				slot.WindStreak.CFrame = CFrame.new(armCenter - punchDir * 0.28) * segRot
 			else
-				local k = (u - 0.44) / 0.56
-				ext = math.max(0.08, 1 - (k ^ 1.55))
+				slot.WindStreak.CFrame = hideCF
 			end
 
-			local tipPos = shoulderOrigin:Lerp(fullTarget, ext)
-			local delta = tipPos - shoulderOrigin
-			local len = math.max(0.65, delta.Magnitude)
-			local armDir = if delta.Magnitude > 0.02 then delta.Unit else liveDir
-
-			-- Mesma grossura dos braços do boneco com leve afinamento só no pico elástico
-			local wScale = 1.0 - ext * 0.12
-			local fade = if u > 0.68 then ((u - 0.68) / 0.32) else 0
-			local armCF = CFrame.lookAt((shoulderOrigin + tipPos) * 0.5, tipPos) * CFrame.Angles(math.rad(90), 0, 0)
-			slot.Shaft.Size = Vector3.new(baseW * wScale, len, baseD * wScale)
-			slot.Shaft.Transparency = 0.12 + fade * 0.84
-			slot.Shaft.CFrame = armCF
-
-			local fistScale = if (u >= 0.38 and u <= 0.54) then 1.08 else 1.02
-			slot.Fist.Size = Vector3.new(baseW * fistScale, fistH, baseD * fistScale)
-			slot.Fist.Transparency = 0.05 + fade * 0.90
-			slot.Fist.CFrame = CFrame.lookAt(tipPos, tipPos + armDir) * CFrame.Angles(math.rad(90), 0, 0)
-
-			if u < 0.64 then
-				local machFade = u / 0.64
-				slot.MachCap.Size = Vector3.new(baseW * 1.28, baseD * 1.28, fistH * 1.75)
-				slot.MachCap.Transparency = 0.58 + machFade * 0.40
-				slot.MachCap.CFrame = CFrame.lookAt(tipPos - armDir * 0.18, tipPos + armDir)
-			else
-				slot.MachCap.CFrame = hideCF
-			end
-
-			if not slot.PeakShocked and u >= 0.42 then
+			if not slot.PeakShocked and u >= 0.32 then
 				slot.PeakShocked = true
-				if (idx + punchCounter) % (if perf then 4 else 2) == 0 then
+				if (idx + punchCounter) % (if perf then 4 else 3) == 0 then
 					AnimeVFX.SpawnShockwaveRing(
-						CFrame.lookAt(tipPos, tipPos + armDir) * CFrame.Angles(math.rad(90), 0, 0),
-						0.65,
-						3.4,
-						0.32,
+						CFrame.lookAt(tipPos + punchDir * 0.4, tipPos + punchDir * 1.4) * CFrame.Angles(math.rad(90), 0, 0),
+						0.60,
+						3.2,
+						0.30,
 						auraCol,
-						0.12
+						0.11
 					)
 				end
-			end
-		end
-
-		if elapsed >= finisherStart then
-			if not finArmsCreated then
-				finArmsCreated = true
-				hideLimbForToken(armR.Hand, myToken, hiddenParts)
-				hideLimbForToken(armL.Hand, myToken, hiddenParts)
-				finExtR = createWeldedArmExtension(container, armR, "GatFinR", 1, false)
-				finExtL = createWeldedArmExtension(container, armL, "GatFinL", -1, false)
-			end
-
-			local finU = math.clamp((elapsed - finisherStart) / math.max(0.08, totalDur - finisherStart), 0, 1)
-			local finExt = if finU < 0.38
-				then (1 - ((1 - finU / 0.38) ^ 3))
-				else math.max(0, 1 - ((finU - 0.38) / 0.62) ^ 1.5)
-			local finStretch = math.max(0.16, 15.8 * finExt)
-
-			if finExtR and finExtL then
-				updateWeldedArmExtension(finExtR, root, liveDir, finStretch, 0, nil)
-				updateWeldedArmExtension(finExtL, root, liveDir, finStretch, 0, nil)
-			end
-
-			if not finisherBurstDone and finU >= 0.30 then
-				finisherBurstDone = true
-				local slamOrigin = root.Position + liveDir * 15.5 + up * 0.32
-				local ringCF = CFrame.lookAt(slamOrigin, slamOrigin + liveDir) * CFrame.Angles(math.rad(90), 0, 0)
-				AnimeVFX.SpawnShockwaveRing(ringCF, 1.6, 11.8, 0.95, auraCol, 0.26)
-				AnimeVFX.SpawnCelBurst(slamOrigin, 2.0, 9.5, auraCol, if isGear2 then VEST_RED else skinCol, 0.24, if perf then 6 else 10)
-				AnimeVFX.FlashCharacterRim(character, auraCol, 0.18)
 			end
 		end
 	end)

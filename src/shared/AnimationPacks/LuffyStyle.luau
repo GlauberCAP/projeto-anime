@@ -220,26 +220,25 @@ end
 function LuffyStyle.GetGomuGatlingPose(_j: any, elapsed: number, windup: number?, totalDur: number?, aimPitch: number?): PoseMap
 	local w = math.max(0.08, windup or 0.14)
 	local dur = math.max(w + 0.30, totalDur or 1.30)
-	local finStart = math.max(w + 0.16, dur - 0.26)
+	local finStart = math.max(w + 0.16, dur - 0.24)
 
-	-- Fase 1: Puxada elástica dupla para trás (mesmo alinhamento dos braços esticando)
+	-- Fase 1: Agacha em base firme de boxe recolhendo os punhos no peito (sem esticar para trás)
 	if elapsed < w then
-		local snapBack = math.min(0.035, w * 0.4)
-		local t = LuffyStyle.EaseOutCubic(math.clamp(elapsed / snapBack, 0, 1))
-		local wRoot = LuffyStyle.AnglesDeg(8 * t, 0, 0)
-		local wWaist = LuffyStyle.AnglesDeg(6 * t, 0, 0)
+		local t = LuffyStyle.EaseOutCubic(math.clamp(elapsed / w, 0, 1))
+		local wRoot = LuffyStyle.AnglesDeg(-12 * t, 0, 0)
+		local wWaist = LuffyStyle.AnglesDeg(-6 * t, 0, 0)
 		local wTorso = wRoot * wWaist
-		local backAimR = aimArmInTorso(wTorso, Vector3.new(0.16, 0.02, 1).Unit)
-		local backAimL = aimArmInTorso(wTorso, Vector3.new(-0.16, 0.02, 1).Unit)
+		local cockR = aimArmInTorso(wTorso, Vector3.new(0.24, -0.18, 0.25).Unit)
+		local cockL = aimArmInTorso(wTorso, Vector3.new(-0.24, -0.18, 0.25).Unit)
 		return {
-			Root = CFrame.new(0, -0.24 * t, 0.20 * t) * wRoot,
+			Root = CFrame.new(0, -0.24 * t, 0.08 * t) * wRoot,
 			Waist = wWaist,
-			Neck = LuffyStyle.AnglesDeg(-8 * t, 0, 0),
-			RightShoulder = CFrame.identity:Lerp(backAimR, t),
-			RightElbow = CFrame.identity,
+			Neck = LuffyStyle.AnglesDeg(16 * t, 0, 0),
+			RightShoulder = CFrame.identity:Lerp(cockR, t),
+			RightElbow = LuffyStyle.ElbowBend(82 * t),
 			RightWrist = CFrame.identity,
-			LeftShoulder = CFrame.identity:Lerp(backAimL, t),
-			LeftElbow = CFrame.identity,
+			LeftShoulder = CFrame.identity:Lerp(cockL, t),
+			LeftElbow = LuffyStyle.ElbowBend(82 * t),
 			LeftWrist = CFrame.identity,
 			RightHip = LuffyStyle.AnglesDeg(-24 * t, 0, 12 * t),
 			RightKnee = LuffyStyle.KneeBend(42 * t),
@@ -248,71 +247,71 @@ function LuffyStyle.GetGomuGatlingPose(_j: any, elapsed: number, windup: number?
 		}
 	end
 
-	-- Fase 3: Disparo duplo pesado no último tick + retorno elástico suave para o Idle
+	-- Fase 3: Golpe duplo final pesado no tamanho natural + retorno suave para Idle
 	if elapsed >= finStart then
 		local finSpan = math.max(0.12, dur - finStart)
 		local u = math.clamp((elapsed - finStart) / finSpan, 0, 1)
-		local finRoot = LuffyStyle.AnglesDeg(-14, 0, 0)
+		local finRoot = LuffyStyle.AnglesDeg(-16, 0, 0)
 		local finWaist = LuffyStyle.AnglesDeg(-12, 0, 0)
 		local finTorso = finRoot * finWaist
-		local finAimR = makeAimDir(aimPitch, -0.04, 0.03)
-		local finAimL = makeAimDir(aimPitch, 0.04, 0.03)
+		local finAimR = makeAimDir(aimPitch, -0.05, 0.02)
+		local finAimL = makeAimDir(aimPitch, 0.05, 0.02)
 		local slamPose: PoseMap = {
-			Root = CFrame.new(0, -0.24, -0.28) * finRoot,
+			Root = CFrame.new(0, -0.24, -0.24) * finRoot,
 			Waist = finWaist,
 			Neck = LuffyStyle.AnglesDeg(24, 0, 0),
 			RightShoulder = aimArmInTorso(finTorso, finAimR),
-			RightElbow = LuffyStyle.ElbowBend(0),
+			RightElbow = LuffyStyle.ElbowBend(10),
 			RightWrist = CFrame.identity,
 			LeftShoulder = aimArmInTorso(finTorso, finAimL),
-			LeftElbow = LuffyStyle.ElbowBend(0),
+			LeftElbow = LuffyStyle.ElbowBend(10),
 			LeftWrist = CFrame.identity,
 			RightHip = LuffyStyle.AnglesDeg(32, 0, 10),
 			RightKnee = LuffyStyle.KneeBend(46),
 			LeftHip = LuffyStyle.AnglesDeg(-30, 0, -10),
 			LeftKnee = LuffyStyle.KneeBend(22),
 		}
-		if u < 0.45 then
+		if u < 0.42 then
 			return slamPose
 		end
-		local recT = LuffyStyle.EaseInOutSine((u - 0.45) / 0.55)
+		local recT = LuffyStyle.EaseInOutSine((u - 0.42) / 0.58)
 		local idle = LuffyStyle.Idle(nil, elapsed)
 		return lerpPoseMap(slamPose, idle, recT)
 	end
 
-	-- Fase 2: Rajada frenética alinhada à mira com pistão rápido de ombros e cotovelos
+	-- Fase 2: Rajada frenética estilo Blox Fruits / Shonen Unleashed (braços socando rápido em proporção normal enquanto se multiplicam)
 	local tRush = elapsed - w
-	local p1 = math.sin(tRush * 58)
-	local p2 = math.sin(tRush * 37 + 1.1)
-	local p3 = math.cos(tRush * 43 + 0.5)
-	local rExt = (0.5 + 0.5 * p1) ^ 0.72
-	local lExt = (0.5 - 0.5 * p1) ^ 0.72
-	local kneeBounce = math.abs(p1) * 0.035
+	local p1 = math.sin(tRush * 64)
+	local p2 = math.sin(tRush * 41 + 1.1)
+	local p3 = math.cos(tRush * 47 + 0.5)
+	local rExt = (0.5 + 0.5 * p1) ^ 0.78
+	local lExt = (0.5 - 0.5 * p1) ^ 0.78
+	local kneeBounce = math.abs(p1) * 0.032
 
-	local bRoot = LuffyStyle.AnglesDeg(-14, -p1 * 12, p2 * 3)
-	local bWaist = LuffyStyle.AnglesDeg(-10 + p3 * 3, p1 * 16, -p1 * 4)
+	local bRoot = LuffyStyle.AnglesDeg(-15, -p1 * 10, p2 * 2.5)
+	local bWaist = LuffyStyle.AnglesDeg(-11 + p3 * 2.5, p1 * 14, -p1 * 3.5)
 	local bTorso = bRoot * bWaist
-	local rushAimR = makeAimDir(aimPitch, -0.06 + p3 * 0.06, p2 * 0.06 + 0.03)
-	local rushAimL = makeAimDir(aimPitch, 0.06 - p3 * 0.06, -p2 * 0.06 + 0.03)
+	local rushAimR = makeAimDir(aimPitch, 0.02 + p3 * 0.08, p2 * 0.07 + 0.04)
+	local rushAimL = makeAimDir(aimPitch, -0.02 - p3 * 0.08, -p2 * 0.07 + 0.04)
 
 	local shFwdR = aimArmInTorso(bTorso, rushAimR)
-	local shPullR = aimArmInTorso(bTorso, Vector3.new(0.10, -0.05, 0.55).Unit)
+	local shPullR = aimArmInTorso(bTorso, Vector3.new(0.18, -0.14, 0.42).Unit)
 	local shFwdL = aimArmInTorso(bTorso, rushAimL)
-	local shPullL = aimArmInTorso(bTorso, Vector3.new(-0.10, -0.05, 0.55).Unit)
+	local shPullL = aimArmInTorso(bTorso, Vector3.new(-0.18, -0.14, 0.42).Unit)
 
 	return {
-		Root = CFrame.new(0, -0.24 + kneeBounce, -0.18 + p1 * 0.04) * bRoot,
+		Root = CFrame.new(0, -0.25 + kneeBounce, -0.16 + p1 * 0.035) * bRoot,
 		Waist = bWaist,
-		Neck = LuffyStyle.AnglesDeg(22, -p1 * 6, 0),
+		Neck = LuffyStyle.AnglesDeg(24, -p1 * 5, 0),
 		RightShoulder = shPullR:Lerp(shFwdR, rExt),
-		RightElbow = LuffyStyle.ElbowBend((1 - rExt) * 68),
+		RightElbow = LuffyStyle.ElbowBend(78 - rExt * 60),
 		RightWrist = CFrame.identity,
 		LeftShoulder = shPullL:Lerp(shFwdL, lExt),
-		LeftElbow = LuffyStyle.ElbowBend((1 - lExt) * 68),
+		LeftElbow = LuffyStyle.ElbowBend(78 - lExt * 60),
 		LeftWrist = CFrame.identity,
-		RightHip = LuffyStyle.AnglesDeg(-26 + p1 * 6, 0, 12),
+		RightHip = LuffyStyle.AnglesDeg(-26 + p1 * 5, 0, 12),
 		RightKnee = LuffyStyle.KneeBend(44 - kneeBounce * 80),
-		LeftHip = LuffyStyle.AnglesDeg(30 - p1 * 6, 0, -12),
+		LeftHip = LuffyStyle.AnglesDeg(30 - p1 * 5, 0, -12),
 		LeftKnee = LuffyStyle.KneeBend(38 - kneeBounce * 60),
 	}
 end
