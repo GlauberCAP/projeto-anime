@@ -87,6 +87,8 @@ type TrackedRig = {
 	VictimStartCF: CFrame?,
 	GrabTotalDuration: number?,
 	GrabDropY: number?,
+	GrabStartedAt: number,
+	GrabSawLock: boolean,
 	DodgeEnd: number?,
 	DodgeDuration: number?,
 	DodgeSide: string?,
@@ -296,11 +298,56 @@ local function getOrLoadTrack(rig: TrackedRig, key: string, animId: string): Ani
 	return track
 end
 
+local function toHorizontalLocal(rootCF: CFrame, worldVec: Vector3): Vector3
+	local flatLook = Vector3.new(rootCF.LookVector.X, 0, rootCF.LookVector.Z)
+	if flatLook.Magnitude < 0.05 then
+		local up = rootCF.UpVector
+		flatLook = Vector3.new(up.X, 0, up.Z)
+	end
+	local fwd = if flatLook.Magnitude > 0.05 then flatLook.Unit else Vector3.new(0, 0, -1)
+	local right = Vector3.new(-fwd.Z, 0, fwd.X)
+	return Vector3.new(worldVec:Dot(right), worldVec.Y, -worldVec:Dot(fwd))
+end
+
+local function getHorizontalYaw(rootCF: CFrame, fallbackYaw: number): number
+	local flatLook = Vector3.new(rootCF.LookVector.X, 0, rootCF.LookVector.Z)
+	if flatLook.Magnitude > 0.05 then
+		local u = flatLook.Unit
+		return math.atan2(-u.X, -u.Z)
+	end
+	return fallbackYaw
+end
+
+local function resetRigLocomotionBasis(rig: TrackedRig)
+	if rig.RootPart.Parent then
+		rig.PrevYaw = getHorizontalYaw(rig.RootPart.CFrame, rig.PrevYaw)
+	end
+	rig.SmoothedYawRate = 0
+	rig.PrevFlatSpeed = 0
+	rig.PeakFallSpeed = 0
+	rig.WasAirborne = false
+	rig.StopPlantStrength = 0
+	local moveDir = rig.Humanoid.MoveDirection
+	local flatMove = Vector3.new(moveDir.X, 0, moveDir.Z)
+	if flatMove.Magnitude > 0.08 and rig.RootPart.Parent then
+		local localDir = toHorizontalLocal(rig.RootPart.CFrame, flatMove.Unit)
+		local flatLocal = Vector3.new(localDir.X, 0, localDir.Z)
+		if flatLocal.Magnitude > 0.05 then
+			rig.SmoothedLocalDir = flatLocal.Unit
+			return
+		end
+	end
+	rig.SmoothedLocalDir = Vector3.new(0, 0, -1)
+end
+
 local function clearRigActionsForPin(rig: TrackedRig)
 	rig.ActionName = nil
 	rig.ActionStartPose = nil
 	rig.GrabOriginCF = nil
+	rig.VictimStartCF = nil
 	rig.GrabTotalDuration = nil
+	rig.GrabDropY = nil
+	rig.GrabSawLock = false
 	rig.ActionEnd = 0
 	rig.ExitBlendEnd = 0
 	rig.GuardBrokenEnd = 0
@@ -318,6 +365,19 @@ local function beginExitCrossfade(rig: TrackedRig, now: number, duration: number
 	end
 	rig.ExitBlendStart = now
 	rig.ExitBlendEnd = now + duration
+end
+
+local function endRigGrabAction(rig: TrackedRig, now: number)
+	beginExitCrossfade(rig, now, 0.12)
+	rig.ActionName = nil
+	rig.ActionStartPose = nil
+	rig.GrabOriginCF = nil
+	rig.VictimStartCF = nil
+	rig.GrabTotalDuration = nil
+	rig.GrabDropY = nil
+	rig.GrabSawLock = false
+	rig.ActionEnd = 0
+	resetRigLocomotionBasis(rig)
 end
 
 function R15Animator.BindCharacter(character: Model)
@@ -358,8 +418,7 @@ function R15Animator.BindCharacter(character: Model)
 		end
 	end)
 
-	local initLook = root.CFrame.LookVector
-	local initYaw = math.atan2(-initLook.X, -initLook.Z)
+	local initYaw = getHorizontalYaw(root.CFrame, 0)
 
 	local rig: TrackedRig = {
 		Character = character,
@@ -402,6 +461,8 @@ function R15Animator.BindCharacter(character: Model)
 		VictimStartCF = nil,
 		GrabTotalDuration = nil,
 		GrabDropY = nil,
+		GrabStartedAt = 0,
+		GrabSawLock = false,
 		LocoPhase = 0,
 		TurnShufflePhase = 0,
 		SmoothedLocalDir = Vector3.new(0, 0, -1),
@@ -427,9 +488,21 @@ function R15Animator.BindCharacter(character: Model)
 		refreshRigPackCache(rig)
 	end)
 
+	character:GetAttributeChangedSignal("GrabLocked"):Connect(function()
+		if character:GetAttribute("GrabLocked") == true then
+			rig.GrabSawLock = true
+		elseif rig.ActionName == "GrabVictim" or rig.ActionName == "GrabAttacker" then
+			endRigGrabAction(rig, os.clock())
+		else
+			resetRigLocomotionBasis(rig)
+		end
+	end)
+
 	character:GetAttributeChangedSignal("SurfacePinned"):Connect(function()
 		if character:GetAttribute("SurfacePinned") == true then
 			clearRigActionsForPin(rig)
+		else
+			resetRigLocomotionBasis(rig)
 		end
 	end)
 
@@ -1163,6 +1236,8 @@ function R15Animator.PlayGrabCutscene(
 		attRig.GrabOriginCF = originCF
 		attRig.GrabTotalDuration = duration
 		attRig.GrabDropY = groundDropY
+		attRig.GrabStartedAt = now
+		attRig.GrabSawLock = attacker:GetAttribute("GrabLocked") == true
 		attRig.ActionDuration = duration
 		attRig.ActionEnd = now + duration
 	end
@@ -1178,6 +1253,8 @@ function R15Animator.PlayGrabCutscene(
 		tgtRig.VictimStartCF = victimStartCF
 		tgtRig.GrabTotalDuration = duration
 		tgtRig.GrabDropY = groundDropY
+		tgtRig.GrabStartedAt = now
+		tgtRig.GrabSawLock = target:GetAttribute("GrabLocked") == true
 		tgtRig.ActionDuration = explosionTime
 		tgtRig.ActionEnd = now + explosionTime
 	end
@@ -1301,6 +1378,19 @@ local function blendLowerBodyInto(
 end
 
 local function updateRigKinematics(rig: TrackedRig, dt: number, now: number)
+	if rig.Character:GetAttribute("GrabLocked") == true
+		or rig.ActionName == "GrabVictim"
+		or rig.ActionName == "GrabAttacker"
+	then
+		rig.PrevYaw = getHorizontalYaw(rig.RootPart.CFrame, rig.PrevYaw)
+		rig.SmoothedYawRate = 0
+		rig.SmoothedFlatSpeed = 0
+		rig.PrevFlatSpeed = 0
+		rig.WasAirborne = false
+		rig.PeakFallSpeed = 0
+		return
+	end
+
 	local clampedDt = math.clamp(dt, 1 / 240, 0.12)
 	local vel = rig.RootPart.AssemblyLinearVelocity
 	local flatVel = Vector3.new(vel.X, 0, vel.Z)
@@ -1320,7 +1410,7 @@ local function updateRigKinematics(rig: TrackedRig, dt: number, now: number)
 	rig.PrevFlatSpeed = flatSpeed
 
 	-- Direção local responsiva: prioriza MoveDirection (intenção imediata do jogador no ShiftLock)
-	-- e usa velocidade física como fallback (NPCs/empurrões), sem atraso ao trocar lados/trás.
+	-- e projeta na base horizontal reta (imune a qualquer pitch/roll residual do HumanoidRootPart).
 	local moveDir = rig.Humanoid.MoveDirection
 	local flatMove = Vector3.new(moveDir.X, 0, moveDir.Z)
 	local refWorldDir: Vector3? = if flatMove.Magnitude > 0.08
@@ -1328,7 +1418,7 @@ local function updateRigKinematics(rig: TrackedRig, dt: number, now: number)
 		elseif flatSpeed > 0.55 then flatVel.Unit
 		else nil
 	if refWorldDir then
-		local localDir = rig.RootPart.CFrame:VectorToObjectSpace(refWorldDir)
+		local localDir = toHorizontalLocal(rig.RootPart.CFrame, refWorldDir)
 		local flatLocal = Vector3.new(localDir.X, 0, localDir.Z)
 		if flatLocal.Magnitude > 0.05 then
 			local targetDir = flatLocal.Unit
@@ -1359,8 +1449,7 @@ local function updateRigKinematics(rig: TrackedRig, dt: number, now: number)
 	end
 
 	-- Velocidade angular (yawRate) para inclinação centrípeta em curvas e pivô de pés parado no ShiftLock
-	local look = rig.RootPart.CFrame.LookVector
-	local yaw = math.atan2(-look.X, -look.Z)
+	local yaw = getHorizontalYaw(rig.RootPart.CFrame, rig.PrevYaw)
 	local dYaw = math.atan2(math.sin(yaw - rig.PrevYaw), math.cos(yaw - rig.PrevYaw))
 	rig.PrevYaw = yaw
 	local rawYawRate = math.clamp(dYaw / clampedDt, -10, 10)
@@ -1528,7 +1617,7 @@ local function computeLiveRecoveryPose(rig: TrackedRig, pack: any, now: number):
 	local humState = rig.Humanoid:GetState()
 	if humState == Enum.HumanoidStateType.Jumping or humState == Enum.HumanoidStateType.Freefall then
 		local vel = rig.RootPart.AssemblyLinearVelocity
-		local localFlat = rig.RootPart.CFrame:VectorToObjectSpace(Vector3.new(vel.X, 0, vel.Z))
+		local localFlat = toHorizontalLocal(rig.RootPart.CFrame, Vector3.new(vel.X, 0, vel.Z))
 		return AnimationPacks.BrawlerBase.GetDynamicAirPose(rig.Joints, vel.Y, localFlat, now)
 	end
 	return computeDirectionalGroundPose(rig, pack, now)
@@ -1538,14 +1627,26 @@ local function computeActionOffsets(rig: TrackedRig, now: number): { [string]: C
 	if not rig.ActionName then
 		return nil
 	end
+	if rig.ActionName == "GrabAttacker" or rig.ActionName == "GrabVictim" then
+		if rig.Character:GetAttribute("GrabLocked") == true then
+			rig.GrabSawLock = true
+		elseif rig.GrabSawLock or (now - rig.GrabStartedAt) > 0.14 then
+			endRigGrabAction(rig, now)
+			return nil
+		end
+	end
 	local animClock = now
 	if now < rig.HitstopEnd then
 		animClock = rig.HitstopFreezeAt
 	elseif now >= rig.ActionEnd then
-		beginExitCrossfade(rig, now, 0.13)
-		rig.ActionName = nil
-		rig.ActionStartPose = nil
-		rig.GrabOriginCF = nil
+		if rig.ActionName == "GrabAttacker" or rig.ActionName == "GrabVictim" then
+			endRigGrabAction(rig, now)
+		else
+			beginExitCrossfade(rig, now, 0.13)
+			rig.ActionName = nil
+			rig.ActionStartPose = nil
+			rig.GrabOriginCF = nil
+		end
 		return nil
 	end
 
@@ -1882,7 +1983,7 @@ local function computeStateOffsets(rig: TrackedRig, now: number): { [string]: CF
 		or (rig.RasenganActiveUntil ~= nil and now < rig.RasenganActiveUntil)
 	if rasenganActive then
 		if humState == Enum.HumanoidStateType.Jumping or humState == Enum.HumanoidStateType.Freefall then
-			local localFlat = rig.RootPart.CFrame:VectorToObjectSpace(Vector3.new(velocity.X, 0, velocity.Z))
+			local localFlat = toHorizontalLocal(rig.RootPart.CFrame, Vector3.new(velocity.X, 0, velocity.Z))
 			local p = copyPoseInto(AnimationPacks.BrawlerBase.GetDynamicAirPose(rig.Joints, velocity.Y, localFlat, now), rig.ScratchPoseC)
 			if flatSpeed > 2 then
 				local rootRot = (p.Root or CFrame.identity).Rotation
@@ -1911,7 +2012,7 @@ local function computeStateOffsets(rig: TrackedRig, now: number): { [string]: CF
 
 	local livePose: { [string]: CFrame }
 	if humState == Enum.HumanoidStateType.Jumping or humState == Enum.HumanoidStateType.Freefall then
-		local localFlat = rig.RootPart.CFrame:VectorToObjectSpace(Vector3.new(velocity.X, 0, velocity.Z))
+		local localFlat = toHorizontalLocal(rig.RootPart.CFrame, Vector3.new(velocity.X, 0, velocity.Z))
 		livePose = AnimationPacks.BrawlerBase.GetDynamicAirPose(rig.Joints, velocity.Y, localFlat, now)
 	else
 		local groundPose = computeDirectionalGroundPose(rig, pack, now)
@@ -2055,6 +2156,12 @@ function R15Animator.Start()
 				and rig.GrabOriginCF
 				and now < rig.ActionEnd
 			then
+				if character:GetAttribute("GrabLocked") == true then
+					rig.GrabSawLock = true
+				elseif rig.GrabSawLock or (now - rig.GrabStartedAt) > 0.14 then
+					endRigGrabAction(rig, now)
+					continue
+				end
 				local elapsed = math.max(0, rig.ActionDuration - (rig.ActionEnd - now))
 				if rig.ActionName == "GrabAttacker" and rig.SkillId == "UzumakiBarrage" then
 					rig.RootPart.CFrame = GrabPaths.GetUzumakiBarrageAttackerCFrame(rig.GrabOriginCF, elapsed, rig.GrabTotalDuration, rig.GrabDropY)

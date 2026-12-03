@@ -261,6 +261,54 @@ function CombatUtils.CancelSurfaceMonitor(target: Model)
 	CombatUtils.ClearAirSuspend(target)
 end
 
+-- Endireita o HumanoidRootPart na vertical (pitch = 0, roll = 0), limpa velocidade angular e garante altura segura acima do chão.
+function CombatUtils.RestoreUprightRoot(character: Model)
+	if not character.Parent then
+		return
+	end
+	if character:GetAttribute("GrabLocked") == true
+		or character:GetAttribute("SurfacePinned") == true
+		or character:GetAttribute("PhysicsRagdoll") == true
+	then
+		return
+	end
+	local root = character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	local hum = character:FindFirstChildOfClass("Humanoid")
+	if not root or not root.Parent or root.Anchored or not hum or not hum.Parent or hum.Health <= 0 then
+		return
+	end
+
+	local look = root.CFrame.LookVector
+	local flatLook = Vector3.new(look.X, 0, look.Z)
+	if flatLook.Magnitude < 0.05 then
+		local up = root.CFrame.UpVector
+		flatLook = Vector3.new(up.X, 0, up.Z)
+	end
+	local flatDir = if flatLook.Magnitude > 0.05 then flatLook.Unit else Vector3.new(0, 0, -1)
+
+	local pos = root.Position
+	local rp = buildWorldSurfaceRayParams({ character })
+	local floorHit = Workspace:Raycast(pos + Vector3.new(0, 3.5, 0), Vector3.new(0, -9.5, 0), rp)
+	if floorHit then
+		local minStandY = floorHit.Position.Y + root.Size.Y * 0.5 + hum.HipHeight + 0.08
+		if pos.Y < minStandY then
+			pos = Vector3.new(pos.X, minStandY, pos.Z)
+		end
+	end
+
+	root.AssemblyAngularVelocity = Vector3.zero
+	root.CFrame = CFrame.lookAt(pos, pos + flatDir)
+	hum.PlatformStand = false
+	local curState = hum:GetState()
+	if curState == Enum.HumanoidStateType.FallingDown
+		or curState == Enum.HumanoidStateType.Physics
+		or curState == Enum.HumanoidStateType.Ragdoll
+	then
+		hum:SetStateEnabled(Enum.HumanoidStateType.GettingUp, true)
+		hum:ChangeState(Enum.HumanoidStateType.GettingUp)
+	end
+end
+
 -- Prende imediatamente o alvo na superfície atingida (parede ou chão), gerando cratera e dano bônus
 function CombatUtils.PinTargetToSurface(
 	attacker: Model?,

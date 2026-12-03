@@ -535,6 +535,9 @@ function GokuSkills.ExecuteKaiokenAssault(
 			if targetRoot.Parent then
 				targetRoot.Anchored = false
 			end
+			if hitTarget and hitTarget.Parent then
+				ctx.CombatUtils.RestoreUprightRoot(hitTarget)
+			end
 		end
 
 		local grabStart = os.clock()

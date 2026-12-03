@@ -937,6 +937,9 @@ local function executeExplodingFlameBlade(
 			if targetRoot.Parent then
 				targetRoot.Anchored = false
 			end
+			if hitTarget and hitTarget.Parent then
+				CombatUtils.RestoreUprightRoot(hitTarget)
+			end
 		end
 
 		local grabStartClock = os.clock()

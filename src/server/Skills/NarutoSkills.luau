@@ -188,6 +188,9 @@ function NarutoSkills.ExecuteUzumakiBarrage(
 						currentRoot.Anchored = false
 						currentRoot.AssemblyLinearVelocity = Vector3.zero
 					end
+					if character.Parent then
+						ctx.CombatUtils.RestoreUprightRoot(character)
+					end
 				end
 				local function unlockTgt()
 					if hitTarget and hitTarget.Parent then
@@ -198,6 +201,9 @@ function NarutoSkills.ExecuteUzumakiBarrage(
 					end
 					if targetRoot.Parent then
 						targetRoot.Anchored = false
+					end
+					if hitTarget and hitTarget.Parent then
+						ctx.CombatUtils.RestoreUprightRoot(hitTarget)
 					end
 				end
 
@@ -1372,6 +1378,9 @@ function NarutoSkills.ExecuteKyuubiFury(
 			end
 			if targetRoot.Parent then
 				targetRoot.Anchored = false
+			end
+			if hitTarget and hitTarget.Parent then
+				ctx.CombatUtils.RestoreUprightRoot(hitTarget)
 			end
 		end
 

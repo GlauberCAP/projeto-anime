@@ -421,6 +421,42 @@ function RagdollService.Disable(character: Model)
 	character:SetAttribute("PhysicsRagdoll", nil)
 	local record = activeRecords[character]
 	if not record then
+		-- Mesmo com EnablePhysicsRagdoll = false, garante que o corpo volte ao eixo vertical ao sair de Ragdolled/grabs
+		if character.Parent and character:GetAttribute("GrabLocked") ~= true and character:GetAttribute("SurfacePinned") ~= true then
+			local hum = character:FindFirstChildOfClass("Humanoid")
+			local rootP = character:FindFirstChild("HumanoidRootPart") :: BasePart?
+			if hum and hum.Parent and hum.Health > 0 and rootP and rootP.Parent and not rootP.Anchored then
+				local tilted = rootP.CFrame.UpVector.Y < 0.985
+				if tilted or hum.PlatformStand then
+					local look = rootP.CFrame.LookVector
+					local flatLook = Vector3.new(look.X, 0, look.Z)
+					if flatLook.Magnitude < 0.05 then
+						local up = rootP.CFrame.UpVector
+						flatLook = Vector3.new(up.X, 0, up.Z)
+					end
+					local dir = if flatLook.Magnitude > 0.05 then flatLook.Unit else Vector3.new(0, 0, -1)
+					local targetPos = rootP.Position
+					local floorRay = Workspace:Raycast(targetPos + Vector3.new(0, 3.5, 0), Vector3.new(0, -10, 0), buildRecoveryRayParams(character))
+					if floorRay then
+						local minStandY = floorRay.Position.Y + rootP.Size.Y * 0.5 + hum.HipHeight + 0.08
+						if targetPos.Y < minStandY then
+							targetPos = Vector3.new(targetPos.X, minStandY, targetPos.Z)
+						end
+					end
+					rootP.AssemblyAngularVelocity = Vector3.zero
+					rootP.CFrame = CFrame.lookAt(targetPos, targetPos + dir)
+					hum.PlatformStand = false
+					local st = hum:GetState()
+					if st == Enum.HumanoidStateType.FallingDown
+						or st == Enum.HumanoidStateType.Physics
+						or st == Enum.HumanoidStateType.Ragdoll
+					then
+						hum:SetStateEnabled(Enum.HumanoidStateType.GettingUp, true)
+						hum:ChangeState(Enum.HumanoidStateType.GettingUp)
+					end
+				end
+			end
+		end
 		return
 	end
 	activeRecords[character] = nil

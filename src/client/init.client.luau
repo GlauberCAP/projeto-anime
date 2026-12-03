@@ -2783,6 +2783,81 @@ UserInputService.InputEnded:Connect(function(input: InputObject)
 	end
 end)
 
+local function toHorizontalLocal(rootCF: CFrame, worldVec: Vector3): Vector3
+	local flatLook = Vector3.new(rootCF.LookVector.X, 0, rootCF.LookVector.Z)
+	if flatLook.Magnitude < 0.05 then
+		local up = rootCF.UpVector
+		flatLook = Vector3.new(up.X, 0, up.Z)
+	end
+	local fwd = if flatLook.Magnitude > 0.05 then flatLook.Unit else Vector3.new(0, 0, -1)
+	local right = Vector3.new(-fwd.Z, 0, fwd.X)
+	return Vector3.new(worldVec:Dot(right), worldVec.Y, -worldVec:Dot(fwd))
+end
+
+local function restoreLocalUpright(character: Model, humanoid: Humanoid, liftOffset: number?)
+	if not character.Parent or not humanoid.Parent or humanoid.Health <= 0 then
+		return
+	end
+	if character:GetAttribute("GrabLocked") == true
+		or character:GetAttribute("SurfacePinned") == true
+		or character:GetAttribute("PhysicsRagdoll") == true
+	then
+		return
+	end
+
+	local rootP = character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if rootP and rootP.Parent and not rootP.Anchored then
+		local cam = Workspace.CurrentCamera
+		local flat = Vector3.new(rootP.CFrame.LookVector.X, 0, rootP.CFrame.LookVector.Z)
+		if flat.Magnitude < 0.05 then
+			local up = rootP.CFrame.UpVector
+			flat = Vector3.new(up.X, 0, up.Z)
+		end
+		if flat.Magnitude < 0.05 and cam then
+			local camLook = cam.CFrame.LookVector
+			flat = Vector3.new(camLook.X, 0, camLook.Z)
+		end
+		local uprightDir = if flat.Magnitude > 0.05 then flat.Unit else Vector3.new(0, 0, -1)
+
+		local pos = rootP.Position + Vector3.new(0, liftOffset or 0, 0)
+		local rp = RaycastParams.new()
+		rp.FilterType = Enum.RaycastFilterType.Exclude
+		local ex: { Instance } = { character }
+		local vfxF = Workspace:FindFirstChild("AnimeVFXFolder")
+		local poolF = Workspace:FindFirstChild("AnimeVFXPool")
+		if vfxF then
+			table.insert(ex, vfxF)
+		end
+		if poolF then
+			table.insert(ex, poolF)
+		end
+		rp.FilterDescendantsInstances = ex
+		rp.RespectCanCollide = true
+
+		local floorHit = Workspace:Raycast(pos + Vector3.new(0, 3.0, 0), Vector3.new(0, -9.0, 0), rp)
+		if floorHit then
+			local minStandY = floorHit.Position.Y + rootP.Size.Y * 0.5 + humanoid.HipHeight + 0.08
+			if pos.Y < minStandY then
+				pos = Vector3.new(pos.X, minStandY, pos.Z)
+			end
+		end
+
+		rootP.AssemblyAngularVelocity = Vector3.zero
+		rootP.CFrame = CFrame.lookAt(pos, pos + uprightDir)
+	end
+
+	humanoid.PlatformStand = false
+	humanoid.AutoRotate = not isShiftLock
+	humanoid:SetStateEnabled(Enum.HumanoidStateType.GettingUp, true)
+	local curHumState = humanoid:GetState()
+	if curHumState == Enum.HumanoidStateType.FallingDown
+		or curHumState == Enum.HumanoidStateType.Physics
+		or curHumState == Enum.HumanoidStateType.Ragdoll
+	then
+		humanoid:ChangeState(Enum.HumanoidStateType.GettingUp)
+	end
+end
+
 -- Atualiza rotação do personagem: mira 3D livre ao usar habilidade no ar, câmera fluida e ShiftLock (C) no plano horizontal
 RunService.RenderStepped:Connect(function(dt: number)
 	local clampedDt = math.clamp(dt, 1 / 240, 0.10)
@@ -2851,7 +2926,7 @@ RunService.RenderStepped:Connect(function(dt: number)
 	-- Câmera dinâmica suave (transição fluida de ombro no ShiftLock + inclinação sutil lateral/corrida + pouso + shake unificado)
 	do
 		local vel = root.AssemblyLinearVelocity
-		local localVel = root.CFrame:VectorToObjectSpace(Vector3.new(vel.X, 0, vel.Z))
+		local localVel = toHorizontalLocal(root.CFrame, Vector3.new(vel.X, 0, vel.Z))
 		local flatSpd = Vector3.new(vel.X, 0, vel.Z).Magnitude
 		local strafeCamX = math.clamp(localVel.X * 0.009, -0.22, 0.22)
 		local sprintCamY = if flatSpd > 20 then -0.07 else 0
@@ -3115,9 +3190,21 @@ RunService.RenderStepped:Connect(function(dt: number)
 		return
 	end
 
+	-- Se saiu de Ragdoll/Pin/Grab mas PlatformStand ficou preso em true, libera imediatamente
+	if humanoid.PlatformStand then
+		humanoid.PlatformStand = false
+	end
+
 	if not isShiftLock then
-		humanoid.AutoRotate = true
+		if not humanoid.AutoRotate then
+			humanoid.AutoRotate = true
+		end
 		return
+	end
+
+	-- No ShiftLock, SEMPRE mantém AutoRotate = false (inclusive após grabs/pins/ragdolls onde o servidor restaura AutoRotate = true)
+	if humanoid.AutoRotate then
+		humanoid.AutoRotate = false
 	end
 
 	if state == Constants.States.Stunned or state == Constants.States.Ragdolled then
@@ -3135,9 +3222,14 @@ RunService.RenderStepped:Connect(function(dt: number)
 		if snapAim then
 			root.CFrame = targetCF
 		else
-			local curRot = root.CFrame.Rotation
+			-- Achata qualquer pitch/roll residual antes de interpolar o yaw (nunca sai do eixo após grabs/quedas)
+			local curLook = root.CFrame.LookVector
+			local curFlat = Vector3.new(curLook.X, 0, curLook.Z)
+			local uprightCurRot = if curFlat.Magnitude > 0.05
+				then CFrame.lookAt(Vector3.zero, curFlat.Unit)
+				else targetCF.Rotation
 			local smoothAlpha = 1 - math.exp(-clampedDt * 30)
-			root.CFrame = CFrame.new(pos) * curRot:Lerp(targetCF.Rotation, smoothAlpha)
+			root.CFrame = CFrame.new(pos) * uprightCurRot:Lerp(targetCF.Rotation, smoothAlpha)
 		end
 	end
 end)
@@ -3151,6 +3243,11 @@ local function onStateChanged()
 	end
 	local state = (character:GetAttribute("State") :: string?) or Constants.States.Idle
 	if state == Constants.States.Idle then
+		local hum = character:FindFirstChildOfClass("Humanoid")
+		local rootP = character:FindFirstChild("HumanoidRootPart") :: BasePart?
+		if hum and rootP and rootP.CFrame.UpVector.Y < 0.98 then
+			restoreLocalUpright(character, hum)
+		end
 		if isBlockHeld or (isWindowFocused and not UserInputService:GetFocusedTextBox() and UserInputService:IsKeyDown(Enum.KeyCode.F)) then
 			syncBlockingState(true)
 			return
@@ -3246,7 +3343,7 @@ function tryDoubleJump()
 	local vel = root.AssemblyLinearVelocity
 	local flipDir = "Forward"
 	if flatMove.Magnitude > 0.1 then
-		local localMove = root.CFrame:VectorToObjectSpace(flatMove)
+		local localMove = toHorizontalLocal(root.CFrame, flatMove)
 		if localMove.Z > 0.35 then
 			flipDir = "Back"
 		end
@@ -3290,8 +3387,26 @@ local function bindCharacter(character: Model)
 	refreshHUDForCharacter()
 	local humanoid = character:WaitForChild("Humanoid", 5) :: Humanoid?
 	character:WaitForChild("UpperTorso", 5)
-	character:WaitForChild("HumanoidRootPart", 5)
+	local boundRoot = character:WaitForChild("HumanoidRootPart", 5) :: BasePart?
 	if humanoid then
+		character:GetAttributeChangedSignal("GrabLocked"):Connect(function()
+			if not character.Parent or not humanoid.Parent or humanoid.Health <= 0 then
+				return
+			end
+			if character:GetAttribute("GrabLocked") ~= true then
+				restoreLocalUpright(character, humanoid)
+			end
+		end)
+		if boundRoot then
+			boundRoot:GetPropertyChangedSignal("Anchored"):Connect(function()
+				if not character.Parent or not humanoid.Parent or humanoid.Health <= 0 then
+					return
+				end
+				if not boundRoot.Anchored then
+					restoreLocalUpright(character, humanoid)
+				end
+			end)
+		end
 		character:GetAttributeChangedSignal("PhysicsRagdoll"):Connect(function()
 			if not character.Parent or not humanoid.Parent or humanoid.Health <= 0 then
 				return
@@ -3323,17 +3438,7 @@ local function bindCharacter(character: Model)
 					end
 				end
 			else
-				local rootP = character:FindFirstChild("HumanoidRootPart") :: BasePart?
-				if rootP then
-					local look = rootP.CFrame.LookVector
-					local flatLook = Vector3.new(look.X, 0, look.Z)
-					local dir = if flatLook.Magnitude > 0.05 then flatLook.Unit else Vector3.new(0, 0, -1)
-					rootP.AssemblyAngularVelocity = Vector3.zero
-					rootP.CFrame = CFrame.lookAt(rootP.Position + Vector3.new(0, 0.8, 0), rootP.Position + Vector3.new(0, 0.8, 0) + dir)
-				end
-				humanoid.PlatformStand = false
-				humanoid:SetStateEnabled(Enum.HumanoidStateType.GettingUp, true)
-				humanoid:ChangeState(Enum.HumanoidStateType.GettingUp)
+				restoreLocalUpright(character, humanoid, 0.8)
 			end
 		end)
 		character:GetAttributeChangedSignal("SurfacePinned"):Connect(function()
@@ -3346,9 +3451,7 @@ local function bindCharacter(character: Model)
 				humanoid.AutoRotate = false
 				humanoid:ChangeState(Enum.HumanoidStateType.Physics)
 			elseif character:GetAttribute("PhysicsRagdoll") ~= true then
-				humanoid.PlatformStand = false
-				humanoid:SetStateEnabled(Enum.HumanoidStateType.GettingUp, true)
-				humanoid:ChangeState(Enum.HumanoidStateType.GettingUp)
+				restoreLocalUpright(character, humanoid)
 			end
 		end)
 		attachCameraToHumanoid(humanoid)

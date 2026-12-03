@@ -1916,6 +1916,7 @@ function CombatService.SpawnTrainingDummy(position: Vector3, mode: string?, vfxR
 										end
 										if tRoot.Parent then
 											tRoot.Anchored = false
+											CombatUtils.RestoreUprightRoot(hitTarget)
 											applyKnockback(tRoot, aimDir, 44, 16, 0.18, {
 												Ragdoll = true,
 												RagdollDuration = 2.15,
@@ -1937,6 +1938,7 @@ function CombatService.SpawnTrainingDummy(position: Vector3, mode: string?, vfxR
 								end
 								if tRoot.Parent then
 									tRoot.Anchored = false
+									CombatUtils.RestoreUprightRoot(hitTarget)
 								end
 							end
 							if dummy.Parent then

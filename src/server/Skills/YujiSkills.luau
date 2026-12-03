@@ -635,6 +635,9 @@ function YujiSkills.ExecuteCursedRush(
 			if targetRoot.Parent then
 				targetRoot.Anchored = false
 			end
+			if hitTarget and hitTarget.Parent then
+				ctx.CombatUtils.RestoreUprightRoot(hitTarget)
+			end
 		end
 
 		local function applyRushPunch(baseDmg: number, isFinisherPunch: boolean)
