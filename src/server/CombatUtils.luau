@@ -1,6 +1,7 @@
 --!strict
 
 local Debris = game:GetService("Debris")
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
@@ -587,7 +588,62 @@ end
 
 function CombatUtils.IsPerfectBlock(targetCharacter: Model): boolean
 	local started = targetCharacter:GetAttribute("BlockStartedAt")
-	return typeof(started) == "number" and (os.clock() - started) <= Constants.Combat.PerfectBlockWindow
+	if typeof(started) ~= "number" then
+		return false
+	end
+	local now = os.clock()
+	local defenderPlr = Players:GetPlayerFromCharacter(targetCharacter)
+	local noCD = defenderPlr ~= nil and defenderPlr:GetAttribute("NoCooldowns") == true
+	if not noCD then
+		local readyAt = targetCharacter:GetAttribute("ParryReadyAt")
+		if typeof(readyAt) == "number" and now < readyAt then
+			return false
+		end
+	end
+	return (now - started) <= Constants.Combat.PerfectBlockWindow
+end
+
+-- Executa Parry bem-sucedido: aplica cooldown de 10s no defensor e stuna o atacante no lugar
+-- com a mesma duração de stun do combo completo de M1, sem arremessá-lo para trás.
+function CombatUtils.TriggerPerfectBlock(
+	defender: Model,
+	attacker: Model?,
+	impactPos: Vector3,
+	vfxRemote: RemoteEvent
+)
+	local now = os.clock()
+	defender:SetAttribute("BlockStartedAt", 0)
+	local defenderPlr = Players:GetPlayerFromCharacter(defender)
+	local noCD = defenderPlr ~= nil and defenderPlr:GetAttribute("NoCooldowns") == true
+	if not noCD then
+		defender:SetAttribute("ParryReadyAt", now + Constants.Combat.PerfectBlockCooldown)
+	end
+
+	if attacker and attacker.Parent then
+		local attHum = attacker:FindFirstChildOfClass("Humanoid")
+		local attRoot = attacker:FindFirstChild("HumanoidRootPart") :: BasePart?
+		if attHum and attHum.Health > 0 then
+			StateManager.SetState(attacker, Constants.States.Stunned, Constants.Combat.PerfectBlockStun, true)
+			if attRoot then
+				for _, child in attRoot:GetChildren() do
+					if child:IsA("BodyVelocity") then
+						child:Destroy()
+					end
+				end
+				local vel = attRoot.AssemblyLinearVelocity
+				attRoot.AssemblyLinearVelocity = Vector3.new(0, math.min(vel.Y, 0), 0)
+			end
+		end
+	end
+
+	ProgressionService.AddAwakening(defender, Constants.Awakening.GainOnParry)
+	ProgressionService.RecordQuestAction(defender, "ParryOrBreak", 1)
+	vfxRemote:FireAllClients("PerfectBlock", {
+		Attacker = attacker,
+		Target = defender,
+		Position = impactPos,
+		Cooldown = Constants.Combat.PerfectBlockCooldown,
+	})
 end
 
 -- Tenta acionar a esquiva automática de Velocidade Máxima do Goku (Skill 4).
@@ -917,14 +973,7 @@ function CombatUtils.ApplySkillStrike(
 				Duration = 1.5,
 			})
 		elseif CombatUtils.IsPerfectBlock(target) then
-			target:SetAttribute("BlockStartedAt", 0)
-			ProgressionService.AddAwakening(target, Constants.Awakening.GainOnParry)
-			ProgressionService.RecordQuestAction(target, "ParryOrBreak", 1)
-			vfxRemote:FireAllClients("PerfectBlock", {
-				Attacker = attacker,
-				Target = target,
-				Position = tRoot.Position,
-			})
+			CombatUtils.TriggerPerfectBlock(target, attacker, tRoot.Position, vfxRemote)
 		else
 			local blockedDmg = CombatUtils.ApplyBlockedDamage(hum, finalDamage, false)
 			if opts.BlockPushHoriz and opts.BlockPushHoriz > 0 then

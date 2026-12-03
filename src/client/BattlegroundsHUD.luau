@@ -49,7 +49,7 @@ export type HUDController = {
 	ShowBlackFlashArmed: () -> (),
 	RegisterComboHit: (damage: number, accentOverride: Color3?) -> (),
 	UpdateVitals: (hp: number, maxHp: number, awakening: number, isAwakened: boolean, rankTitle: string?, level: number?) -> (),
-	UpdateMobilityCooldowns: (dashLeft: number, dashTotal: number, evasiveLeft: number, evasiveTotal: number) -> (),
+	UpdateMobilityCooldowns: (dashLeft: number, dashTotal: number, evasiveLeft: number, evasiveTotal: number, parryLeft: number?, parryTotal: number?) -> (),
 	SyncProgression: (data: any) -> (),
 	ShowToast: (title: string, subtitle: string?, accentOverride: Color3?) -> (),
 	ShowAwakeningCutIn: (awakeningName: string, accentColor: Color3) -> (),
@@ -850,10 +850,10 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 		callbacks.TriggerAwaken()
 	end)
 
-	local function createMobilityPill(xScale: number, xOffset: number, titleText: string, readyCol: Color3): (Frame, Frame, TextLabel)
+	local function createMobilityPill(xScale: number, xOffset: number, wScale: number, wOffset: number, titleText: string, readyCol: Color3): (Frame, Frame, TextLabel)
 		local pill = Instance.new("Frame")
 		pill.Position = UDim2.new(xScale, xOffset, 0, 56)
-		pill.Size = UDim2.new(0.5, -3, 0, 16)
+		pill.Size = UDim2.new(wScale, wOffset, 0, 16)
 		pill.BackgroundColor3 = PALETTE.SlotBg
 		pill.BackgroundTransparency = 0.16
 		pill.ClipsDescendants = true
@@ -870,10 +870,10 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 		fill.Parent = pill
 
 		local lbl = Instance.new("TextLabel")
-		lbl.Position = UDim2.fromOffset(6, 0)
-		lbl.Size = UDim2.new(1, -12, 1, 0)
+		lbl.Position = UDim2.fromOffset(4, 0)
+		lbl.Size = UDim2.new(1, -8, 1, 0)
 		lbl.BackgroundTransparency = 1
-		lbl.Text = titleText .. " • PRONTO"
+		lbl.Text = titleText .. " • OK"
 		lbl.TextColor3 = PALETTE.TextMain
 		lbl.TextStrokeColor3 = PALETTE.InkBorder
 		lbl.TextStrokeTransparency = 0.3
@@ -885,8 +885,9 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 		return pill, fill, lbl
 	end
 
-	local _, dashPillFill, dashPillLabel = createMobilityPill(0, 0, "Dash [Q]", Color3.fromRGB(95, 195, 255))
-	local _, evasivePillFill, evasivePillLabel = createMobilityPill(0.5, 3, "Evasiva [Q]", Color3.fromRGB(145, 235, 255))
+	local _, dashPillFill, dashPillLabel = createMobilityPill(0, 0, 1 / 3, -3, "Dash [Q]", Color3.fromRGB(95, 195, 255))
+	local _, evasivePillFill, evasivePillLabel = createMobilityPill(1 / 3, 1, 1 / 3, -2, "Evasiva", Color3.fromRGB(145, 235, 255))
+	local _, parryPillFill, parryPillLabel = createMobilityPill(2 / 3, 3, 1 / 3, -3, "Parry [F]", Color3.fromRGB(255, 214, 92))
 
 	-- =========================================================================
 	-- CUT-IN DE DESPERTAR, TOASTS DE PROGRESSÃO & KILL FEED
@@ -1718,11 +1719,11 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 		end
 	end
 
-	local function updateMobilityCooldowns(dashLeft: number, dashTotal: number, evasiveLeft: number, evasiveTotal: number)
+	local function updateMobilityCooldowns(dashLeft: number, dashTotal: number, evasiveLeft: number, evasiveTotal: number, parryLeft: number?, parryTotal: number?)
 		if dashLeft <= 0.02 then
 			dashPillFill.Size = UDim2.fromScale(1, 1)
 			dashPillFill.BackgroundColor3 = Color3.fromRGB(95, 195, 255)
-			dashPillLabel.Text = "Dash [Q] • PRONTO"
+			dashPillLabel.Text = "Dash [Q] • OK"
 			dashPillLabel.TextColor3 = PALETTE.TextMain
 		else
 			local r = 1 - math.clamp(dashLeft / math.max(0.1, dashTotal), 0, 1)
@@ -1735,7 +1736,7 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 		if evasiveLeft <= 0.02 then
 			evasivePillFill.Size = UDim2.fromScale(1, 1)
 			evasivePillFill.BackgroundColor3 = Color3.fromRGB(145, 235, 255)
-			evasivePillLabel.Text = "Evasiva • PRONTA"
+			evasivePillLabel.Text = "Evasiva • OK"
 			evasivePillLabel.TextColor3 = PALETTE.TextMain
 		else
 			local r = 1 - math.clamp(evasiveLeft / math.max(0.1, evasiveTotal), 0, 1)
@@ -1743,6 +1744,21 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 			evasivePillFill.BackgroundColor3 = PALETTE.ToggleOff
 			evasivePillLabel.Text = string.format("Evasiva %.1fs", evasiveLeft)
 			evasivePillLabel.TextColor3 = PALETTE.TextDim
+		end
+
+		local pLeft = parryLeft or 0
+		local pTotal = parryTotal or 10.0
+		if pLeft <= 0.02 then
+			parryPillFill.Size = UDim2.fromScale(1, 1)
+			parryPillFill.BackgroundColor3 = Color3.fromRGB(255, 214, 92)
+			parryPillLabel.Text = "Parry [F] • OK"
+			parryPillLabel.TextColor3 = PALETTE.TextMain
+		else
+			local r = 1 - math.clamp(pLeft / math.max(0.1, pTotal), 0, 1)
+			parryPillFill.Size = UDim2.fromScale(r, 1)
+			parryPillFill.BackgroundColor3 = PALETTE.ToggleOff
+			parryPillLabel.Text = string.format("Parry %.1fs", pLeft)
+			parryPillLabel.TextColor3 = PALETTE.TextDim
 		end
 	end
 

@@ -844,17 +844,13 @@ function CombatService.ExecuteM1(character: Model, vfxRemote: RemoteEvent, isNpc
 							Duration = 1.5,
 						})
 					elseif CombatUtils.IsPerfectBlock(target) then
-						target:SetAttribute("BlockStartedAt", 0)
 						swingRecord.Clashed = true
-						StateManager.SetState(character, Constants.States.Stunned, Constants.Combat.PerfectBlockStun, true)
-						CombatUtils.ApplyKnockback(currentRoot, -fwdUnit, 16, 0, 0.12, { Ragdoll = false })
-						ProgressionService.AddAwakening(target, Constants.Awakening.GainOnParry)
-						ProgressionService.RecordQuestAction(target, "ParryOrBreak", 1)
-						vfxRemote:FireAllClients("PerfectBlock", {
-							Attacker = character,
-							Target = target,
-							Position = (currentRoot.Position + targetRoot.Position) * 0.5 + Vector3.new(0, 0.4, 0),
-						})
+						CombatUtils.TriggerPerfectBlock(
+							target,
+							character,
+							(currentRoot.Position + targetRoot.Position) * 0.5 + Vector3.new(0, 0.4, 0),
+							vfxRemote
+						)
 						break
 					else
 						local blockedDmg = CombatUtils.ApplyBlockedDamage(targetHumanoid, damage, false)

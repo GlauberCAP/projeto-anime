@@ -49,7 +49,8 @@ Constants.Combat = {
 	ClashWindow = 0.14,
 	ClashKnockback = 24,
 	PerfectBlockWindow = 0.18,
-	PerfectBlockStun = 0.42,
+	PerfectBlockStun = 2.25,
+	PerfectBlockCooldown = 10.0,
 	SiphonHealOnKill = 35,
 }
 

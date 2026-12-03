@@ -227,14 +227,7 @@ local function applyDefaultTargetHit(proj: ActiveProjectile, target: Model, hitP
 				Duration = 1.5,
 			})
 		elseif CombatUtils.IsPerfectBlock(target) then
-			target:SetAttribute("BlockStartedAt", 0)
-			ProgressionService.AddAwakening(target, Constants.Awakening.GainOnParry)
-			ProgressionService.RecordQuestAction(target, "ParryOrBreak", 1)
-			proj.VfxRemote:FireAllClients("PerfectBlock", {
-				Attacker = proj.Owner,
-				Target = target,
-				Position = tRoot.Position,
-			})
+			CombatUtils.TriggerPerfectBlock(target, proj.Owner, tRoot.Position, proj.VfxRemote)
 		else
 			local blockedDmg = CombatUtils.ApplyBlockedDamage(tHum, finalDmg, false)
 			if proj.BlockPushHoriz > 0 then

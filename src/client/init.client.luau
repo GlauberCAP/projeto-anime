@@ -48,6 +48,7 @@ local dashBufferDir = Vector3.zero
 local lastLocalM1Clock = 0
 local localDashReadyAt = 0
 local localEvasiveReadyAt = 0
+local localParryReadyAt = 0
 local wallHopsUsed = 0
 local lastLocalWallHopAt = 0
 local lastHudTickAt = 0
@@ -406,6 +407,7 @@ local function createBasicHUD()
 				hudController.ClearCooldowns()
 				localDashReadyAt = 0
 				localEvasiveReadyAt = 0
+				localParryReadyAt = 0
 			end
 			return noCooldowns
 		end,
@@ -2449,6 +2451,9 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 			R15Animator.TriggerHitstop(targetChar, 0.085)
 			R15Animator.PlayParry(targetChar)
 			spawnDamageNumber(targetChar, 0, Color3.fromRGB(255, 224, 98), true, "PARRY!")
+			if targetChar == localPlayer.Character and not noCooldowns then
+				localParryReadyAt = os.clock() + ((data.Cooldown :: number?) or Constants.Combat.PerfectBlockCooldown)
+			end
 		end
 		if attackerChar then
 			R15Animator.TriggerHitstop(attackerChar, 0.085)
@@ -2783,7 +2788,15 @@ RunService.RenderStepped:Connect(function(dt: number)
 		end
 		local dashLeft = if noCooldowns then 0 else math.max(0, localDashReadyAt - nowClock)
 		local evasiveLeft = if noCooldowns then 0 else math.max(0, localEvasiveReadyAt - nowClock)
-		hudController.UpdateMobilityCooldowns(dashLeft, Constants.Movement.DashCooldown, evasiveLeft, Constants.Combat.EvasiveCooldown)
+		local parryLeft = if noCooldowns then 0 else math.max(0, localParryReadyAt - nowClock)
+		hudController.UpdateMobilityCooldowns(
+			dashLeft,
+			Constants.Movement.DashCooldown,
+			evasiveLeft,
+			Constants.Combat.EvasiveCooldown,
+			parryLeft,
+			Constants.Combat.PerfectBlockCooldown
+		)
 	end
 
 	if dashBufferUntil > 0 and activeChar then
@@ -3154,6 +3167,7 @@ local function bindCharacter(character: Model)
 	canDoubleJump = false
 	hasDoubleJumped = false
 	wallHopsUsed = 0
+	localParryReadyAt = 0
 	m1BufferUntil = 0
 	dashBufferUntil = 0
 	blackFlashWindowUntil = 0
