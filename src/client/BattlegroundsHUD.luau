@@ -13,6 +13,7 @@ local TweenService = game:GetService("TweenService")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local CharacterRegistry = require(Shared:WaitForChild("Characters"))
 local MasteryConfig = require(Shared:WaitForChild("MasteryConfig"))
+local StatusEffects = require(Shared:WaitForChild("StatusEffects"))
 
 local BattlegroundsHUD = {}
 
@@ -51,6 +52,7 @@ export type HUDController = {
 	RegisterComboHit: (damage: number, accentOverride: Color3?) -> (),
 	UpdateVitals: (hp: number, maxHp: number, awakening: number, isAwakened: boolean, masteryTitle: string?, masteryLevel: number?) -> (),
 	UpdateMobilityCooldowns: (dashLeft: number, dashTotal: number, evasiveLeft: number, evasiveTotal: number, parryLeft: number?, parryTotal: number?) -> (),
+	UpdateStatusEffects: (statuses: { StatusEffects.ActiveStatusSnapshot }) -> (),
 	SyncProgression: (data: any) -> (),
 	ShowToast: (title: string, subtitle: string?, accentOverride: Color3?) -> (),
 	ShowAwakeningCutIn: (awakeningName: string, accentColor: Color3) -> (),
@@ -890,6 +892,73 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 	local _, dashPillFill, dashPillLabel = createMobilityPill(0, 0, 1 / 3, -3, "Dash [Q]", Color3.fromRGB(95, 195, 255))
 	local _, evasivePillFill, evasivePillLabel = createMobilityPill(1 / 3, 1, 1 / 3, -2, "Evasiva", Color3.fromRGB(145, 235, 255))
 	local _, parryPillFill, parryPillLabel = createMobilityPill(2 / 3, 3, 1 / 3, -3, "Parry [F]", Color3.fromRGB(255, 214, 92))
+
+	local statusRow = Instance.new("Frame")
+	statusRow.Name = "StatusEffectsRow"
+	statusRow.AnchorPoint = Vector2.new(0.5, 1)
+	statusRow.Position = UDim2.new(0.5, 0, 1, -104)
+	statusRow.Size = UDim2.fromOffset(304, 20)
+	statusRow.BackgroundTransparency = 1
+	statusRow.Visible = false
+	statusRow.ZIndex = 9
+	statusRow.Parent = screenGui
+
+	local statusLayout = Instance.new("UIListLayout")
+	statusLayout.FillDirection = Enum.FillDirection.Horizontal
+	statusLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+	statusLayout.VerticalAlignment = Enum.VerticalAlignment.Center
+	statusLayout.Padding = UDim.new(0, 6)
+	statusLayout.Parent = statusRow
+
+	type StatusBadgeSlot = {
+		Frame: Frame,
+		Fill: Frame,
+		Stroke: UIStroke,
+		Label: TextLabel,
+	}
+	local statusBadgePool: { StatusBadgeSlot } = {}
+	for i = 1, 4 do
+		local badge = Instance.new("Frame")
+		badge.Name = "StatusBadge_" .. tostring(i)
+		badge.Size = UDim2.fromOffset(92, 18)
+		badge.BackgroundColor3 = PALETTE.SlotBg
+		badge.BackgroundTransparency = 0.12
+		badge.ClipsDescendants = true
+		badge.Visible = false
+		badge.ZIndex = 9
+		badge.Parent = statusRow
+		addCorner(badge, 4)
+		local badgeStroke = addOutline(badge, PALETTE.InkBorder, 1.5, 0)
+
+		local fill = Instance.new("Frame")
+		fill.Size = UDim2.fromScale(1, 1)
+		fill.BackgroundColor3 = Color3.fromRGB(255, 130, 28)
+		fill.BackgroundTransparency = 0.55
+		fill.BorderSizePixel = 0
+		fill.ZIndex = 9
+		fill.Parent = badge
+
+		local lbl = Instance.new("TextLabel")
+		lbl.Position = UDim2.fromOffset(4, 0)
+		lbl.Size = UDim2.new(1, -8, 1, 0)
+		lbl.BackgroundTransparency = 1
+		lbl.Text = ""
+		lbl.TextColor3 = PALETTE.TextMain
+		lbl.TextStrokeColor3 = PALETTE.InkBorder
+		lbl.TextStrokeTransparency = 0.2
+		lbl.Font = Enum.Font.GothamBlack
+		lbl.TextSize = 10
+		lbl.TextXAlignment = Enum.TextXAlignment.Center
+		lbl.ZIndex = 10
+		lbl.Parent = badge
+
+		table.insert(statusBadgePool, {
+			Frame = badge,
+			Fill = fill,
+			Stroke = badgeStroke,
+			Label = lbl,
+		})
+	end
 
 	-- =========================================================================
 	-- CUT-IN DE DESPERTAR, TOASTS DE PROGRESSÃO & KILL FEED
@@ -2227,6 +2296,24 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 		end
 	end
 
+	local function updateStatusEffects(statuses: { StatusEffects.ActiveStatusSnapshot })
+		local count = #statuses
+		statusRow.Visible = count > 0
+		for i, slot in statusBadgePool do
+			local st = statuses[i]
+			if st then
+				local ratio = math.clamp(st.Remaining / math.max(0.1, st.Duration), 0, 1)
+				slot.Frame.Visible = true
+				slot.Stroke.Color = st.Def.PrimaryColor
+				slot.Fill.BackgroundColor3 = st.Def.PrimaryColor
+				slot.Fill.Size = UDim2.fromScale(ratio, 1)
+				slot.Label.Text = string.format("%s %.1fs", st.Def.ShortLabel, st.Remaining)
+			else
+				slot.Frame.Visible = false
+			end
+		end
+	end
+
 	local function syncProgression(data: any)
 		if typeof(data) ~= "table" then
 			return
@@ -2392,6 +2479,7 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 		RegisterComboHit = registerComboHit,
 		UpdateVitals = updateVitals,
 		UpdateMobilityCooldowns = updateMobilityCooldowns,
+		UpdateStatusEffects = updateStatusEffects,
 		SyncProgression = syncProgression,
 		ShowToast = showToast,
 		ShowAwakeningCutIn = showAwakeningCutIn,

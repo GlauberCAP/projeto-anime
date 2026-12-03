@@ -17,6 +17,7 @@ local RigBuilder = require(script.Parent:WaitForChild("RigBuilder"))
 local HitboxDebugger = require(script.Parent:WaitForChild("HitboxDebugger"))
 local DestructionService = require(script.Parent:WaitForChild("DestructionService"))
 local ProgressionService = require(script.Parent:WaitForChild("ProgressionService"))
+local StatusEffectService = require(script.Parent:WaitForChild("StatusEffectService"))
 local YujiSkills = require(script.Parent:WaitForChild("Skills"):WaitForChild("YujiSkills"))
 local AstaSkills = require(script.Parent:WaitForChild("Skills"):WaitForChild("AstaSkills"))
 local GokuSkills = require(script.Parent:WaitForChild("Skills"):WaitForChild("GokuSkills"))
@@ -473,6 +474,7 @@ local function executeRoar(
 						targetRoot.AssemblyLinearVelocity = Vector3.zero
 						StateManager.SetState(target, Constants.States.Stunned, 1.5)
 						ProgressionService.RegisterSkillHit(character, target, "Roar", roarActId)
+						StatusEffectService.Apply(target, character, "Fire", { SourceSkillId = "Roar" })
 						vfxRemote:FireAllClients("GuardBreak", {
 							Attacker = character,
 							Target = target,
@@ -491,6 +493,7 @@ local function executeRoar(
 
 				targetHumanoid:TakeDamage(tickDamage)
 				ProgressionService.RegisterSkillHit(character, target, "Roar", roarActId)
+				StatusEffectService.Apply(target, character, "Fire", { SourceSkillId = "Roar" })
 				StateManager.SetState(target, Constants.States.Stunned, 0.24)
 				applyPush(targetRoot, pushDir, 3.2, 0, 0.07)
 
@@ -647,6 +650,7 @@ local function executeIronFist(
 							local blockedDmg = CombatUtils.ApplyBlockedDamage(targetHumanoid, skill.Damage, true)
 							StateManager.SetState(hitTarget, Constants.States.Stunned, 1.5)
 							ProgressionService.RegisterSkillHit(character, hitTarget, "IronFist", ironFistActId)
+							StatusEffectService.Apply(hitTarget, character, "Fire", { SourceSkillId = "IronFist" })
 							vfxRemote:FireAllClients("GuardBreak", {
 								Attacker = character,
 								Target = hitTarget,
@@ -656,6 +660,7 @@ local function executeIronFist(
 						else
 							targetHumanoid:TakeDamage(skill.Damage)
 							ProgressionService.RegisterSkillHit(character, hitTarget, "IronFist", ironFistActId)
+							StatusEffectService.Apply(hitTarget, character, "Fire", { SourceSkillId = "IronFist" })
 							StateManager.SetState(hitTarget, Constants.States.Stunned, 1.15)
 							applyPush(targetRoot, knockDir, 95, 24, 0.32)
 							vfxRemote:FireAllClients("SkillHit", {
@@ -1004,6 +1009,7 @@ local function executeExplodingFlameBlade(
 					if targetHumanoid.Parent and targetHumanoid.Health > 0 then
 						targetHumanoid:TakeDamage(skill.Damage)
 						ProgressionService.RegisterSkillHit(character, hitTarget, "ExplodingFlameBlade", efbActId)
+						StatusEffectService.Apply(hitTarget, character, "Fire", { SourceSkillId = "ExplodingFlameBlade" })
 						StateManager.SetState(hitTarget, Constants.States.Stunned, 1.35)
 						if targetRoot.Parent then
 							local blastDir = (originCF.LookVector * 0.88 + Vector3.new(0, 0.38, 0)).Unit
@@ -1191,6 +1197,7 @@ local function executeWingAttack(
 			local knockDir = (awayDir * 0.6 + aimDir * 0.4).Unit
 			targetHumanoid:TakeDamage(skill.Damage)
 			ProgressionService.RegisterSkillHit(character, target, "WingAttack", wingActId)
+			StatusEffectService.Apply(target, character, "Fire", { SourceSkillId = "WingAttack" })
 			StateManager.SetState(target, Constants.States.Stunned, 0.65)
 			applyPush(targetRoot, knockDir, 32, 12, 0.2)
 
@@ -1319,6 +1326,7 @@ local function executeWingAttack(
 							else
 								targetHumanoid:TakeDamage(tickDamage)
 								ProgressionService.RegisterSkillHit(character, model, "WingAttack", wingActId)
+								StatusEffectService.Apply(model, character, "Fire", { SourceSkillId = "WingAttack" })
 								vfxRemote:FireAllClients("SkillHit", {
 									Attacker = character,
 									Target = model,
@@ -1649,6 +1657,7 @@ local skillCtx = {
 	HitboxDebugger = HitboxDebugger,
 	DestructionService = DestructionService,
 	ProgressionService = ProgressionService,
+	StatusEffectService = StatusEffectService,
 	IsSlotHeld = function(player: Player, slotIndex: number): boolean
 		local map = slotHeld[player]
 		return map ~= nil and map[slotIndex] == true

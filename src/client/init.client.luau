@@ -13,6 +13,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Constants = require(Shared:WaitForChild("Constants"))
 local GrabPaths = require(Shared:WaitForChild("GrabPaths"))
 local CharacterRegistry = require(Shared:WaitForChild("Characters"))
+local StatusEffects = require(Shared:WaitForChild("StatusEffects"))
 
 local R15Animator = require(script:WaitForChild("R15Animator"))
 local AnimeVFX = require(script:WaitForChild("AnimeVFX"))
@@ -22,6 +23,7 @@ local GokuVFX = require(script:WaitForChild("GokuVFX"))
 local NarutoVFX = require(script:WaitForChild("NarutoVFX"))
 local IchigoVFX = require(script:WaitForChild("IchigoVFX"))
 local CombatSFX = require(script:WaitForChild("CombatSFX"))
+local StatusEffectVFX = require(script:WaitForChild("StatusEffectVFX"))
 local BattlegroundsHUD = require(script:WaitForChild("BattlegroundsHUD"))
 
 local Remotes = ReplicatedStorage:WaitForChild("Remotes")
@@ -423,6 +425,7 @@ local function createBasicHUD()
 		TogglePerformanceMode = function(): boolean
 			performanceMode = not performanceMode
 			AnimeVFX.SetPerformanceMode(performanceMode)
+			StatusEffectVFX.SetPerformanceMode(performanceMode)
 			return performanceMode
 		end,
 		GetStates = function()
@@ -2502,6 +2505,19 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 		if data.Character == localPlayer.Character then
 			updateSprintSpeed()
 		end
+	elseif eventType == "StatusEffectApplied" and typeof(data.Target) == "Instance" and data.Target:IsA("Model") and typeof(data.StatusId) == "string" then
+		StatusEffectVFX.OnApplied(data.Target :: Model, data.StatusId :: string)
+	elseif eventType == "StatusEffectTick" and typeof(data.Target) == "Instance" and data.Target:IsA("Model") and typeof(data.StatusId) == "string" then
+		local tgt = data.Target :: Model
+		local stId = data.StatusId :: string
+		StatusEffectVFX.OnTick(tgt, stId)
+		if data.Attacker == localPlayer.Character and typeof(data.Damage) == "number" then
+			local def = StatusEffects.Get(stId)
+			local dmgCol = if def then def.PrimaryColor else Color3.fromRGB(255, 130, 28)
+			spawnDamageNumber(tgt, data.Damage :: number, dmgCol, false)
+		end
+	elseif eventType == "StatusEffectEnded" and typeof(data.Target) == "Instance" and data.Target:IsA("Model") and typeof(data.StatusId) == "string" then
+		StatusEffectVFX.OnEnded(data.Target :: Model, data.StatusId :: string)
 	elseif eventType == "ResetAllCooldowns" then
 		if hudController then
 			hudController.ClearCooldowns()
@@ -2898,6 +2914,7 @@ RunService.RenderStepped:Connect(function(dt: number)
 			parryLeft,
 			Constants.Combat.PerfectBlockCooldown
 		)
+		hudController.UpdateStatusEffects(if activeChar then StatusEffects.GetCharacterActive(activeChar) else {})
 	end
 
 	if dashBufferUntil > 0 and activeChar then
@@ -3540,6 +3557,7 @@ end)
 for _, child in Workspace:GetChildren() do
 	if child:IsA("Model") and child:FindFirstChildOfClass("Humanoid") then
 		R15Animator.BindCharacter(child)
+		StatusEffectVFX.BindCharacter(child)
 	end
 end
 Workspace.ChildAdded:Connect(function(child: Instance)
@@ -3550,6 +3568,7 @@ Workspace.ChildAdded:Connect(function(child: Instance)
 			child:WaitForChild("HumanoidRootPart", 3)
 			if humanoid then
 				R15Animator.BindCharacter(child)
+				StatusEffectVFX.BindCharacter(child)
 			end
 		end)
 	end

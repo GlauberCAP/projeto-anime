@@ -12,6 +12,7 @@ local HitboxDebugger = require(script.Parent:WaitForChild("HitboxDebugger"))
 local DestructionService = require(script.Parent:WaitForChild("DestructionService"))
 local WorldCache = require(script.Parent:WaitForChild("WorldCache"))
 local ProgressionService = require(script.Parent:WaitForChild("ProgressionService"))
+local StatusEffectService = require(script.Parent:WaitForChild("StatusEffectService"))
 
 -- Sistema centralizado de projéteis do jogo.
 -- Gerencia:
@@ -55,6 +56,8 @@ export type ProjectileOpts = {
 	MaxWallPierces: number?,
 	CarveRadius: number?,
 	IgnoreTargets: { [Model]: boolean }?,
+	StatusEffect: string?,
+	StatusEffectOpts: StatusEffectService.ApplyOpts?,
 	VfxRemote: RemoteEvent,
 	ApplyPushFn: (BasePart, Vector3, number, number, number) -> (),
 	IsTargetValidFn: ((Model) -> boolean)?,
@@ -99,6 +102,8 @@ type ActiveProjectile = {
 	IgnoreTargets: { [Model]: boolean },
 	HitTargets: { [Model]: boolean },
 	DodgedTargets: { [Model]: boolean },
+	StatusEffect: string?,
+	StatusEffectOpts: StatusEffectService.ApplyOpts?,
 	VfxRemote: RemoteEvent,
 	ApplyPushFn: (BasePart, Vector3, number, number, number) -> (),
 	IsTargetValidFn: ((Model) -> boolean)?,
@@ -223,6 +228,10 @@ local function applyDefaultTargetHit(proj: ActiveProjectile, target: Model, hitP
 			StateManager.SetState(target, Constants.States.Stunned, 1.5, true)
 			ProgressionService.RegisterSkillHit(proj.Owner, target, proj.SkillId, proj.ActivationId)
 			ProgressionService.RecordQuestAction(proj.Owner, "ParryOrBreak", 1)
+			if proj.StatusEffect then
+				local statusOpts = proj.StatusEffectOpts or { SourceSkillId = proj.SkillId }
+				StatusEffectService.Apply(target, proj.Owner, proj.StatusEffect, statusOpts)
+			end
 			proj.VfxRemote:FireAllClients("GuardBreak", {
 				Attacker = proj.Owner,
 				Target = target,
@@ -247,6 +256,10 @@ local function applyDefaultTargetHit(proj: ActiveProjectile, target: Model, hitP
 
 	tHum:TakeDamage(finalDmg)
 	ProgressionService.RegisterSkillHit(proj.Owner, target, proj.SkillId, proj.ActivationId)
+	if proj.StatusEffect then
+		local statusOpts = proj.StatusEffectOpts or { SourceSkillId = proj.SkillId }
+		StatusEffectService.Apply(target, proj.Owner, proj.StatusEffect, statusOpts)
+	end
 	StateManager.SetState(target, Constants.States.Stunned, proj.StunDuration, proj.GuardBreak)
 	if proj.PushHoriz > 0 or proj.PushUp ~= 0 then
 		proj.ApplyPushFn(tRoot, proj.Dir, proj.PushHoriz, proj.PushUp, proj.PushDur)
@@ -343,6 +356,8 @@ function ProjectileService.Spawn(opts: ProjectileOpts): string
 		IgnoreTargets = opts.IgnoreTargets or {},
 		HitTargets = {},
 		DodgedTargets = {},
+		StatusEffect = opts.StatusEffect,
+		StatusEffectOpts = opts.StatusEffectOpts,
 		VfxRemote = opts.VfxRemote,
 		ApplyPushFn = opts.ApplyPushFn,
 		IsTargetValidFn = opts.IsTargetValidFn,

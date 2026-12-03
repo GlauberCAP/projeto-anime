@@ -13,6 +13,7 @@ local RagdollService = require(script.Parent:WaitForChild("RagdollService"))
 local DestructionService = require(script.Parent:WaitForChild("DestructionService"))
 local WorldCache = require(script.Parent:WaitForChild("WorldCache"))
 local ProgressionService = require(script.Parent:WaitForChild("ProgressionService"))
+local StatusEffectService = require(script.Parent:WaitForChild("StatusEffectService"))
 
 local CombatUtils = {}
 
@@ -982,6 +983,8 @@ export type SkillStrikeOpts = {
 	IsAreaAttack: boolean?,
 	DamageCategory: string?,
 	ActivationId: number?,
+	StatusEffect: string?,
+	StatusEffectOpts: StatusEffectService.ApplyOpts?,
 }
 
 -- Aplica dano/stun/guard-break/VFX compartilhado para hits de habilidades (bloqueáveis ou quebra-guarda)
@@ -1022,6 +1025,10 @@ function CombatUtils.ApplySkillStrike(
 			StateManager.SetState(target, Constants.States.Stunned, 1.5, true)
 			ProgressionService.RegisterSkillHit(attacker, target, opts.SkillId, opts.ActivationId)
 			ProgressionService.RecordQuestAction(attacker, "ParryOrBreak", 1)
+			if opts.StatusEffect then
+				local statusOpts = opts.StatusEffectOpts or { SourceSkillId = opts.SkillId }
+				StatusEffectService.Apply(target, attacker, opts.StatusEffect, statusOpts)
+			end
 			vfxRemote:FireAllClients("GuardBreak", {
 				Attacker = attacker,
 				Target = target,
@@ -1046,6 +1053,10 @@ function CombatUtils.ApplySkillStrike(
 
 	hum:TakeDamage(finalDamage)
 	ProgressionService.RegisterSkillHit(attacker, target, opts.SkillId, opts.ActivationId)
+	if opts.StatusEffect then
+		local statusOpts = opts.StatusEffectOpts or { SourceSkillId = opts.SkillId }
+		StatusEffectService.Apply(target, attacker, opts.StatusEffect, statusOpts)
+	end
 	StateManager.SetState(target, Constants.States.Stunned, opts.StunDuration or 0.7, opts.GuardBreak == true)
 	local horiz = opts.PushHoriz or 0
 	local up = opts.PushUp or 0

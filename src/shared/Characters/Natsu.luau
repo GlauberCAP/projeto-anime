@@ -14,6 +14,7 @@ export type SkillInfo = {
 	GuardBreak: boolean,
 	Holdable: boolean?,
 	MaxHoldDuration: number?,
+	StatusEffect: string?,
 	Description: string,
 }
 
@@ -164,7 +165,8 @@ local Natsu: CharacterConfig = {
 			Cooldown = 8,
 			Damage = 25,
 			GuardBreak = true,
-			Description = "Incendeia o punho, avança cercado por chamas e soca o inimigo (quebra defesa), lançando-o em chamas.",
+			StatusEffect = "Fire",
+			Description = "Incendeia o punho, avança cercado por chamas e soca o inimigo (quebra defesa), aplicando Queimadura (15 de dano em 5s).",
 		},
 		{
 			Id = "Roar",
@@ -174,7 +176,8 @@ local Natsu: CharacterConfig = {
 			GuardBreak = false,
 			Holdable = true,
 			MaxHoldDuration = 5,
-			Description = "Segure para cuspir fogo (até 5s) em cone estilo shotgun: 35 perto, 20 médio, 15 longe.",
+			StatusEffect = "Fire",
+			Description = "Segure para cuspir fogo (até 5s) em cone estilo shotgun: 35 perto, 20 médio, 15 longe + aplica Queimadura (15 de dano em 5s).",
 		},
 		{
 			Id = "ExplodingFlameBlade",
@@ -182,7 +185,8 @@ local Natsu: CharacterConfig = {
 			Cooldown = 14,
 			Damage = 40,
 			GuardBreak = false,
-			Description = "Agarra o inimigo pela barriga, ergue sobre a cabeça, arremessa para o alto e cria um tornado com chamas em espiral dupla de DNA que explodem no ar.",
+			StatusEffect = "Fire",
+			Description = "Agarra o inimigo pela barriga, arremessa para o alto e explode em chamas, aplicando Queimadura (15 de dano em 5s).",
 		},
 		{
 			Id = "WingAttack",
@@ -190,7 +194,8 @@ local Natsu: CharacterConfig = {
 			Cooldown = 10,
 			Damage = 30,
 			GuardBreak = false,
-			Description = "Cruza os braços em X, incendeia as mãos e açoita dois chicotes gigantes de fogo à frente: 30 de dano em área + chão incendiado por 5s (25 de dano contínuo).",
+			StatusEffect = "Fire",
+			Description = "Cruza os braços em X e açoita dois chicotes gigantes de fogo à frente: 30 de dano + chão incendiado + Queimadura (15 de dano em 5s).",
 		},
 	},
 }
