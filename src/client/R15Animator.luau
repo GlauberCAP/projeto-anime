@@ -1067,7 +1067,7 @@ function R15Animator.PlaySasukeShotgunStart(
 	startPos: Vector3,
 	distance: number,
 	duration: number,
-	items: { { ProjId: string, Dir: Vector3, IsKunai: boolean } }
+	items: { { ProjId: string, Origin: Vector3?, Dir: Vector3, IsKunai: boolean } }
 )
 	SasukeVFX.SpawnShotgunVolley(startPos, distance, duration, items)
 end
@@ -1078,6 +1078,14 @@ end
 
 function R15Animator.PlaySasukeFuumaStart(projId: string, startPos: Vector3, aimDir: Vector3, distance: number, duration: number)
 	SasukeVFX.SpawnFuumaProjectile(projId, startPos, aimDir, distance, duration)
+end
+
+function R15Animator.StickSasukeFuumaProjectile(projId: string, target: Model, aimDir: Vector3, duration: number)
+	SasukeVFX.StickFuumaProjectile(projId, target, aimDir, duration)
+end
+
+function R15Animator.SpawnSasukeFuumaGrindBurst(target: Model, aimDir: Vector3)
+	SasukeVFX.SpawnFuumaGrindBurst(target, aimDir)
 end
 
 function R15Animator.PlaySasukeFuumaRedirect(
@@ -2213,9 +2221,9 @@ local function computeStateOffsets(rig: TrackedRig, now: number): { [string]: CF
 			if flatSpeed > 2 then
 				local rootRot = (p.Root or CFrame.identity).Rotation
 				local waistRot = (p.Waist or CFrame.identity).Rotation
-				p.LeftShoulder = (rootRot * waistRot):Inverse() * CFrame.Angles(math.rad(-42), math.rad(12), math.rad(-16))
-				p.LeftElbow = pack.ElbowBend(28)
-				p.LeftWrist = CFrame.Angles(math.rad(-12), 0, 0)
+				p.LeftShoulder = (rootRot * waistRot):Inverse() * CFrame.Angles(math.rad(90), 0, 0)
+				p.LeftElbow = pack.ElbowBend(0)
+				p.LeftWrist = CFrame.identity
 			else
 				local armPose = AnimationPacks.SasukeStyle.GetChidoriIdlePose(rig.Joints, now)
 				p.LeftShoulder = armPose.LeftShoulder

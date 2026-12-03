@@ -820,10 +820,10 @@ local SKILL_AUDIO: { [string]: SkillAudioRule } = {
 	JajankenPaper = { Style = "Punch", Element = "Energy", ExplosionOnHeavy = true },
 	JajankenScissors = { Style = "Slash", Element = "Energy" },
 	FloorFlip = { Style = "Punch", Element = "None", ExplosionOnHeavy = true },
-	-- Sasuke: arremessos ninja, Bola de Fogo explosiva (explosão própria no SasukeFireballExplode), Chidori elétrico, Shishi Rendan taijutsu seco
+	-- Sasuke: arremessos ninja, Bola de Fogo explosiva (explosão própria no SasukeFireballExplode), Chidori elétrico (som próprio no ChidoriImpact), Shishi Rendan taijutsu seco
 	SasukeShuriken = { Style = "Slash", Element = "Wind" },
 	FireballJutsu = { Style = "Punch", Element = "Fire" },
-	Chidori = { Style = "Punch", Element = "Lightning", ExplosionOnHeavy = true },
+	Chidori = { Style = "Punch", Element = "Lightning" },
 	ShishiRendan = { Style = "Punch", Element = "None" },
 }
 
@@ -1420,8 +1420,7 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 					CombatSFX.PlaySwing(p, false, true, "Fire")
 				end)
 			elseif skillId == "Chidori" then
-				CombatSFX.PlayCharge(castRoot.Position, "Lightning")
-				CombatSFX.StartLoop("ChidoriForm", data.Character, "EnergyBeamLoop", castRoot, dur, 0.20, 1.45, isCharInterrupted)
+				CombatSFX.StartChidoriBuild(data.Character, castRoot, dur, isCharInterrupted)
 			elseif skillId == "ShishiRendan" then
 				CombatSFX.PlayGuardRaise(castRoot.Position)
 
@@ -1908,16 +1907,13 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 		R15Animator.PlayChidoriReady(data.Character, dur)
 		local cRoot = data.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
 		if cRoot then
-			CombatSFX.PlayCharge(cRoot.Position, "Lightning")
-			CombatSFX.StartLoop("ChidoriSpin", data.Character, "EnergyBeamLoop", cRoot, dur, 0.24, 1.48, function()
-				return not data.Character.Parent
-			end)
+			CombatSFX.StartChidoriRunChirps(data.Character, cRoot, dur)
 		end
 		if data.Character == localPlayer.Character then
 			kickFOV(6, 0.30)
 		end
 	elseif eventType == "ChidoriExpire" and typeof(data.Character) == "Instance" and data.Character:IsA("Model") then
-		CombatSFX.StopLoop(data.Character, "ChidoriSpin", 0.15)
+		CombatSFX.StopChidoriChirps(data.Character)
 		R15Animator.PlayChidoriExpire(data.Character, data.Shrink == true)
 	elseif eventType == "ChidoriImpact"
 		and typeof(data.Target) == "Instance"
@@ -1927,10 +1923,11 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 		local hitPos = data.Position :: Vector3
 		local aimDir = if typeof(data.AimDir) == "Vector3" then data.AimDir :: Vector3 else Vector3.new(0, 0, -1)
 		R15Animator.PlayChidoriImpact(data.Target :: Model, hitPos, aimDir)
+		CombatSFX.PlayChidoriStrike(hitPos)
 		local localRoot = if localPlayer.Character then localPlayer.Character:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
 		if data.Attacker == localPlayer.Character or data.Target == localPlayer.Character or (localRoot and (localRoot.Position - hitPos).Magnitude <= 55) then
-			shakeCamera(1.55)
-			kickFOV(10, 0.34)
+			shakeCamera(1.60)
+			kickFOV(11, 0.36)
 		end
 	elseif eventType == "SasukeShotgunStart"
 		and typeof(data.StartPos) == "Vector3"
@@ -1941,8 +1938,8 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 		R15Animator.PlaySasukeShotgunStart(
 			startPos,
 			(data.Distance :: number?) or 48,
-			(data.Duration :: number?) or 0.54,
-			data.Items :: { { ProjId: string, Dir: Vector3, IsKunai: boolean } }
+			(data.Duration :: number?) or 0.62,
+			data.Items :: { { ProjId: string, Origin: Vector3?, Dir: Vector3, IsKunai: boolean } }
 		)
 	elseif eventType == "SasukeShotgunProjEnd" and typeof(data.ProjId) == "string" then
 		R15Animator.StopSasukeShotgunProjectile(data.ProjId :: string, if typeof(data.HitPos) == "Vector3" then data.HitPos else nil)
@@ -1960,6 +1957,25 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 			(data.Distance :: number?) or 84,
 			(data.Duration :: number?) or 1.31
 		)
+	elseif eventType == "SasukeFuumaStick"
+		and typeof(data.ProjId) == "string"
+		and typeof(data.Target) == "Instance" and data.Target:IsA("Model")
+		and typeof(data.AimDir) == "Vector3"
+	then
+		R15Animator.StickSasukeFuumaProjectile(
+			data.ProjId :: string,
+			data.Target :: Model,
+			data.AimDir :: Vector3,
+			(data.Duration :: number?) or 0.65
+		)
+	elseif eventType == "SasukeFuumaGrindTick" and typeof(data.Target) == "Instance" and data.Target:IsA("Model") then
+		local tModel = data.Target :: Model
+		local aimDir = if typeof(data.AimDir) == "Vector3" then data.AimDir :: Vector3 else Vector3.new(0, 0, -1)
+		R15Animator.SpawnSasukeFuumaGrindBurst(tModel, aimDir)
+		local tRoot = tModel:FindFirstChild("HumanoidRootPart") :: BasePart?
+		if tRoot then
+			CombatSFX.PlayImpact(tRoot.Position, { Style = "Slash", Heavy = false, Element = "Wind" })
+		end
 	elseif eventType == "SasukeFuumaRedirect"
 		and typeof(data.ProjId) == "string"
 		and typeof(data.Character) == "Instance" and data.Character:IsA("Model")

@@ -60,9 +60,9 @@ local SOUND_DEFS: { [string]: SoundDef } = {
 	GlassBreak1 = { Id = "rbxassetid://9116938122", Polyphony = 3, StartAt = 0.14, MaxDuration = 0.60, FadeOutTail = true },
 	GlassBreak2 = { Id = "rbxassetid://9114590269", Polyphony = 2, StartAt = 0.16, MaxDuration = 0.78, FadeOutTail = true },
 
-	-- Eletricidade / raios (uso exclusivo em golpes elétricos como Fulgor Negro)
-	ElectricBurst = { Id = "rbxassetid://9114246999", Polyphony = 3, StartAt = 0.0, MaxDuration = 0.55 },
-	ElectricArc = { Id = "rbxassetid://9114251361", Polyphony = 2, StartAt = 0.0, MaxDuration = 0.75 },
+	-- Eletricidade / raios (camadas rápidas para mil pássaros do Chidori + Fulgor Negro)
+	ElectricBurst = { Id = "rbxassetid://9114246999", Polyphony = 8, StartAt = 0.0, MaxDuration = 0.55 },
+	ElectricArc = { Id = "rbxassetid://9114251361", Polyphony = 6, StartAt = 0.0, MaxDuration = 0.75 },
 
 	-- Fogo (Natsu = tocha/fogueira limpa nas mãos + lança-chamas no 2; sem explosões contínuas)
 	FireCampfireLoop = { Id = "rbxassetid://9112780462", Polyphony = 4, StartAt = 0.15, Looped = true },
@@ -690,6 +690,116 @@ function CombatSFX.PlayElimination(pos: Vector3)
 	playKey("PunchHeavy", pos, 0.76, 0.88)
 	playKey("SwordMetalHit", pos, 0.54, 0.78)
 	playKey("EnergyWhoosh", pos, 0.50, 1.16)
+end
+
+local chidoriChirpTokens: { [Instance]: number } = {}
+
+function CombatSFX.StopChidoriChirps(owner: Instance)
+	chidoriChirpTokens[owner] = (chidoriChirpTokens[owner] or 0) + 1
+	CombatSFX.StopLoop(owner, "ChidoriBeam", 0.14)
+end
+
+-- Chidori (Preparação): faíscas elétricas crescem gradualmente até o clarão com guinchos agudos de mil pássaros
+function CombatSFX.StartChidoriBuild(
+	owner: Instance,
+	anchor: BasePart,
+	formDuration: number,
+	isStoppedFn: (() -> boolean)?
+)
+	local token = (chidoriChirpTokens[owner] or 0) + 1
+	chidoriChirpTokens[owner] = token
+	local dur = math.max(0.25, formDuration)
+
+	task.spawn(function()
+		local t0 = os.clock()
+		local didFlash = false
+		local nextChirpAt = 0.0
+		while owner.Parent and anchor.Parent and chidoriChirpTokens[owner] == token do
+			if isStoppedFn and isStoppedFn() then
+				break
+			end
+			local now = os.clock()
+			local elapsed = now - t0
+			local p = math.clamp(elapsed / dur, 0, 1)
+			if p >= 1 then
+				break
+			end
+
+			if p < 0.36 then
+				if now >= nextChirpAt then
+					nextChirpAt = now + (0.20 - p * 0.16)
+					playKey("ElectricArc", anchor.Position, 0.28 + p * 0.25, 1.65 + math.random() * 0.35)
+				end
+			elseif p < 0.75 then
+				local sub = (p - 0.36) / 0.39
+				if now >= nextChirpAt then
+					nextChirpAt = now + (0.095 - sub * 0.035)
+					if math.random() < 0.55 then
+						playKey("ElectricBurst", anchor.Position, 0.42 + sub * 0.22, 1.60 + math.random() * 0.55)
+					else
+						playKey("ElectricArc", anchor.Position, 0.46 + sub * 0.24, 1.40 + math.random() * 0.50)
+					end
+				end
+			else
+				if not didFlash then
+					didFlash = true
+					playKey("ElectricBurst", anchor.Position, 0.92, 0.96)
+					playKey("ElectricBurst", anchor.Position, 0.72, 2.05)
+					playKey("ElectricArc", anchor.Position, 0.74, 1.50)
+					CombatSFX.StartLoop("ChidoriBeam", owner, "EnergyBeamLoop", anchor, (dur - elapsed) + 0.15, 0.28, 1.56, function()
+						return chidoriChirpTokens[owner] ~= token or (isStoppedFn ~= nil and isStoppedFn())
+					end)
+				end
+				if now >= nextChirpAt then
+					nextChirpAt = now + 0.062
+					playKey(if math.random() < 0.5 then "ElectricArc" else "ElectricBurst", anchor.Position, 0.62, 1.55 + math.random() * 0.70)
+				end
+			end
+
+			task.wait(0.03)
+		end
+
+		if chidoriChirpTokens[owner] == token then
+			CombatSFX.StopLoop(owner, "ChidoriBeam", 0.08)
+		end
+	end)
+end
+
+-- Chidori (Ativo): camada contínua estridente de mil pássaros e descargas elétricas durante a corrida
+function CombatSFX.StartChidoriRunChirps(owner: Instance, anchor: BasePart, holdDuration: number)
+	local token = (chidoriChirpTokens[owner] or 0) + 1
+	chidoriChirpTokens[owner] = token
+	local dur = math.max(0.2, holdDuration)
+
+	CombatSFX.StartLoop("ChidoriBeam", owner, "EnergyBeamLoop", anchor, dur, 0.30, 1.62, function()
+		return not owner.Parent or chidoriChirpTokens[owner] ~= token
+	end)
+
+	task.spawn(function()
+		local t0 = os.clock()
+		local nextChirpAt = 0.0
+		while owner.Parent and anchor.Parent and chidoriChirpTokens[owner] == token do
+			local now = os.clock()
+			if (now - t0) >= dur then
+				break
+			end
+			if now >= nextChirpAt then
+				nextChirpAt = now + 0.072 + math.random() * 0.025
+				playKey("ElectricArc", anchor.Position, 0.58, 1.45 + math.random() * 0.68)
+				if math.random() < 0.65 then
+					playKey("ElectricBurst", anchor.Position, 0.46, 1.75 + math.random() * 0.58)
+				end
+			end
+			task.wait(0.03)
+		end
+	end)
+end
+
+function CombatSFX.PlayChidoriStrike(pos: Vector3)
+	playKey("ElectricBurst", pos, 0.92, 0.94)
+	playKey("ElectricBurst", pos, 0.76, 1.88)
+	playKey("ElectricArc", pos, 0.84, 1.28)
+	playKey("ExplosionImpact", pos, 0.64, 1.08)
 end
 
 return CombatSFX

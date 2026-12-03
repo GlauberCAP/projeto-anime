@@ -264,26 +264,27 @@ function SasukeSkills.ExecuteSasukeShuriken(
 				Windup = 0.08,
 			})
 
-			local spreadYawDeg = { -16, -9.5, -3.2, 3.2, 9.5, 16 }
+			local spreadYawDeg = { -18, -10.5, -3.5, 3.5, 10.5, 18 }
 			local spreadPitchDeg = { -2.2, 1.8, -0.8, 0.8, -1.8, 2.2 }
-			local startBase = curRoot.Position + baseAim * 2.3 + Vector3.new(0, 0.35, 0)
+			local startBase = curRoot.Position + baseAim * 2.45 + Vector3.new(0, 0.42, 0)
 			local volleyDist = 48
-			local volleyDur = 0.54
+			local volleyDur = 0.62
 			local volleySpeed = volleyDist / volleyDur
 			local perHitDmg = math.max(1, math.round((skill.Damage or 24) / #spreadYawDeg))
-			local batchVisual: { { ProjId: string, Dir: Vector3, IsKunai: boolean } } = {}
+			local batchVisual: { { ProjId: string, Origin: Vector3, Dir: Vector3, IsKunai: boolean } } = {}
 
 			local baseCF = CFrame.lookAt(startBase, startBase + baseAim)
 			for idx = 1, #spreadYawDeg do
 				local yawRad = math.rad(spreadYawDeg[idx])
 				local pitchRad = math.rad(spreadPitchDeg[idx])
 				local pDir = (baseCF * CFrame.Angles(pitchRad, yawRad, 0)).LookVector
-				local pOrigin = startBase + baseCF.RightVector * ((idx - 3.5) * 0.28)
+				local pOrigin = startBase + baseCF.RightVector * ((idx - 3.5) * 0.46)
 				local projId = ctx.ProjectileService.NextId("SasukeThrow")
 				local isKunai = (idx % 2 == 0)
 
 				table.insert(batchVisual, {
 					ProjId = projId,
+					Origin = pOrigin,
 					Dir = pDir,
 					IsKunai = isKunai,
 				})
@@ -340,7 +341,7 @@ function SasukeSkills.ExecuteSasukeShuriken(
 			return
 		end
 
-		-- SEGURAR 1: Carrega Fūma Shuriken e arremessa com mira automática no alvo do mouse + redirecionamento por fio
+		-- SEGURAR 1: Carrega Fūma Shuriken e arremessa com mira automática no alvo do mouse + redirecionamento por fio + grind em block
 		vfxRemote:FireAllClients("SkillCast", {
 			Character = character,
 			SkillId = "SasukeFuumaThrow",
@@ -362,68 +363,250 @@ function SasukeSkills.ExecuteSasukeShuriken(
 		local fuumaSpeed = 64
 		local fuumaDur = fuumaDist / fuumaSpeed
 		local projId = ctx.ProjectileService.NextId("SasukeFuuma")
-		local fuumaDmg = math.max(16, math.round((skill.Damage or 24) * 0.92))
+		local baseFuumaDmg = math.max(16, math.round((skill.Damage or 24) * 0.92))
 
 		registerFuumaWireState(character, projId, fuumaDur + 0.9)
 
-		ctx.ProjectileService.Spawn({
-			Id = projId,
-			Owner = character,
-			OriginalLauncher = character,
-			SkillId = "SasukeShuriken",
-			ActivationId = cast.ActivationId,
-			Category = ctx.CombatUtils.DamageCategories.Physical,
-			IsAntiMagic = false,
-			Origin = startPos,
-			Direction = flyDir,
-			Speed = fuumaSpeed,
-			MaxDistance = fuumaDist,
-			HitboxSize = Vector3.new(5.4, 3.0, 5.4),
-			ClashRadius = 2.6,
-			DebugColor = Color3.fromRGB(110, 195, 255),
-			Damage = fuumaDmg,
-			GuardBreak = false,
-			StunDuration = 0.85,
-			Heavy = true,
-			PushHoriz = 42,
-			PushUp = 14,
-			PushDur = 0.18,
-			BlockPushHoriz = 16,
-			CheckWorld = true,
-			BreakTier = "Heavy",
-			PierceDestructible = false,
-			CarveRadius = 4.2,
-			VfxRemote = vfxRemote,
-			ApplyPushFn = ctx.ApplyPush,
-			OnHitTarget = function(target: Model, curPos: Vector3, proj: any): boolean
-				clearFuumaWireState(character, projId)
-				local hitRoot = getRoot(target)
-				if not hitRoot then
+		local function spawnSasukeFuumaSegment(
+			segOrigin: Vector3,
+			segDir: Vector3,
+			segDist: number,
+			segSpeed: number,
+			segActId: number?,
+			overrideFullDmg: number?,
+			ignoreSet: { [Model]: boolean }?
+		)
+			local stuckOnBlock = false
+			ctx.ProjectileService.Spawn({
+				Id = projId,
+				Owner = character,
+				OriginalLauncher = character,
+				SkillId = "SasukeShuriken",
+				ActivationId = segActId,
+				Category = ctx.CombatUtils.DamageCategories.Physical,
+				IsAntiMagic = false,
+				Origin = segOrigin,
+				Direction = segDir,
+				Speed = segSpeed,
+				MaxDistance = segDist,
+				HitboxSize = Vector3.new(5.4, 3.0, 5.4),
+				ClashRadius = 2.6,
+				DebugColor = Color3.fromRGB(110, 195, 255),
+				Damage = overrideFullDmg or baseFuumaDmg,
+				GuardBreak = false,
+				StunDuration = 0.85,
+				Heavy = true,
+				PushHoriz = 42,
+				PushUp = 14,
+				PushDur = 0.18,
+				BlockPushHoriz = 16,
+				CheckWorld = true,
+				BreakTier = "Heavy",
+				PierceDestructible = false,
+				CarveRadius = 4.2,
+				IgnoreTargets = ignoreSet,
+				VfxRemote = vfxRemote,
+				ApplyPushFn = ctx.ApplyPush,
+				OnHitTarget = function(target: Model, curPos: Vector3, proj: any): boolean
+					clearFuumaWireState(character, projId)
+					local hitRoot = getRoot(target)
+					local hitHum = target:FindFirstChildOfClass("Humanoid")
+					if not hitRoot or not hitHum or hitHum.Health <= 0 then
+						return true
+					end
+
+					local activeDir = if proj and proj.Dir.Magnitude > 0.05 then proj.Dir.Unit else segDir
+					local fullDmg = overrideFullDmg or (baseFuumaDmg * ctx.CombatUtils.GetDamageMultiplier(character))
+
+					if ctx.CombatUtils.GetDefenseCloneOwner(target) ~= nil then
+						ctx.CombatUtils.NotifyDefenseCloneHit(target, 0.24)
+						hitHum:TakeDamage(fullDmg)
+						vfxRemote:FireAllClients("SkillHit", {
+							Attacker = character,
+							Target = target,
+							SkillId = "SasukeShuriken",
+							Damage = fullDmg,
+							Heavy = true,
+						})
+						return true
+					end
+
+					local blockOrigin = CFrame.new(curPos - activeDir * 6.0)
+					local isBlocked = ctx.CombatUtils.IsBlockingAttack(blockOrigin, target, hitRoot)
+					if not isBlocked then
+						hitHum:TakeDamage(fullDmg)
+						ctx.ProgressionService.RegisterSkillHit(character, target, "SasukeShuriken", if proj then proj.ActivationId else segActId)
+						ctx.StateManager.SetState(target, ctx.Constants.States.Stunned, 0.85)
+						ctx.ApplyPush(hitRoot, safeFlatDir(activeDir), 42, 14, 0.18)
+						vfxRemote:FireAllClients("SkillHit", {
+							Attacker = character,
+							Target = target,
+							SkillId = "SasukeShuriken",
+							Damage = fullDmg,
+							Heavy = true,
+						})
+						vfxRemote:FireAllClients("SkillImpact", {
+							Attacker = character,
+							Target = target,
+							SkillId = "SasukeShuriken",
+							Duration = 0.20,
+							Blocked = false,
+						})
+						return true
+					end
+
+					-- Inimigo bloqueou: Fūma Shuriken trava no escudo aplicando 20% em ticks;
+					-- se soltar o block antes do fim, desprende causando os 80%+ restantes e continua sua trajetória normal!
+					stuckOnBlock = true
+					local remainingDist = if proj then math.max(14, proj.MaxDistance - proj.Traveled) else math.max(14, segDist * 0.5)
+					local carrySpeed = if proj then proj.Speed else segSpeed
+					local projActId = if proj then proj.ActivationId else segActId
+
+					local stickDuration = 0.60
+					local tickCount = 5
+					local tickInterval = stickDuration / tickCount
+					local maxBlockedDmg = fullDmg * ctx.Constants.Combat.BlockDamageMultiplier
+					local perTickDmg = maxBlockedDmg / tickCount
+
+					vfxRemote:FireAllClients("SasukeFuumaStick", {
+						ProjId = projId,
+						Target = target,
+						AimDir = activeDir,
+						Duration = stickDuration + 0.08,
+					})
+
+					task.spawn(function()
+						local dealtDmg = 0
+						local releasedBlock = false
+
+						local function isStillBlockingTarget(): boolean
+							if not character.Parent or not target.Parent or not hitRoot.Parent or hitHum.Health <= 0 then
+								return false
+							end
+							if ctx.StateManager.GetState(target) ~= ctx.Constants.States.Blocking then
+								return false
+							end
+							return ctx.CombatUtils.IsBlockingAttack(CFrame.new(hitRoot.Position - activeDir * 6.0), target, hitRoot)
+						end
+
+						for _tick = 1, tickCount do
+							if not character.Parent or not target.Parent or not hitRoot.Parent or hitHum.Health <= 0 then
+								break
+							end
+							if not isStillBlockingTarget() then
+								releasedBlock = true
+								break
+							end
+
+							local stepDmg = math.min(perTickDmg, math.max(0, maxBlockedDmg - dealtDmg))
+							if stepDmg > 0 and hitHum.Health > 1 then
+								local applied = math.min(stepDmg, hitHum.Health - 1)
+								if applied > 0 then
+									hitHum:TakeDamage(applied)
+									dealtDmg += applied
+								end
+							end
+							ctx.ApplyPush(hitRoot, safeFlatDir(activeDir), 4, 0, 0.08)
+							vfxRemote:FireAllClients("BlockedHit", {
+								Attacker = character,
+								Target = target,
+								Damage = stepDmg,
+							})
+							vfxRemote:FireAllClients("SkillImpact", {
+								Attacker = character,
+								Target = target,
+								SkillId = "SasukeShuriken",
+								Duration = 0.12,
+								Blocked = true,
+							})
+							vfxRemote:FireAllClients("SasukeFuumaGrindTick", {
+								Target = target,
+								AimDir = activeDir,
+							})
+
+							local waitEnd = os.clock() + tickInterval
+							while os.clock() < waitEnd do
+								RunService.Heartbeat:Wait()
+								if not target.Parent or not hitRoot.Parent or hitHum.Health <= 0 then
+									break
+								end
+								if not isStillBlockingTarget() then
+									releasedBlock = true
+									break
+								end
+							end
+							if releasedBlock or not target.Parent or not hitRoot.Parent or hitHum.Health <= 0 then
+								break
+							end
+						end
+
+						if releasedBlock and character.Parent and target.Parent and hitRoot.Parent and hitHum.Health > 0 then
+							local remainingDmg = math.max(0, fullDmg - dealtDmg)
+							if remainingDmg > 0 then
+								hitHum:TakeDamage(remainingDmg)
+							end
+							ctx.ProgressionService.RegisterSkillHit(character, target, "SasukeShuriken", projActId)
+							ctx.StateManager.SetState(target, ctx.Constants.States.Stunned, 0.85)
+							ctx.ApplyPush(hitRoot, safeFlatDir(activeDir), 42, 14, 0.18)
+							vfxRemote:FireAllClients("SkillHit", {
+								Attacker = character,
+								Target = target,
+								SkillId = "SasukeShuriken",
+								Damage = remainingDmg,
+								Heavy = true,
+							})
+							vfxRemote:FireAllClients("SkillImpact", {
+								Attacker = character,
+								Target = target,
+								SkillId = "SasukeShuriken",
+								Duration = 0.22,
+								Blocked = false,
+							})
+
+							local continueOrigin = hitRoot.Position + activeDir * 1.6
+							local continueDur = remainingDist / math.max(1, carrySpeed)
+							local nextIgnore: { [Model]: boolean } = {}
+							if ignoreSet then
+								for m, v in ignoreSet do
+									nextIgnore[m] = v
+								end
+							end
+							nextIgnore[target] = true
+
+							vfxRemote:FireAllClients("SasukeFuumaStart", {
+								ProjId = projId,
+								Character = character,
+								StartPos = continueOrigin,
+								AimDir = activeDir,
+								Distance = remainingDist,
+								Duration = continueDur,
+							})
+							spawnSasukeFuumaSegment(continueOrigin, activeDir, remainingDist, carrySpeed, projActId, fullDmg, nextIgnore)
+							return
+						end
+
+						vfxRemote:FireAllClients("SasukeFuumaEnd", {
+							ProjId = projId,
+							HitPos = if hitRoot.Parent then (hitRoot.Position - activeDir * 1.15) else curPos,
+						})
+					end)
+
 					return true
-				end
-				ctx.CombatUtils.ApplySkillStrike(ctx.ApplyPush, character, target, CFrame.lookAt(curPos - proj.Dir * 2, curPos), vfxRemote, {
-					SkillId = "SasukeShuriken",
-					ActivationId = proj.ActivationId,
-					Damage = fuumaDmg,
-					GuardBreak = false,
-					StunDuration = 0.85,
-					PushDir = proj.Dir,
-					PushHoriz = 42,
-					PushUp = 14,
-					PushDur = 0.18,
-					BlockPushHoriz = 16,
-					Heavy = true,
-				})
-				return true
-			end,
-			OnCancelled = function(endPos: Vector3, _reason: string)
-				clearFuumaWireState(character, projId)
-				vfxRemote:FireAllClients("SasukeFuumaEnd", {
-					ProjId = projId,
-					HitPos = endPos,
-				})
-			end,
-		})
+				end,
+				OnCancelled = function(endPos: Vector3, reason: string)
+					if stuckOnBlock and reason == "TargetHit" then
+						return
+					end
+					clearFuumaWireState(character, projId)
+					vfxRemote:FireAllClients("SasukeFuumaEnd", {
+						ProjId = projId,
+						HitPos = endPos,
+					})
+				end,
+			})
+		end
+
+		spawnSasukeFuumaSegment(startPos, flyDir, fuumaDist, fuumaSpeed, cast.ActivationId, nil, nil)
 
 		vfxRemote:FireAllClients("SasukeFuumaStart", {
 			ProjId = projId,
@@ -653,7 +836,7 @@ function SasukeSkills.ExecuteChidori(
 		return
 	end
 
-	local formTime = 1.55
+	local formTime = 2.20
 	local holdDuration = 5.0
 
 	local cast = ctx.BeginCast(player, character, "Chidori", slotIndex, skill.Cooldown, formTime + 0.25, initialAimDir)
@@ -833,6 +1016,12 @@ function SasukeSkills.ExecuteChidori(
 				Target = hitTarget,
 				Damage = bDmg,
 				Duration = 1.5,
+			})
+			vfxRemote:FireAllClients("ChidoriImpact", {
+				Attacker = character,
+				Target = hitTarget,
+				Position = tRoot.Position,
+				AimDir = strikeDir,
 			})
 			return
 		end
@@ -1132,16 +1321,23 @@ function SasukeSkills.ExecuteShishiRendan(
 						end
 					end
 
-					if not victimReleased and elapsed <= (finisherTime + 0.08) then
-						if targetRoot.Parent then
-							targetRoot.CFrame = ctx.GrabPaths.GetShishiRendanVictimCFrame(originCF, elapsed, victimStartCF, totalDur, groundDropY)
-							targetRoot.AssemblyLinearVelocity = Vector3.zero
-						end
+					if elapsed < finisherTime and targetRoot.Parent then
+						targetRoot.CFrame = ctx.GrabPaths.GetShishiRendanVictimCFrame(originCF, elapsed, victimStartCF, totalDur, groundDropY)
+						targetRoot.AssemblyLinearVelocity = Vector3.zero
 					elseif not victimReleased then
 						victimReleased = true
-						unlockTgt()
 						if targetRoot.Parent then
-							ctx.ApplyPush(targetRoot, safeFlatDir(originCF.LookVector), 24, 12, 0.14)
+							targetRoot.CFrame = ctx.GrabPaths.GetShishiRendanVictimCFrame(originCF, finisherTime, victimStartCF, totalDur, groundDropY)
+							targetRoot.AssemblyLinearVelocity = Vector3.zero
+						end
+						unlockTgt()
+						if hitTarget.Parent and targetRoot.Parent and targetHumanoid.Parent and targetHumanoid.Health > 0 then
+							targetRoot.AssemblyLinearVelocity = Vector3.zero
+							ctx.CombatUtils.SlamAndPinTarget(character, hitTarget, targetRoot, vfxRemote, {
+								PinDuration = 1.65,
+								PeelDuration = 0.35,
+								BonusImpactDamage = 0,
+							})
 						end
 					end
 
