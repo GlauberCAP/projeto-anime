@@ -24,6 +24,7 @@ export type Callbacks = {
 	IsAwakened: (() -> boolean)?,
 	SelectCharacter: (charId: string, skinId: string) -> (),
 	UseSkill: (slotIndex: number, isPressed: boolean) -> (),
+	UseUtility: ((isPressed: boolean) -> ())?,
 	TriggerAwaken: () -> (),
 	ToggleSprintMode: () -> boolean,
 	ToggleShiftLock: () -> boolean,
@@ -48,6 +49,8 @@ export type HUDController = {
 	StartCooldown: (slotIndex: number, duration: number) -> (),
 	ClearCooldowns: () -> (),
 	PulseSkill: (slotIndex: number) -> (),
+	PulseUtility: () -> (),
+	SyncUtilityState: (utilityId: string?, maxCharges: number, cooldown: number, remDurations: { number }) -> (),
 	ShowBlackFlashPrompt: (duration: number) -> (),
 	ShowBlackFlashArmed: () -> (),
 	RegisterComboHit: (damage: number, accentOverride: Color3?) -> (),
@@ -212,6 +215,8 @@ type SkillSlotRefs = {
 	AccentLine: Frame,
 	KeyLabel: TextLabel,
 	NameLabel: TextLabel,
+	ChargesLabel: TextLabel?,
+	RechargeLabel: TextLabel?,
 	CooldownVeil: Frame,
 	CooldownFill: Frame,
 	CooldownText: TextLabel,
@@ -363,7 +368,7 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 	questKeyLabel.Parent = questsBtn
 
 	-- =========================================================================
-	-- SKILLS NA VERTICAL (Canto Inferior Direito)
+	-- SKILLS NA VERTICAL (Canto Inferior Direito: [1..4] + coluna secundária [E] / [R])
 	-- =========================================================================
 	local skillBar = Instance.new("Frame")
 	skillBar.Name = "SkillBar"
@@ -381,9 +386,36 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 	skillLayout.Padding = UDim.new(0, 6)
 	skillLayout.Parent = skillBar
 
+	local secondarySkillBar = Instance.new("Frame")
+	secondarySkillBar.Name = "SecondarySkillBar"
+	secondarySkillBar.AnchorPoint = Vector2.new(1, 1)
+	secondarySkillBar.Position = UDim2.new(1, -210, 1, -16)
+	secondarySkillBar.Size = UDim2.fromOffset(172, 194)
+	secondarySkillBar.BackgroundTransparency = 1
+	secondarySkillBar.Visible = false
+	secondarySkillBar.ZIndex = 5
+	secondarySkillBar.Parent = screenGui
+
+	local secondaryLayout = Instance.new("UIListLayout")
+	secondaryLayout.FillDirection = Enum.FillDirection.Vertical
+	secondaryLayout.HorizontalAlignment = Enum.HorizontalAlignment.Right
+	secondaryLayout.VerticalAlignment = Enum.VerticalAlignment.Bottom
+	secondaryLayout.Padding = UDim.new(0, 6)
+	secondaryLayout.Parent = secondarySkillBar
+
 	local skillSlots: { [number]: SkillSlotRefs } = {}
-	local skillCooldownEnd: { [number]: number } = { 0, 0, 0, 0 }
+	local skillCooldownEnd: { [number]: number } = { 0, 0, 0, 0, 0 }
 	local hoveredSlot: number? = nil
+	local hoveredUtility = false
+
+	local utilitySlotRefs: SkillSlotRefs
+	local utilityState = {
+		UtilityId = nil :: string?,
+		MaxCharges = 1,
+		Cooldown = 15,
+		ReadyAt = { 0 } :: { number },
+		Token = 0,
+	}
 
 	local skillTooltip = Instance.new("Frame")
 	skillTooltip.Name = "SkillTooltip"
@@ -470,26 +502,59 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 	tipDesc.ZIndex = 22
 	tipDesc.Parent = tipBody
 
-	local function updateTooltip(slotIndex: number?)
+	local function formatCooldownStr(cd: number): string
+		return if math.abs(cd - math.round(cd)) < 0.05
+			then string.format("%.0fs", cd)
+			else string.format("%.1fs", cd)
+	end
+
+	local function updateTooltip(slotIndex: number?, isUtil: boolean?)
 		hoveredSlot = slotIndex
-		if not slotIndex then
+		hoveredUtility = isUtil == true
+		if not slotIndex and not hoveredUtility then
 			skillTooltip.Visible = false
 			return
 		end
 		local cfg = callbacks.GetConfig()
 		local isAwk = if callbacks.IsAwakened then callbacks.IsAwakened() else false
-		local skill = CharacterRegistry.ResolveSkill(cfg, slotIndex, isAwk)
+		local tooltipX = if secondarySkillBar.Visible then -390 else -212
+
+		if hoveredUtility then
+			local util = CharacterRegistry.ResolveUtility(cfg, isAwk)
+			if not util then
+				skillTooltip.Visible = false
+				return
+			end
+			local parts = {
+				string.format("Dano %d", util.Damage),
+				"Recarga " .. formatCooldownStr(util.Cooldown),
+			}
+			if util.MaxCharges and util.MaxCharges > 1 then
+				table.insert(parts, ("%d Cargas"):format(util.MaxCharges))
+			end
+			if util.Holdable then
+				table.insert(parts, "Segurar")
+			end
+			tipAccent.BackgroundColor3 = cfg.AccentColor
+			tipTitle.Text = "[E] " .. util.Name
+			tipStats.Text = table.concat(parts, "  •  ")
+			tipStats.TextColor3 = cfg.AccentColor
+			tipDesc.Text = util.Description
+			skillTooltip.Position = UDim2.new(1, tooltipX, 1, -16)
+			skillTooltip.Visible = true
+			return
+		end
+
+		local sIdx = slotIndex :: number
+		local skill = CharacterRegistry.ResolveSkill(cfg, sIdx, isAwk)
 		if not skill then
 			skillTooltip.Visible = false
 			return
 		end
 
-		local cdStr = if math.abs(skill.Cooldown - math.round(skill.Cooldown)) < 0.05
-			then string.format("%.0fs", skill.Cooldown)
-			else string.format("%.1fs", skill.Cooldown)
 		local parts = {
 			string.format("Dano %d", skill.Damage),
-			"Recarga " .. cdStr,
+			"Recarga " .. formatCooldownStr(skill.Cooldown),
 		}
 		if skill.GuardBreak then
 			table.insert(parts, "Quebra Defesa")
@@ -498,27 +563,36 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 			table.insert(parts, "Segurar")
 		end
 
+		local keyTag = if sIdx == 5 then "R" else tostring(sIdx)
+		local rowOffsetY = if sIdx <= 4 then (-16 - (4 - sIdx) * 50) else -16
 		tipAccent.BackgroundColor3 = cfg.AccentColor
-		tipTitle.Text = string.format("[%d] %s", slotIndex, skill.Name)
+		tipTitle.Text = string.format("[%s] %s", keyTag, skill.Name)
 		tipStats.Text = table.concat(parts, "  •  ")
 		tipStats.TextColor3 = cfg.AccentColor
 		tipDesc.Text = skill.Description
-		skillTooltip.Position = UDim2.new(1, -212, 1, -16 - (4 - slotIndex) * 50)
+		skillTooltip.Position = UDim2.new(1, tooltipX, 1, rowOffsetY)
 		skillTooltip.Visible = true
 	end
 
-	for i = 1, 4 do
+	local function createActionSlotButton(
+		parentFrame: Instance,
+		name: string,
+		keyText: string,
+		widthPx: number,
+		layoutOrder: number,
+		withUtilityBadges: boolean
+	): SkillSlotRefs
 		local btn = Instance.new("TextButton")
-		btn.Name = "SkillSlot_" .. tostring(i)
-		btn.Size = UDim2.fromOffset(186, 44)
+		btn.Name = name
+		btn.Size = UDim2.fromOffset(widthPx, 44)
 		btn.BackgroundColor3 = PALETTE.SlotBg
 		btn.BackgroundTransparency = 0.14
 		btn.Text = ""
 		btn.AutoButtonColor = false
 		btn.Selectable = false
 		btn.ClipsDescendants = true
-		btn.LayoutOrder = i
-		btn.Parent = skillBar
+		btn.LayoutOrder = layoutOrder
+		btn.Parent = parentFrame
 		addCorner(btn, 3)
 		addOutline(btn, PALETTE.InkBorder, 1.5, 0)
 
@@ -526,7 +600,6 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 		scale.Scale = 1
 		scale.Parent = btn
 
-		-- Faixa vertical na borda direita indicando o elemento/cor do personagem
 		local accentLine = Instance.new("Frame")
 		accentLine.AnchorPoint = Vector2.new(1, 0)
 		accentLine.Position = UDim2.fromScale(1, 0)
@@ -541,7 +614,7 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 		keyLabel.Position = UDim2.new(0, 9, 0.5, 0)
 		keyLabel.Size = UDim2.fromOffset(18, 22)
 		keyLabel.BackgroundTransparency = 1
-		keyLabel.Text = tostring(i)
+		keyLabel.Text = keyText
 		keyLabel.TextColor3 = PALETTE.TextDim
 		keyLabel.TextStrokeColor3 = PALETTE.InkBorder
 		keyLabel.TextStrokeTransparency = 0.3
@@ -553,7 +626,7 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 
 		local nameLabel = Instance.new("TextLabel")
 		nameLabel.Position = UDim2.fromOffset(29, 4)
-		nameLabel.Size = UDim2.new(1, -39, 1, -8)
+		nameLabel.Size = UDim2.new(1, if withUtilityBadges then -74 else -39, 1, -8)
 		nameLabel.BackgroundTransparency = 1
 		nameLabel.Text = "-"
 		nameLabel.TextColor3 = PALETTE.TextMain
@@ -572,6 +645,46 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 		textConstraint.MinTextSize = 9
 		textConstraint.MaxTextSize = 12
 		textConstraint.Parent = nameLabel
+
+		local chargesLabel: TextLabel? = nil
+		local rechargeLabel: TextLabel? = nil
+		if withUtilityBadges then
+			local chLbl = Instance.new("TextLabel")
+			chLbl.Name = "ChargesLabel"
+			chLbl.AnchorPoint = Vector2.new(1, 0)
+			chLbl.Position = UDim2.new(1, -8, 0, 5)
+			chLbl.Size = UDim2.fromOffset(38, 16)
+			chLbl.BackgroundTransparency = 1
+			chLbl.Text = "5/5"
+			chLbl.TextColor3 = PALETTE.AlertGold
+			chLbl.TextStrokeColor3 = PALETTE.InkBorder
+			chLbl.TextStrokeTransparency = 0.2
+			chLbl.Font = Enum.Font.GothamBlack
+			chLbl.TextSize = 12
+			chLbl.TextXAlignment = Enum.TextXAlignment.Right
+			chLbl.Visible = false
+			chLbl.ZIndex = 3
+			chLbl.Parent = btn
+			chargesLabel = chLbl
+
+			local recLbl = Instance.new("TextLabel")
+			recLbl.Name = "RechargeLabel"
+			recLbl.AnchorPoint = Vector2.new(1, 1)
+			recLbl.Position = UDim2.new(1, -8, 1, -4)
+			recLbl.Size = UDim2.fromOffset(42, 13)
+			recLbl.BackgroundTransparency = 1
+			recLbl.Text = ""
+			recLbl.TextColor3 = PALETTE.TextDim
+			recLbl.TextStrokeColor3 = PALETTE.InkBorder
+			recLbl.TextStrokeTransparency = 0.25
+			recLbl.Font = Enum.Font.GothamBold
+			recLbl.TextSize = 10
+			recLbl.TextXAlignment = Enum.TextXAlignment.Right
+			recLbl.Visible = false
+			recLbl.ZIndex = 3
+			recLbl.Parent = btn
+			rechargeLabel = recLbl
+		end
 
 		local cdVeil = Instance.new("Frame")
 		cdVeil.Name = "CooldownOverlay"
@@ -607,46 +720,99 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 		cdText.ZIndex = 6
 		cdText.Parent = cdVeil
 
-		btn.MouseEnter:Connect(function()
-			tweenProp(btn, 0.1, { BackgroundColor3 = PALETTE.SlotHover })
-			updateTooltip(i)
-		end)
-		btn.MouseLeave:Connect(function()
-			tweenProp(btn, 0.12, { BackgroundColor3 = PALETTE.SlotBg })
-			if hoveredSlot == i then
-				updateTooltip(nil)
-			end
-			local isAwk = if callbacks.IsAwakened then callbacks.IsAwakened() else false
-			local skill = CharacterRegistry.ResolveSkill(callbacks.GetConfig(), i, isAwk)
-			if skill and skill.Holdable then
-				callbacks.UseSkill(i, false)
-			end
-		end)
-		btn.MouseButton1Down:Connect(function()
-			tweenProp(scale, 0.07, { Scale = 0.96 })
-			callbacks.UseSkill(i, true)
-		end)
-		btn.MouseButton1Up:Connect(function()
-			tweenProp(scale, 0.1, { Scale = 1 })
-			local isAwk = if callbacks.IsAwakened then callbacks.IsAwakened() else false
-			local skill = CharacterRegistry.ResolveSkill(callbacks.GetConfig(), i, isAwk)
-			if skill and skill.Holdable then
-				callbacks.UseSkill(i, false)
-			end
-		end)
-
-		skillSlots[i] = {
+		return {
 			Button = btn,
 			Scale = scale,
 			AccentLine = accentLine,
 			KeyLabel = keyLabel,
 			NameLabel = nameLabel,
+			ChargesLabel = chargesLabel,
+			RechargeLabel = rechargeLabel,
 			CooldownVeil = cdVeil,
 			CooldownFill = cdFill,
 			CooldownText = cdText,
 			Token = 0,
 		}
 	end
+
+	for i = 1, 5 do
+		local isSlot5 = i == 5
+		local refs = createActionSlotButton(
+			if isSlot5 then secondarySkillBar else skillBar,
+			if isSlot5 then "SkillSlot_R" else ("SkillSlot_" .. tostring(i)),
+			if isSlot5 then "R" else tostring(i),
+			if isSlot5 then 170 else 186,
+			if isSlot5 then 1 else i,
+			false
+		)
+		if isSlot5 then
+			refs.Button.Visible = false
+		end
+		refs.Button.MouseEnter:Connect(function()
+			tweenProp(refs.Button, 0.1, { BackgroundColor3 = PALETTE.SlotHover })
+			updateTooltip(i, false)
+		end)
+		refs.Button.MouseLeave:Connect(function()
+			tweenProp(refs.Button, 0.12, { BackgroundColor3 = PALETTE.SlotBg })
+			if hoveredSlot == i and not hoveredUtility then
+				updateTooltip(nil, false)
+			end
+			local isAwk = if callbacks.IsAwakened then callbacks.IsAwakened() else false
+			local skill = CharacterRegistry.ResolveSkill(callbacks.GetConfig(), i, isAwk)
+			if skill and skill.Holdable then
+				callbacks.UseSkill(i, false)
+			end
+		end)
+		refs.Button.MouseButton1Down:Connect(function()
+			tweenProp(refs.Scale, 0.07, { Scale = 0.96 })
+			callbacks.UseSkill(i, true)
+		end)
+		refs.Button.MouseButton1Up:Connect(function()
+			tweenProp(refs.Scale, 0.1, { Scale = 1 })
+			local isAwk = if callbacks.IsAwakened then callbacks.IsAwakened() else false
+			local skill = CharacterRegistry.ResolveSkill(callbacks.GetConfig(), i, isAwk)
+			if skill and skill.Holdable then
+				callbacks.UseSkill(i, false)
+			end
+		end)
+		skillSlots[i] = refs
+	end
+
+	utilitySlotRefs = createActionSlotButton(secondarySkillBar, "UtilitySlot_E", "E", 170, 2, true)
+	utilitySlotRefs.Button.Visible = false
+	utilitySlotRefs.Button.MouseEnter:Connect(function()
+		tweenProp(utilitySlotRefs.Button, 0.1, { BackgroundColor3 = PALETTE.SlotHover })
+		updateTooltip(nil, true)
+	end)
+	utilitySlotRefs.Button.MouseLeave:Connect(function()
+		tweenProp(utilitySlotRefs.Button, 0.12, { BackgroundColor3 = PALETTE.SlotBg })
+		if hoveredUtility then
+			updateTooltip(nil, false)
+		end
+		if callbacks.UseUtility then
+			local isAwk = if callbacks.IsAwakened then callbacks.IsAwakened() else false
+			local util = CharacterRegistry.ResolveUtility(callbacks.GetConfig(), isAwk)
+			if util and util.Holdable then
+				callbacks.UseUtility(false)
+			end
+		end
+	end)
+	utilitySlotRefs.Button.MouseButton1Down:Connect(function()
+		tweenProp(utilitySlotRefs.Scale, 0.07, { Scale = 0.96 })
+		if callbacks.UseUtility then
+			callbacks.UseUtility(true)
+		end
+	end)
+	utilitySlotRefs.Button.MouseButton1Up:Connect(function()
+		tweenProp(utilitySlotRefs.Scale, 0.1, { Scale = 1 })
+		if callbacks.UseUtility then
+			local isAwk = if callbacks.IsAwakened then callbacks.IsAwakened() else false
+			local util = CharacterRegistry.ResolveUtility(callbacks.GetConfig(), isAwk)
+			if util and util.Holdable then
+				callbacks.UseUtility(false)
+			end
+		end
+	end)
 
 	-- =========================================================================
 	-- AVISO DO FULGOR NEGRO
@@ -2069,8 +2235,99 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 		setBtnState(fpsStateBtn, st.PerformanceMode, "ON", "OFF", PALETTE.ToggleBlue)
 	end
 
+	local function renderUtilityStateNow()
+		local cfg = callbacks.GetConfig()
+		local isAwk = if callbacks.IsAwakened then callbacks.IsAwakened() else false
+		local util = CharacterRegistry.ResolveUtility(cfg, isAwk)
+		if not util then
+			utilitySlotRefs.Button.Visible = false
+			return
+		end
+		local maxC = math.max(1, utilityState.MaxCharges)
+		local now = os.clock()
+		local avail = 0
+		local minLeft = math.huge
+		for i = 1, maxC do
+			local left = math.max(0, (utilityState.ReadyAt[i] or 0) - now)
+			if left <= 0.02 then
+				avail += 1
+			elseif left < minLeft then
+				minLeft = left
+			end
+		end
+
+		if utilitySlotRefs.ChargesLabel then
+			utilitySlotRefs.ChargesLabel.Visible = maxC > 1
+			utilitySlotRefs.ChargesLabel.Text = string.format("%d/%d", avail, maxC)
+			utilitySlotRefs.ChargesLabel.TextColor3 = if avail > 0 then PALETTE.AlertGold else PALETTE.AlertRed
+		end
+		if utilitySlotRefs.RechargeLabel then
+			if avail > 0 and avail < maxC and minLeft < math.huge then
+				utilitySlotRefs.RechargeLabel.Visible = true
+				utilitySlotRefs.RechargeLabel.Text = string.format("%.1fs", minLeft)
+			else
+				utilitySlotRefs.RechargeLabel.Visible = false
+			end
+		end
+
+		if avail == 0 and minLeft < math.huge then
+			utilitySlotRefs.CooldownVeil.Visible = true
+			utilitySlotRefs.CooldownFill.Size = UDim2.fromScale(math.clamp(minLeft / math.max(0.1, utilityState.Cooldown), 0, 1), 1)
+			utilitySlotRefs.CooldownText.Text = string.format("%.1fs", minLeft)
+			utilitySlotRefs.NameLabel.TextTransparency = 0.45
+			utilitySlotRefs.AccentLine.BackgroundTransparency = 0.7
+		else
+			utilitySlotRefs.CooldownVeil.Visible = false
+			utilitySlotRefs.NameLabel.TextTransparency = 0
+			utilitySlotRefs.AccentLine.BackgroundTransparency = 0
+		end
+	end
+
+	local function syncUtilityState(utilityId: string?, maxCharges: number, cooldown: number, remDurations: { number })
+		utilityState.Token += 1
+		local myToken = utilityState.Token
+		local safeMax = math.max(1, maxCharges)
+		utilityState.UtilityId = utilityId
+		utilityState.MaxCharges = safeMax
+		utilityState.Cooldown = math.max(0.1, cooldown)
+		utilityState.ReadyAt = {}
+		local now = os.clock()
+		local anyCooling = false
+		for i = 1, safeMax do
+			local rem = math.max(0, remDurations[i] or 0)
+			utilityState.ReadyAt[i] = now + rem
+			if rem > 0.02 then
+				anyCooling = true
+			end
+		end
+		renderUtilityStateNow()
+
+		if anyCooling then
+			task.spawn(function()
+				while utilityState.Token == myToken do
+					renderUtilityStateNow()
+					local curNow = os.clock()
+					local stillAny = false
+					for i = 1, utilityState.MaxCharges do
+						if (utilityState.ReadyAt[i] or 0) - curNow > 0.02 then
+							stillAny = true
+							break
+						end
+					end
+					if not stillAny then
+						break
+					end
+					task.wait(0.04)
+				end
+				if utilityState.Token == myToken then
+					renderUtilityStateNow()
+				end
+			end)
+		end
+	end
+
 	local function clearCooldowns()
-		for i = 1, 4 do
+		for i = 1, 5 do
 			local refs = skillSlots[i]
 			skillCooldownEnd[i] = 0
 			if refs then
@@ -2079,6 +2336,17 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 				refs.NameLabel.TextTransparency = 0
 				refs.AccentLine.BackgroundTransparency = 0
 			end
+		end
+
+		local cfg = callbacks.GetConfig()
+		local isAwk = if callbacks.IsAwakened then callbacks.IsAwakened() else false
+		local util = CharacterRegistry.ResolveUtility(cfg, isAwk)
+		if util then
+			syncUtilityState(util.Id, util.MaxCharges or 1, util.Cooldown, {})
+		else
+			utilityState.Token += 1
+			utilityState.UtilityId = nil
+			utilityState.ReadyAt = { 0 }
 		end
 	end
 
@@ -2123,6 +2391,7 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 		local isAwk = if callbacks.IsAwakened then callbacks.IsAwakened() else false
 		local charKey = tostring(cfg.Id) .. ":" .. callbacks.GetSkinId()
 		local skills = CharacterRegistry.ResolveSkills(cfg, isAwk)
+		local util = CharacterRegistry.ResolveUtility(cfg, isAwk)
 
 		fightersAccent.BackgroundColor3 = accent
 		awakenFill.BackgroundColor3 = accent
@@ -2132,33 +2401,58 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 			lastRefreshedKey = charKey
 			clearCooldowns()
 		end
-		for i = 1, 4 do
+		for i = 1, 5 do
 			local refs = skillSlots[i]
 			local skill = skills[i]
 			if refs then
 				refs.AccentLine.BackgroundColor3 = accent
 				refs.KeyLabel.TextColor3 = accent
 				refs.NameLabel.Text = if skill then skill.Name else "-"
+				if i == 5 then
+					refs.Button.Visible = skill ~= nil
+				end
 			end
 		end
 
+		if util then
+			utilitySlotRefs.AccentLine.BackgroundColor3 = accent
+			utilitySlotRefs.KeyLabel.TextColor3 = accent
+			utilitySlotRefs.NameLabel.Text = util.Name
+			utilitySlotRefs.Button.Visible = true
+			if utilityState.UtilityId ~= util.Id then
+				syncUtilityState(util.Id, util.MaxCharges or 1, util.Cooldown, {})
+			else
+				renderUtilityStateNow()
+			end
+		else
+			utilitySlotRefs.Button.Visible = false
+		end
+		secondarySkillBar.Visible = (skills[5] ~= nil) or (util ~= nil)
+
 		syncOptions()
 		refreshMasteryPanelVisuals()
-		if hoveredSlot then
-			updateTooltip(hoveredSlot)
+		if hoveredSlot or hoveredUtility then
+			updateTooltip(hoveredSlot, hoveredUtility)
 		end
 		if charMenu.Visible then
 			rebuildCharacterMenu()
 		end
 	end
 
-	local function pulseSkill(slotIndex: number)
-		local refs = skillSlots[slotIndex]
+	local function pulseSlotButton(refs: SkillSlotRefs?)
 		if not refs then
 			return
 		end
 		refs.Scale.Scale = 0.95
 		tweenProp(refs.Scale, 0.14, { Scale = 1 }, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+	end
+
+	local function pulseSkill(slotIndex: number)
+		pulseSlotButton(skillSlots[slotIndex])
+	end
+
+	local function pulseUtility()
+		pulseSlotButton(utilitySlotRefs)
 	end
 
 	local function showBlackFlashPrompt(duration: number)
@@ -2486,6 +2780,8 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 		StartCooldown = startCooldown,
 		ClearCooldowns = clearCooldowns,
 		PulseSkill = pulseSkill,
+		PulseUtility = pulseUtility,
+		SyncUtilityState = syncUtilityState,
 		ShowBlackFlashPrompt = showBlackFlashPrompt,
 		ShowBlackFlashArmed = showBlackFlashArmed,
 		RegisterComboHit = registerComboHit,

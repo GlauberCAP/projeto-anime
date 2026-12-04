@@ -1591,6 +1591,7 @@ local function runBlockableProjectile(
 		-- * Se anulam e explodem mutuamente ao colidir com Corte de Antimagia do Asta ou outros projéteis;
 		-- * Na Skill 4 do Asta (Defesa Antimagia), funcionam apenas como block comum do jogo.
 		Category = ctx.CombatUtils.DamageCategories.Physical,
+		IsMetal = true,
 		IsAntiMagic = false,
 		Origin = startPos,
 		Direction = dir,

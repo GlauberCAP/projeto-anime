@@ -62,6 +62,14 @@ local Sasuke: CharacterConfig = {
 		Block = "",
 		Dash = "",
 	},
+	Utility = {
+		Id = "UtilityShuriken",
+		Name = "Shuriken",
+		Cooldown = 15,
+		Damage = 5,
+		GuardBreak = false,
+		Description = "Arremessa uma shuriken de 4 pontas em movimento com mira automática sob o mouse; causa 5 de dano à distância e interrompe habilidades canalizadas.",
+	},
 	BaseSkills = {
 		{
 			Id = "SasukeShuriken",

@@ -62,6 +62,18 @@ export type CharacterAnimations = {
 	Dash: string,
 }
 
+export type UtilityConfig = {
+	Id: string,
+	Name: string,
+	Cooldown: number,
+	Damage: number,
+	GuardBreak: boolean,
+	Holdable: boolean?,
+	MaxHoldDuration: number?,
+	MaxCharges: number?,
+	Description: string,
+}
+
 export type CharacterConfig = {
 	Id: string,
 	DisplayName: string,
@@ -78,6 +90,7 @@ export type CharacterConfig = {
 	Animations: CharacterAnimations,
 	BaseSkills: { SkillInfo },
 	AwakenedSkills: { SkillInfo }?,
+	Utility: UtilityConfig?,
 }
 
 local Natsu: CharacterConfig = {

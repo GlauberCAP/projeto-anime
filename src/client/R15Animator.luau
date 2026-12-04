@@ -86,6 +86,11 @@ type TrackedRig = {
 	HitReactionKind: string?,
 	HitReactionStart: number,
 	HitReactionEnd: number,
+	UpperOverlayKind: string?,
+	UpperOverlayStart: number,
+	UpperOverlayEnd: number,
+	UpperOverlayDuration: number,
+	KiChargeOverlayUntil: number?,
 	GrabOriginCF: CFrame?,
 	VictimStartCF: CFrame?,
 	GrabTotalDuration: number?,
@@ -510,6 +515,11 @@ function R15Animator.BindCharacter(character: Model)
 		HitReactionKind = nil,
 		HitReactionStart = 0,
 		HitReactionEnd = 0,
+		UpperOverlayKind = nil,
+		UpperOverlayStart = 0,
+		UpperOverlayEnd = 0,
+		UpperOverlayDuration = 0.22,
+		KiChargeOverlayUntil = nil,
 		GrabOriginCF = nil,
 		VictimStartCF = nil,
 		GrabTotalDuration = nil,
@@ -995,8 +1005,48 @@ function R15Animator.PlayAntiMagicSlashWave(startPos: Vector3, aimDir: Vector3, 
 	AstaVFX.SpawnAntiMagicSlashWave(startPos, aimDir, distance, duration, projId)
 end
 
-function R15Animator.PlayKiShot(startPos: Vector3, aimDir: Vector3, distance: number, duration: number, isKaioken: boolean, projId: string?)
-	GokuVFX.SpawnKiShot(startPos, aimDir, distance, duration, isKaioken, projId)
+function R15Animator.PlayKiShot(startPos: Vector3, aimDir: Vector3, distance: number, duration: number, isKaioken: boolean, projId: string?, isBig: boolean?)
+	GokuVFX.SpawnKiShot(startPos, aimDir, distance, duration, isKaioken, projId, isBig)
+end
+
+function R15Animator.PlayUtilityMetalThrow(projId: string, isKunai: boolean, startPos: Vector3, aimDir: Vector3, distance: number, duration: number, isRedKyuubi: boolean?)
+	if isKunai then
+		NarutoVFX.SpawnKunaiProjectile(projId, startPos, aimDir, distance, duration, isRedKyuubi)
+	else
+		SasukeVFX.SpawnSingleShuriken(projId, startPos, aimDir, distance, duration)
+	end
+end
+
+function R15Animator.PlayUtilityKiCharge(character: Model, active: boolean, maxHold: number?, isKaioken: boolean?)
+	R15Animator.BindCharacter(character)
+	local rig = rigs[character]
+	local now = os.clock()
+	if active then
+		local dur = maxHold or 1.4
+		if rig then
+			rig.KiChargeOverlayUntil = now + dur + 0.5
+		end
+		GokuVFX.StartUtilityKiCharge(character, dur, isKaioken == true)
+	else
+		if rig then
+			rig.KiChargeOverlayUntil = nil
+		end
+		GokuVFX.StopUtilityKiCharge(character)
+	end
+end
+
+function R15Animator.PlayUpperBodyAction(character: Model, kind: string, duration: number?)
+	R15Animator.BindCharacter(character)
+	local rig = rigs[character]
+	if not rig then
+		return
+	end
+	local now = os.clock()
+	local dur = math.max(0.14, duration or 0.22)
+	rig.UpperOverlayKind = kind
+	rig.UpperOverlayDuration = dur
+	rig.UpperOverlayStart = now
+	rig.UpperOverlayEnd = now + dur
 end
 
 function R15Animator.PlayAstaDeflect(defender: Model, pos: Vector3, reflected: boolean)
@@ -2316,6 +2366,72 @@ local function computeStateOffsets(rig: TrackedRig, now: number): { [string]: CF
 		local reactPose = AnimationPacks.BrawlerBase.GetHitReactionPose(rig.Joints, rig.HitReactionKind, now)
 		local alpha = if u < 0.16 then pack.EaseOutCubic(u / 0.16) else (1 - pack.EaseInOutSine((u - 0.16) / 0.84))
 		return lerpPoseTables(livePose, reactPose, alpha, rig.ScratchPoseC)
+	end
+
+	if rig.KiChargeOverlayUntil and now < rig.KiChargeOverlayUntil then
+		local baseUpper = copyPoseInto(livePose, rig.ScratchPoseA)
+		baseUpper.Waist = AnimationPacks.BrawlerBase.AnglesDeg(-6, -16, 0)
+		baseUpper.Neck = AnimationPacks.BrawlerBase.AnglesDeg(6, 16, 0)
+		baseUpper.RightShoulder = AnimationPacks.BrawlerBase.AnglesDeg(70, -24, 18)
+		baseUpper.RightElbow = AnimationPacks.BrawlerBase.ElbowBend(46)
+		baseUpper.RightWrist = AnimationPacks.BrawlerBase.AnglesDeg(-18, 0, 0)
+		baseUpper.LeftShoulder = AnimationPacks.BrawlerBase.AnglesDeg(28, 18, -14)
+		baseUpper.LeftElbow = AnimationPacks.BrawlerBase.ElbowBend(74)
+		return layerUpperOverLower(livePose, baseUpper, 0.25, rig.ScratchPoseC)
+	end
+
+	if rig.UpperOverlayKind and now < rig.UpperOverlayEnd then
+		local pU = math.clamp((now - rig.UpperOverlayStart) / math.max(0.05, rig.UpperOverlayDuration), 0, 1)
+		local targetUpper = copyPoseInto(livePose, rig.ScratchPoseA)
+		local blendAlpha = 1.0
+		if rig.UpperOverlayKind == "ThrowRight" then
+			if pU < 0.28 then
+				local u = pack.EaseOutCubic(pU / 0.28)
+				targetUpper.Waist = (livePose.Waist or CFrame.identity):Lerp(AnimationPacks.BrawlerBase.AnglesDeg(-6, -24, 0), u)
+				targetUpper.Neck = (livePose.Neck or CFrame.identity):Lerp(AnimationPacks.BrawlerBase.AnglesDeg(6, 22, 0), u)
+				targetUpper.RightShoulder = (livePose.RightShoulder or CFrame.identity):Lerp(AnimationPacks.BrawlerBase.AnglesDeg(132, -16, 26), u)
+				targetUpper.RightElbow = (livePose.RightElbow or CFrame.identity):Lerp(AnimationPacks.BrawlerBase.ElbowBend(64), u)
+			elseif pU < 0.62 then
+				local u = pack.EaseOutQuint((pU - 0.28) / 0.34)
+				targetUpper.Waist = AnimationPacks.BrawlerBase.AnglesDeg(-6, -24, 0):Lerp(AnimationPacks.BrawlerBase.AnglesDeg(-10, 22, 0), u)
+				targetUpper.Neck = AnimationPacks.BrawlerBase.AnglesDeg(6, 22, 0):Lerp(AnimationPacks.BrawlerBase.AnglesDeg(8, -20, 0), u)
+				targetUpper.RightShoulder = AnimationPacks.BrawlerBase.AnglesDeg(132, -16, 26):Lerp(AnimationPacks.BrawlerBase.AnglesDeg(76, 22, -14), u)
+				targetUpper.RightElbow = AnimationPacks.BrawlerBase.ElbowBend(64):Lerp(AnimationPacks.BrawlerBase.ElbowBend(8), u)
+				targetUpper.RightWrist = AnimationPacks.BrawlerBase.AnglesDeg(-22 * u, 0, 0)
+			else
+				blendAlpha = 1 - pack.EaseInOutSine((pU - 0.62) / 0.38)
+				targetUpper.Waist = AnimationPacks.BrawlerBase.AnglesDeg(-10, 22, 0)
+				targetUpper.Neck = AnimationPacks.BrawlerBase.AnglesDeg(8, -20, 0)
+				targetUpper.RightShoulder = AnimationPacks.BrawlerBase.AnglesDeg(76, 22, -14)
+				targetUpper.RightElbow = AnimationPacks.BrawlerBase.ElbowBend(8)
+				targetUpper.RightWrist = AnimationPacks.BrawlerBase.AnglesDeg(-22, 0, 0)
+			end
+		elseif rig.UpperOverlayKind == "KiTapR" or rig.UpperOverlayKind == "KiTapL" then
+			local isR = rig.UpperOverlayKind == "KiTapR"
+			local side = if isR then 1 else -1
+			local shKey = if isR then "RightShoulder" else "LeftShoulder"
+			local elKey = if isR then "RightElbow" else "LeftElbow"
+			local wrKey = if isR then "RightWrist" else "LeftWrist"
+			local peakSh = AnimationPacks.BrawlerBase.AnglesDeg(88, 12 * side, -8 * side)
+			local peakEl = AnimationPacks.BrawlerBase.ElbowBend(6)
+			local peakWr = AnimationPacks.BrawlerBase.AnglesDeg(-24, 0, 0)
+			local peakWaist = AnimationPacks.BrawlerBase.AnglesDeg(-6, 16 * side, 0)
+			if pU < 0.35 then
+				local u = pack.EaseOutQuint(pU / 0.35)
+				targetUpper.Waist = (livePose.Waist or CFrame.identity):Lerp(peakWaist, u)
+				targetUpper[shKey] = (livePose[shKey] or CFrame.identity):Lerp(peakSh, u)
+				targetUpper[elKey] = (livePose[elKey] or CFrame.identity):Lerp(peakEl, u)
+				targetUpper[wrKey] = (livePose[wrKey] or CFrame.identity):Lerp(peakWr, u)
+			else
+				blendAlpha = 1 - pack.EaseInOutSine((pU - 0.35) / 0.65)
+				targetUpper.Waist = peakWaist
+				targetUpper[shKey] = peakSh
+				targetUpper[elKey] = peakEl
+				targetUpper[wrKey] = peakWr
+			end
+		end
+		local layered = layerUpperOverLower(livePose, targetUpper, 0.28, rig.ScratchPoseB)
+		return lerpPoseTables(livePose, layered, blendAlpha, rig.ScratchPoseC)
 	end
 
 	return livePose

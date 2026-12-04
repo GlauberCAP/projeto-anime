@@ -81,6 +81,7 @@ function GokuVFX.SpawnM1Burst(character: Model, comboStep: number)
 end
 
 local activeKiShots: { [string]: (Vector3?) -> () } = {}
+local activeUtilityCharges: { [Model]: () -> () } = {}
 
 function GokuVFX.StopKiShot(projId: string, hitPos: Vector3?)
 	local fn = activeKiShots[projId]
@@ -90,20 +91,115 @@ function GokuVFX.StopKiShot(projId: string, hitPos: Vector3?)
 	end
 end
 
-function GokuVFX.SpawnKiShot(startPos: Vector3, aimDir: Vector3, distance: number, duration: number, isKaioken: boolean, projId: string?)
+function GokuVFX.StopUtilityKiCharge(character: Model)
+	local stopFn = activeUtilityCharges[character]
+	if stopFn then
+		activeUtilityCharges[character] = nil
+		stopFn()
+	end
+end
+
+function GokuVFX.StartUtilityKiCharge(character: Model, maxHold: number, isKaioken: boolean)
+	GokuVFX.StopUtilityKiCharge(character)
+	local folder = makeSubFolder("UtilKiChargeVFX")
+	local outerCol = if isKaioken then KAI_RED else KI_GOLD
+	local core = makePart("UtilKiCore", Vector3.new(0.75, 0.75, 0.75), KI_CORE, 0.05, Enum.PartType.Ball)
+	local shell = makePart("UtilKiShell", Vector3.new(1.25, 1.25, 1.25), outerCol, 0.30, Enum.PartType.Ball)
+	local ring = makePart("UtilKiRing", Vector3.new(1.9, 0.14, 1.9), outerCol, 0.25, Enum.PartType.Cylinder)
+	local light = Instance.new("PointLight")
+	light.Color = outerCol
+	light.Range = 12
+	light.Brightness = 2.2
+	light.Parent = core
+	core.Parent = folder
+	shell.Parent = folder
+	ring.Parent = folder
+
+	local stopped = false
+	local start = os.clock()
+	local lastArc = 0
+	local conn: RBXScriptConnection
+
+	local function cleanup()
+		if stopped then
+			return
+		end
+		stopped = true
+		activeUtilityCharges[character] = nil
+		if conn then
+			conn:Disconnect()
+		end
+		if folder.Parent then
+			folder:Destroy()
+		end
+	end
+	activeUtilityCharges[character] = cleanup
+
+	conn = RunService.RenderStepped:Connect(function()
+		local elapsed = os.clock() - start
+		if stopped or not character.Parent or elapsed >= (maxHold + 1.5) then
+			cleanup()
+			return
+		end
+		local rHand = character:FindFirstChild("RightHand") :: BasePart?
+		local root = character:FindFirstChild("HumanoidRootPart") :: BasePart?
+		local palmPos = if rHand
+			then rHand.Position
+			elseif root then (root.CFrame * CFrame.new(1.3, 0.35, -0.4)).Position
+			else nil
+		if not palmPos then
+			cleanup()
+			return
+		end
+
+		local t = math.clamp(elapsed / 0.45, 0, 1)
+		local pulse = math.sin(elapsed * 26) * 0.10
+		local cSz = 0.68 + t * 0.62 + pulse
+		local sSz = 1.15 + t * 1.05 + pulse * 1.4
+		core.Size = Vector3.new(cSz, cSz, cSz)
+		shell.Size = Vector3.new(sSz, sSz, sSz)
+		ring.Size = Vector3.new(0.10, sSz * 1.35, sSz * 1.35)
+		core.Position = palmPos
+		shell.Position = palmPos
+		ring.CFrame = CFrame.new(palmPos) * CFrame.Angles(elapsed * 5.2, elapsed * 6.8, math.rad(90))
+		light.Range = 10 + t * 10
+		light.Brightness = 1.8 + t * 1.8
+
+		if (os.clock() - lastArc) >= 0.085 then
+			lastArc = os.clock()
+			AnimeVFX.SpawnSparkShards(palmPos, 2, KI_CORE, outerCol, 12, 0.22, 0.03)
+		end
+	end)
+end
+
+function GokuVFX.SpawnKiShot(startPos: Vector3, aimDir: Vector3, distance: number, duration: number, isKaioken: boolean, projId: string?, isBig: boolean?)
 	local shotFolder = makeSubFolder("KiShotVFX")
 	local dir = if aimDir.Magnitude > 0.01 then aimDir.Unit else Vector3.new(0, 0, -1)
 	local outerCol = if isKaioken then KAI_RED else KI_GOLD
+	local scale = if isBig then 1.92 else 1.0
 
-	local core = makePart("KiOrbCore", Vector3.new(1.2, 1.2, 1.2), KI_CORE, 0.05, Enum.PartType.Ball)
-	local shell = makePart("KiOrbShell", Vector3.new(1.85, 1.85, 1.85), outerCol, 0.35, Enum.PartType.Ball)
+	local core = makePart("KiOrbCore", Vector3.new(1.2, 1.2, 1.2) * scale, KI_CORE, 0.05, Enum.PartType.Ball)
+	local shell = makePart("KiOrbShell", Vector3.new(1.85, 1.85, 1.85) * scale, outerCol, 0.32, Enum.PartType.Ball)
 	core.Parent = shotFolder
 	shell.Parent = shotFolder
 
-	AnimeVFX.SpawnShockwaveRing(CFrame.lookAt(startPos, startPos + dir) * CFrame.Angles(math.rad(90), 0, 0), 0.6, 2.8, 0.38, outerCol, 0.18)
+	local coronaRing: Part? = nil
+	if isBig then
+		local r = makePart("KiOrbCorona", Vector3.new(0.16, 4.6, 4.6), outerCol, 0.38, Enum.PartType.Cylinder)
+		r.Parent = shotFolder
+		coronaRing = r
+		local l = Instance.new("PointLight")
+		l.Color = outerCol
+		l.Range = 18
+		l.Brightness = 2.8
+		l.Parent = core
+	end
+
+	AnimeVFX.SpawnShockwaveRing(CFrame.lookAt(startPos, startPos + dir) * CFrame.Angles(math.rad(90), 0, 0), 0.6 * scale, 2.8 * scale, 0.38 * scale, outerCol, 0.18)
 
 	local start = os.clock()
 	local stopped = false
+	local lastRingAt = 0
 	local conn: RBXScriptConnection
 
 	local function finishKi(hitPos: Vector3?)
@@ -119,8 +215,12 @@ function GokuVFX.SpawnKiShot(startPos: Vector3, aimDir: Vector3, distance: numbe
 			shotFolder:Destroy()
 		end
 		if hitPos then
-			AnimeVFX.SpawnCelBurst(hitPos, 1.0, 4.8, KI_CORE, outerCol, 0.22, 10)
-			AnimeVFX.SpawnSparkShards(hitPos, 6, KI_CORE, outerCol, 28, 0.36, 0.06)
+			local bScale = if isBig then 1.85 else 1.0
+			AnimeVFX.SpawnCelBurst(hitPos, 1.0 * bScale, 4.8 * bScale, KI_CORE, outerCol, if isBig then 0.30 else 0.22, if isBig then 14 else 10)
+			AnimeVFX.SpawnSparkShards(hitPos, if isBig then 10 else 6, KI_CORE, outerCol, if isBig then 36 else 28, if isBig then 0.48 else 0.36, 0.06)
+			if isBig then
+				AnimeVFX.SpawnShockwaveRing(CFrame.new(hitPos), 1.4, 9.5, 0.85, outerCol, 0.28)
+			end
 		end
 	end
 
@@ -129,7 +229,8 @@ function GokuVFX.SpawnKiShot(startPos: Vector3, aimDir: Vector3, distance: numbe
 	end
 
 	conn = RunService.RenderStepped:Connect(function()
-		local p = math.clamp((os.clock() - start) / duration, 0, 1)
+		local elapsed = os.clock() - start
+		local p = math.clamp(elapsed / math.max(0.04, duration), 0, 1)
 		if p >= 1 then
 			finishKi(nil)
 			return
@@ -137,6 +238,18 @@ function GokuVFX.SpawnKiShot(startPos: Vector3, aimDir: Vector3, distance: numbe
 		local pos = startPos + dir * (distance * p)
 		core.CFrame = CFrame.new(pos)
 		shell.CFrame = CFrame.new(pos)
+		if isBig then
+			local pulse = 1 + math.sin(elapsed * 22) * 0.08
+			core.Size = Vector3.new(2.3, 2.3, 2.3) * pulse
+			shell.Size = Vector3.new(3.55, 3.55, 3.55) * pulse
+			if coronaRing and coronaRing.Parent then
+				coronaRing.CFrame = CFrame.new(pos) * CFrame.Angles(elapsed * 6.5, elapsed * 8.2, math.rad(90))
+			end
+			if (elapsed - lastRingAt) >= 0.16 then
+				lastRingAt = elapsed
+				AnimeVFX.SpawnShockwaveRing(CFrame.lookAt(pos, pos + dir) * CFrame.Angles(math.rad(90), 0, 0), 1.0, 3.8, 0.32, outerCol, 0.22)
+			end
+		end
 		shell.Transparency = 0.35 + 0.65 * math.max(0, (p - 0.7) / 0.3)
 	end)
 end

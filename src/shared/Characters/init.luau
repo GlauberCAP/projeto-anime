@@ -19,6 +19,7 @@ export type CharacterClassifications = Classifications.CharacterClassifications
 export type CharacterConfig = Natsu.CharacterConfig
 export type SkinConfig = Natsu.SkinConfig
 export type SkillInfo = Natsu.SkillInfo
+export type UtilityConfig = Natsu.UtilityConfig
 
 local CharacterRegistry = {}
 
@@ -54,6 +55,10 @@ end
 
 function CharacterRegistry.ResolveSkill(cfg: Natsu.CharacterConfig, slotIndex: number, isAwakened: boolean?): Natsu.SkillInfo?
 	return CharacterRegistry.ResolveSkills(cfg, isAwakened)[slotIndex]
+end
+
+function CharacterRegistry.ResolveUtility(cfg: Natsu.CharacterConfig, _isAwakened: boolean?): Natsu.UtilityConfig?
+	return cfg.Utility
 end
 
 function CharacterRegistry.GetAnimeInfo(characterId: string?): ClassificationEntry

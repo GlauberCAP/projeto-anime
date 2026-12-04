@@ -76,6 +76,17 @@ local Goku: CharacterConfig = {
 		Block = "",
 		Dash = "",
 	},
+	Utility = {
+		Id = "KiBlast",
+		Name = "Ki Blast",
+		Cooldown = 15,
+		Damage = 5,
+		GuardBreak = false,
+		Holdable = true,
+		MaxHoldDuration = 1.25,
+		MaxCharges = 5,
+		Description = "5 cargas individuais (15s cada) com mira automática: toque para disparar rajadas rápidas de Ki em movimento (5 de dano, bloqueável) ou segure e solte para lançar uma esfera maior e lenta (10 de dano, quebra defesa).",
+	},
 	BaseSkills = {
 		{
 			Id = "MeteorFlurry",

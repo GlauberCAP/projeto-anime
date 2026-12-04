@@ -28,6 +28,7 @@ local IchigoSkills = require(script.Parent:WaitForChild("Skills"):WaitForChild("
 local LuffySkills = require(script.Parent:WaitForChild("Skills"):WaitForChild("LuffySkills"))
 local JotaroSkills = require(script.Parent:WaitForChild("Skills"):WaitForChild("JotaroSkills"))
 local GonSkills = require(script.Parent:WaitForChild("Skills"):WaitForChild("GonSkills"))
+local UtilitySkills = require(script.Parent:WaitForChild("Skills"):WaitForChild("UtilitySkills"))
 
 local SkillService = {}
 
@@ -1365,11 +1366,27 @@ local function executeWingAttack(
 	end)
 end
 
+local function getVfxRemote(): RemoteEvent?
+	local remotes = ReplicatedStorage:FindFirstChild("Remotes")
+	if remotes then
+		local found = remotes:FindFirstChild(Constants.Remotes.CombatVFX)
+		if found and found:IsA("RemoteEvent") then
+			return found
+		end
+	end
+	return nil
+end
+
 function SkillService.SetNoCooldowns(player: Player, enabled: boolean)
 	noCooldowns[player] = enabled
 	player:SetAttribute("NoCooldowns", enabled)
 	if enabled then
 		lastUsed[player] = nil
+		local char = player.Character
+		local util = if char
+			then CharacterRegistry.ResolveUtility(getCharacterConfig(char), char:GetAttribute("Awakened") == true)
+			else nil
+		UtilitySkills.ResetCooldowns(player, util, getVfxRemote())
 	end
 end
 
@@ -1675,6 +1692,9 @@ local skillCtx = {
 	DestructionService = DestructionService,
 	ProgressionService = ProgressionService,
 	StatusEffectService = StatusEffectService,
+	CharacterRegistry = CharacterRegistry,
+	GetCharacterConfig = getCharacterConfig,
+	NoCooldowns = noCooldowns,
 	IsSlotHeld = function(player: Player, slotIndex: number): boolean
 		local map = slotHeld[player]
 		return map ~= nil and map[slotIndex] == true
@@ -1824,6 +1844,11 @@ function SkillService.HandleUseSkill(
 	targetHint: Model?,
 	moveDir: Vector3?
 )
+	if slotIndex == 0 then
+		UtilitySkills.HandleUse(skillCtx, player, isPressed, aimDir, targetHint, vfxRemote)
+		return
+	end
+
 	slotHeld[player] = slotHeld[player] or {}
 	slotHeld[player][slotIndex] = isPressed
 
@@ -2016,6 +2041,7 @@ function SkillService.ClearCastAndCooldowns(player: Player)
 		cleanupCast(player, player.Character, active)
 	end
 	lastUsed[player] = nil
+	UtilitySkills.ClearPlayer(player, getVfxRemote())
 end
 
 function SkillService.ClearPlayer(player: Player)
@@ -2059,9 +2085,11 @@ function SkillService.HandleAwaken(player: Player, vfxRemote: RemoteEvent)
 
 	-- Reseta todos os cooldowns de skills para liberar combo completo ao despertar
 	lastUsed[player] = nil
+	local cfg = getCharacterConfig(character)
+	local awakenUtil = CharacterRegistry.ResolveUtility(cfg, true)
+	UtilitySkills.ResetCooldowns(player, awakenUtil, vfxRemote)
 	vfxRemote:FireClient(player, "ResetAllCooldowns", {})
 
-	local cfg = getCharacterConfig(character)
 	local isLuffy = cfg.Id == "Luffy"
 	local transformDur = if isLuffy then 0.92 else 0.34
 	local iframeDur = if isLuffy then 1.05 else 0.55

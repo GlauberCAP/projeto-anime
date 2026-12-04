@@ -33,6 +33,7 @@ export type ProjectileOpts = {
 	ActivationId: number?,
 	-- "MagicEnergy" (magia e energia) ou "Physical" (físico)
 	Category: string,
+	IsMetal: boolean?,
 	IsAntiMagic: boolean?,
 	ReflectCount: number?,
 	Origin: Vector3,
@@ -74,6 +75,7 @@ type ActiveProjectile = {
 	SkillId: string,
 	ActivationId: number?,
 	Category: string,
+	IsMetal: boolean,
 	IsAntiMagic: boolean,
 	ReflectCount: number,
 	Origin: Vector3,
@@ -328,6 +330,7 @@ function ProjectileService.Spawn(opts: ProjectileOpts): string
 		SkillId = opts.SkillId,
 		ActivationId = opts.ActivationId or ProgressionService.GetActiveSkillActivationId(opts.Owner),
 		Category = opts.Category,
+		IsMetal = opts.IsMetal == true,
 		IsAntiMagic = opts.IsAntiMagic == true,
 		ReflectCount = opts.ReflectCount or 0,
 		Origin = opts.Origin,
@@ -652,11 +655,16 @@ local function resolveProjectileClashes()
 					})
 					break
 				else
+					local clashKind = if pA.IsMetal and pB.IsMetal
+						then "Metal"
+						elseif pA.IsMetal or pB.IsMetal then "MetalMixed"
+						else "Standard"
 					cancelProjectileVisual(pA, clashPos, "Clash")
 					cancelProjectileVisual(pB, clashPos, "Clash")
 					pA.VfxRemote:FireAllClients("ProjectileClash", {
 						Pos = clashPos,
 						AntiMagicErase = false,
+						ClashKind = clashKind,
 						CancelledIds = { pA.Id, pB.Id },
 						Color = Color3.fromRGB(255, 200, 110),
 					})

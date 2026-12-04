@@ -1096,4 +1096,85 @@ function CombatUtils.ApplySkillStrike(
 	return true
 end
 
+function CombatUtils.FindMouseOrAimEnemy(
+	attacker: Model,
+	originPos: Vector3,
+	aimDir: Vector3,
+	targetHint: Model?,
+	maxDist: number,
+	maxPerp: number?
+): Model?
+	if
+		targetHint
+		and targetHint.Parent
+		and targetHint ~= attacker
+		and CombatUtils.IsHostileTarget(attacker, targetHint)
+		and not targetHint:GetAttribute("GrabLocked")
+		and not targetHint:GetAttribute("IsShadowClone")
+	then
+		local hHum = targetHint:FindFirstChildOfClass("Humanoid")
+		local hRoot = targetHint:FindFirstChild("HumanoidRootPart") :: BasePart?
+		if hHum and hHum.Health > 0 and hRoot and (hRoot.Position - originPos).Magnitude <= maxDist then
+			return targetHint
+		end
+	end
+
+	local dir = if aimDir.Magnitude > 0.01 then aimDir.Unit else Vector3.new(0, 0, -1)
+	local perpLimit = maxPerp or 22
+	local best: Model? = nil
+	local bestScore = math.huge
+
+	for _, child in Workspace:GetChildren() do
+		if
+			child:IsA("Model")
+			and child ~= attacker
+			and CombatUtils.IsHostileTarget(attacker, child)
+			and not child:GetAttribute("GrabLocked")
+			and not child:GetAttribute("IsShadowClone")
+		then
+			local hum = child:FindFirstChildOfClass("Humanoid")
+			local tRoot = child:FindFirstChild("HumanoidRootPart") :: BasePart?
+			if hum and hum.Health > 0 and tRoot then
+				local delta = tRoot.Position - originPos
+				if delta.Magnitude <= maxDist then
+					local along = delta:Dot(dir)
+					if along >= -4 then
+						local perp = (delta - dir * math.max(0, along)).Magnitude
+						if perp <= perpLimit then
+							local score = perp * 2.2 + delta.Magnitude * 0.25
+							if score < bestScore then
+								bestScore = score
+								best = child
+							end
+						end
+					end
+				end
+			end
+		end
+	end
+	return best
+end
+
+function CombatUtils.ResolveAutoAimDirection(
+	attacker: Model,
+	startPos: Vector3,
+	fallbackDir: Vector3,
+	targetHint: Model?,
+	maxDist: number,
+	maxPerp: number?
+): (Vector3, Model?)
+	local dir = if fallbackDir.Magnitude > 0.01 then fallbackDir.Unit else Vector3.new(0, 0, -1)
+	local target = CombatUtils.FindMouseOrAimEnemy(attacker, startPos, dir, targetHint, maxDist, maxPerp)
+	if target then
+		local tRoot = target:FindFirstChild("HumanoidRootPart") :: BasePart?
+		if tRoot then
+			local delta = (tRoot.Position + Vector3.new(0, 0.35, 0)) - startPos
+			if delta.Magnitude > 0.05 then
+				return delta.Unit, target
+			end
+		end
+	end
+	return dir, target
+end
+
 return CombatUtils

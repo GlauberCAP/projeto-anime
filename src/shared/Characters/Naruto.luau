@@ -60,6 +60,14 @@ local Naruto: CharacterConfig = {
 		Block = "",
 		Dash = "",
 	},
+	Utility = {
+		Id = "UtilityKunai",
+		Name = "Kunai",
+		Cooldown = 15,
+		Damage = 5,
+		GuardBreak = false,
+		Description = "Arremessa uma kunai em movimento com mira automática sob o mouse; causa 5 de dano à distância e interrompe habilidades canalizadas.",
+	},
 	BaseSkills = {
 		{
 			Id = "UzumakiBarrage",

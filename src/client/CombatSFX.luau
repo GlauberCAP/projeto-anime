@@ -54,6 +54,7 @@ local SOUND_DEFS: { [string]: SoundDef } = {
 	SwordSwoosh = { Id = "rbxassetid://9119749263", Polyphony = 3, StartAt = 0.02, MaxDuration = 0.60 },
 	SwordSliceHit = { Id = "rbxassetid://9114485291", Polyphony = 4, StartAt = 0.01, MaxDuration = 0.55 },
 	SwordMetalHit = { Id = "rbxassetid://9113449585", Polyphony = 4, StartAt = 0.01, MaxDuration = 0.78 },
+	MetalClang = { Id = "rbxassetid://9119072660", Polyphony = 4, StartAt = 0.0, MaxDuration = 0.58 },
 
 	-- Quebra de defesa (vidro grosso / janela estilhaçando com ataque instantâneo e duração reduzida pela metade)
 	WindowGlassCrash = { Id = "rbxassetid://176703985", Polyphony = 3, StartAt = 0.0, MaxDuration = 0.80, FadeOutTail = true },
@@ -653,6 +654,22 @@ function CombatSFX.PlayClash(pos: Vector3)
 	playKey("SwordMetalHit", pos, 0.78, 1.24)
 	playKey("SwordSliceHit", pos, 0.52, 1.32)
 	playKey("PunchHeavy", pos, 0.58, 1.12)
+end
+
+-- Choque metálico estilo anime (kunais/shurikens se chocando no ar: tilintar agudo de aço)
+function CombatSFX.PlayMetalClash(pos: Vector3)
+	playKey("MetalClang", pos, 0.84, 1.56)
+	playKey("SwordMetalHit", pos, 0.78, 1.48)
+	task.delay(0.025, function()
+		playKey("MetalClang", pos, 0.34, 1.88)
+	end)
+end
+
+-- Choque entre projétil metálico e energia/magia (fagulha metálica + dispersão leve)
+function CombatSFX.PlayMetalMixedClash(pos: Vector3)
+	playKey("MetalClang", pos, 0.62, 1.50)
+	playKey("SwordMetalHit", pos, 0.56, 1.40)
+	playKey("EnergyWhoosh", pos, 0.48, 1.18)
 end
 
 -- Evasiva / Ragdoll Cancel: explosão rápida de deslocamento de ar e impulso

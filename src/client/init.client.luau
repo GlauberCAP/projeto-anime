@@ -188,18 +188,22 @@ local function triggerSkillSlot(slotIndex: number, isPressed: boolean)
 	end
 
 	local cam = Workspace.CurrentCamera
-	local aimVec: Vector3? = if isPressed and cam then cam.CFrame.LookVector else nil
+	local isUtility = slotIndex == 0
+	local aimVec: Vector3? = if (isPressed or isUtility) and cam then cam.CFrame.LookVector else nil
 	local targetHint: Model? = nil
 	local char = localPlayer.Character
 	local charId = if char then (char:GetAttribute("CharacterId") :: string?) else nil
-	local needsAimTarget = isPressed and (
-		slotIndex == 4
-		or (slotIndex == 1 and (charId == "Luffy" or charId == "Sasuke"))
-		or (slotIndex == 2 and (charId == "Naruto" or charId == "Goku"))
+	local needsAimTarget = isUtility or (
+		isPressed and (
+			slotIndex == 4
+			or (slotIndex == 1 and (charId == "Luffy" or charId == "Sasuke"))
+			or (slotIndex == 2 and (charId == "Naruto" or charId == "Goku"))
+		)
 	)
 	if needsAimTarget then
-		local perp = if slotIndex == 1 and charId == "Sasuke"
-			then 14.0
+		local perp = if isUtility
+			then 15.0
+			elseif slotIndex == 1 and charId == "Sasuke" then 14.0
 			elseif slotIndex == 1 and charId == "Luffy" then 13.5
 			elseif slotIndex == 2 and charId == "Naruto" then 9.5
 			elseif slotIndex == 2 then 16.0
@@ -406,6 +410,9 @@ local function createBasicHUD()
 		end,
 		UseSkill = function(slotIndex: number, isPressed: boolean)
 			triggerSkillSlot(slotIndex, isPressed)
+		end,
+		UseUtility = function(isPressed: boolean)
+			triggerSkillSlot(0, isPressed)
 		end,
 		TriggerAwaken = function()
 			combatActionRemote:FireServer("Awaken")
@@ -767,6 +774,10 @@ local SKILL_VISUALS: { [string]: SkillVisualSpec } = {
 	FireballJutsu = { Spark = Color3.fromRGB(255, 115, 30), Damage = Color3.fromRGB(255, 175, 55), HeavyImpactFrame = true, HeavyDust = true },
 	Chidori = { Spark = Color3.fromRGB(92, 205, 255), Damage = Color3.fromRGB(220, 245, 255), HeavyImpactFrame = true, HeavyDust = true },
 	ShishiRendan = { Spark = Color3.fromRGB(92, 185, 255), Damage = Color3.fromRGB(185, 225, 255), HeavyImpactFrame = true, HeavyDust = true },
+	-- Utilitários [E]
+	UtilityKunai = { Spark = Color3.fromRGB(255, 205, 125), Damage = Color3.fromRGB(255, 225, 155) },
+	UtilityShuriken = { Spark = Color3.fromRGB(185, 225, 255), Damage = Color3.fromRGB(215, 240, 255) },
+	KiBlast = { Spark = Color3.fromRGB(255, 210, 65), Damage = Color3.fromRGB(255, 230, 120) },
 }
 
 local SKILL_AUDIO: { [string]: SkillAudioRule } = {
@@ -825,6 +836,10 @@ local SKILL_AUDIO: { [string]: SkillAudioRule } = {
 	FireballJutsu = { Style = "Punch", Element = "Fire" },
 	Chidori = { Style = "Punch", Element = "Lightning" },
 	ShishiRendan = { Style = "Punch", Element = "None" },
+	-- Utilitários [E]
+	UtilityKunai = { Style = "Slash", Element = "Wind" },
+	UtilityShuriken = { Style = "Slash", Element = "Wind" },
+	KiBlast = { Style = "Punch", Element = "Energy" },
 }
 
 local function getM1Palette(attCfg: CharacterRegistry.CharacterConfig, attacker: Model?, isFinisher: boolean): (Color3, Color3)
@@ -1728,23 +1743,79 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 	then
 		local dist = (data.Distance :: number?) or 54
 		local dur = (data.Duration :: number?) or 0.38
-		CombatSFX.PlaySwing(data.StartPos :: Vector3, false, false, "Energy")
-		R15Animator.PlayKiShot(data.StartPos :: Vector3, data.AimDir :: Vector3, dist, dur, data.Kaioken == true, data.ProjId :: string?)
+		local isBig = data.Big == true
+		CombatSFX.PlaySwing(data.StartPos :: Vector3, false, isBig, "Energy")
+		R15Animator.PlayKiShot(data.StartPos :: Vector3, data.AimDir :: Vector3, dist, dur, data.Kaioken == true, data.ProjId :: string?, isBig)
 	elseif eventType == "ProjectileCancel" and typeof(data.ProjId) == "string" then
 		R15Animator.CancelProjectile(data.ProjId :: string, if typeof(data.HitPos) == "Vector3" then data.HitPos else nil)
 	elseif eventType == "ProjectileClash" and typeof(data.Pos) == "Vector3" then
 		local pos = data.Pos :: Vector3
 		local col = if typeof(data.Color) == "Color3" then (data.Color :: Color3) else Color3.fromRGB(255, 200, 110)
 		local isErase = data.AntiMagicErase == true
-		CombatSFX.PlayExplosion(pos, false, if isErase then "AntiMagic" else "Energy", 0.58)
-		AnimeVFX.SpawnCelBurst(pos, 1.8, if isErase then 8.5 else 11.0, Color3.fromRGB(255, 240, 210), col, 0.28, 16)
-		AnimeVFX.SpawnShockwaveRing(CFrame.new(pos), 1.0, 10.5, 0.75, col, 0.28)
-		AnimeVFX.SpawnSparkShards(pos, 10, Color3.fromRGB(255, 245, 220), col, 38, 0.45, 0.1)
+		local clashKind = (data.ClashKind :: string?) or "Standard"
+		if clashKind == "Metal" then
+			CombatSFX.PlayMetalClash(pos)
+			AnimeVFX.SpawnMetalClash(pos)
+		elseif clashKind == "MetalMixed" then
+			CombatSFX.PlayMetalMixedClash(pos)
+			AnimeVFX.SpawnMetalClash(pos)
+			AnimeVFX.SpawnShockwaveRing(CFrame.new(pos), 0.7, 6.2, 0.5, col, 0.22)
+		else
+			CombatSFX.PlayExplosion(pos, false, if isErase then "AntiMagic" else "Energy", 0.58)
+			AnimeVFX.SpawnCelBurst(pos, 1.8, if isErase then 8.5 else 11.0, Color3.fromRGB(255, 240, 210), col, 0.28, 16)
+			AnimeVFX.SpawnShockwaveRing(CFrame.new(pos), 1.0, 10.5, 0.75, col, 0.28)
+			AnimeVFX.SpawnSparkShards(pos, 10, Color3.fromRGB(255, 245, 220), col, 38, 0.45, 0.1)
+		end
 		if typeof(data.CancelledIds) == "table" then
 			for _, id in (data.CancelledIds :: { string }) do
 				R15Animator.CancelProjectile(id, pos)
 			end
 		end
+	elseif eventType == "UtilitySync" then
+		if hudController then
+			if data.Reset == true then
+				hudController.SyncUtilityState(nil, 1, 15, {})
+			else
+				hudController.SyncUtilityState(
+					data.UtilityId :: string?,
+					(data.MaxCharges :: number?) or 1,
+					(data.Cooldown :: number?) or 15,
+					if typeof(data.RemDurations) == "table" then (data.RemDurations :: { number }) else {}
+				)
+			end
+		end
+	elseif eventType == "UtilityCast" and typeof(data.Character) == "Instance" and data.Character:IsA("Model") then
+		local uKind = (data.Kind :: string?) or "ThrowRight"
+		local uDur = (data.Duration :: number?) or 0.22
+		local uElem = ((data.Element :: string?) or "Wind") :: CombatSFX.ElementType
+		local uRoot = data.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
+		if uRoot then
+			CombatSFX.PlaySwing(uRoot.Position, uKind == "ThrowRight", false, uElem)
+		end
+		R15Animator.PlayUpperBodyAction(data.Character, uKind, uDur)
+	elseif
+		eventType == "UtilityMetalThrow"
+		and typeof(data.ProjId) == "string"
+		and typeof(data.StartPos) == "Vector3"
+		and typeof(data.AimDir) == "Vector3"
+	then
+		R15Animator.PlayUtilityMetalThrow(
+			data.ProjId :: string,
+			data.IsKunai == true,
+			data.StartPos :: Vector3,
+			data.AimDir :: Vector3,
+			(data.Distance :: number?) or 88,
+			(data.Duration :: number?) or 0.67,
+			data.IsRed == true
+		)
+	elseif eventType == "UtilityKiChargeStart" and typeof(data.Character) == "Instance" and data.Character:IsA("Model") then
+		local uRoot = data.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
+		if uRoot then
+			CombatSFX.PlayCharge(uRoot.Position, "Energy")
+		end
+		R15Animator.PlayUtilityKiCharge(data.Character, true, data.MaxHold :: number?, data.Kaioken == true)
+	elseif eventType == "UtilityKiChargeEnd" and typeof(data.Character) == "Instance" and data.Character:IsA("Model") then
+		R15Animator.PlayUtilityKiCharge(data.Character, false)
 	elseif eventType == "AstaDeflect" and typeof(data.Defender) == "Instance" and data.Defender:IsA("Model") and typeof(data.Pos) == "Vector3" then
 		local pos = data.Pos :: Vector3
 		CombatSFX.PlaySwing(pos, true, data.Reflected == true, "AntiMagic")
@@ -3057,6 +3128,9 @@ UserInputService.WindowFocusReleased:Connect(function()
 		isSpaceHeld = false
 		combatActionRemote:FireServer("SpaceHold", false)
 	end
+	if heldSkillSlots[0] then
+		triggerSkillSlot(0, false)
+	end
 end)
 
 UserInputService.WindowFocused:Connect(function()
@@ -3155,26 +3229,36 @@ UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessed: 
 		end
 	elseif input.KeyCode == Enum.KeyCode.G then
 		combatActionRemote:FireServer("Awaken")
-	elseif input.KeyCode == Enum.KeyCode.One then
-		if hudController then
-			hudController.PulseSkill(1)
+	elseif input.KeyCode == Enum.KeyCode.E then
+		local curChar = localPlayer.Character
+		local isAwk = curChar ~= nil and curChar:GetAttribute("Awakened") == true
+		if CharacterRegistry.ResolveUtility(getActiveConfig(), isAwk) then
+			if hudController then
+				hudController.PulseUtility()
+			end
+			triggerSkillSlot(0, true)
 		end
-		triggerSkillSlot(1, true)
-	elseif input.KeyCode == Enum.KeyCode.Two then
-		if hudController then
-			hudController.PulseSkill(2)
+	elseif
+		input.KeyCode == Enum.KeyCode.One
+		or input.KeyCode == Enum.KeyCode.Two
+		or input.KeyCode == Enum.KeyCode.Three
+		or input.KeyCode == Enum.KeyCode.Four
+		or input.KeyCode == Enum.KeyCode.R
+	then
+		local slotIdx = if input.KeyCode == Enum.KeyCode.One
+			then 1
+			elseif input.KeyCode == Enum.KeyCode.Two then 2
+			elseif input.KeyCode == Enum.KeyCode.Three then 3
+			elseif input.KeyCode == Enum.KeyCode.Four then 4
+			else 5
+		local curChar = localPlayer.Character
+		local isAwk = curChar ~= nil and curChar:GetAttribute("Awakened") == true
+		if slotIdx ~= 5 or CharacterRegistry.ResolveSkill(getActiveConfig(), 5, isAwk) then
+			if hudController then
+				hudController.PulseSkill(slotIdx)
+			end
+			triggerSkillSlot(slotIdx, true)
 		end
-		triggerSkillSlot(2, true)
-	elseif input.KeyCode == Enum.KeyCode.Three then
-		if hudController then
-			hudController.PulseSkill(3)
-		end
-		triggerSkillSlot(3, true)
-	elseif input.KeyCode == Enum.KeyCode.Four then
-		if hudController then
-			hudController.PulseSkill(4)
-		end
-		triggerSkillSlot(4, true)
 	end
 end)
 
@@ -3192,16 +3276,23 @@ UserInputService.InputEnded:Connect(function(input: InputObject)
 			isSprinting = false
 			updateSprintSpeed()
 		end
-	elseif input.KeyCode == Enum.KeyCode.One
+	elseif input.KeyCode == Enum.KeyCode.E then
+		if heldSkillSlots[0] then
+			triggerSkillSlot(0, false)
+		end
+	elseif
+		input.KeyCode == Enum.KeyCode.One
 		or input.KeyCode == Enum.KeyCode.Two
 		or input.KeyCode == Enum.KeyCode.Three
 		or input.KeyCode == Enum.KeyCode.Four
+		or input.KeyCode == Enum.KeyCode.R
 	then
 		local releaseSlot = if input.KeyCode == Enum.KeyCode.One
 			then 1
 			elseif input.KeyCode == Enum.KeyCode.Two then 2
 			elseif input.KeyCode == Enum.KeyCode.Three then 3
-			else 4
+			elseif input.KeyCode == Enum.KeyCode.Four then 4
+			else 5
 		local curChar = localPlayer.Character
 		local isAwk = curChar ~= nil and curChar:GetAttribute("Awakened") == true
 		local skill = CharacterRegistry.ResolveSkill(getActiveConfig(), releaseSlot, isAwk)

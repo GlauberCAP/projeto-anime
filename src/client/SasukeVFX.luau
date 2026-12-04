@@ -80,212 +80,19 @@ end
 -- SKILL 1: KUNAI & SHURIKEN SHOTGUN + FŪMA SHURIKEN COM FIO NINJA
 -- ============================================================================
 
-type RigPartEntry = {
-	Part: BasePart,
-	Offset: CFrame,
-}
+type RigPartEntry = AnimeVFX.WeaponRigEntry
 
 local KUNAI_IRON = Color3.fromRGB(54, 58, 70)
 local KUNAI_STEEL = Color3.fromRGB(220, 226, 236)
-local KUNAI_WRAP = Color3.fromRGB(238, 240, 244)
-local KUNAI_STRAP = Color3.fromRGB(38, 42, 52)
 local SHURIKEN_DARK = Color3.fromRGB(40, 44, 54)
 local WIND_TRAIL_HEAD = Color3.fromRGB(236, 242, 250)
 local WIND_TRAIL_TAIL = Color3.fromRGB(170, 192, 218)
 
-local function attachWeaponTrail(part: BasePart, p0: Vector3, p1: Vector3, c0: Color3, c1: Color3, lifetime: number): Trail
-	local a0 = Instance.new("Attachment")
-	a0.Position = p0
-	a0.Parent = part
-	local a1 = Instance.new("Attachment")
-	a1.Position = p1
-	a1.Parent = part
-
-	local tr = Instance.new("Trail")
-	tr.Attachment0 = a0
-	tr.Attachment1 = a1
-	tr.Lifetime = lifetime
-	tr.MinLength = 0.05
-	tr.FaceCamera = true
-	tr.LightEmission = 0.25
-	tr.Color = ColorSequence.new(c0, c1)
-	tr.Transparency = NumberSequence.new({
-		NumberSequenceKeypoint.new(0, 0.50),
-		NumberSequenceKeypoint.new(0.45, 0.72),
-		NumberSequenceKeypoint.new(1, 1.0),
-	})
-	tr.WidthScale = NumberSequence.new({
-		NumberSequenceKeypoint.new(0, 0.9),
-		NumberSequenceKeypoint.new(1, 0.05),
-	})
-	tr.Parent = part
-	return tr
-end
-
-local function createKunaiRig(parent: Instance, initialCF: CFrame): (Model, BasePart, { RigPartEntry }, Trail)
-	local model = Instance.new("Model")
-	model.Name = "SasukeKunaiModel"
-	local entries: { RigPartEntry } = {}
-
-	local function makePart(name: string, size: Vector3, localCF: CFrame, col: Color3, mat: Enum.Material, shape: Enum.PartType?): Part
-		local p = Instance.new("Part")
-		p.Name = name
-		p.Shape = shape or Enum.PartType.Block
-		p.Size = size
-		p.Color = col
-		p.Material = mat
-		p.Anchored = true
-		p.CanCollide = false
-		p.CanQuery = false
-		p.CanTouch = false
-		p.Massless = true
-		p.CastShadow = false
-		p.CFrame = initialCF * localCF
-		p.Parent = model
-		table.insert(entries, { Part = p, Offset = localCF })
-		return p
-	end
-
-	local function makeWedge(name: string, size: Vector3, localCF: CFrame, col: Color3): WedgePart
-		local w = Instance.new("WedgePart")
-		w.Name = name
-		w.Size = size
-		w.Color = col
-		w.Material = Enum.Material.Metal
-		w.Anchored = true
-		w.CanCollide = false
-		w.CanQuery = false
-		w.CanTouch = false
-		w.Massless = true
-		w.CastShadow = false
-		w.CFrame = initialCF * localCF
-		w.Parent = model
-		table.insert(entries, { Part = w, Offset = localCF })
-		return w
-	end
-
-	-- Cabo cilíndrico branco enrolado (eixo local X do Cylinder alinhado ao eixo Z)
-	local handle = makePart("KunaiHandle", Vector3.new(0.72, 0.11, 0.11), CFrame.new(0, 0, 0.40) * CFrame.Angles(0, math.rad(90), 0), KUNAI_WRAP, Enum.Material.Fabric, Enum.PartType.Cylinder)
-	makePart("HandleStrapA", Vector3.new(0.07, 0.122, 0.122), CFrame.new(0, 0, 0.12) * CFrame.Angles(0, math.rad(90), 0), KUNAI_STRAP, Enum.Material.Metal, Enum.PartType.Cylinder)
-	makePart("HandleStrapB", Vector3.new(0.07, 0.122, 0.122), CFrame.new(0, 0, 0.68) * CFrame.Angles(0, math.rad(90), 0), KUNAI_STRAP, Enum.Material.Metal, Enum.PartType.Cylinder)
-	makePart("KunaiCollar", Vector3.new(0.16, 0.09, 0.08), CFrame.new(0, 0, 0.02), SHURIKEN_DARK, Enum.Material.Metal)
-
-	-- Argola oca do pomo no final do cabo (+Z), aberta no plano X-Z
-	local ringR = 0.125
-	local ringCenter = Vector3.new(0, 0, 0.90)
-	for i = 0, 7 do
-		local ang = math.rad(i * 45)
-		local segCF = CFrame.new(ringCenter) * CFrame.Angles(0, ang, 0) * CFrame.new(0, 0, -ringR)
-		makePart("PommelRing" .. i, Vector3.new(0.115, 0.055, 0.052), segCF, SHURIKEN_DARK, Enum.Material.Metal)
-	end
-
-	-- Lâmina em losango afiada: núcleo escuro + fio de corte prateado polido apontando para -Z
-	local zShoulder = -0.32
-	local frontOutL, frontOutW = 1.06, 0.23
-	local rearOutL, rearOutW = 0.34, 0.23
-	local zFrontOut = zShoulder - frontOutL * 0.5
-	local zRearOut = zShoulder + rearOutL * 0.5
-	makeWedge("EdgeFL", Vector3.new(0.038, frontOutW, frontOutL), CFrame.new(-frontOutW * 0.5, 0, zFrontOut) * CFrame.Angles(0, 0, math.rad(90)), KUNAI_STEEL)
-	makeWedge("EdgeFR", Vector3.new(0.038, frontOutW, frontOutL), CFrame.new(frontOutW * 0.5, 0, zFrontOut) * CFrame.Angles(0, 0, math.rad(-90)), KUNAI_STEEL)
-	makeWedge("EdgeRL", Vector3.new(0.038, rearOutW, rearOutL), CFrame.new(-rearOutW * 0.5, 0, zRearOut) * CFrame.Angles(0, math.pi, 0) * CFrame.Angles(0, 0, math.rad(-90)), KUNAI_STEEL)
-	makeWedge("EdgeRR", Vector3.new(0.038, rearOutW, rearOutL), CFrame.new(rearOutW * 0.5, 0, zRearOut) * CFrame.Angles(0, math.pi, 0) * CFrame.Angles(0, 0, math.rad(90)), KUNAI_STEEL)
-
-	local frontInL, frontInW = 0.90, 0.135
-	local rearInL, rearInW = 0.29, 0.135
-	local zFrontIn = zShoulder - frontInL * 0.5
-	local zRearIn = zShoulder + rearInL * 0.5
-	makeWedge("SpineFL", Vector3.new(0.074, frontInW, frontInL), CFrame.new(-frontInW * 0.5, 0, zFrontIn) * CFrame.Angles(0, 0, math.rad(90)), KUNAI_IRON)
-	makeWedge("SpineFR", Vector3.new(0.074, frontInW, frontInL), CFrame.new(frontInW * 0.5, 0, zFrontIn) * CFrame.Angles(0, 0, math.rad(-90)), KUNAI_IRON)
-	makeWedge("SpineRL", Vector3.new(0.074, rearInW, rearInL), CFrame.new(-rearInW * 0.5, 0, zRearIn) * CFrame.Angles(0, math.pi, 0) * CFrame.Angles(0, 0, math.rad(-90)), KUNAI_IRON)
-	makeWedge("SpineRR", Vector3.new(0.074, rearInW, rearInL), CFrame.new(rearInW * 0.5, 0, zRearIn) * CFrame.Angles(0, math.pi, 0) * CFrame.Angles(0, 0, math.rad(90)), KUNAI_IRON)
-
-	local trailPivot = makePart("TrailPivot", Vector3.new(0.04, 0.04, 0.04), CFrame.new(0, 0, -0.34), KUNAI_IRON, Enum.Material.Metal)
-	trailPivot.Transparency = 1
-	local trail = attachWeaponTrail(trailPivot, Vector3.new(-0.19, 0, 0), Vector3.new(0.19, 0, 0), WIND_TRAIL_HEAD, WIND_TRAIL_TAIL, 0.14)
-
-	model.PrimaryPart = handle
-	model.Parent = parent
-	return model, handle, entries, trail
-end
-
-local function createSmallShurikenRig(parent: Instance, initialCF: CFrame): (Model, BasePart, { RigPartEntry }, Trail)
-	local model = Instance.new("Model")
-	model.Name = "SasukeSmallShurikenModel"
-	local entries: { RigPartEntry } = {}
-
-	local function makePart(name: string, size: Vector3, localCF: CFrame, col: Color3): Part
-		local p = Instance.new("Part")
-		p.Name = name
-		p.Size = size
-		p.Color = col
-		p.Material = Enum.Material.Metal
-		p.Anchored = true
-		p.CanCollide = false
-		p.CanQuery = false
-		p.CanTouch = false
-		p.Massless = true
-		p.CastShadow = false
-		p.CFrame = initialCF * localCF
-		p.Parent = model
-		table.insert(entries, { Part = p, Offset = localCF })
-		return p
-	end
-
-	local function makeWedge(name: string, size: Vector3, localCF: CFrame, col: Color3): WedgePart
-		local w = Instance.new("WedgePart")
-		w.Name = name
-		w.Size = size
-		w.Color = col
-		w.Material = Enum.Material.Metal
-		w.Anchored = true
-		w.CanCollide = false
-		w.CanQuery = false
-		w.CanTouch = false
-		w.Massless = true
-		w.CastShadow = false
-		w.CFrame = initialCF * localCF
-		w.Parent = model
-		table.insert(entries, { Part = w, Offset = localCF })
-		return w
-	end
-
-	-- Núcleo invisível para referência de posição e rastro de vento plano no disco X-Z
-	local core = makePart("ShurikenCore", Vector3.new(0.14, 0.04, 0.14), CFrame.identity, SHURIKEN_DARK)
-	core.Transparency = 1
-
-	-- Anel central oco (furo característico das shurikens clássicas do anime)
-	local ringR = 0.18
-	for k = 0, 7 do
-		local segCF = CFrame.Angles(0, math.rad(k * 45), 0) * CFrame.new(0, 0, -ringR)
-		makePart("CenterRing" .. k, Vector3.new(0.165, 0.068, 0.072), segCF, SHURIKEN_DARK)
-	end
-
-	-- 4 pontas coplanares em forma de estrela metálica: corpo escuro + gume prateado afiado
-	for i = 0, 3 do
-		local rot = CFrame.Angles(0, math.rad(i * 90), 0)
-		local outerW, outerL = 0.21, 0.56
-		local outerZ = -0.20 - outerL * 0.5
-		makeWedge("EdgeL" .. i, Vector3.new(0.036, outerW, outerL), rot * CFrame.new(-outerW * 0.5, 0, outerZ) * CFrame.Angles(0, 0, math.rad(90)), KUNAI_STEEL)
-		makeWedge("EdgeR" .. i, Vector3.new(0.036, outerW, outerL), rot * CFrame.new(outerW * 0.5, 0, outerZ) * CFrame.Angles(0, 0, math.rad(-90)), KUNAI_STEEL)
-
-		local innerW, innerL = 0.14, 0.43
-		local innerZ = -0.19 - innerL * 0.5
-		makeWedge("CoreL" .. i, Vector3.new(0.066, innerW, innerL), rot * CFrame.new(-innerW * 0.5, 0, innerZ) * CFrame.Angles(0, 0, math.rad(90)), KUNAI_IRON)
-		makeWedge("CoreR" .. i, Vector3.new(0.066, innerW, innerL), rot * CFrame.new(innerW * 0.5, 0, innerZ) * CFrame.Angles(0, 0, math.rad(-90)), KUNAI_IRON)
-	end
-
-	local trail = attachWeaponTrail(core, Vector3.new(-0.34, 0, 0), Vector3.new(0.34, 0, 0), WIND_TRAIL_HEAD, WIND_TRAIL_TAIL, 0.14)
-
-	model.PrimaryPart = core
-	model.Parent = parent
-	return model, core, entries, trail
-end
-
 local function createShotgunRig(isKunai: boolean, parent: Instance, initialCF: CFrame): (Model, BasePart, { RigPartEntry }, Trail)
 	if isKunai then
-		return createKunaiRig(parent, initialCF)
+		return AnimeVFX.CreateAnimeKunaiRig(parent, initialCF, WIND_TRAIL_HEAD, WIND_TRAIL_TAIL)
 	end
-	return createSmallShurikenRig(parent, initialCF)
+	return AnimeVFX.CreateAnimeShurikenRig(parent, initialCF, WIND_TRAIL_HEAD, WIND_TRAIL_TAIL)
 end
 
 local function createFuumaRig(parent: Instance, scale: number): (Model, Part)
@@ -393,6 +200,61 @@ function SasukeVFX.StopShotgunProjectile(projId: string, hitPos: Vector3?)
 	end
 end
 
+local function launchShotgunProjectileItem(
+	folder: Folder,
+	origin: Vector3,
+	rawDir: Vector3,
+	distance: number,
+	duration: number,
+	isKunai: boolean,
+	projId: string
+)
+	SasukeVFX.StopShotgunProjectile(projId, nil)
+	local dir = if rawDir.Magnitude > 0.05 then rawDir.Unit else Vector3.new(0, 0, -1)
+	local baseRot = CFrame.lookAt(origin, origin + dir).Rotation
+	local initCF = if isKunai
+		then CFrame.new(origin) * baseRot
+		else CFrame.new(origin) * baseRot * CFrame.Angles(0, 0, math.rad(16))
+	local model, core, entries, trail = createShotgunRig(isKunai, folder, initCF)
+
+	local st = {
+		Model = model,
+		Core = core,
+		Entries = entries,
+		Trail = trail,
+		Conn = nil :: RBXScriptConnection?,
+		Done = false,
+	}
+	activeShotgunProjs[projId] = st
+
+	local t0 = os.clock()
+	st.Conn = RunService.RenderStepped:Connect(function()
+		if st.Done then
+			return
+		end
+		local elapsed = os.clock() - t0
+		local p = math.clamp(elapsed / math.max(0.04, duration), 0, 1)
+		local pos = origin + dir * (distance * p)
+		local rootCF = if isKunai
+			then CFrame.new(pos) * baseRot * CFrame.Angles(0, 0, elapsed * math.rad(720))
+			else CFrame.new(pos) * baseRot * CFrame.Angles(0, 0, math.rad(16)) * CFrame.Angles(0, elapsed * math.rad(2100), 0)
+		for _, e in entries do
+			if e.Part.Parent then
+				e.Part.CFrame = rootCF * e.Offset
+			end
+		end
+		if p >= 1 then
+			SasukeVFX.StopShotgunProjectile(projId, nil)
+		end
+	end)
+end
+
+function SasukeVFX.SpawnSingleShuriken(projId: string, startPos: Vector3, aimDir: Vector3, distance: number, duration: number)
+	local folder = makeVFXFolder()
+	AnimeVFX.SpawnSparkShards(startPos, 4, WIND_TRAIL_HEAD, WIND_TRAIL_TAIL, 16, 0.18, 0.02)
+	launchShotgunProjectileItem(folder, startPos, aimDir, distance, duration, false, projId)
+end
+
 function SasukeVFX.SpawnShotgunVolley(
 	startPos: Vector3,
 	distance: number,
@@ -404,46 +266,7 @@ function SasukeVFX.SpawnShotgunVolley(
 	AnimeVFX.SpawnSparkShards(startPos, 6, WIND_TRAIL_HEAD, WIND_TRAIL_TAIL, 20, 0.22, 0.03)
 
 	for _, item in items do
-		SasukeVFX.StopShotgunProjectile(item.ProjId, nil)
-		local origin = item.Origin or startPos
-		local dir = if item.Dir.Magnitude > 0.05 then item.Dir.Unit else Vector3.new(0, 0, -1)
-		local baseRot = CFrame.lookAt(origin, origin + dir).Rotation
-		local isKunai = item.IsKunai
-		local initCF = if isKunai
-			then CFrame.new(origin) * baseRot
-			else CFrame.new(origin) * baseRot * CFrame.Angles(0, 0, math.rad(16))
-		local model, core, entries, trail = createShotgunRig(isKunai, folder, initCF)
-
-		local st = {
-			Model = model,
-			Core = core,
-			Entries = entries,
-			Trail = trail,
-			Conn = nil :: RBXScriptConnection?,
-			Done = false,
-		}
-		activeShotgunProjs[item.ProjId] = st
-
-		local t0 = os.clock()
-		st.Conn = RunService.RenderStepped:Connect(function()
-			if st.Done then
-				return
-			end
-			local elapsed = os.clock() - t0
-			local p = math.clamp(elapsed / math.max(0.04, duration), 0, 1)
-			local pos = origin + dir * (distance * p)
-			local rootCF = if isKunai
-				then CFrame.new(pos) * baseRot * CFrame.Angles(0, 0, elapsed * math.rad(720))
-				else CFrame.new(pos) * baseRot * CFrame.Angles(0, 0, math.rad(16)) * CFrame.Angles(0, elapsed * math.rad(2100), 0)
-			for _, e in entries do
-				if e.Part.Parent then
-					e.Part.CFrame = rootCF * e.Offset
-				end
-			end
-			if p >= 1 then
-				SasukeVFX.StopShotgunProjectile(item.ProjId, nil)
-			end
-		end)
+		launchShotgunProjectileItem(folder, item.Origin or startPos, item.Dir, distance, duration, item.IsKunai, item.ProjId)
 	end
 end
 

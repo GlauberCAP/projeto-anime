@@ -1183,52 +1183,6 @@ local function createFuumaShurikenRig(parent: Instance, scale: number, isRedKyuu
 	return model, hub
 end
 
-local function createKunaiRig(parent: Instance, isRedKyuubi: boolean?): (Model, Part)
-	local model = Instance.new("Model")
-	model.Name = "NarutoKunaiModel"
-	local edgeCol = if isRedKyuubi then KYUUBI_CORE else Color3.fromRGB(228, 236, 248)
-
-	local core = Instance.new("Part")
-	core.Name = "KunaiCore"
-	core.Size = Vector3.new(0.16, 0.16, 0.85)
-	core.Color = Color3.fromRGB(38, 38, 46)
-	core.Material = Enum.Material.Fabric
-	core.CanCollide = false
-	core.CanQuery = false
-	core.CanTouch = false
-	core.Massless = true
-	core.CastShadow = false
-	core.Parent = model
-
-	local function addPart(name: string, size: Vector3, localCF: CFrame, col: Color3, mat: Enum.Material)
-		local p = Instance.new("Part")
-		p.Name = name
-		p.Size = size
-		p.Color = col
-		p.Material = mat
-		p.CanCollide = false
-		p.CanQuery = false
-		p.CanTouch = false
-		p.Massless = true
-		p.CastShadow = false
-		p.CFrame = core.CFrame * localCF
-		p.Parent = model
-		local w = Instance.new("WeldConstraint")
-		w.Part0 = core
-		w.Part1 = p
-		w.Parent = p
-		return p
-	end
-
-	addPart("KunaiRing", Vector3.new(0.24, 0.24, 0.14), CFrame.new(0, 0, 0.50), Color3.fromRGB(185, 192, 206), Enum.Material.Metal)
-	addPart("KunaiBlade", Vector3.new(0.32, 0.08, 0.95), CFrame.new(0, 0, -0.78), Color3.fromRGB(165, 174, 192), Enum.Material.Metal)
-	addPart("KunaiTip", Vector3.new(0.20, 0.07, 0.52), CFrame.new(0, 0, -1.25), edgeCol, Enum.Material.Neon)
-
-	model.PrimaryPart = core
-	model.Parent = parent
-	return model, core
-end
-
 -- Cortina de fumaça densa ao redor do corpo todo por ~0.85s impossibilitando enxergar a troca/invocação
 function NarutoVFX.SpawnDenseSmokeScreen(character: Model, totalDuration: number)
 	local root = character:FindFirstChild("HumanoidRootPart") :: BasePart?
@@ -1354,7 +1308,7 @@ local activeFuumaTransforms: {
 		OutlineWasEnabled: boolean,
 	},
 } = {}
-local activeKunaiProjs: { [string]: { Model: Model, Core: Part, Conn: RBXScriptConnection?, Done: boolean, IsRed: boolean } } = {}
+local activeKunaiProjs: { [string]: { Model: Model, Core: BasePart, Entries: { AnimeVFX.WeaponRigEntry }, Trail: Trail, Conn: RBXScriptConnection?, Done: boolean, IsRed: boolean } } = {}
 
 function NarutoVFX.StopFuumaProjectile(projId: string, hitPos: Vector3?)
 	local st = activeFuumaProjs[projId]
@@ -1602,25 +1556,40 @@ function NarutoVFX.StopKunaiProjectile(projId: string, hitPos: Vector3?)
 		st.Conn:Disconnect()
 		st.Conn = nil
 	end
-	local pPos = hitPos or (if st.Core.Parent then st.Core.Position else nil)
-	if st.Model.Parent then
-		st.Model:Destroy()
+	local pPos = hitPos or (if st.Core and st.Core.Parent then st.Core.Position else nil)
+	if st.Trail and st.Trail.Parent then
+		st.Trail.Enabled = false
+	end
+	if st.Entries then
+		for _, e in st.Entries do
+			if e.Part.Parent then
+				e.Part.Transparency = 1
+			end
+		end
+	end
+	if st.Model and st.Model.Parent then
+		game:GetService("Debris"):AddItem(st.Model, 0.18)
 	end
 	if pPos then
 		local mainCol = if st.IsRed then KYUUBI_RED else CHAKRA_BLUE
-		AnimeVFX.SpawnSparkShards(pPos, 7, SMOKE_WHITE, mainCol, 22, 0.34, 0)
+		AnimeVFX.SpawnSparkShards(pPos, 6, SMOKE_WHITE, mainCol, 22, 0.28, 0)
 	end
 end
 
 function NarutoVFX.SpawnKunaiProjectile(projId: string, startPos: Vector3, aimDir: Vector3, distance: number, duration: number, isRedKyuubi: boolean?)
 	NarutoVFX.StopKunaiProjectile(projId, nil)
 	local dir = if aimDir.Magnitude > 0.05 then aimDir.Unit else Vector3.new(0, 0, -1)
-	local model, core = createKunaiRig(makeVFXFolder(), isRedKyuubi)
-	core.Anchored = true
+	local baseRot = CFrame.lookAt(startPos, startPos + dir).Rotation
+	local initCF = CFrame.new(startPos) * baseRot
+	local trailHead = if isRedKyuubi then KYUUBI_CORE else Color3.fromRGB(236, 242, 250)
+	local trailTail = if isRedKyuubi then KYUUBI_RED else Color3.fromRGB(165, 200, 232)
+	local model, core, entries, trail = AnimeVFX.CreateAnimeKunaiRig(makeVFXFolder(), initCF, trailHead, trailTail)
 
 	local state = {
 		Model = model,
 		Core = core,
+		Entries = entries,
+		Trail = trail,
 		Conn = nil :: RBXScriptConnection?,
 		Done = false,
 		IsRed = isRedKyuubi == true,
@@ -1628,7 +1597,6 @@ function NarutoVFX.SpawnKunaiProjectile(projId: string, startPos: Vector3, aimDi
 	activeKunaiProjs[projId] = state
 
 	local startClock = os.clock()
-	local baseRot = CFrame.lookAt(startPos, startPos + dir).Rotation
 	state.Conn = RunService.RenderStepped:Connect(function()
 		if state.Done then
 			return
@@ -1636,7 +1604,12 @@ function NarutoVFX.SpawnKunaiProjectile(projId: string, startPos: Vector3, aimDi
 		local elapsed = os.clock() - startClock
 		local p = math.clamp(elapsed / math.max(0.04, duration), 0, 1)
 		local pos = startPos + dir * (distance * p)
-		core.CFrame = CFrame.new(pos) * baseRot * CFrame.Angles(0, 0, elapsed * math.rad(960))
+		local rootCF = CFrame.new(pos) * baseRot * CFrame.Angles(0, 0, elapsed * math.rad(720))
+		for _, e in entries do
+			if e.Part.Parent then
+				e.Part.CFrame = rootCF * e.Offset
+			end
+		end
 		if p >= 1 then
 			NarutoVFX.StopKunaiProjectile(projId, nil)
 		end
