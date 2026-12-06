@@ -36,8 +36,8 @@ export type CharacterClassifications = {
 local Classifications = {}
 
 Classifications.CategoryLabels = {
-	Anime = "Animes",
-	FightingStyle = "Estilo de luta",
+	Anime = "Anime",
+	FightingStyle = "Fighting Style",
 }
 
 Classifications.AnimeOrder = {
@@ -58,63 +58,63 @@ Classifications.Animes = {
 		DisplayName = "Fairy Tail",
 		ShortLabel = "Fairy Tail",
 		Color = Color3.fromRGB(255, 130, 48),
-		Description = "Personagens do universo de Fairy Tail.",
+		Description = "Characters from the Fairy Tail universe.",
 	},
 	JujutsuKaisen = {
 		Id = "JujutsuKaisen",
 		DisplayName = "Jujutsu Kaisen",
 		ShortLabel = "JJK",
 		Color = Color3.fromRGB(58, 195, 255),
-		Description = "Personagens do universo de Jujutsu Kaisen.",
+		Description = "Characters from the Jujutsu Kaisen universe.",
 	},
 	BlackClover = {
 		Id = "BlackClover",
 		DisplayName = "Black Clover",
 		ShortLabel = "Black Clover",
 		Color = Color3.fromRGB(220, 46, 68),
-		Description = "Personagens do universo de Black Clover.",
+		Description = "Characters from the Black Clover universe.",
 	},
 	DragonBall = {
 		Id = "DragonBall",
 		DisplayName = "Dragon Ball",
 		ShortLabel = "Dragon Ball",
 		Color = Color3.fromRGB(255, 152, 38),
-		Description = "Personagens do universo de Dragon Ball.",
+		Description = "Characters from the Dragon Ball universe.",
 	},
 	Naruto = {
 		Id = "Naruto",
 		DisplayName = "Naruto",
 		ShortLabel = "Naruto",
 		Color = Color3.fromRGB(255, 142, 42),
-		Description = "Personagens do universo de Naruto.",
+		Description = "Characters from the Naruto universe.",
 	},
 	Bleach = {
 		Id = "Bleach",
 		DisplayName = "Bleach",
 		ShortLabel = "Bleach",
 		Color = Color3.fromRGB(72, 194, 255),
-		Description = "Personagens do universo de Bleach.",
+		Description = "Characters from the Bleach universe.",
 	},
 	OnePiece = {
 		Id = "OnePiece",
 		DisplayName = "One Piece",
 		ShortLabel = "One Piece",
 		Color = Color3.fromRGB(238, 64, 58),
-		Description = "Personagens do universo de One Piece.",
+		Description = "Characters from the One Piece universe.",
 	},
 	JoJo = {
 		Id = "JoJo",
 		DisplayName = "JoJo's Bizarre Adventure",
 		ShortLabel = "JoJo",
 		Color = Color3.fromRGB(172, 96, 255),
-		Description = "Personagens do universo de JoJo's Bizarre Adventure.",
+		Description = "Characters from the JoJo's Bizarre Adventure universe.",
 	},
 	HunterXHunter = {
 		Id = "HunterXHunter",
 		DisplayName = "Hunter x Hunter",
 		ShortLabel = "HxH",
 		Color = Color3.fromRGB(250, 198, 52),
-		Description = "Personagens do universo de Hunter x Hunter.",
+		Description = "Characters from the Hunter x Hunter universe.",
 	},
 } :: { [AnimeId]: ClassificationEntry }
 
@@ -126,17 +126,17 @@ Classifications.FightingStyleOrder = {
 Classifications.FightingStyles = {
 	Fists = {
 		Id = "Fists",
-		DisplayName = "Punhos",
-		ShortLabel = "Punhos",
+		DisplayName = "Fists",
+		ShortLabel = "Fists",
 		Color = Color3.fromRGB(255, 170, 66),
-		Description = "Combate corpo a corpo focado em punhos, socos e impacto direto.",
+		Description = "Close-quarters combat focused on fists, strikes, and direct impact.",
 	},
 	Sword = {
 		Id = "Sword",
-		DisplayName = "Espada",
-		ShortLabel = "Espada",
+		DisplayName = "Sword",
+		ShortLabel = "Sword",
 		Color = Color3.fromRGB(108, 206, 255),
-		Description = "Combate armado com espada, cortes de alcance estendido e técnicas de lâmina.",
+		Description = "Armed sword combat with extended-range slashes and blade techniques.",
 	},
 } :: { [FightingStyleId]: ClassificationEntry }
 

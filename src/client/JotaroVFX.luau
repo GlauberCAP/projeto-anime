@@ -1,7 +1,7 @@
 --!strict
 
--- VFX próprios do Jotaro Kujo & Star Platinum (JoJo Parte 3):
--- Clona o Stand R15 pré-montado com peças do catálogo do Roblox, anima suas juntas via PreSimulation (.Transform)
+-- VFX do estilo Stand (Jotaro Kujo):
+-- Clona o Stand R15 roxo procedural pré-montado pelo servidor, anima suas juntas via PreSimulation (.Transform)
 -- e gera efeitos 3D para Star Finger, Star Breaker, Ora Ora Ora e Inalar.
 
 local Debris = game:GetService("Debris")
@@ -474,101 +474,221 @@ end
 
 type OraArmSlot = {
 	Forearm: Part,
-	Fist: Part,
+	Fist: BasePart,
 	SpeedStreak: Part,
+	Width: number,
+	Depth: number,
+	FistH: number,
 	Active: boolean,
 	StartAt: number,
 	Life: number,
 	Side: number,
-	SpreadX: number,
-	SpreadY: number,
-	MaxReach: number,
+	BaseOffsetX: number,
+	BaseOffsetY: number,
+	BaseDepthZ: number,
+	YawOffset: number,
+	PitchOffset: number,
+	ArmLen: number,
+	SurgeDist: number,
+	BaseAlpha: number,
 	PeakShocked: boolean,
 }
 
--- 3: Ora Ora Ora — Star Platinum emerge, desfere rajada multi-ângulo com braços espectrais e finaliza com Uppercut ascendente
-function JotaroVFX.SpawnOraBarrage(character: Model, aimDir: Vector3, duration: number)
+function JotaroVFX.SpawnOraBarrageWindup(character: Model, windup: number, _isStoppedFn: (() -> boolean)?)
+	local root = character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if not root then
+		return
+	end
+	AnimeVFX.FlashCharacterRim(character, STAND_AURA, math.max(0.12, windup))
+	AnimeVFX.SpawnShockwaveRing(
+		CFrame.lookAt(root.Position, root.Position + root.CFrame.LookVector) * CFrame.Angles(math.rad(90), 0, 0),
+		3.2,
+		0.9,
+		0.32,
+		STAND_AURA,
+		math.max(0.10, windup)
+	)
+end
+
+-- 3: Ora Ora Ora — Star Platinum emerge e libera rajada contínua de socos multiplicados preenchida na hitbox (10.0 x 6.8 x 15.5, Z = 1.0..16.5), finalizando com impacto pesado ao soltar ou completar 5s
+function JotaroVFX.SpawnOraBarrage(character: Model, aimDir: Vector3, duration: number, isStoppedFn: (() -> boolean)?)
 	local root = character:FindFirstChild("HumanoidRootPart") :: BasePart?
 	if not root then
 		return
 	end
 
 	local initDir = if aimDir.Magnitude > 0.05 then aimDir.Unit else root.CFrame.LookVector
-	local initPitchY = initDir.Y
 	local stand = spawnStarPlatinumStand(CFrame.lookAt(root.Position + initDir * 1.1 + Vector3.new(0, 0.45, 0), root.Position + initDir * 14))
 	AnimeVFX.FlashCharacterRim(character, STAND_AURA, 0.22)
 
 	local perf = AnimeVFX.IsPerformanceMode()
-	local slotCount = if perf then 6 else 10
-	local spawnInterval = if perf then 0.028 else 0.016
+	local slotCount = if perf then 14 else 26
+	local spawnInterval = if perf then 0.022 else 0.016
+	local spawnPerBatch = if perf then 1 else 2
 	local hideCF = CFrame.new(0, -5000, 0)
+
+	local function measureStandSide(side: string): (number, number, number, Color3, Enum.Material, Color3, Enum.Material)
+		local upper = stand.Model:FindFirstChild(side .. "UpperArm") :: BasePart?
+		local lower = stand.Model:FindFirstChild(side .. "LowerArm") :: BasePart?
+		local hand = stand.Model:FindFirstChild(side .. "Hand") :: BasePart?
+		local ref = lower or upper or hand
+		local w = if ref then math.max(0.75, ref.Size.X) else 0.96
+		local d = if ref then math.max(0.75, ref.Size.Z) else 0.96
+		local hLen = if hand then math.clamp(hand.Size.Y * 1.35, w * 0.56, w * 0.78) else (w * 0.62)
+		local armCol = if lower then lower.Color elseif upper then upper.Color else STAND_PURPLE
+		local armMat = if ref then ref.Material else Enum.Material.SmoothPlastic
+		local handCol = if hand then hand.Color else armCol
+		local handMat = if hand then hand.Material else Enum.Material.SmoothPlastic
+		return w, d, hLen, armCol, armMat, handCol, handMat
+	end
+
+	local rW, rD, rFistH, rArmCol, rArmMat, rHandCol, rHandMat = measureStandSide("Right")
+	local lW, lD, lFistH, lArmCol, lArmMat, lHandCol, lHandMat = measureStandSide("Left")
 
 	local slots: { OraArmSlot } = {}
 	for i = 1, slotCount do
+		local isRight = (i % 2 == 0)
+		local slotW = if isRight then rW else lW
+		local slotD = if isRight then rD else lD
+		local slotFistH = if isRight then rFistH else lFistH
+		local armCol = if isRight then rArmCol else lArmCol
+		local armMat = if isRight then rArmMat else lArmMat
+		local handCol = if isRight then rHandCol else lHandCol
+		local handMat = if isRight then rHandMat else lHandMat
 		local isGold = (i % 3 == 0)
-		local forearm = makeOraSlotPart(stand.Model, "OraForearm_" .. i, Vector3.new(0.52, 0.52, 1.0), STAND_PURPLE, 0.34)
+
+		local forearm = makeOraSlotPart(stand.Model, "OraForearm_" .. i, Vector3.new(slotW, 2.45, slotD), armCol, 0.14, Enum.PartType.Block)
+		forearm.Material = armMat
 		local fist = makeOraSlotPart(
 			stand.Model,
 			"OraFist_" .. i,
-			Vector3.new(1.28, 1.28, 1.82),
-			if isGold then STAND_GOLD else STAND_AURA,
-			0.16,
-			Enum.PartType.Ball
+			Vector3.new(slotW * 1.04, slotFistH, slotD * 1.04),
+			handCol,
+			0.08,
+			Enum.PartType.Block
 		)
+		fist.Material = handMat
 		local streak = makeOraSlotPart(
 			stand.Model,
 			"OraStreak_" .. i,
-			Vector3.new(0.14, 0.14, 2.5),
-			if isGold then STAND_GOLD else STAND_CORE,
-			0.24
+			Vector3.new(slotW * 1.18, 2.8, slotD * 1.18),
+			if isGold then STAND_GOLD else STAND_AURA,
+			0.72,
+			Enum.PartType.Block
 		)
 		table.insert(slots, {
 			Forearm = forearm,
 			Fist = fist,
 			SpeedStreak = streak,
+			Width = slotW,
+			Depth = slotD,
+			FistH = slotFistH,
 			Active = false,
 			StartAt = 0,
 			Life = 0.095,
-			Side = if i % 2 == 0 then 1 else -1,
-			SpreadX = 0,
-			SpreadY = 0,
-			MaxReach = 9.5,
+			Side = if isRight then 1 else -1,
+			BaseOffsetX = 0,
+			BaseOffsetY = 0,
+			BaseDepthZ = 1.0,
+			YawOffset = 0,
+			PitchOffset = 0,
+			ArmLen = 2.8,
+			SurgeDist = 3.2,
+			BaseAlpha = 0.12,
 			PeakShocked = false,
 		})
 	end
 
+	AnimeVFX.SpawnShockwaveRing(
+		CFrame.lookAt(root.Position + root.CFrame.LookVector * 2.2, root.Position + root.CFrame.LookVector * 8) * CFrame.Angles(math.rad(90), 0, 0),
+		1.2,
+		7.8,
+		0.7,
+		STAND_AURA,
+		0.20
+	)
+
 	local startClock = os.clock()
-	local totalDur = math.max(0.26, duration)
+	local totalDur = math.max(0.24, duration)
+	local maxChannelDur = math.max(0.12, totalDur - 0.18)
 	local emergeEnd = 0.08
-	local coilStart = math.max(0.20, totalDur - 0.24)
-	local uppercutStart = math.max(coilStart + 0.05, totalDur - 0.17)
 	local lastSpawnAt = -1
 	local nextSlotIdx = 1
 	local nextSide = 1
 	local punchCounter = 0
-	local uppercutBurstDone = false
+	local lastDustAt = 0
+	local stopping = false
+	local stopAtClock = 0
+	local finisherBurstDone = false
+	local finished = false
 
 	local conn: RBXScriptConnection
-	conn = RunService.PreSimulation:Connect(function(dt: number)
+	local function cleanup()
+		if finished then
+			return
+		end
+		finished = true
+		if conn.Connected then
+			conn:Disconnect()
+		end
+		if stand.Model.Parent then
+			stand.Model:Destroy()
+		end
+	end
+
+	local function activateMultipliedStandArm(
+		slot: OraArmSlot,
+		now: number,
+		side: number,
+		depthMin: number,
+		depthMax: number,
+		spreadRadiusX: number,
+		spreadRadiusY: number,
+		surgeDist: number,
+		life: number
+	)
+		local radial = (math.random() ^ 0.7)
+		local angle = math.random() * math.pi * 2
+		slot.Active = true
+		slot.StartAt = now
+		slot.Life = life
+		slot.Side = side
+		slot.BaseOffsetX = side * (0.95 + math.abs(math.cos(angle)) * spreadRadiusX * radial)
+		slot.BaseOffsetY = math.sin(angle) * spreadRadiusY * radial
+		slot.BaseDepthZ = depthMin + math.random() * (depthMax - depthMin)
+		slot.YawOffset = side * (0.04 + radial * 0.08)
+		slot.PitchOffset = math.sin(angle) * radial * 0.08
+		slot.ArmLen = 2.6 + math.random() * 1.15
+		slot.SurgeDist = surgeDist
+		slot.PeakShocked = false
+	end
+
+	conn = RunService.PreSimulation:Connect(function()
 		local now = os.clock()
 		local elapsed = now - startClock
-		local p = math.clamp(elapsed / totalDur, 0, 1)
-		if p >= 1 or not character.Parent or not root.Parent or isCharacterInterrupted(character) then
-			conn:Disconnect()
-			stand.Model:Destroy()
+		if not character.Parent or not root.Parent or isCharacterInterrupted(character) then
+			cleanup()
 			return
 		end
 
-		local look = root.CFrame.LookVector
-		local liveDir = look
-		if character:GetAttribute("SkillFreeAim") == true and math.abs(initPitchY) > 0.08 then
-			local flat = Vector3.new(look.X, 0, look.Z)
-			local flatMag = flat.Magnitude
-			if flatMag > 0.05 then
-				local horizScale = math.sqrt(math.max(0.08, 1 - initPitchY * initPitchY))
-				liveDir = ((flat / flatMag) * horizScale + Vector3.new(0, initPitchY, 0)).Unit
-			end
+		local externalStop = isStoppedFn ~= nil and elapsed > 0.05 and isStoppedFn()
+		if not stopping and (externalStop or elapsed >= maxChannelDur) then
+			stopping = true
+			stopAtClock = now
 		end
+		if stopping and (now - stopAtClock) >= 0.22 then
+			cleanup()
+			return
+		end
+
+		local liveDir = if root.CFrame.LookVector.Magnitude > 0.05 then root.CFrame.LookVector.Unit else initDir
+		local right = liveDir:Cross(Vector3.new(0, 1, 0))
+		if right.Magnitude < 0.05 then
+			right = root.CFrame.RightVector
+		else
+			right = right.Unit
+		end
+		local up = right:Cross(liveDir).Unit
 		local flatForward = Vector3.new(liveDir.X, 0, liveDir.Z)
 		if flatForward.Magnitude < 0.05 then
 			flatForward = Vector3.new(0, 0, -1)
@@ -576,16 +696,12 @@ function JotaroVFX.SpawnOraBarrage(character: Model, aimDir: Vector3, duration: 
 			flatForward = flatForward.Unit
 		end
 
-		-- Fase 1 (0..0.08s): Materialização explosiva saindo das costas/ombro do Jotaro
-		-- Fase 2 (0.08s..coilStart): Rajada multi-harmônica agressiva
-		-- Fase 3 (coilStart..totalDur): Agachada + Uppercut ascendente devastador sincronizado com o 13º golpe!
-		if elapsed < coilStart then
+		if not stopping then
 			local emergeT = if elapsed < emergeEnd then BrawlerBase.EaseOutQuint(elapsed / emergeEnd) else 1
-			local forwardDist = 1.05 + 2.35 * emergeT
 			local hoverBob = math.sin(elapsed * 18) * 0.11
 			local sideShift = (1 - emergeT) * 0.65
 			local standOrigin = root.Position
-				+ flatForward * forwardDist
+				+ flatForward * (1.05 + 2.35 * emergeT)
 				+ root.CFrame.RightVector * sideShift
 				+ Vector3.new(0, 0.56 + hoverBob + liveDir.Y * 1.4, 0)
 			local baseCF = CFrame.lookAt(standOrigin, standOrigin + liveDir * 12)
@@ -608,18 +724,10 @@ function JotaroVFX.SpawnOraBarrage(character: Model, aimDir: Vector3, duration: 
 				Root = CFrame.new(0, -0.06, -0.14 * emergeT) * BrawlerBase.AnglesDeg(16 * emergeT, -rWave * 14, hookScatter * 4),
 				Waist = BrawlerBase.AnglesDeg(12, rWave * 30, -rWave * 6),
 				Neck = BrawlerBase.AnglesDeg(-12, -rWave * 16, 0),
-				RightShoulder = BrawlerBase.AnglesDeg(
-					18 + rThrust * 88 + pitchScatter * 18,
-					-6 + hookScatter * 18 - rThrust * 10,
-					16 - rThrust * 24
-				),
+				RightShoulder = BrawlerBase.AnglesDeg(18 + rThrust * 88 + pitchScatter * 18, -6 + hookScatter * 18 - rThrust * 10, 16 - rThrust * 24),
 				RightElbow = BrawlerBase.ElbowBend(102 - rThrust * 96),
 				RightWrist = BrawlerBase.AnglesDeg(-6, 0, -rThrust * 32),
-				LeftShoulder = BrawlerBase.AnglesDeg(
-					18 + lThrust * 88 - pitchScatter * 18,
-					6 + hookScatter * 18 + lThrust * 10,
-					-16 + lThrust * 24
-				),
+				LeftShoulder = BrawlerBase.AnglesDeg(18 + lThrust * 88 - pitchScatter * 18, 6 + hookScatter * 18 + lThrust * 10, -16 + lThrust * 24),
 				LeftElbow = BrawlerBase.ElbowBend(102 - lThrust * 96),
 				LeftWrist = BrawlerBase.AnglesDeg(-6, 0, lThrust * 32),
 				RightHip = BrawlerBase.AnglesDeg(-32, 0, 11),
@@ -630,58 +738,27 @@ function JotaroVFX.SpawnOraBarrage(character: Model, aimDir: Vector3, duration: 
 				LeftAnkle = BrawlerBase.AnglesDeg(-22, 0, 0),
 			}, 1)
 
-			-- Dispara braços espectrais em cone 3D de alta cadência
+			-- Spawna múltiplos braços espectrais em alta cadência preenchendo toda a hitbox (10.0 x 6.8 x 15.5)
 			if elapsed >= 0.03 and (elapsed - lastSpawnAt) >= spawnInterval then
 				lastSpawnAt = elapsed
-				local slot = slots[nextSlotIdx]
-				nextSlotIdx = (nextSlotIdx % slotCount) + 1
-				nextSide = -nextSide
-				punchCounter += 1
-
-				local radial = (math.random() ^ 0.72)
-				local angle = math.random() * math.pi * 2
-				slot.Active = true
-				slot.StartAt = now
-				slot.Life = 0.082 + math.random() * 0.028
-				slot.Side = nextSide
-				slot.SpreadX = math.cos(angle) * 3.7 * radial + nextSide * 0.45
-				slot.SpreadY = math.sin(angle) * 2.2 * radial + 0.35
-				slot.MaxReach = 7.8 + math.random() * 3.8
-				slot.PeakShocked = false
-			end
-		elseif elapsed < uppercutStart then
-			-- Agacha e torce o tronco preparando o gancho ascendente final
-			local coilU = BrawlerBase.EaseOutCubic(math.clamp((elapsed - coilStart) / math.max(0.03, uppercutStart - coilStart), 0, 1))
-			local standOrigin = root.Position + flatForward * (3.4 - 0.35 * coilU) + Vector3.new(0, 0.56 - 0.42 * coilU, 0)
-			local baseCF = CFrame.lookAt(standOrigin, standOrigin + liveDir * 12)
-			if stand.Highlight then
-				stand.Highlight.FillTransparency = 0.84 - 0.38 * coilU
+				for _ = 1, spawnPerBatch do
+					local slot = slots[nextSlotIdx]
+					nextSlotIdx = (nextSlotIdx % slotCount) + 1
+					nextSide = -nextSide
+					punchCounter += 1
+					activateMultipliedStandArm(slot, now, nextSide, 0.2, 9.6, 2.35, 2.0, 3.4, 0.082 + math.random() * 0.030)
+				end
 			end
 
-			applyStandPose(stand, baseCF, {
-				Root = CFrame.new(0, -0.18 * coilU, 0.12 * coilU) * BrawlerBase.AnglesDeg(12, -34 * coilU, 6 * coilU),
-				Waist = BrawlerBase.AnglesDeg(16 * coilU, -28 * coilU, 0),
-				Neck = BrawlerBase.AnglesDeg(-8, 32 * coilU, 0),
-				RightShoulder = BrawlerBase.AnglesDeg(-32 * coilU, -22 * coilU, 26),
-				RightElbow = BrawlerBase.ElbowBend(98),
-				RightWrist = BrawlerBase.AnglesDeg(-18, 0, 0),
-				LeftShoulder = BrawlerBase.AnglesDeg(36, 24, -22),
-				LeftElbow = BrawlerBase.ElbowBend(76),
-				RightHip = BrawlerBase.AnglesDeg(-38, 0, 14),
-				RightKnee = BrawlerBase.KneeBend(68),
-				LeftHip = BrawlerBase.AnglesDeg(28, 0, -14),
-				LeftKnee = BrawlerBase.KneeBend(52),
-			}, math.clamp(dt * 34, 0, 1))
+			if not perf and (elapsed - lastDustAt) >= 0.16 then
+				lastDustAt = elapsed
+				AnimeVFX.SpawnDustBurst(root.Position - Vector3.new(0, 2.35, 0) - liveDir * 0.6, nil, 4)
+			end
 		else
-			-- Explosão do Uppercut final ("OOORAAA!!") lançando o inimigo para o alto + dissolução astral
-			local upSpan = math.max(0.08, totalDur - uppercutStart)
-			local upU = math.clamp((elapsed - uppercutStart) / upSpan, 0, 1)
-			local snapU = BrawlerBase.EaseOutQuint(math.clamp(upU / 0.48, 0, 1))
-			local driftBack = if upU > 0.55 then ((upU - 0.55) / 0.45) * 1.1 else 0
-			local standOrigin = root.Position
-				+ flatForward * (3.05 + 1.25 * snapU - driftBack)
-				+ Vector3.new(0, 0.14 + 1.05 * snapU, 0)
-			local baseCF = CFrame.lookAt(standOrigin, standOrigin + flatForward * 12)
+			local fadeU = math.clamp((now - stopAtClock) / 0.22, 0, 1)
+			local snapU = BrawlerBase.EaseOutQuint(math.clamp(fadeU / 0.45, 0, 1))
+			local standOrigin = root.Position + flatForward * (3.1 + 1.2 * snapU) + Vector3.new(0, 0.35 + 0.85 * snapU, 0)
+			local baseCF = CFrame.lookAt(standOrigin, standOrigin + liveDir * 12)
 
 			applyStandPose(stand, baseCF, {
 				Root = CFrame.new(0, 0.08 * snapU, -0.16 * snapU) * BrawlerBase.AnglesDeg(-12 * snapU, 26 * snapU, -6 * snapU),
@@ -690,50 +767,46 @@ function JotaroVFX.SpawnOraBarrage(character: Model, aimDir: Vector3, duration: 
 				RightShoulder = BrawlerBase.AnglesDeg(-32 + 174 * snapU, -22 + 30 * snapU, 26 - 38 * snapU),
 				RightElbow = BrawlerBase.ElbowBend(98 - 88 * snapU),
 				RightWrist = BrawlerBase.AnglesDeg(-12, 0, -28 * snapU),
-				LeftShoulder = BrawlerBase.AnglesDeg(-38 * snapU, 18, -28),
-				LeftElbow = BrawlerBase.ElbowBend(64),
+				LeftShoulder = BrawlerBase.AnglesDeg(22 + 64 * snapU, 18, -16),
+				LeftElbow = BrawlerBase.ElbowBend(64 - 48 * snapU),
 				RightHip = BrawlerBase.AnglesDeg(22 * snapU, 0, 10),
 				RightKnee = BrawlerBase.KneeBend(18),
 				LeftHip = BrawlerBase.AnglesDeg(-28 * snapU, 0, -10),
 				LeftKnee = BrawlerBase.KneeBend(44),
 			}, 1)
 
-			if not uppercutBurstDone and upU >= 0.16 then
-				uppercutBurstDone = true
-				local fistPos = if stand.RightHand then stand.RightHand.Position else (standOrigin + flatForward * 2.2 + Vector3.new(0, 1.8, 0))
-				local slashCF = CFrame.lookAt(standOrigin + flatForward * 2.4 + Vector3.new(0, 0.8, 0), standOrigin + flatForward * 10 + Vector3.new(0, 1.6, 0))
-					* CFrame.Angles(0, 0, math.rad(90))
-				AnimeVFX.SpawnCrescentSlash(slashCF, 2.2, 6.8, 175, 1.35, STAND_GOLD, STAND_AURA, 0.28, 120)
-				local upDir = (flatForward * 0.72 + Vector3.new(0, 0.69, 0)).Unit
-				AnimeVFX.SpawnShockwaveRing(
-					CFrame.lookAt(fistPos, fistPos + upDir) * CFrame.Angles(math.rad(90), 0, 0),
-					1.4,
-					10.5,
-					0.85,
-					STAND_GOLD,
-					0.26
-				)
-				AnimeVFX.SpawnCelBurst(fistPos, STAND_GOLD, STAND_AURA, 2.2, if perf then 6 else 10, 0.22)
+			if not finisherBurstDone then
+				finisherBurstDone = true
+				local burstCount = if perf then 4 else 6
+				for b = 1, burstCount do
+					local slot = slots[nextSlotIdx]
+					nextSlotIdx = (nextSlotIdx % slotCount) + 1
+					local bSide = if b % 2 == 0 then 1 else -1
+					activateMultipliedStandArm(slot, now, bSide, 5.2, 9.4, 2.1, 1.5, 4.2, 0.17)
+					slot.BaseAlpha = 0.04
+				end
+				local slamOrigin = root.Position + liveDir * 12.2 + up * 0.30
+				local ringCF = CFrame.lookAt(slamOrigin, slamOrigin + liveDir) * CFrame.Angles(math.rad(90), 0, 0)
+				AnimeVFX.SpawnShockwaveRing(ringCF, 1.6, 10.6, 0.95, STAND_GOLD, 0.24)
+				AnimeVFX.SpawnCelBurst(slamOrigin, 1.9, 9.6, STAND_GOLD, STAND_AURA, 0.22, if perf then 6 else 10)
+				AnimeVFX.FlashCharacterRim(character, STAND_GOLD, 0.18)
 				if not perf then
-					AnimeVFX.SpawnLightningArcs(fistPos, 5, STAND_GOLD, STAND_CORE, 5.2, 0.14, 0.20)
+					AnimeVFX.SpawnLightningArcs(slamOrigin, 4, STAND_GOLD, STAND_CORE, 4.8, 0.14, 0.18)
 				end
 			end
 
-			if upU > 0.42 then
-				setStandFadeAlpha(stand, (upU - 0.42) / 0.58)
+			if fadeU > 0.35 then
+				setStandFadeAlpha(stand, (fadeU - 0.35) / 0.65)
 			end
 		end
 
-		-- Atualiza todos os braços/punhos astrais ativos no pool do Stand
-		local standCF = stand.Root.CFrame
-		local rightVec = standCF.RightVector
-		local upVec = standCF.UpVector
+		local boxCenterOrigin = root.Position + up * 0.30
 		for idx, slot in slots do
 			if not slot.Active then
 				continue
 			end
 			local u = (now - slot.StartAt) / slot.Life
-			if u >= 1 or elapsed >= uppercutStart then
+			if u >= 1 then
 				slot.Active = false
 				slot.Forearm.CFrame = hideCF
 				slot.Fist.CFrame = hideCF
@@ -741,51 +814,45 @@ function JotaroVFX.SpawnOraBarrage(character: Model, aimDir: Vector3, duration: 
 				continue
 			end
 
-			local shoulderOrigin = (standCF * CFrame.new(slot.Side * 1.15, 0.42, -0.25)).Position
-				+ rightVec * (slot.SpreadX * 0.18)
-				+ upVec * (slot.SpreadY * 0.18)
-			local targetPos = standCF.Position + liveDir * slot.MaxReach + rightVec * slot.SpreadX + upVec * slot.SpreadY
+			local punchDir = (liveDir + right * slot.YawOffset + up * slot.PitchOffset).Unit
+			local snapT = math.min(1, u / 0.35)
+			local invSnap = 1 - snapT
+			local snapEase = 1 - (invSnap * invSnap * invSnap)
+			local travel = slot.BaseDepthZ + slot.SurgeDist * snapEase
 
-			local ext: number
-			if u < 0.46 then
-				local k = 1 - (u / 0.46)
-				ext = 1 - (k * k * k)
+			local armBackPos = boxCenterOrigin + right * slot.BaseOffsetX + up * slot.BaseOffsetY + punchDir * travel
+			local tipPos = armBackPos + punchDir * slot.ArmLen
+			local fade = if u < 0.45 then 0 else ((u - 0.45) / 0.55)
+			local trans = math.clamp(slot.BaseAlpha + fade * (1 - slot.BaseAlpha), 0, 1)
+			local segRot = CFrame.lookAt(Vector3.zero, punchDir) * CFrame.Angles(math.rad(90), 0, 0)
+			local armCenter = (armBackPos + tipPos) * 0.5
+
+			slot.Forearm.Size = Vector3.new(slot.Width, slot.ArmLen, slot.Depth)
+			slot.Forearm.Transparency = trans
+			slot.Forearm.CFrame = CFrame.new(armCenter) * segRot
+
+			slot.Fist.Size = Vector3.new(slot.Width * 1.04, slot.FistH, slot.Depth * 1.04)
+			slot.Fist.Transparency = math.clamp(trans * 0.85, 0, 1)
+			slot.Fist.CFrame = CFrame.new(tipPos + punchDir * (slot.FistH * 0.42)) * segRot
+
+			if u < 0.72 then
+				local windFade = u / 0.72
+				slot.SpeedStreak.Size = Vector3.new(slot.Width * 1.18, slot.ArmLen * 1.15, slot.Depth * 1.18)
+				slot.SpeedStreak.Transparency = 0.70 + windFade * 0.28
+				slot.SpeedStreak.CFrame = CFrame.new(armCenter - punchDir * 0.28) * segRot
 			else
-				local k = (u - 0.46) / 0.54
-				ext = math.max(0.08, 1 - (k ^ 1.7))
+				slot.SpeedStreak.CFrame = hideCF
 			end
 
-			local tipPos = shoulderOrigin:Lerp(targetPos, ext)
-			local delta = tipPos - shoulderOrigin
-			local len = math.max(0.5, delta.Magnitude)
-			local armDir = if delta.Magnitude > 0.02 then delta.Unit else liveDir
-			local fade = if u > 0.58 then ((u - 0.58) / 0.42) else 0
-
-			slot.Forearm.Size = Vector3.new(0.50 - ext * 0.12, 0.50 - ext * 0.12, len)
-			slot.Forearm.Transparency = 0.30 + fade * 0.68
-			slot.Forearm.CFrame = CFrame.lookAt((shoulderOrigin + tipPos) * 0.5, tipPos)
-
-			local fistStretch = 1.45 + ext * 0.52
-			slot.Fist.Size = Vector3.new(1.26, 1.26, fistStretch)
-			slot.Fist.Transparency = 0.12 + fade * 0.85
-			slot.Fist.CFrame = CFrame.lookAt(tipPos, tipPos + armDir)
-
-			local streakStart = shoulderOrigin + rightVec * (slot.Side * 0.28) + upVec * 0.16
-			local streakTip = tipPos + armDir * 0.85 + rightVec * (slot.Side * 0.28) + upVec * 0.16
-			local streakLen = math.max(0.8, (streakTip - streakStart).Magnitude)
-			slot.SpeedStreak.Size = Vector3.new(0.13, 0.13, streakLen)
-			slot.SpeedStreak.Transparency = 0.20 + fade * 0.78
-			slot.SpeedStreak.CFrame = CFrame.lookAt((streakStart + streakTip) * 0.5, streakTip)
-
-			if not slot.PeakShocked and u >= 0.44 then
+			if not slot.PeakShocked and u >= 0.32 then
 				slot.PeakShocked = true
-				if (idx + punchCounter) % (if perf then 4 else 2) == 0 then
+				if (idx + punchCounter) % (if perf then 4 else 3) == 0 then
 					local ringCol = if (idx % 3 == 0) then STAND_GOLD else STAND_CORE
 					AnimeVFX.SpawnShockwaveRing(
-						CFrame.lookAt(tipPos, tipPos + armDir) * CFrame.Angles(math.rad(90), 0, 0),
-						0.50,
+						CFrame.lookAt(tipPos + punchDir * 0.4, tipPos + punchDir * 1.4) * CFrame.Angles(math.rad(90), 0, 0),
+						0.60,
 						3.2,
-						0.30,
+						0.28,
 						ringCol,
 						0.11
 					)

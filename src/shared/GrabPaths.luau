@@ -33,6 +33,14 @@ GrabPaths.KyuubiFuryTotalDuration = 1.94
 GrabPaths.TensaGetsugaFinisherTime = 1.60
 GrabPaths.TensaGetsugaTotalDuration = 1.98
 
+GrabPaths.KuramaRushTotalDuration = 1.24
+GrabPaths.KuramaRushFractions = {
+	Punch1 = 0.16,
+	Punch2 = 0.42,
+	KneeFinisher = 0.72,
+}
+GrabPaths.KuramaRushFinisherTime = GrabPaths.KuramaRushTotalDuration * GrabPaths.KuramaRushFractions.KneeFinisher
+
 local function easeOutCubic(t: number): number
 	local inv = 1 - t
 	return 1 - inv * inv * inv
@@ -327,66 +335,145 @@ function GrabPaths.GetTensaGetsugaVictimCFrame(
 	end
 end
 
-GrabPaths.KaiokenAssaultFinisherTime = 2.66
-GrabPaths.KaiokenAssaultTotalDuration = 3.08
+GrabPaths.KaiokenAssaultTotalDuration = 2.68
+GrabPaths.KaiokenAssaultFractions = {
+	OrbitEnd = 0.142,     -- ~0.38s: arco fechado ao redor do flanco até às costas no ar
+	SpineFreeze = 0.298,  -- ~0.80s: impacto com mão aberta nas costas + paralisação total no ar
+	LandImpact = 0.493,   -- ~1.32s: desce desativando a aura e pousa firme segurando acima da cabeça
+	HoldEnd = 0.791,      -- ~2.12s: sustenta o corpo arqueado acima dos ombros/cabeça
+	Finisher = 0.873,     -- ~2.34s: arremessa no chão
+}
+GrabPaths.KaiokenAssaultFinisherTime = GrabPaths.KaiokenAssaultTotalDuration * GrabPaths.KaiokenAssaultFractions.Finisher
 
--- Trajetória da vítima no Kaioken Assault (Skill 2 do Goku):
--- 0.00..0.52: Soco duplo arremessa o inimigo bem alto acima do Goku
--- 0.52..0.98: Goku desliza por baixo enquanto o inimigo cai de costas sobre a mão direita estendida
--- 0.98..2.34: Segurado com as costas coladas diretamente na palma direita do Goku (1.36s para apreciar)
--- 2.34..2.66: Jogado para baixo à frente como quem larga uma carga pesada
-function GrabPaths.GetKaiokenAssaultVictimCFrame(originCF: CFrame, elapsed: number, victimStartCF: CFrame?): CFrame
-	local faceGokuRot = CFrame.Angles(0, math.pi, 0)
-	local startPos = if victimStartCF then victimStartCF.Position else (originCF * CFrame.new(0, 0, -4.0)).Position
+local function resolveKaiokenAirOffset(groundDropY: number?): number
+	local dropY = groundDropY or 0
+	-- Se a interceptação começou rente ao chão, eleva suavemente para o arco aéreo e desce firme no pouso
+	return math.max(0, dropY + 7.2)
+end
 
-	local popCF = originCF * CFrame.new(0.45, 8.2, -1.5) * CFrame.Angles(math.rad(72), 0, math.rad(8))
-	-- Palma direita estendida do Goku fica em ~(1.06, 3.32, -0.58).
-	-- Com CFrame.Angles(rad(90), 0, 0), as costas (+Z -> -Y) encostam a -0.52 do centro = Y 3.32 exato!
-	local holdCF = originCF * CFrame.new(1.06, 3.84, -0.58) * CFrame.Angles(math.rad(90), math.rad(6), 0)
-	local windBackCF = originCF * CFrame.new(1.12, 4.30, -0.82) * CFrame.Angles(math.rad(82), math.rad(10), 0)
-	local slamDownCF = originCF * CFrame.new(0.32, -1.55, -4.35) * CFrame.Angles(math.rad(96), 0, 0)
+-- Trajetória do Goku no Ataque Kaioken (Goku vs Nappa):
+-- 0.00..0.38: Contorno em arco fechado ao redor do alvo no ar até parar diretamente atrás das costas
+-- 0.38..0.80: Crava a palma aberta nas costas/tronco congelando o impulso do alvo
+-- 0.80..1.32: Desce do ar desativando a aura vermelha e pousa firme no chão segurando o corpo acima da cabeça
+-- 1.32..2.12: Mantém postura firme segurando o inimigo arqueado sobre os ombros/cabeça
+-- 2.12..2.68: Descarta o corpo para frente/baixo e recupera postura
+function GrabPaths.GetKaiokenAssaultAttackerCFrame(
+	originCF: CFrame,
+	elapsed: number,
+	totalDuration: number?,
+	groundDropY: number?
+): CFrame
+	local total = totalDuration or GrabPaths.KaiokenAssaultTotalDuration
+	local u = math.clamp(elapsed / math.max(0.05, total), 0, 1)
+	local F = GrabPaths.KaiokenAssaultFractions
+	local dropY = groundDropY or 0
+	local airY = resolveKaiokenAirOffset(groundDropY)
 
-	if elapsed < 0.14 then
-		local t = easeOutCubic(elapsed / 0.14)
-		local p = startPos:Lerp((originCF * CFrame.new(0, 0.4, -3.2)).Position, t)
-		return CFrame.lookAt(p, originCF.Position + Vector3.new(0, p.Y - originCF.Position.Y, 0))
-	elseif elapsed < 0.56 then
-		local t = easeOutCubic((elapsed - 0.14) / 0.42)
-		return (originCF * CFrame.new(0, 0.4, -3.2) * faceGokuRot):Lerp(popCF, t)
-	elseif elapsed < 0.98 then
-		local t = easeInOutCubic((elapsed - 0.56) / 0.42)
-		return popCF:Lerp(holdCF, t)
-	elseif elapsed < 2.34 then
-		local sway = math.sin((elapsed - 0.98) * 3.8) * 0.04
-		return holdCF * CFrame.new(0, 0, sway)
-	elseif elapsed < 2.48 then
-		local t = easeInOutCubic((elapsed - 2.34) / 0.14)
-		return holdCF:Lerp(windBackCF, t)
+	local victimAirPos = (originCF * CFrame.new(0, airY, -4.0)).Position
+	local lookFlat = originCF.LookVector
+	local strikeCF = originCF * CFrame.new(0, airY, -6.05) * CFrame.Angles(0, math.pi, 0)
+	local landCF = originCF * CFrame.new(0, dropY, -4.0)
+	local flatRot = originCF - originCF.Position
+
+	if u < F.OrbitEnd then
+		local t = easeOutCubic(u / F.OrbitEnd)
+		local radius = 3.6 - 1.55 * t
+		local angle = math.pi * t
+		local arcPos = victimAirPos + originCF:VectorToWorldSpace(Vector3.new(math.sin(angle) * radius, 0, math.cos(angle) * radius))
+		local startY = originCF.Position.Y
+		local curY = startY + (victimAirPos.Y - startY) * easeOutCubic(u / F.OrbitEnd)
+		local pos = Vector3.new(arcPos.X, curY, arcPos.Z)
+		local dirToVictim = Vector3.new(victimAirPos.X - pos.X, 0, victimAirPos.Z - pos.Z)
+		local yawCF = if dirToVictim.Magnitude > 0.05 then CFrame.lookAt(pos, pos + dirToVictim.Unit) else CFrame.new(pos) * flatRot
+		local bankRoll = math.sin(t * math.pi) * math.rad(-26)
+		return yawCF * CFrame.Angles(0, 0, bankRoll)
+	elseif u < F.SpineFreeze then
+		local t = math.clamp((u - F.OrbitEnd) / math.max(0.01, F.SpineFreeze - F.OrbitEnd), 0, 1)
+		local punchStep = if t < 0.25 then easeOutCubic(t / 0.25) * 0.42 else 0.42
+		return originCF * CFrame.new(0, airY, -6.05 + punchStep) * CFrame.Angles(0, math.pi, 0)
+	elseif u < F.LandImpact then
+		local t = easeInOutCubic((u - F.SpineFreeze) / math.max(0.01, F.LandImpact - F.SpineFreeze))
+		local spinStartCF = originCF * CFrame.new(0, airY, -5.63) * CFrame.Angles(0, math.pi, 0)
+		local curPos = spinStartCF.Position:Lerp(landCF.Position, t ^ 1.35)
+		local rotCF = spinStartCF:Lerp(landCF, math.min(1, t * 1.15))
+		return (rotCF - rotCF.Position) + curPos
+	elseif u < F.HoldEnd then
+		return landCF
+	elseif u < F.Finisher then
+		local t = easeOutCubic((u - F.HoldEnd) / math.max(0.01, F.Finisher - F.HoldEnd))
+		return landCF * CFrame.new(0, 0, -0.35 * t)
 	else
-		local t = easeOutCubic(math.clamp((elapsed - 2.48) / 0.18, 0, 1))
-		return windBackCF:Lerp(slamDownCF, t)
+		local t = easeInOutCubic((u - F.Finisher) / math.max(0.01, 1 - F.Finisher))
+		return (landCF * CFrame.new(0, 0, -0.35)):Lerp(landCF, t)
 	end
 end
 
-GrabPaths.ShishiRendanTotalDuration = 2.30
+function GrabPaths.GetKaiokenAssaultVictimCFrame(
+	originCF: CFrame,
+	elapsed: number,
+	victimStartCF: CFrame?,
+	totalDuration: number?,
+	groundDropY: number?
+): CFrame
+	local total = totalDuration or GrabPaths.KaiokenAssaultTotalDuration
+	local u = math.clamp(elapsed / math.max(0.05, total), 0, 1)
+	local F = GrabPaths.KaiokenAssaultFractions
+	local dropY = groundDropY or 0
+	local airY = resolveKaiokenAirOffset(groundDropY)
+
+	local faceGokuRot = CFrame.Angles(0, math.pi, 0)
+	local hoverStartCF = originCF * CFrame.new(0, airY, -4.0) * faceGokuRot
+	local spineHitCF = originCF * CFrame.new(0, airY + 0.15, -3.7) * faceGokuRot * CFrame.Angles(math.rad(-20), 0, 0)
+
+	local landCF = originCF * CFrame.new(0, dropY, -4.0)
+	local overheadMat = CFrame.fromMatrix(Vector3.zero, landCF.LookVector, landCF.RightVector)
+	local overheadAirCF = CFrame.new((originCF * CFrame.new(0, airY + 2.8, -4.0)).Position) * overheadMat
+	local overheadHoldCF = CFrame.new((landCF * CFrame.new(0, 3.22, -0.05)).Position) * overheadMat
+	local tossForwardCF = CFrame.new((landCF * CFrame.new(0, 0.4, -3.2)).Position) * (landCF - landCF.Position) * CFrame.Angles(math.rad(72), 0, 0)
+
+	local startPos = if victimStartCF then victimStartCF.Position else hoverStartCF.Position
+
+	if u < F.OrbitEnd then
+		local t = easeOutCubic(u / F.OrbitEnd)
+		local curPos = startPos:Lerp(hoverStartCF.Position, t)
+		local startRot = if victimStartCF then (victimStartCF - victimStartCF.Position) else faceGokuRot
+		local rot = startRot:Lerp(faceGokuRot * (originCF - originCF.Position), t)
+		return (rot - rot.Position) + curPos
+	elseif u < F.SpineFreeze then
+		local t = math.clamp((u - F.OrbitEnd) / math.max(0.01, F.SpineFreeze - F.OrbitEnd), 0, 1)
+		local snap = easeOutQuint(math.min(1, t / 0.22))
+		return hoverStartCF:Lerp(spineHitCF, snap)
+	elseif u < F.LandImpact then
+		local t = easeInOutCubic((u - F.SpineFreeze) / math.max(0.01, F.LandImpact - F.SpineFreeze))
+		if t < 0.32 then
+			return spineHitCF:Lerp(overheadAirCF, easeOutCubic(t / 0.32))
+		end
+		local dropT = (t - 0.32) / 0.68
+		local curPos = overheadAirCF.Position:Lerp(overheadHoldCF.Position, dropT ^ 1.35)
+		return (overheadHoldCF - overheadHoldCF.Position) + curPos
+	elseif u < F.HoldEnd then
+		local settle = math.sin((u - F.LandImpact) / math.max(0.01, F.HoldEnd - F.LandImpact) * math.pi) * 0.05
+		return overheadHoldCF * CFrame.new(0, 0, settle)
+	else
+		local t = easeOutCubic(math.clamp((u - F.HoldEnd) / math.max(0.01, F.Finisher - F.HoldEnd), 0, 1))
+		return overheadHoldCF:Lerp(tossForwardCF, t)
+	end
+end
+
+GrabPaths.ShishiRendanTotalDuration = 2.40
 GrabPaths.ShishiRendanFractions = {
-	Upkick = 0.14,
-	KageBuyo = 0.28,
-	AirStrike1 = 0.38,
-	AirStrike2 = 0.50,
-	AirStrike3 = 0.63,
-	SlamApex = 0.72,
-	HeelSmash = 0.85,
+	Launcher = 0.11,   -- Golpe 1: chute ascendente vertical lançando o alvo ao alto
+	HandPlant = 0.21,  -- Apoia rapidamente uma mão no chão agachado para pegar impulso
+	KageBuyo = 0.34,   -- Salta em altíssima velocidade colado atrás/abaixo do alvo no ar
+	VaultTop = 0.42,   -- Gira acrobaticamente ao redor do corpo do inimigo até ficar acima dele
+	AirPunch1 = 0.51,  -- Golpe 2: soco forte de cima para baixo no estômago, interrompendo a subida
+	AirPunch2 = 0.64,  -- Golpe 3: segundo soco pesado em queda no tronco, acelerando a descida
+	AxeChamber = 0.77, -- Próximo ao solo: mortal frontal rápido e perna esticada bem acima da cabeça
+	HeelSmash = 0.87,  -- Golpe 4: chute machado (axe kick) esmagando o peito/abdômen contra o chão
 }
 GrabPaths.ShishiRendanFinisherTime = GrabPaths.ShishiRendanTotalDuration * GrabPaths.ShishiRendanFractions.HeelSmash
 
--- Rajada de Leões (Shishi Rendan - Sasuke vs Yoroi / Dc2HrGjWwos):
--- 0.00..0.14: entra por baixo e acerta chute ascendente vertical lançando o alvo ao alto
--- 0.14..0.28: Kage Buyō (cola imediatamente colado nas costas do inimigo no ar)
--- 0.28..0.63: rajada aérea alternando flancos durante a queda + chute impulsionando acima do alvo
--- 0.63..0.72: mortal/giro no ápice acima do oponente preparando o calcanhar
--- 0.72..0.85: queda em chute de calcanhar vertical esmagando o alvo de costas na cratera do chão
--- 0.85..1.00: impulso para trás e pouso agachado ninja
+-- Rajada de Leões (Shishi Rendan - Launcher -> Hand Plant -> Kage Buyo -> 2 Air Punches -> Front Flip Axe Kick):
 function GrabPaths.GetShishiRendanAttackerCFrame(
 	originCF: CFrame,
 	elapsed: number,
@@ -398,44 +485,56 @@ function GrabPaths.GetShishiRendanAttackerCFrame(
 	local F = GrabPaths.ShishiRendanFractions
 	local dropY = groundDropY or 0
 	local airTopY = math.max(13.2, dropY + 14.2)
-	local airMidY = math.max(10.0, dropY + 10.6)
+	local airMidY = math.max(9.8, dropY + 10.6)
 
-	local upkickCF = originCF * CFrame.new(0, 0.15, -2.5)
-	-- Kage Buyō: Sasuke colado exatamente atrás das costas do alvo inclinado
-	local kageBuyoCF = originCF * CFrame.new(0, airTopY + 0.35, -6.3) * CFrame.Angles(math.rad(-20), 0, 0)
-	local strike1FlankCF = originCF * CFrame.new(-0.85, airMidY + 1.8, -7.1) * CFrame.Angles(math.rad(-14), math.rad(-24), 0)
-	local strike2FlankCF = originCF * CFrame.new(0.95, airMidY + 0.7, -7.2) * CFrame.Angles(math.rad(-16), math.rad(24), 0)
-	local setupKickCF = originCF * CFrame.new(0, airMidY + 1.6, -7.4) * CFrame.Angles(math.rad(-10), 0, 0)
-	local apexHoverCF = originCF * CFrame.new(0, airTopY + 1.9, -8.8) * CFrame.Angles(math.rad(-16), 0, 0)
-	local slamDownCF = originCF * CFrame.new(0, dropY + 1.35, -8.8) * CFrame.Angles(math.rad(-8), 0, 0)
-	local landRecoverCF = originCF * CFrame.new(-2.2, dropY, -6.4)
+	local upkickCF = originCF * CFrame.new(0, 0.10, -2.5)
+	local handPlantCF = originCF * CFrame.new(0, dropY - 0.12, -2.8)
+	local kageBuyoCF = originCF * CFrame.new(0, airTopY - 1.5, -6.1) * CFrame.Angles(math.rad(-14), 0, 0)
+	local vaultTopCF = originCF * CFrame.new(0, airTopY + 2.3, -7.5) * CFrame.Angles(math.rad(-42), 0, 0)
+	local punch1CF = originCF * CFrame.new(0.24, airMidY + 3.6, -7.5) * CFrame.Angles(math.rad(-46), math.rad(-12), 0)
+	local punch2CF = originCF * CFrame.new(-0.24, dropY + 8.6, -7.8) * CFrame.Angles(math.rad(-44), math.rad(14), 0)
+	local axeFlipEndCF = originCF * CFrame.new(0, dropY + 5.1, -8.1) * CFrame.Angles(math.rad(14), 0, 0)
+	local slamDownCF = originCF * CFrame.new(0, dropY + 1.25, -8.1) * CFrame.Angles(math.rad(-22), 0, 0)
+	local landRecoverCF = originCF * CFrame.new(-1.8, dropY, -5.6)
 
-	if u < F.Upkick then
-		local t = easeOutCubic(math.clamp(u / F.Upkick, 0, 1))
+	if u < F.Launcher then
+		local t = easeOutCubic(math.clamp(u / F.Launcher, 0, 1))
 		return originCF:Lerp(upkickCF, t)
+	elseif u < F.HandPlant then
+		local lin = math.clamp((u - F.Launcher) / math.max(0.01, F.HandPlant - F.Launcher), 0, 1)
+		return upkickCF:Lerp(handPlantCF, easeOutCubic(lin))
 	elseif u < F.KageBuyo then
-		local lin = math.clamp((u - F.Upkick) / math.max(0.01, F.KageBuyo - F.Upkick), 0, 1)
-		local rise = 1 - (1 - lin) ^ 2.35
-		local pos = upkickCF.Position:Lerp(kageBuyoCF.Position, easeInOutCubic(lin))
-		local yPos = upkickCF.Position.Y + (kageBuyoCF.Position.Y - upkickCF.Position.Y) * rise
-		return upkickCF:Lerp(kageBuyoCF, easeOutCubic(lin)) - upkickCF:Lerp(kageBuyoCF, easeOutCubic(lin)).Position + Vector3.new(pos.X, yPos, pos.Z)
-	elseif u < F.AirStrike1 then
-		local lin = math.clamp((u - F.KageBuyo) / math.max(0.01, F.AirStrike1 - F.KageBuyo), 0, 1)
-		return kageBuyoCF:Lerp(strike1FlankCF, easeOutCubic(lin))
-	elseif u < F.AirStrike2 then
-		local lin = math.clamp((u - F.AirStrike1) / math.max(0.01, F.AirStrike2 - F.AirStrike1), 0, 1)
-		return strike1FlankCF:Lerp(strike2FlankCF, easeInOutCubic(lin))
-	elseif u < F.AirStrike3 then
-		local lin = math.clamp((u - F.AirStrike2) / math.max(0.01, F.AirStrike3 - F.AirStrike2), 0, 1)
-		return strike2FlankCF:Lerp(setupKickCF, easeOutCubic(lin))
-	elseif u < F.SlamApex then
-		local lin = math.clamp((u - F.AirStrike3) / math.max(0.01, F.SlamApex - F.AirStrike3), 0, 1)
-		return setupKickCF:Lerp(apexHoverCF, easeOutCubic(lin))
+		local lin = math.clamp((u - F.HandPlant) / math.max(0.01, F.KageBuyo - F.HandPlant), 0, 1)
+		local rise = 1 - (1 - lin) ^ 2.3
+		local base = handPlantCF:Lerp(kageBuyoCF, easeOutCubic(lin))
+		local yPos = handPlantCF.Position.Y + (kageBuyoCF.Position.Y - handPlantCF.Position.Y) * rise
+		return (base - base.Position) + Vector3.new(base.Position.X, yPos, base.Position.Z)
+	elseif u < F.VaultTop then
+		-- Arco acrobático fechado contornando a lateral/topo do inimigo até ficar acima dele
+		local lin = math.clamp((u - F.KageBuyo) / math.max(0.01, F.VaultTop - F.KageBuyo), 0, 1)
+		local arcRight = math.sin(lin * math.pi) * 2.5
+		local base = kageBuyoCF:Lerp(vaultTopCF, easeInOutCubic(lin))
+		return base + originCF.RightVector * arcRight
+	elseif u < F.AirPunch1 then
+		local lin = math.clamp((u - F.VaultTop) / math.max(0.01, F.AirPunch1 - F.VaultTop), 0, 1)
+		return vaultTopCF:Lerp(punch1CF, easeOutCubic(lin))
+	elseif u < F.AirPunch2 then
+		local lin = math.clamp((u - F.AirPunch1) / math.max(0.01, F.AirPunch2 - F.AirPunch1), 0, 1)
+		local fall = lin ^ 1.35
+		local pos = punch1CF.Position:Lerp(punch2CF.Position, fall)
+		local rot = punch1CF:Lerp(punch2CF, easeOutCubic(lin))
+		return (rot - rot.Position) + pos
+	elseif u < F.AxeChamber then
+		local lin = math.clamp((u - F.AirPunch2) / math.max(0.01, F.AxeChamber - F.AirPunch2), 0, 1)
+		local fall = lin ^ 1.25
+		local pos = punch2CF.Position:Lerp(axeFlipEndCF.Position, fall)
+		local rot = punch2CF:Lerp(axeFlipEndCF, easeInOutCubic(lin))
+		return (rot - rot.Position) + pos
 	elseif u < F.HeelSmash then
-		local lin = math.clamp((u - F.SlamApex) / math.max(0.01, F.HeelSmash - F.SlamApex), 0, 1)
-		local dive = lin ^ 1.8
-		local pos = apexHoverCF.Position:Lerp(slamDownCF.Position, dive)
-		return CFrame.new(pos) * (originCF - originCF.Position)
+		local lin = math.clamp((u - F.AxeChamber) / math.max(0.01, F.HeelSmash - F.AxeChamber), 0, 1)
+		local dive = lin ^ 1.85
+		local pos = axeFlipEndCF.Position:Lerp(slamDownCF.Position, dive)
+		return (slamDownCF - slamDownCF.Position) + pos
 	else
 		local lin = math.clamp((u - F.HeelSmash) / math.max(0.01, 1 - F.HeelSmash), 0, 1)
 		local hop = math.sin(lin * math.pi) * 1.45
@@ -455,41 +554,121 @@ function GrabPaths.GetShishiRendanVictimCFrame(
 	local F = GrabPaths.ShishiRendanFractions
 	local dropY = groundDropY or 0
 	local airTopY = math.max(13.2, dropY + 14.2)
-	local airMidY = math.max(10.0, dropY + 10.6)
+	local airMidY = math.max(9.8, dropY + 10.6)
 
 	local catchCF = originCF * CFrame.new(0, 0.12, -4.4) * CFrame.Angles(0, math.pi, 0)
-	-- Lançado para cima com as costas voltadas para o Sasuke (posição exata do Kage Buyō)
-	local launchedCF = originCF * CFrame.new(0, airTopY, -7.8) * CFrame.Angles(math.rad(-22), 0, 0)
-	local hit1CF = originCF * CFrame.new(0.28, airMidY + 1.3, -8.3) * CFrame.Angles(math.rad(-14), math.rad(-28), math.rad(16))
-	local hit2CF = originCF * CFrame.new(-0.24, airMidY + 0.2, -8.5) * CFrame.Angles(math.rad(-6), math.rad(28), math.rad(-16))
-	local hit3FlipCF = originCF * CFrame.new(0, airMidY - 1.1, -8.8) * CFrame.Angles(math.rad(72), math.rad(8), 0)
-	local groundCrushCF = originCF * CFrame.new(0, dropY - 0.55, -8.8) * CFrame.Angles(math.rad(86), 0, 0)
+	local midLaunchCF = originCF * CFrame.new(0, airTopY * 0.62, -6.9) * CFrame.Angles(math.rad(34), 0, 0)
+	local launchedTopCF = originCF * CFrame.new(0, airTopY, -7.5) * CFrame.Angles(math.rad(48), 0, 0)
+	local vaultedFaceUpCF = originCF * CFrame.new(0, airTopY + 0.1, -7.6) * CFrame.Angles(math.rad(76), 0, 0)
+	local hit1DropCF = originCF * CFrame.new(0.15, airMidY + 1.4, -7.8) * CFrame.Angles(math.rad(72), math.rad(-12), math.rad(8))
+	local hit2PlungeCF = originCF * CFrame.new(-0.15, dropY + 6.4, -8.2) * CFrame.Angles(math.rad(78), math.rad(10), math.rad(-8))
+	local preSmashLowCF = originCF * CFrame.new(0, dropY + 2.4, -8.4) * CFrame.Angles(math.rad(82), 0, 0)
+	local groundCrushCF = originCF * CFrame.new(0, dropY - 0.55, -8.5) * CFrame.Angles(math.rad(86), 0, 0)
 
-	if u < F.Upkick then
+	if u < F.Launcher then
 		local sCF = victimStartCF or catchCF
-		return sCF:Lerp(catchCF, easeOutCubic(math.clamp(u / F.Upkick, 0, 1)))
-	elseif u < F.KageBuyo then
-		local lin = math.clamp((u - F.Upkick) / math.max(0.01, F.KageBuyo - F.Upkick), 0, 1)
-		local rise = 1 - (1 - lin) ^ 2.15
-		local base = catchCF:Lerp(launchedCF, easeOutCubic(lin))
-		local yPos = catchCF.Position.Y + (launchedCF.Position.Y - catchCF.Position.Y) * rise
+		return sCF:Lerp(catchCF, easeOutCubic(math.clamp(u / F.Launcher, 0, 1)))
+	elseif u < F.HandPlant then
+		local lin = math.clamp((u - F.Launcher) / math.max(0.01, F.HandPlant - F.Launcher), 0, 1)
+		local rise = 1 - (1 - lin) ^ 1.9
+		local base = catchCF:Lerp(midLaunchCF, easeOutCubic(lin))
+		local yPos = catchCF.Position.Y + (midLaunchCF.Position.Y - catchCF.Position.Y) * rise
 		return (base - base.Position) + Vector3.new(base.Position.X, yPos, base.Position.Z)
-	elseif u < F.AirStrike1 then
-		local lin = math.clamp((u - F.KageBuyo) / math.max(0.01, F.AirStrike1 - F.KageBuyo), 0, 1)
-		return launchedCF:Lerp(hit1CF, easeOutCubic(lin))
-	elseif u < F.AirStrike2 then
-		local lin = math.clamp((u - F.AirStrike1) / math.max(0.01, F.AirStrike2 - F.AirStrike1), 0, 1)
-		return hit1CF:Lerp(hit2CF, easeOutCubic(lin))
-	elseif u < F.AirStrike3 then
-		local lin = math.clamp((u - F.AirStrike2) / math.max(0.01, F.AirStrike3 - F.AirStrike2), 0, 1)
-		return hit2CF:Lerp(hit3FlipCF, easeOutCubic(lin))
-	elseif u < F.SlamApex then
-		return hit3FlipCF
+	elseif u < F.KageBuyo then
+		local lin = math.clamp((u - F.HandPlant) / math.max(0.01, F.KageBuyo - F.HandPlant), 0, 1)
+		return midLaunchCF:Lerp(launchedTopCF, easeOutCubic(lin))
+	elseif u < F.VaultTop then
+		local lin = math.clamp((u - F.KageBuyo) / math.max(0.01, F.VaultTop - F.KageBuyo), 0, 1)
+		return launchedTopCF:Lerp(vaultedFaceUpCF, easeInOutCubic(lin))
+	elseif u < F.AirPunch1 then
+		local lin = math.clamp((u - F.VaultTop) / math.max(0.01, F.AirPunch1 - F.VaultTop), 0, 1)
+		return vaultedFaceUpCF:Lerp(hit1DropCF, easeOutCubic(lin))
+	elseif u < F.AirPunch2 then
+		local lin = math.clamp((u - F.AirPunch1) / math.max(0.01, F.AirPunch2 - F.AirPunch1), 0, 1)
+		local fall = lin ^ 1.38
+		local base = hit1DropCF:Lerp(hit2PlungeCF, easeOutCubic(lin))
+		local yPos = hit1DropCF.Position.Y + (hit2PlungeCF.Position.Y - hit1DropCF.Position.Y) * fall
+		return (base - base.Position) + Vector3.new(base.Position.X, yPos, base.Position.Z)
+	elseif u < F.AxeChamber then
+		local lin = math.clamp((u - F.AirPunch2) / math.max(0.01, F.AxeChamber - F.AirPunch2), 0, 1)
+		local fall = lin ^ 1.45
+		local base = hit2PlungeCF:Lerp(preSmashLowCF, easeOutCubic(lin))
+		local yPos = hit2PlungeCF.Position.Y + (preSmashLowCF.Position.Y - hit2PlungeCF.Position.Y) * fall
+		return (base - base.Position) + Vector3.new(base.Position.X, yPos, base.Position.Z)
 	elseif u < F.HeelSmash then
-		local lin = math.clamp((u - F.SlamApex) / math.max(0.01, F.HeelSmash - F.SlamApex), 0, 1)
-		return hit3FlipCF:Lerp(groundCrushCF, lin ^ 1.85)
+		local lin = math.clamp((u - F.AxeChamber) / math.max(0.01, F.HeelSmash - F.AxeChamber), 0, 1)
+		return preSmashLowCF:Lerp(groundCrushCF, lin ^ 1.9)
 	else
 		return groundCrushCF
+	end
+end
+
+-- Investida Feral da Kurama (Soco Esquerdo Abdômen -> Soco Direito Peito -> Joelhada Ascendente Esquerda + Arremesso):
+function GrabPaths.GetKuramaRushAttackerCFrame(
+	originCF: CFrame,
+	elapsed: number,
+	totalDuration: number?
+): CFrame
+	local total = totalDuration or GrabPaths.KuramaRushTotalDuration
+	local u = math.clamp(elapsed / math.max(0.05, total), 0, 1)
+	local F = GrabPaths.KuramaRushFractions
+
+	local startCF = originCF
+	local punch1CF = originCF * CFrame.new(0, 0, -0.45) * CFrame.Angles(math.rad(-8), math.rad(-14), 0)
+	local punch2CF = originCF * CFrame.new(0, 0, -0.78) * CFrame.Angles(math.rad(-6), math.rad(16), 0)
+	local windupKneeCF = originCF * CFrame.new(0, -0.08, -0.52) * CFrame.Angles(math.rad(-18), math.rad(-6), 0)
+	local kneeHitCF = originCF * CFrame.new(0, 0.36, -1.30) * CFrame.Angles(math.rad(6), math.rad(-8), 0)
+	local recoverCF = originCF * CFrame.new(0, 0, -1.05)
+
+	if u < F.Punch1 then
+		return startCF:Lerp(punch1CF, easeOutCubic(lerpSegment(0, F.Punch1, u)))
+	elseif u < F.Punch2 then
+		return punch1CF:Lerp(punch2CF, easeOutCubic(lerpSegment(F.Punch1, F.Punch2, u)))
+	elseif u < F.KneeFinisher then
+		local t = lerpSegment(F.Punch2, F.KneeFinisher, u)
+		if t < 0.42 then
+			return punch2CF:Lerp(windupKneeCF, easeInOutCubic(t / 0.42))
+		end
+		return windupKneeCF:Lerp(kneeHitCF, easeOutCubic((t - 0.42) / 0.58))
+	else
+		return kneeHitCF:Lerp(recoverCF, easeOutCubic(lerpSegment(F.KneeFinisher, 1.0, u)))
+	end
+end
+
+function GrabPaths.GetKuramaRushVictimCFrame(
+	originCF: CFrame,
+	elapsed: number,
+	victimStartCF: CFrame?,
+	totalDuration: number?
+): CFrame
+	local total = totalDuration or GrabPaths.KuramaRushTotalDuration
+	local u = math.clamp(elapsed / math.max(0.05, total), 0, 1)
+	local F = GrabPaths.KuramaRushFractions
+
+	local faceBack = CFrame.Angles(0, math.pi, 0)
+	local catchCF = originCF * CFrame.new(0, 0, -4.15) * faceBack
+	local bentAbdomenCF = originCF * CFrame.new(0, -0.18, -4.35) * faceBack * CFrame.Angles(math.rad(-14), math.rad(6), 0)
+	local chestShockCF = originCF * CFrame.new(0, 0.04, -4.65) * faceBack * CFrame.Angles(math.rad(10), math.rad(-8), 0)
+	local bracedCF = originCF * CFrame.new(0, 0, -4.55) * faceBack * CFrame.Angles(math.rad(2), 0, 0)
+	local kneeLaunchCF = originCF * CFrame.new(0, 0.85, -4.95) * faceBack * CFrame.Angles(math.rad(-16), 0, 0)
+
+	if u < F.Punch1 then
+		local sCF = victimStartCF or catchCF
+		return sCF:Lerp(bentAbdomenCF, easeOutCubic(lerpSegment(0, F.Punch1, u)))
+	elseif u < F.Punch2 then
+		local t = lerpSegment(F.Punch1, F.Punch2, u)
+		if t < 0.35 then
+			return bentAbdomenCF
+		end
+		return bentAbdomenCF:Lerp(chestShockCF, easeOutCubic((t - 0.35) / 0.65))
+	elseif u < F.KneeFinisher then
+		local t = lerpSegment(F.Punch2, F.KneeFinisher, u)
+		if t < 0.52 then
+			return chestShockCF:Lerp(bracedCF, easeOutCubic(t / 0.52))
+		end
+		return bracedCF:Lerp(kneeLaunchCF, easeOutCubic((t - 0.52) / 0.48))
+	else
+		return kneeLaunchCF
 	end
 end
 

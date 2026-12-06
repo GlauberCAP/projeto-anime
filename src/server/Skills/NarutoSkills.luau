@@ -299,14 +299,14 @@ function NarutoSkills.ExecuteUzumakiBarrage(
 	end)
 end
 
-local cloneTemplateCache: { [string]: Model } = {}
+local cloneTemplateCache: { [Player]: Model } = {}
 
-local function getOrBuildCloneTemplate(createRigFn: (Player?, string, string?) -> Model, skinId: string): Model
-	local cached = cloneTemplateCache[skinId]
+local function getOrBuildCloneTemplate(createRigFn: (Player?, string) -> Model, player: Player): Model
+	local cached = cloneTemplateCache[player]
 	if cached then
 		return cached
 	end
-	local template = createRigFn(nil, "Naruto", skinId)
+	local template = createRigFn(player, "Naruto")
 	for _, desc in template:GetDescendants() do
 		if desc:IsA("Script") or desc:IsA("LocalScript") then
 			desc:Destroy()
@@ -315,13 +315,22 @@ local function getOrBuildCloneTemplate(createRigFn: (Player?, string, string?) -
 		end
 	end
 	template.Archivable = true
-	cloneTemplateCache[skinId] = template
+	cloneTemplateCache[player] = template
 	return template
 end
 
-function NarutoSkills.PrewarmCloneTemplates(createRigFn: (Player?, string, string?) -> Model)
-	for _, skinId in { "Default", "KyuubiChakra" } do
-		pcall(getOrBuildCloneTemplate, createRigFn, skinId)
+function NarutoSkills.PrewarmPlayerClone(createRigFn: (Player?, string) -> Model, player: Player)
+	if not player.Parent then
+		return
+	end
+	pcall(getOrBuildCloneTemplate, createRigFn, player)
+end
+
+function NarutoSkills.ClearPlayer(player: Player)
+	local cached = cloneTemplateCache[player]
+	cloneTemplateCache[player] = nil
+	if cached then
+		cached:Destroy()
 	end
 end
 
@@ -396,13 +405,26 @@ local function resolveMouseCloneTarget(ctx: any, character: Model, root: BasePar
 	return nearest
 end
 
-local function groundCloneSpawnPos(desiredPos: Vector3, excludeModels: { Instance }): Vector3
+local function getCharacterGroundOffset(character: Model?): number
+	if not character then
+		return 3.0
+	end
+	local hum = character:FindFirstChildOfClass("Humanoid")
+	local r = getRoot(character)
+	if hum and r then
+		return r.Size.Y * 0.5 + hum.HipHeight
+	end
+	return 3.0
+end
+
+local function groundCloneSpawnPos(desiredPos: Vector3, excludeModels: { Instance }, groundHeightOffset: number?): Vector3
 	local rayParams = RaycastParams.new()
 	rayParams.FilterType = Enum.RaycastFilterType.Exclude
 	rayParams.FilterDescendantsInstances = excludeModels
-	local hit = Workspace:Raycast(desiredPos + Vector3.new(0, 8, 0), Vector3.new(0, -24, 0), rayParams)
+	local offsetY = groundHeightOffset or 3.0
+	local hit = Workspace:Raycast(desiredPos + Vector3.new(0, math.max(8, offsetY + 4), 0), Vector3.new(0, -28, 0), rayParams)
 	if hit then
-		return Vector3.new(desiredPos.X, hit.Position.Y + 3.0, desiredPos.Z)
+		return Vector3.new(desiredPos.X, hit.Position.Y + offsetY, desiredPos.Z)
 	end
 	return desiredPos
 end
@@ -431,7 +453,6 @@ end
 local function spawnCloneFromTemplate(
 	ctx: any,
 	character: Model,
-	skinId: string,
 	template: Model,
 	spawnPos: Vector3,
 	lookDir: Vector3,
@@ -453,7 +474,16 @@ local function spawnCloneFromTemplate(
 	ownerVal.Parent = clone
 
 	ctx.StateManager.InitCharacter(clone, "Naruto")
-	clone:SetAttribute("SkinId", skinId)
+	clone:SetAttribute("Awakened", character:GetAttribute("Awakened") == true)
+
+	for _, desc in clone:GetDescendants() do
+		if desc:IsA("BasePart") and (desc:FindFirstAncestorOfClass("Accessory") ~= nil or desc.Name:find("Hitbox") ~= nil) then
+			desc.CanCollide = false
+			desc.CanQuery = false
+			desc.CanTouch = false
+			desc.Massless = true
+		end
+	end
 
 	local cRoot = getRoot(clone)
 	local cHum = clone:FindFirstChildOfClass("Humanoid")
@@ -595,11 +625,10 @@ function NarutoSkills.ExecuteCloneRush(
 	local windupTime = 0.22
 	local cloneLifetime = 5.0
 	local recoveryTime = 0.18
-	local skinId = (character:GetAttribute("SkinId") :: string?) or "Default"
-	local template = getOrBuildCloneTemplate(ctx.CreateCharacterRig, skinId)
+	local template = getOrBuildCloneTemplate(ctx.CreateCharacterRig, player)
 
 	local function spawnSingleCloneModel(spawnPos: Vector3, lookDir: Vector3, nameSuffix: string, rayExclude: { Instance }, spawnedClones: { Model }): (Model?, BasePart?, Humanoid?)
-		return spawnCloneFromTemplate(ctx, character, skinId, template, spawnPos, lookDir, nameSuffix, defenseBarrier, rayExclude, spawnedClones, vfxRemote, false)
+		return spawnCloneFromTemplate(ctx, character, template, spawnPos, lookDir, nameSuffix, defenseBarrier, rayExclude, spawnedClones, vfxRemote, false)
 	end
 
 	local function createVanishHandler(clone: Model, cRoot: BasePart, fallbackPos: Vector3): (() -> (), () -> boolean)
@@ -627,10 +656,11 @@ function NarutoSkills.ExecuteCloneRush(
 
 		local spawnedClones: { Model } = {}
 		local spawnClock = os.clock()
+		local cloneGroundOffset = getCharacterGroundOffset(character)
 
 		for _, offset in spawnOffsets do
 			local desiredPos = root.Position + offset
-			local spawnPos = groundCloneSpawnPos(desiredPos, rayExclude)
+			local spawnPos = groundCloneSpawnPos(desiredPos, rayExclude, cloneGroundOffset)
 			local clone, cRoot, cHum = spawnSingleCloneModel(
 				spawnPos, fwd, "_DefenseClone", rayExclude, spawnedClones)
 			if clone and cRoot and cHum then
@@ -795,9 +825,10 @@ function NarutoSkills.ExecuteCloneRush(
 			then safeFlatDir(targetRoot0.Position - curRoot.Position)
 			else fwd
 
+		local cloneGroundOffset = getCharacterGroundOffset(character)
 		for idx, offset in spawnOffsets do
 			local desiredPos = curRoot.Position + offset
-			local spawnPos = groundCloneSpawnPos(desiredPos, rayExclude)
+			local spawnPos = groundCloneSpawnPos(desiredPos, rayExclude, cloneGroundOffset)
 			local clone, cRoot, cHum = spawnSingleCloneModel(
 				spawnPos, baseLookDir, "_ShadowClone", rayExclude, spawnedClones)
 			if clone and cRoot and cHum then
@@ -880,6 +911,232 @@ function NarutoSkills.ExecuteCloneRush(
 end
 
 -- 3: Rasengan (clone molda esfera na mão por ~1s; +30% velocidade em corrida contínua por 5s com hitbox fixa do M1; acerta girando o inimigo contra paredes)
+-- 3: Rasengan (Clone cria +2,2s e desaparece; Naruto Base corre livre +30% por 5s e lança o inimigo até bater na parede)
+-- No Manto da Kurama (1 Cauda): molda em 1,15s sem clone e pode disparar à distância pressionando [1].
+local function applyRasenganTargetImpact(
+	ctx: any,
+	character: Model,
+	activationId: any,
+	skillDamage: number,
+	isRed: boolean,
+	curRoot: BasePart,
+	hitTarget: Model,
+	launchDir: Vector3,
+	vfxRemote: RemoteEvent
+)
+	local tHum = hitTarget:FindFirstChildOfClass("Humanoid")
+	local tRoot = getRoot(hitTarget)
+	if not curRoot.Parent or not tHum or tHum.Health <= 0 or not tRoot then
+		return
+	end
+
+	if ctx.CombatUtils.TryTriggerSuperSpeedDodge(curRoot, hitTarget, vfxRemote, false) then
+		return
+	end
+
+	local isDefClone = ctx.CombatUtils.GetDefenseCloneOwner(hitTarget) ~= nil
+	local blocked = (not isDefClone) and ctx.CombatUtils.IsBlockingAttack(curRoot, hitTarget, tRoot)
+
+	if isDefClone then
+		ctx.CombatUtils.NotifyDefenseCloneHit(hitTarget, 0.20)
+		tHum:TakeDamage(skillDamage)
+		vfxRemote:FireAllClients("SkillImpact", {
+			Attacker = character,
+			Target = hitTarget,
+			SkillId = "Rasengan",
+			Duration = 0.22,
+			Blocked = false,
+		})
+		return
+	end
+
+	if blocked then
+		local bDmg = ctx.CombatUtils.ApplyBlockedDamage(tHum, skillDamage, true)
+		tRoot.AssemblyLinearVelocity = Vector3.zero
+		ctx.StateManager.SetState(hitTarget, ctx.Constants.States.Stunned, 1.5)
+		ctx.ProgressionService.RegisterSkillHit(character, hitTarget, "Rasengan", activationId)
+		vfxRemote:FireAllClients("SkillImpact", {
+			Attacker = character,
+			Target = hitTarget,
+			SkillId = "Rasengan",
+			Duration = 0.22,
+			Blocked = true,
+		})
+		vfxRemote:FireAllClients("GuardBreak", {
+			Attacker = character,
+			Target = hitTarget,
+			Damage = bDmg,
+			Duration = 1.5,
+		})
+		return
+	end
+
+	local flyDur = 0.72
+	local wallSpinDur = 0.42
+	local wallBonusDmg = 8
+	local hitDamage = math.max(1, (skillDamage or 30) - wallBonusDmg)
+	local flatLaunch = safeFlatDir(launchDir)
+
+	tHum:TakeDamage(hitDamage)
+	ctx.ProgressionService.RegisterSkillHit(character, hitTarget, "Rasengan", activationId)
+	vfxRemote:FireAllClients("SkillImpact", {
+		Attacker = character,
+		Target = hitTarget,
+		SkillId = "Rasengan",
+		Duration = 0.22,
+		Blocked = false,
+	})
+	vfxRemote:FireAllClients("SkillHit", {
+		Attacker = character,
+		Target = hitTarget,
+		SkillId = "Rasengan",
+		Damage = hitDamage,
+		Heavy = true,
+	})
+
+	if tHum.Health <= 0 then
+		ctx.ApplyPush(tRoot, flatLaunch, 44, 16, 0.20, true)
+		return
+	end
+
+	ctx.StateManager.SetState(hitTarget, ctx.Constants.States.Stunned, flyDur + wallSpinDur + 0.85)
+	hitTarget:SetAttribute("GrabLocked", true)
+	hitTarget:SetAttribute("CustomKnockbackAnim", true)
+	vfxRemote:FireAllClients("RasenganHitLaunch", {
+		Target = hitTarget,
+		Duration = flyDur,
+		IsRed = isRed,
+	})
+
+	local excludeList: { Instance } = { character, hitTarget }
+	for _, child in Workspace:GetChildren() do
+		if child:IsA("Model") and child:FindFirstChildOfClass("Humanoid") then
+			table.insert(excludeList, child)
+		elseif child.Name == "AnimeVFX" or child.Name == "AnimeVFXFolder" or child.Name == "HitboxDebug" then
+			table.insert(excludeList, child)
+		end
+	end
+	local worldOp = RaycastParams.new()
+	worldOp.FilterType = Enum.RaycastFilterType.Exclude
+	worldOp.FilterDescendantsInstances = excludeList
+	worldOp.RespectCanCollide = true
+
+	local prevAnchored = tRoot.Anchored
+	tRoot.Anchored = true
+	tRoot.AssemblyLinearVelocity = Vector3.zero
+	tRoot.AssemblyAngularVelocity = Vector3.zero
+
+	local launchSpeed = 68
+	local flyElapsed = 0
+	local hitWall = false
+
+	while flyElapsed < flyDur do
+		local dt = RunService.Heartbeat:Wait()
+		flyElapsed += dt
+		if not hitTarget.Parent or not tRoot.Parent or tHum.Health <= 0 then
+			break
+		end
+
+		local curPos = tRoot.Position
+		local stepDist = launchSpeed * dt
+		local wallHit = Workspace:Raycast(curPos, flatLaunch * (stepDist + 2.4), worldOp)
+		if wallHit and wallHit.Instance and wallHit.Instance.CanCollide and math.abs(wallHit.Normal.Y) < 0.65 then
+			hitWall = true
+			local n = wallHit.Normal
+			local pinY = curPos.Y
+			local wallFloor = Workspace:Raycast(
+				Vector3.new(wallHit.Position.X + n.X * 2.1, curPos.Y + 3, wallHit.Position.Z + n.Z * 2.1),
+				Vector3.new(0, -14, 0),
+				worldOp
+			)
+			if wallFloor and pinY < (wallFloor.Position.Y + 3.4) then
+				pinY = wallFloor.Position.Y + 3.4
+			end
+			local pinnedPos = Vector3.new(wallHit.Position.X + n.X * 2.1, pinY, wallHit.Position.Z + n.Z * 2.1)
+			tRoot.CFrame = CFrame.lookAt(pinnedPos, pinnedPos - flatLaunch)
+
+			tHum:TakeDamage(wallBonusDmg)
+			ctx.ProgressionService.RegisterSkillHit(character, hitTarget, "Rasengan", activationId)
+			vfxRemote:FireAllClients("SkillHit", {
+				Attacker = character,
+				Target = hitTarget,
+				SkillId = "Rasengan",
+				Damage = wallBonusDmg,
+				Heavy = true,
+			})
+			vfxRemote:FireAllClients("RasenganHitLaunch", {
+				Target = hitTarget,
+				Duration = wallSpinDur,
+				IsRed = isRed,
+			})
+			vfxRemote:FireAllClients("RasenganWallImpact", {
+				Target = hitTarget,
+				HitPos = wallHit.Position,
+				WallNormal = n,
+				WallColor = wallHit.Instance.Color,
+				WallMaterial = wallHit.Instance.Material,
+				IsRed = isRed,
+			})
+
+			local spinElapsed = 0
+			while spinElapsed < wallSpinDur do
+				spinElapsed += RunService.Heartbeat:Wait()
+				if not hitTarget.Parent or not tRoot.Parent or tHum.Health <= 0 then
+					break
+				end
+				tRoot.CFrame = CFrame.lookAt(pinnedPos, pinnedPos - flatLaunch)
+			end
+
+			if tRoot.Parent then
+				tRoot.Anchored = prevAnchored
+				tRoot.AssemblyLinearVelocity = Vector3.zero
+			end
+			if hitTarget.Parent then
+				hitTarget:SetAttribute("GrabLocked", nil)
+				hitTarget:SetAttribute("CustomKnockbackAnim", nil)
+			end
+			if hitTarget.Parent and tRoot.Parent and tHum.Parent and tHum.Health > 0 then
+				ctx.CombatUtils.PinTargetToSurface(
+					character,
+					hitTarget,
+					tRoot,
+					wallHit.Position,
+					n,
+					wallHit.Instance.Color,
+					wallHit.Instance.Material,
+					{
+						PinDuration = 1.65,
+						PeelDuration = 0.35,
+						BonusImpactDamage = 0,
+						SkipImpactVFX = true,
+						VfxRemote = vfxRemote,
+					}
+				)
+			end
+			break
+		end
+
+		local nextPos = curPos + flatLaunch * stepDist
+		local floorHit = Workspace:Raycast(nextPos + Vector3.new(0, 3, 0), Vector3.new(0, -14, 0), worldOp)
+		if floorHit and nextPos.Y < (floorHit.Position.Y + 3.4) then
+			nextPos = Vector3.new(nextPos.X, floorHit.Position.Y + 3.4, nextPos.Z)
+		end
+		tRoot.CFrame = CFrame.lookAt(nextPos, nextPos - flatLaunch)
+	end
+
+	if not hitWall then
+		if tRoot.Parent then
+			tRoot.Anchored = prevAnchored
+		end
+		hitTarget:SetAttribute("GrabLocked", nil)
+		if tRoot.Parent and tHum.Health > 0 then
+			ctx.ApplyPush(tRoot, flatLaunch, 34, 12, 0.16, true)
+			ctx.StateManager.SetState(hitTarget, ctx.Constants.States.Stunned, 0.65)
+		end
+		hitTarget:SetAttribute("CustomKnockbackAnim", nil)
+	end
+end
+
 function NarutoSkills.ExecuteRasengan(
 	ctx: any,
 	player: Player,
@@ -895,7 +1152,8 @@ function NarutoSkills.ExecuteRasengan(
 		return
 	end
 
-	local formTime = 2.20
+	local isKurama = (character:GetAttribute("CharacterId") == "Naruto") and (character:GetAttribute("Awakened") == true)
+	local formTime = if isKurama then 1.15 else 2.20
 	local holdDuration = 5.0
 
 	local cast = ctx.BeginCast(player, character, "Rasengan", slotIndex, skill.Cooldown, formTime + 0.25, initialAimDir)
@@ -943,8 +1201,10 @@ function NarutoSkills.ExecuteRasengan(
 			return
 		end
 
-		-- Clone desaparece e Naruto recupera movimento livre com +30% de velocidade e esfera fixa na mão
+		-- Clone desaparece (ou na Kurama já moldou direto) e Naruto recupera movimento livre com +30% de velocidade e esfera fixa na mão
 		ctx.ReleaseAirHold(cast)
+		character:SetAttribute("RasenganStretchFired", nil)
+		character:SetAttribute("RasenganCastCooldown", skill.Cooldown)
 		character:SetAttribute("RasenganActive", true)
 		ctx.CleanupCast(player, character, cast)
 
@@ -970,9 +1230,14 @@ function NarutoSkills.ExecuteRasengan(
 		local holdStart = os.clock()
 		local hitTarget: Model? = nil
 		local interrupted = false
+		local stretchFired = false
 
 		while (os.clock() - holdStart) < holdDuration do
 			RunService.Heartbeat:Wait()
+			if character:GetAttribute("RasenganStretchFired") == true then
+				stretchFired = true
+				break
+			end
 			if not character.Parent or not curRoot.Parent or attHum.Health <= 0 then
 				interrupted = true
 				break
@@ -1003,6 +1268,11 @@ function NarutoSkills.ExecuteRasengan(
 		end
 
 		character:SetAttribute("RasenganActive", nil)
+		character:SetAttribute("RasenganCastCooldown", nil)
+		if stretchFired then
+			character:SetAttribute("RasenganStretchFired", nil)
+			return
+		end
 		if character.Parent and attHum.Health > 0 and ctx.StateManager.GetState(character) == ctx.Constants.States.Idle then
 			ctx.StateManager.SetState(character, ctx.Constants.States.Idle)
 		end
@@ -1020,214 +1290,17 @@ function NarutoSkills.ExecuteRasengan(
 			Shrink = false,
 		})
 
-		local tHum = hitTarget:FindFirstChildOfClass("Humanoid")
-		local tRoot = getRoot(hitTarget)
-		if not curRoot.Parent or not tHum or tHum.Health <= 0 or not tRoot then
-			return
-		end
-
-		local isDefClone = ctx.CombatUtils.GetDefenseCloneOwner(hitTarget) ~= nil
-		local blocked = (not isDefClone) and ctx.CombatUtils.IsBlockingAttack(curRoot, hitTarget, tRoot)
-
-		if isDefClone then
-			ctx.CombatUtils.NotifyDefenseCloneHit(hitTarget, 0.20)
-			tHum:TakeDamage(skill.Damage)
-			vfxRemote:FireAllClients("SkillImpact", {
-				Attacker = character,
-				Target = hitTarget,
-				SkillId = "Rasengan",
-				Duration = 0.22,
-				Blocked = false,
-			})
-			return
-		end
-
-		if blocked then
-			local bDmg = ctx.CombatUtils.ApplyBlockedDamage(tHum, skill.Damage, true)
-			tRoot.AssemblyLinearVelocity = Vector3.zero
-			ctx.StateManager.SetState(hitTarget, ctx.Constants.States.Stunned, 1.5)
-			ctx.ProgressionService.RegisterSkillHit(character, hitTarget, "Rasengan", cast.ActivationId)
-			vfxRemote:FireAllClients("SkillImpact", {
-				Attacker = character,
-				Target = hitTarget,
-				SkillId = "Rasengan",
-				Duration = 0.22,
-				Blocked = true,
-			})
-			vfxRemote:FireAllClients("GuardBreak", {
-				Attacker = character,
-				Target = hitTarget,
-				Damage = bDmg,
-				Duration = 1.5,
-			})
-			return
-		end
-
-		local isRed = character:GetAttribute("SkinId") == "KyuubiChakra"
-		local flyDur = 0.72
-		local wallSpinDur = 0.42
-		local wallBonusDmg = 8
-		local hitDamage = math.max(1, (skill.Damage or 30) - wallBonusDmg)
-		local launchDir = safeFlatDir(curRoot.CFrame.LookVector)
-
-		tHum:TakeDamage(hitDamage)
-		ctx.ProgressionService.RegisterSkillHit(character, hitTarget, "Rasengan", cast.ActivationId)
-		vfxRemote:FireAllClients("SkillImpact", {
-			Attacker = character,
-			Target = hitTarget,
-			SkillId = "Rasengan",
-			Duration = 0.22,
-			Blocked = false,
-		})
-		vfxRemote:FireAllClients("SkillHit", {
-			Attacker = character,
-			Target = hitTarget,
-			SkillId = "Rasengan",
-			Damage = hitDamage,
-			Heavy = true,
-		})
-
-		if tHum.Health <= 0 then
-			ctx.ApplyPush(tRoot, launchDir, 44, 16, 0.20, true)
-			return
-		end
-
-		ctx.StateManager.SetState(hitTarget, ctx.Constants.States.Stunned, flyDur + wallSpinDur + 0.85)
-		hitTarget:SetAttribute("GrabLocked", true)
-		hitTarget:SetAttribute("CustomKnockbackAnim", true)
-		vfxRemote:FireAllClients("RasenganHitLaunch", {
-			Target = hitTarget,
-			Duration = flyDur,
-			IsRed = isRed,
-		})
-
-		local excludeList: { Instance } = { character, hitTarget }
-		for _, child in Workspace:GetChildren() do
-			if child:IsA("Model") and child:FindFirstChildOfClass("Humanoid") then
-				table.insert(excludeList, child)
-			elseif child.Name == "AnimeVFX" or child.Name == "AnimeVFXFolder" or child.Name == "HitboxDebug" then
-				table.insert(excludeList, child)
-			end
-		end
-		local worldOp = RaycastParams.new()
-		worldOp.FilterType = Enum.RaycastFilterType.Exclude
-		worldOp.FilterDescendantsInstances = excludeList
-		worldOp.RespectCanCollide = true
-
-		local prevAnchored = tRoot.Anchored
-		tRoot.Anchored = true
-		tRoot.AssemblyLinearVelocity = Vector3.zero
-		tRoot.AssemblyAngularVelocity = Vector3.zero
-
-		local launchSpeed = 68
-		local flyElapsed = 0
-		local hitWall = false
-
-		while flyElapsed < flyDur do
-			local dt = RunService.Heartbeat:Wait()
-			flyElapsed += dt
-			if not hitTarget.Parent or not tRoot.Parent or tHum.Health <= 0 then
-				break
-			end
-
-			local curPos = tRoot.Position
-			local stepDist = launchSpeed * dt
-			local wallHit = Workspace:Raycast(curPos, launchDir * (stepDist + 2.4), worldOp)
-			if wallHit and wallHit.Instance and wallHit.Instance.CanCollide and math.abs(wallHit.Normal.Y) < 0.65 then
-				hitWall = true
-				local n = wallHit.Normal
-				local pinY = curPos.Y
-				local wallFloor = Workspace:Raycast(
-					Vector3.new(wallHit.Position.X + n.X * 2.1, curPos.Y + 3, wallHit.Position.Z + n.Z * 2.1),
-					Vector3.new(0, -14, 0),
-					worldOp
-				)
-				if wallFloor and pinY < (wallFloor.Position.Y + 3.4) then
-					pinY = wallFloor.Position.Y + 3.4
-				end
-				local pinnedPos = Vector3.new(wallHit.Position.X + n.X * 2.1, pinY, wallHit.Position.Z + n.Z * 2.1)
-				tRoot.CFrame = CFrame.lookAt(pinnedPos, pinnedPos - launchDir)
-
-				tHum:TakeDamage(wallBonusDmg)
-				ctx.ProgressionService.RegisterSkillHit(character, hitTarget, "Rasengan", cast.ActivationId)
-				vfxRemote:FireAllClients("SkillHit", {
-					Attacker = character,
-					Target = hitTarget,
-					SkillId = "Rasengan",
-					Damage = wallBonusDmg,
-					Heavy = true,
-				})
-				vfxRemote:FireAllClients("RasenganHitLaunch", {
-					Target = hitTarget,
-					Duration = wallSpinDur,
-					IsRed = isRed,
-				})
-				vfxRemote:FireAllClients("RasenganWallImpact", {
-					Target = hitTarget,
-					HitPos = wallHit.Position,
-					WallNormal = n,
-					WallColor = wallHit.Instance.Color,
-					WallMaterial = wallHit.Instance.Material,
-					IsRed = isRed,
-				})
-
-				local spinElapsed = 0
-				while spinElapsed < wallSpinDur do
-					spinElapsed += RunService.Heartbeat:Wait()
-					if not hitTarget.Parent or not tRoot.Parent or tHum.Health <= 0 then
-						break
-					end
-					tRoot.CFrame = CFrame.lookAt(pinnedPos, pinnedPos - launchDir)
-				end
-
-				if tRoot.Parent then
-					tRoot.Anchored = prevAnchored
-					tRoot.AssemblyLinearVelocity = Vector3.zero
-				end
-				if hitTarget.Parent then
-					hitTarget:SetAttribute("GrabLocked", nil)
-					hitTarget:SetAttribute("CustomKnockbackAnim", nil)
-				end
-				if hitTarget.Parent and tRoot.Parent and tHum.Parent and tHum.Health > 0 then
-					ctx.CombatUtils.PinTargetToSurface(
-						character,
-						hitTarget,
-						tRoot,
-						wallHit.Position,
-						n,
-						wallHit.Instance.Color,
-						wallHit.Instance.Material,
-						{
-							PinDuration = 1.65,
-							PeelDuration = 0.35,
-							BonusImpactDamage = 0,
-							SkipImpactVFX = true,
-							VfxRemote = vfxRemote,
-						}
-					)
-				end
-				break
-			end
-
-			local nextPos = curPos + launchDir * stepDist
-			local floorHit = Workspace:Raycast(nextPos + Vector3.new(0, 3, 0), Vector3.new(0, -14, 0), worldOp)
-			if floorHit and nextPos.Y < (floorHit.Position.Y + 3.4) then
-				nextPos = Vector3.new(nextPos.X, floorHit.Position.Y + 3.4, nextPos.Z)
-			end
-			tRoot.CFrame = CFrame.lookAt(nextPos, nextPos - launchDir)
-		end
-
-		if not hitWall then
-			if tRoot.Parent then
-				tRoot.Anchored = prevAnchored
-			end
-			hitTarget:SetAttribute("GrabLocked", nil)
-			if tRoot.Parent and tHum.Health > 0 then
-				ctx.ApplyPush(tRoot, launchDir, 34, 12, 0.16, true)
-				ctx.StateManager.SetState(hitTarget, ctx.Constants.States.Stunned, 0.65)
-			end
-			hitTarget:SetAttribute("CustomKnockbackAnim", nil)
-		end
+		applyRasenganTargetImpact(
+			ctx,
+			character,
+			cast.ActivationId,
+			skill.Damage or 30,
+			character:GetAttribute("Awakened") == true,
+			curRoot,
+			hitTarget,
+			safeFlatDir(curRoot.CFrame.LookVector),
+			vfxRemote
+		)
 	end)
 end
 
@@ -1738,6 +1811,10 @@ local function applyM1FinisherKick(
 		return
 	end
 
+	if ctx.CombatUtils.TryTriggerSuperSpeedDodge(attackerRoot, target, vfxRemote, false) then
+		return
+	end
+
 	local kickDmg = ctx.Constants.Combat.M1FinisherDamage
 	local kickStun = ctx.Constants.Combat.M1FinisherStun
 	if ctx.CombatUtils.IsBlockingAttack(attackerRoot, target, tRoot) then
@@ -1791,8 +1868,7 @@ function NarutoSkills.ExecuteFuumaShuriken(
 	local smokeTime = 0.85
 	local throwWind = 0.18
 	local throwRec = 0.22
-	local skinId = (character:GetAttribute("SkinId") :: string?) or "Default"
-	local isRed = skinId == "KyuubiChakra"
+	local isRed = character:GetAttribute("Awakened") == true
 
 	local cast = ctx.BeginCast(player, character, "FuumaShuriken", slotIndex, skill.Cooldown, smokeTime + 3.2, initialAimDir)
 	ctx.StartCooldown(player, skill.Id, slotIndex, skill.Cooldown, vfxRemote)
@@ -1927,7 +2003,7 @@ function NarutoSkills.ExecuteFuumaShuriken(
 		end
 
 		-- SEGURAR 4: Henge no Jutsu — Naruto original vira a Fūma Shuriken e um Clone fica no lugar arremessando e andando na última direção
-		local template = getOrBuildCloneTemplate(ctx.CreateCharacterRig, skinId)
+		local template = getOrBuildCloneTemplate(ctx.CreateCharacterRig, player)
 		local rayExclude: { Instance } = { character }
 		for _, child in Workspace:GetChildren() do
 			if child:IsA("Model") and child:FindFirstChildOfClass("Humanoid") then
@@ -1936,11 +2012,11 @@ function NarutoSkills.ExecuteFuumaShuriken(
 		end
 		local spawnedClones: { Model } = {}
 		local aimAtCast = ctx.GetSkillAimDirection(character, cast)
-		local decoyPos = if cast.IsAirborne then curRoot.Position else groundCloneSpawnPos(curRoot.Position, rayExclude)
+		local cloneGroundOffset = getCharacterGroundOffset(character)
+		local decoyPos = if cast.IsAirborne then curRoot.Position else groundCloneSpawnPos(curRoot.Position, rayExclude, cloneGroundOffset)
 		local decoyClone, decoyRoot, decoyHum = spawnCloneFromTemplate(
 			ctx,
 			character,
-			skinId,
 			template,
 			decoyPos,
 			safeFlatDir(aimAtCast),
@@ -2407,6 +2483,1024 @@ function NarutoSkills.ExecuteFuumaShuriken(
 		task.delay(0.16, function()
 			ctx.CleanupCast(player, character, cast)
 		end)
+	end)
+end
+
+-- =========================================================================
+-- SKILLSET TRANSFORMADO DA KURAMA (MANTO DE 1 CAUDA)
+-- =========================================================================
+
+local function easeOutCubicLocal(t: number): number
+	local inv = 1 - math.clamp(t, 0, 1)
+	return 1 - inv * inv * inv
+end
+
+local function evalCubicBezierPos(p0: Vector3, p1: Vector3, p2: Vector3, p3: Vector3, t: number): Vector3
+	local u = math.clamp(t, 0, 1)
+	local inv = 1 - u
+	return p0 * (inv * inv * inv)
+		+ p1 * (3 * inv * inv * u)
+		+ p2 * (3 * inv * u * u)
+		+ p3 * (u * u * u)
+end
+
+-- [1] Kurama (Transformed): Braço de Chakra Extensível (ou Rasengan à Longa Distância se [3] ativo)
+function NarutoSkills.ExecuteKuramaStretchGrab(
+	ctx: any,
+	player: Player,
+	character: Model,
+	skill: any,
+	slotIndex: number,
+	initialAimDir: Vector3?,
+	targetHint: Model?,
+	vfxRemote: RemoteEvent
+)
+	local root = getRoot(character)
+	local attHum = character:FindFirstChildOfClass("Humanoid")
+	if not root or not attHum then
+		return
+	end
+
+	local hasRasengan = (character:GetAttribute("RasenganActive") == true)
+	local rasCooldown = (character:GetAttribute("RasenganCastCooldown") :: number?) or 11
+	local skillId = if hasRasengan then "KuramaStretchRasengan" else "KuramaStretchGrab"
+
+	if hasRasengan then
+		character:SetAttribute("RasenganStretchFired", true)
+		character:SetAttribute("RasenganActive", nil)
+		character:SetAttribute("RasenganCastCooldown", nil)
+		vfxRemote:FireAllClients("RasenganExpire", {
+			Character = character,
+			Shrink = false,
+		})
+	end
+
+	local windupTime = if hasRasengan then 0.14 else 0.16
+	local extendTime = if hasRasengan then 0.22 else 0.24
+	local grabHoldTime = if hasRasengan then 0.0 else 0.12
+	local retractTime = if hasRasengan then 0.18 else 0.20
+	local totalDuration = windupTime + extendTime + grabHoldTime + retractTime + 0.06
+
+	local cast = ctx.BeginCast(player, character, skillId, slotIndex, skill.Cooldown, totalDuration, initialAimDir)
+	ctx.StartCooldown(player, skill.Id, slotIndex, skill.Cooldown, vfxRemote)
+	if hasRasengan then
+		ctx.StartCooldown(player, "Rasengan", 3, rasCooldown, vfxRemote)
+	end
+
+	local aimDir = ctx.GetSkillAimDirection(character, cast)
+	if aimDir.Magnitude < 0.05 then
+		aimDir = root.CFrame.LookVector
+	end
+	aimDir = aimDir.Unit
+
+	local aimTarget = resolveMouseCloneTarget(ctx, character, root, aimDir, targetHint)
+	if aimTarget then
+		local tRoot = getRoot(aimTarget)
+		if not tRoot or (tRoot.Position - root.Position).Magnitude > 54 then
+			aimTarget = nil
+		end
+	end
+
+	local maxReach = 46
+	local startPos = root.Position + root.CFrame.RightVector * 1.15 - Vector3.new(0, 0.25, 0)
+	local initialEndPos = startPos + aimDir * maxReach
+	if aimTarget then
+		local tRoot = getRoot(aimTarget)
+		if tRoot then
+			local toT = tRoot.Position - startPos
+			local dist = math.clamp(toT.Magnitude + 1.5, 10, maxReach)
+			aimDir = toT.Unit
+			initialEndPos = startPos + aimDir * dist
+		end
+	end
+
+	local faceDir = if cast.IsAirborne then aimDir else safeFlatDir(aimDir)
+	root.CFrame = ctx.SafeLookAt(root.Position, faceDir)
+	local originCF = root.CFrame
+
+	local holdBV: BodyVelocity? = nil
+	if not cast.IsAirborne then
+		root.AssemblyLinearVelocity = Vector3.new(0, root.AssemblyLinearVelocity.Y, 0)
+		local bv = Instance.new("BodyVelocity")
+		bv.Name = "KuramaStretchAnchor"
+		bv.Velocity = Vector3.zero
+		bv.MaxForce = Vector3.new(1e5, 0, 1e5)
+		bv.Parent = root
+		Debris:AddItem(bv, totalDuration + 0.1)
+		holdBV = bv
+	end
+
+	local sideRight = originCF.RightVector
+	local sideSign = if hasRasengan then 1 else -1
+	local reachVec = initialEndPos - startPos
+	local curveAmp = math.clamp(reachVec.Magnitude * 0.16, 2.5, 6.2)
+	local ctrl1 = startPos + reachVec * 0.34 + sideRight * (curveAmp * sideSign) + Vector3.new(0, 1.8, 0)
+	local ctrl2 = startPos + reachVec * 0.72 - sideRight * (curveAmp * 0.65 * sideSign) + Vector3.new(0, 0.8, 0)
+
+	vfxRemote:FireAllClients("SkillCast", {
+		Character = character,
+		SkillId = skillId,
+		Duration = totalDuration,
+		Windup = windupTime,
+		ExtendDur = extendTime,
+		RetractDur = retractTime,
+		HasRasengan = hasRasengan,
+	})
+	vfxRemote:FireAllClients("KuramaWhipStretch", {
+		Character = character,
+		StartPos = startPos,
+		EndPos = initialEndPos,
+		Ctrl1 = ctrl1,
+		Ctrl2 = ctrl2,
+		Target = aimTarget,
+		Windup = windupTime,
+		ExtendDur = extendTime,
+		RetractDur = retractTime,
+		HasRasengan = hasRasengan,
+	})
+
+	task.spawn(function()
+		task.wait(windupTime)
+		if not ctx.IsCastAlive(player, character, cast) or not root.Parent then
+			if holdBV and holdBV.Parent then
+				holdBV:Destroy()
+			end
+			ctx.CleanupCast(player, character, cast)
+			return
+		end
+
+		local hitTarget: Model? = nil
+		local prevTip = root.Position + aimDir * 0.5
+		local elapsed = 0
+		local debugColor = if hasRasengan then Color3.fromRGB(115, 138, 255) else Color3.fromRGB(255, 55, 35)
+
+		while elapsed < extendTime do
+			local dt = RunService.Heartbeat:Wait()
+			elapsed += dt
+			if not ctx.IsCastAlive(player, character, cast) or not root.Parent then
+				break
+			end
+
+			local curEnd = initialEndPos
+			if aimTarget and aimTarget.Parent then
+				local tHum = aimTarget:FindFirstChildOfClass("Humanoid")
+				local tRoot = getRoot(aimTarget)
+				if tHum and tHum.Health > 0 and tRoot then
+					local toT = tRoot.Position - startPos
+					if toT.Magnitude <= (maxReach + 4) then
+						curEnd = tRoot.Position
+					end
+				end
+			end
+
+			local alpha = easeOutCubicLocal(elapsed / math.max(0.05, extendTime))
+			local tipPos = evalCubicBezierPos(startPos, ctrl1, ctrl2, curEnd, alpha)
+			local segVec = tipPos - prevTip
+			local segDir = if segVec.Magnitude > 0.05 then segVec.Unit else aimDir
+			local midPos = prevTip:Lerp(tipPos, 0.5)
+			local sweepLen = math.max(6.4, segVec.Magnitude + 4.4)
+			local sweepCF = ctx.SafeLookAt(midPos, segDir)
+			local sweepSize = Vector3.new(6.2, 5.8, sweepLen)
+			ctx.HitboxDebugger.EmitBox(vfxRemote, sweepCF, sweepSize, debugColor, 0.14)
+			local rawHits = ctx.CollectModelsInOrientedBox(character, sweepCF, sweepSize)
+			local sweepBox = ctx.CombatUtils.SortAndFilterDefenseBarriers(midPos, rawHits)
+			for _, candidate in sweepBox do
+				local cHum = candidate:FindFirstChildOfClass("Humanoid")
+				if cHum and cHum.Health > 0 then
+					hitTarget = candidate
+					break
+				end
+			end
+			if hitTarget then
+				break
+			end
+			prevTip = tipPos
+		end
+
+		if hitTarget and hitTarget.Parent and root.Parent then
+			local tHum = hitTarget:FindFirstChildOfClass("Humanoid")
+			local tRoot = getRoot(hitTarget)
+			if tHum and tHum.Health > 0 and tRoot then
+				local strikeDir = safeFlatDir(tRoot.Position - root.Position)
+				if hasRasengan then
+					ctx.HitboxDebugger.EmitSphere(
+						vfxRemote,
+						CFrame.new(tRoot.Position),
+						Vector3.new(9.5, 9.5, 9.5),
+						Color3.fromRGB(115, 138, 255),
+						0.28
+					)
+					vfxRemote:FireAllClients("KuramaWhipHit", {
+						Attacker = character,
+						Target = hitTarget,
+						HitPos = tRoot.Position,
+						HasRasengan = true,
+					})
+					applyRasenganTargetImpact(
+						ctx,
+						character,
+						cast.ActivationId,
+						34,
+						true,
+						root,
+						hitTarget,
+						strikeDir,
+						vfxRemote
+					)
+				else
+					local isDefClone = ctx.CombatUtils.GetDefenseCloneOwner(hitTarget) ~= nil
+					local blocked = (not isDefClone) and ctx.CombatUtils.IsBlockingAttack(originCF, hitTarget, tRoot)
+					if isDefClone then
+						ctx.CombatUtils.NotifyDefenseCloneHit(hitTarget, 0.20)
+						tHum:TakeDamage(skill.Damage)
+						vfxRemote:FireAllClients("KuramaWhipHit", {
+							Attacker = character,
+							Target = hitTarget,
+							HitPos = tRoot.Position,
+							HasRasengan = false,
+						})
+					elseif blocked then
+						local bDmg = ctx.CombatUtils.ApplyBlockedDamage(tHum, skill.Damage, false)
+						ctx.ApplyPush(tRoot, strikeDir, 16, 0, 0.12)
+						vfxRemote:FireAllClients("BlockedHit", {
+							Attacker = character,
+							Target = hitTarget,
+							Damage = bDmg,
+							Style = "Slash",
+						})
+					else
+						vfxRemote:FireAllClients("KuramaWhipHit", {
+							Attacker = character,
+							Target = hitTarget,
+							HitPos = tRoot.Position,
+							HasRasengan = false,
+						})
+						hitTarget:SetAttribute("GrabLocked", true)
+						ctx.StateManager.SetState(hitTarget, ctx.Constants.States.Stunned, 0.55)
+						tRoot.AssemblyLinearVelocity = Vector3.zero
+						task.wait(grabHoldTime)
+						if hitTarget.Parent and tHum.Health > 0 and tRoot.Parent then
+							tHum:TakeDamage(skill.Damage)
+							ctx.ProgressionService.RegisterSkillHit(character, hitTarget, "KuramaStretchGrab", cast.ActivationId)
+							vfxRemote:FireAllClients("SkillHit", {
+								Attacker = character,
+								Target = hitTarget,
+								SkillId = "KuramaStretchGrab",
+								Damage = skill.Damage,
+								Heavy = true,
+							})
+							hitTarget:SetAttribute("GrabLocked", nil)
+							local throwDir = (strikeDir * 0.92 + Vector3.new(0, -0.38, 0)).Unit
+							ctx.CombatUtils.ApplyKnockback(tRoot, throwDir, 76, 16, 0.24, {
+								Ragdoll = true,
+								AllowGroundImpact = true,
+								MonitorSurfaceImpact = true,
+								Attacker = character,
+								BonusImpactDamage = 6,
+								VfxRemote = vfxRemote,
+							})
+						else
+							hitTarget:SetAttribute("GrabLocked", nil)
+						end
+					end
+				end
+			end
+		end
+
+		task.wait(retractTime)
+		if holdBV and holdBV.Parent then
+			holdBV:Destroy()
+		end
+		ctx.CleanupCast(player, character, cast)
+	end)
+end
+
+-- [2] Kurama (Transformed): Agarrão Subterrâneo da Kurama
+function NarutoSkills.ExecuteKuramaUndergroundGrab(
+	ctx: any,
+	player: Player,
+	character: Model,
+	skill: any,
+	slotIndex: number,
+	initialAimDir: Vector3?,
+	targetHint: Model?,
+	vfxRemote: RemoteEvent
+)
+	local root = getRoot(character)
+	local attHum = character:FindFirstChildOfClass("Humanoid")
+	if not root or not attHum then
+		return
+	end
+
+	local windupTime = 0.20
+	local travelTime = 0.32
+	local pullTime = 0.24
+	local strikeDelay = 0.22
+	local recoveryTime = 0.22
+	local totalDuration = windupTime + travelTime + pullTime + strikeDelay + recoveryTime
+
+	local cast = ctx.BeginCast(player, character, "KuramaUndergroundGrab", slotIndex, skill.Cooldown, totalDuration, initialAimDir)
+	ctx.StartCooldown(player, skill.Id, slotIndex, skill.Cooldown, vfxRemote)
+
+	local aimDir = ctx.GetSkillAimDirection(character, cast)
+	local flatAim = safeFlatDir(aimDir)
+	root.CFrame = ctx.SafeLookAt(root.Position, flatAim)
+	local originCF = root.CFrame
+
+	local holdBV: BodyVelocity? = nil
+	if not cast.IsAirborne then
+		root.AssemblyLinearVelocity = Vector3.new(0, root.AssemblyLinearVelocity.Y, 0)
+		local bv = Instance.new("BodyVelocity")
+		bv.Name = "KuramaGroundPlungeAnchor"
+		bv.Velocity = Vector3.zero
+		bv.MaxForce = Vector3.new(1e5, 0, 1e5)
+		bv.Parent = root
+		Debris:AddItem(bv, totalDuration + 0.1)
+		holdBV = bv
+	end
+
+	local lockedTarget = resolveMouseCloneTarget(ctx, character, root, flatAim, targetHint)
+	if lockedTarget then
+		local tRoot = getRoot(lockedTarget)
+		if not tRoot or (tRoot.Position - root.Position).Magnitude > 50 then
+			lockedTarget = nil
+		end
+	end
+
+	local rayExclude: { Instance } = { character }
+	for _, child in Workspace:GetChildren() do
+		if child:IsA("Model") and child:FindFirstChildOfClass("Humanoid") then
+			table.insert(rayExclude, child)
+		elseif child.Name == "AnimeVFX" or child.Name == "AnimeVFXFolder" or child.Name == "HitboxDebug" then
+			table.insert(rayExclude, child)
+		end
+	end
+	local floorRayParams = RaycastParams.new()
+	floorRayParams.FilterType = Enum.RaycastFilterType.Exclude
+	floorRayParams.FilterDescendantsInstances = rayExclude
+	floorRayParams.RespectCanCollide = true
+
+	local function snapGround(pos: Vector3): Vector3
+		local hit = Workspace:Raycast(pos + Vector3.new(0, 10, 0), Vector3.new(0, -45, 0), floorRayParams)
+		if hit then
+			return hit.Position
+		end
+		return Vector3.new(pos.X, root.Position.Y - 3.0, pos.Z)
+	end
+
+	local plungePos = snapGround(originCF.Position + flatAim * 2.4)
+	local defaultEnd = snapGround(originCF.Position + flatAim * 36)
+	if lockedTarget then
+		local tRoot = getRoot(lockedTarget)
+		if tRoot then
+			defaultEnd = snapGround(tRoot.Position)
+		end
+	end
+
+	vfxRemote:FireAllClients("SkillCast", {
+		Character = character,
+		SkillId = "KuramaUndergroundGrab",
+		Duration = totalDuration,
+		Windup = windupTime,
+		TravelDur = travelTime,
+	})
+	vfxRemote:FireAllClients("KuramaUndergroundStart", {
+		Character = character,
+		StartPos = plungePos,
+		EndPos = defaultEnd,
+		Target = lockedTarget,
+		Windup = windupTime,
+		TravelDur = travelTime,
+	})
+
+	task.spawn(function()
+		task.wait(windupTime)
+		if not ctx.IsCastAlive(player, character, cast) or not root.Parent then
+			if holdBV and holdBV.Parent then
+				holdBV:Destroy()
+			end
+			ctx.CleanupCast(player, character, cast)
+			return
+		end
+
+		local travelElapsed = 0
+		local lastDebugStep = -1
+		while travelElapsed < travelTime do
+			local dt = RunService.Heartbeat:Wait()
+			travelElapsed += dt
+			if not ctx.IsCastAlive(player, character, cast) or not root.Parent then
+				if holdBV and holdBV.Parent then
+					holdBV:Destroy()
+				end
+				ctx.CleanupCast(player, character, cast)
+				return
+			end
+			local frac = math.clamp(travelElapsed / math.max(0.05, travelTime), 0, 1)
+			local stepIdx = math.floor(frac * 4)
+			if stepIdx > lastDebugStep then
+				lastDebugStep = stepIdx
+				local curTargetPos = defaultEnd
+				if lockedTarget and lockedTarget.Parent then
+					local lHum = lockedTarget:FindFirstChildOfClass("Humanoid")
+					local lRoot = getRoot(lockedTarget)
+					if lHum and lHum.Health > 0 and lRoot and (lRoot.Position - root.Position).Magnitude <= 52 then
+						curTargetPos = snapGround(lRoot.Position)
+					end
+				end
+				local pathPos = plungePos:Lerp(curTargetPos, easeOutCubicLocal(frac))
+				ctx.HitboxDebugger.EmitBox(
+					vfxRemote,
+					CFrame.new(pathPos + Vector3.new(0, 1.0, 0)),
+					Vector3.new(5.2, 2.2, 5.2),
+					Color3.fromRGB(255, 115, 35),
+					0.14
+				)
+			end
+		end
+
+		local burstPos = defaultEnd
+		if lockedTarget and lockedTarget.Parent then
+			local tHum = lockedTarget:FindFirstChildOfClass("Humanoid")
+			local tRoot = getRoot(lockedTarget)
+			if tHum and tHum.Health > 0 and tRoot and (tRoot.Position - root.Position).Magnitude <= 52 then
+				burstPos = snapGround(tRoot.Position)
+			end
+		end
+
+		local burstCF = CFrame.new(burstPos + Vector3.new(0, 4.0, 0))
+		local burstSize = Vector3.new(12.0, 10.5, 12.0)
+		ctx.HitboxDebugger.EmitBox(vfxRemote, burstCF, burstSize, Color3.fromRGB(255, 65, 30), 0.34)
+		local rawModels = ctx.CollectModelsInOrientedBox(character, burstCF, burstSize)
+		local models = ctx.CombatUtils.SortAndFilterDefenseBarriers(burstPos, rawModels)
+		local hitTarget: Model? = nil
+		local bestDist = math.huge
+		for _, candidate in models do
+			local cHum = candidate:FindFirstChildOfClass("Humanoid")
+			local cRoot = getRoot(candidate)
+			if cHum and cHum.Health > 0 and cRoot then
+				local d = (cRoot.Position - burstPos).Magnitude
+				if d < bestDist then
+					bestDist = d
+					hitTarget = candidate
+				end
+			end
+		end
+
+		if not hitTarget or not hitTarget.Parent then
+			vfxRemote:FireAllClients("KuramaUndergroundGrabHit", {
+				Character = character,
+				Target = nil,
+				BurstPos = burstPos,
+				PullDur = pullTime,
+				StrikeDelay = strikeDelay,
+			})
+			task.wait(0.28)
+			if holdBV and holdBV.Parent then
+				holdBV:Destroy()
+			end
+			ctx.CleanupCast(player, character, cast)
+			return
+		end
+
+		local tHum = hitTarget:FindFirstChildOfClass("Humanoid")
+		local tRoot = getRoot(hitTarget)
+		if not tHum or tHum.Health <= 0 or not tRoot then
+			if holdBV and holdBV.Parent then
+				holdBV:Destroy()
+			end
+			ctx.CleanupCast(player, character, cast)
+			return
+		end
+
+		local isDefClone = ctx.CombatUtils.GetDefenseCloneOwner(hitTarget) ~= nil
+		local blocked = (not isDefClone) and ctx.CombatUtils.IsBlockingAttack(originCF, hitTarget, tRoot)
+
+		if isDefClone then
+			ctx.CombatUtils.NotifyDefenseCloneHit(hitTarget, 0.20)
+			tHum:TakeDamage(skill.Damage)
+			vfxRemote:FireAllClients("KuramaUndergroundGrabHit", {
+				Character = character,
+				Target = hitTarget,
+				BurstPos = burstPos,
+				PullDur = pullTime,
+				StrikeDelay = strikeDelay,
+			})
+			task.wait(0.28)
+			if holdBV and holdBV.Parent then
+				holdBV:Destroy()
+			end
+			ctx.CleanupCast(player, character, cast)
+			return
+		end
+
+		if blocked then
+			local bDmg = ctx.CombatUtils.ApplyBlockedDamage(tHum, skill.Damage, true)
+			tRoot.AssemblyLinearVelocity = Vector3.zero
+			ctx.StateManager.SetState(hitTarget, ctx.Constants.States.Stunned, 1.35)
+			ctx.ProgressionService.RegisterSkillHit(character, hitTarget, "KuramaUndergroundGrab", cast.ActivationId)
+			vfxRemote:FireAllClients("KuramaUndergroundGrabHit", {
+				Character = character,
+				Target = nil,
+				BurstPos = burstPos,
+				PullDur = pullTime,
+				StrikeDelay = strikeDelay,
+			})
+			vfxRemote:FireAllClients("GuardBreak", {
+				Attacker = character,
+				Target = hitTarget,
+				Damage = bDmg,
+				Duration = 1.35,
+			})
+			task.wait(0.26)
+			if holdBV and holdBV.Parent then
+				holdBV:Destroy()
+			end
+			ctx.CleanupCast(player, character, cast)
+			return
+		end
+
+		-- Erupção da garra + imobilização + puxão aéreo até a frente do Naruto + golpe brutal!
+		local eruptDmg = 10
+		local finishDmg = math.max(1, (skill.Damage or 28) - eruptDmg)
+		tHum:TakeDamage(eruptDmg)
+		ctx.ProgressionService.RegisterSkillHit(character, hitTarget, "KuramaUndergroundGrab", cast.ActivationId)
+
+		vfxRemote:FireAllClients("SkillHit", {
+			Attacker = character,
+			Target = hitTarget,
+			SkillId = "KuramaUndergroundGrab",
+			Damage = eruptDmg,
+			Heavy = false,
+		})
+		vfxRemote:FireAllClients("KuramaUndergroundGrabHit", {
+			Character = character,
+			Target = hitTarget,
+			BurstPos = burstPos,
+			PullDur = pullTime,
+			StrikeDelay = strikeDelay,
+		})
+
+		if tHum.Health <= 0 then
+			ctx.ApplyPush(tRoot, flatAim, 24, 18, 0.16)
+			task.wait(0.26)
+			if holdBV and holdBV.Parent then
+				holdBV:Destroy()
+			end
+			ctx.CleanupCast(player, character, cast)
+			return
+		end
+
+		local prevTgtAR = tHum.AutoRotate
+		tHum.AutoRotate = false
+		hitTarget:SetAttribute("GrabLocked", true)
+		hitTarget:SetAttribute("CustomKnockbackAnim", true)
+		local prevAnchored = tRoot.Anchored
+		tRoot.Anchored = true
+		tRoot.AssemblyLinearVelocity = Vector3.zero
+		ctx.StateManager.SetState(hitTarget, ctx.Constants.States.Stunned, pullTime + strikeDelay + 0.85)
+
+		local pullStartPos = tRoot.Position
+		local destCF = root.CFrame * CFrame.new(0, 0.3, -4.3) * CFrame.Angles(0, math.pi, 0)
+		local elapsed = 0
+		while elapsed < pullTime do
+			local dt = RunService.Heartbeat:Wait()
+			elapsed += dt
+			if not character.Parent or not hitTarget.Parent or not tRoot.Parent or attHum.Health <= 0 or tHum.Health <= 0 then
+				break
+			end
+			local t = easeOutCubicLocal(elapsed / math.max(0.05, pullTime))
+			local arcY = math.sin(t * math.pi) * 5.2
+			local curPos = pullStartPos:Lerp(destCF.Position, t) + Vector3.new(0, arcY, 0)
+			tRoot.CFrame = CFrame.lookAt(curPos, curPos - safeFlatDir(destCF.Position - root.Position))
+		end
+
+		if hitTarget.Parent and tRoot.Parent and tHum.Health > 0 and character.Parent and attHum.Health > 0 then
+			tRoot.CFrame = root.CFrame * CFrame.new(0, 0.3, -4.3) * CFrame.Angles(0, math.pi, 0)
+			task.wait(strikeDelay * 0.45)
+			if hitTarget.Parent and tRoot.Parent and tHum.Health > 0 and root.Parent then
+				local punchCF = ctx.SafeLookAt(root.Position, flatAim) * CFrame.new(0, 0.2, -3.4)
+				ctx.HitboxDebugger.EmitBox(vfxRemote, punchCF, Vector3.new(5.8, 5.4, 6.2), Color3.fromRGB(255, 40, 35), 0.24)
+				tHum:TakeDamage(finishDmg)
+				ctx.ProgressionService.RegisterSkillHit(character, hitTarget, "KuramaUndergroundGrab", cast.ActivationId)
+				vfxRemote:FireAllClients("SkillHit", {
+					Attacker = character,
+					Target = hitTarget,
+					SkillId = "KuramaUndergroundGrab",
+					Damage = finishDmg,
+					Heavy = true,
+				})
+				vfxRemote:FireAllClients("KuramaUndergroundBurst", {
+					Position = tRoot.Position,
+					Direction = flatAim,
+				})
+			end
+		end
+
+		if tRoot.Parent then
+			tRoot.Anchored = prevAnchored
+		end
+		if tHum.Parent then
+			tHum.AutoRotate = prevTgtAR
+		end
+		if hitTarget.Parent then
+			hitTarget:SetAttribute("GrabLocked", nil)
+			hitTarget:SetAttribute("CustomKnockbackAnim", nil)
+			if tRoot.Parent and tHum.Health > 0 then
+				ctx.CombatUtils.RestoreUprightRoot(hitTarget)
+				ctx.CombatUtils.ApplyKnockback(tRoot, flatAim, 74, 20, 0.24, {
+					Ragdoll = true,
+					AllowGroundImpact = true,
+					MonitorSurfaceImpact = true,
+					Attacker = character,
+					BonusImpactDamage = 6,
+					VfxRemote = vfxRemote,
+				})
+			end
+		end
+
+		task.wait(recoveryTime)
+		if holdBV and holdBV.Parent then
+			holdBV:Destroy()
+		end
+		ctx.CleanupCast(player, character, cast)
+	end)
+end
+
+-- [4] Kurama (Transformed): Investida Feral da Kurama (Dash inclinado + Esquerda Abdômen + Direita Peito + Joelhada Esquerda Ascendente)
+function NarutoSkills.ExecuteKuramaRushCombo(
+	ctx: any,
+	player: Player,
+	character: Model,
+	skill: any,
+	slotIndex: number,
+	initialAimDir: Vector3?,
+	vfxRemote: RemoteEvent
+)
+	local root = getRoot(character)
+	if not root then
+		return
+	end
+
+	local windupTime = 0.16
+	local burstTime = 0.14
+	local dashTime = 0.44
+	local recoveryTime = 0.16
+	local maxApproachDuration = windupTime + dashTime + recoveryTime + 0.20
+
+	local cast = ctx.BeginCast(player, character, "KuramaRushCombo", slotIndex, skill.Cooldown, maxApproachDuration, initialAimDir, true)
+	ctx.StartCooldown(player, skill.Id, slotIndex, skill.Cooldown, vfxRemote)
+
+	vfxRemote:FireAllClients("SkillCast", {
+		Character = character,
+		SkillId = "KuramaRushCombo",
+		Duration = windupTime + dashTime + recoveryTime,
+		Windup = windupTime,
+	})
+
+	task.spawn(function()
+		task.wait(windupTime)
+		if not ctx.IsCastAlive(player, character, cast) then
+			ctx.CleanupCast(player, character, cast)
+			return
+		end
+
+		ctx.RunPathDashSkill({
+			Player = player,
+			Character = character,
+			Cast = cast,
+			VfxRemote = vfxRemote,
+			SkillId = "KuramaRushCombo",
+			DashSpeed = 68,
+			DashTime = dashTime,
+			InitialBurstSpeed = 88,
+			InitialBurstTime = burstTime,
+			Width = 5.6,
+			Height = 6.2,
+			BackPad = 1.6,
+			EndPad = ctx.Constants.Combat.M1HitboxSize.Z + 1.0,
+			DebugColor = Color3.fromRGB(255, 52, 24),
+			BVName = "KuramaRushApproachDash",
+			StopOnHit = true,
+			DashStartData = {
+				BurstTime = burstTime,
+				RunSpeed = 68,
+			},
+			OnFinish = function(hitTarget, approachOrigin, dashDir, _finalRoot)
+				if not hitTarget then
+					vfxRemote:FireAllClients("SkillStop", {
+						Character = character,
+						SkillId = "KuramaRushCombo",
+						Recovery = recoveryTime,
+					})
+					ctx.StateManager.SetState(character, ctx.Constants.States.Attacking, recoveryTime)
+					task.delay(recoveryTime, function()
+						ctx.CleanupCast(player, character, cast)
+					end)
+					return
+				end
+
+				local currentRoot = getRoot(character)
+				local targetHumanoid = hitTarget:FindFirstChildOfClass("Humanoid")
+				local targetRoot = getRoot(hitTarget)
+				if not currentRoot or not targetHumanoid or targetHumanoid.Health <= 0 or not targetRoot then
+					ctx.CleanupCast(player, character, cast)
+					return
+				end
+
+				if ctx.CombatUtils.IsBlockingAttack(approachOrigin, hitTarget, targetRoot) then
+					local bDmg = ctx.CombatUtils.ApplyBlockedDamage(targetHumanoid, skill.Damage, false)
+					ctx.ApplyPush(targetRoot, safeFlatDir(dashDir), 22, 0, 0.14)
+					vfxRemote:FireAllClients("BlockedHit", {
+						Attacker = character,
+						Target = hitTarget,
+						Damage = bDmg,
+						Style = "Punch",
+					})
+					vfxRemote:FireAllClients("SkillStop", {
+						Character = character,
+						SkillId = "KuramaRushCombo",
+						Recovery = recoveryTime,
+					})
+					ctx.StateManager.SetState(character, ctx.Constants.States.Attacking, recoveryTime)
+					task.delay(recoveryTime, function()
+						ctx.CleanupCast(player, character, cast)
+					end)
+					return
+				end
+
+				character:SetAttribute("GrabLocked", true)
+				hitTarget:SetAttribute("GrabLocked", true)
+
+				local flatFwd = safeFlatDir(dashDir)
+				local originCF = CFrame.lookAt(currentRoot.Position, currentRoot.Position + flatFwd)
+				local victimStartCF = targetRoot.CFrame
+				local F = ctx.GrabPaths.KuramaRushFractions
+				local totalDur = ctx.GrabPaths.KuramaRushTotalDuration
+				local finisherTime = ctx.GrabPaths.KuramaRushFinisherTime
+
+				local attHum = character:FindFirstChildOfClass("Humanoid")
+				local prevAttAR = if attHum then attHum.AutoRotate else true
+				local prevTgtAR = targetHumanoid.AutoRotate
+				if attHum then
+					attHum.AutoRotate = false
+				end
+				targetHumanoid.AutoRotate = false
+
+				currentRoot.AssemblyLinearVelocity = Vector3.zero
+				targetRoot.AssemblyLinearVelocity = Vector3.zero
+				currentRoot.Anchored = true
+				targetRoot.Anchored = true
+				currentRoot.CFrame = originCF
+
+				ctx.StateManager.SetState(character, ctx.Constants.States.Attacking, totalDur + 0.12)
+				ctx.StateManager.SetState(hitTarget, ctx.Constants.States.Stunned, finisherTime + 1.05)
+
+				vfxRemote:FireAllClients("GrabCutscene", {
+					Attacker = character,
+					Target = hitTarget,
+					SkillId = "KuramaRushCombo",
+					OriginCF = originCF,
+					VictimStartCF = victimStartCF,
+					ExplosionTime = finisherTime,
+					Duration = totalDur,
+				})
+
+				local function unlockAtt()
+					if character.Parent then
+						character:SetAttribute("GrabLocked", nil)
+					end
+					if attHum and attHum.Parent then
+						attHum.AutoRotate = prevAttAR
+					end
+					if currentRoot.Parent then
+						currentRoot.Anchored = false
+						currentRoot.AssemblyLinearVelocity = Vector3.zero
+					end
+					if character.Parent then
+						ctx.CombatUtils.RestoreUprightRoot(character)
+					end
+				end
+				local function unlockTgt()
+					if hitTarget and hitTarget.Parent then
+						hitTarget:SetAttribute("GrabLocked", nil)
+					end
+					if targetHumanoid.Parent then
+						targetHumanoid.AutoRotate = prevTgtAR
+					end
+					if targetRoot.Parent then
+						targetRoot.Anchored = false
+					end
+					if hitTarget and hitTarget.Parent then
+						ctx.CombatUtils.RestoreUprightRoot(hitTarget)
+					end
+				end
+
+				local grabStart = os.clock()
+				local hitMask = { false, false, false }
+				local beats = {
+					{ T = totalDur * F.Punch1, Dmg = 8, Heavy = false },
+					{ T = totalDur * F.Punch2, Dmg = 9, Heavy = false },
+					{ T = finisherTime, Dmg = math.max(1, (skill.Damage or 32) - 17), Heavy = true },
+				}
+				local victimReleased = false
+				local cutsceneEnded = false
+				local hbConn: RBXScriptConnection? = nil
+
+				hbConn = RunService.Heartbeat:Connect(function()
+					local elapsed = os.clock() - grabStart
+					if not character.Parent or not hitTarget.Parent or (attHum and attHum.Health <= 0) then
+						if hbConn then
+							hbConn:Disconnect()
+							hbConn = nil
+						end
+						if not cutsceneEnded then
+							cutsceneEnded = true
+							unlockTgt()
+							unlockAtt()
+							ctx.CleanupCast(player, character, cast)
+						end
+						return
+					end
+
+					if currentRoot.Parent then
+						currentRoot.CFrame = ctx.GrabPaths.GetKuramaRushAttackerCFrame(originCF, elapsed, totalDur)
+						currentRoot.AssemblyLinearVelocity = Vector3.zero
+					end
+
+					for i, entry in beats do
+						if not hitMask[i] and elapsed >= entry.T then
+							hitMask[i] = true
+							if targetHumanoid.Parent and targetHumanoid.Health > 0 then
+								if not entry.Heavy and targetHumanoid.Health > 1 then
+									targetHumanoid:TakeDamage(math.min(entry.Dmg, targetHumanoid.Health - 1))
+									ctx.ProgressionService.RegisterSkillHit(character, hitTarget, "KuramaRushCombo", cast.ActivationId)
+								elseif entry.Heavy then
+									targetHumanoid:TakeDamage(entry.Dmg)
+									ctx.ProgressionService.RegisterSkillHit(character, hitTarget, "KuramaRushCombo", cast.ActivationId)
+								end
+							end
+							vfxRemote:FireAllClients("SkillHit", {
+								Attacker = character,
+								Target = hitTarget,
+								SkillId = "KuramaRushCombo",
+								Damage = entry.Dmg,
+								Heavy = entry.Heavy,
+							})
+						end
+					end
+
+					if not victimReleased and elapsed < finisherTime and targetRoot.Parent then
+						targetRoot.CFrame = ctx.GrabPaths.GetKuramaRushVictimCFrame(originCF, elapsed, victimStartCF, totalDur)
+						targetRoot.AssemblyLinearVelocity = Vector3.zero
+					elseif not victimReleased then
+						victimReleased = true
+						unlockTgt()
+						if targetRoot.Parent then
+							vfxRemote:FireAllClients("KuramaKneeBounce", {
+								Target = hitTarget,
+								Direction = flatFwd,
+								Duration = 1.65,
+							})
+							ctx.CombatUtils.ApplyKnockback(targetRoot, flatFwd, 84, 24, 0.24, {
+								Ragdoll = true,
+								AllowGroundImpact = true,
+								MonitorSurfaceImpact = true,
+								Attacker = character,
+								BonusImpactDamage = 6,
+								VfxRemote = vfxRemote,
+							})
+						end
+					end
+
+					if elapsed >= totalDur and not cutsceneEnded then
+						cutsceneEnded = true
+						if hbConn then
+							hbConn:Disconnect()
+							hbConn = nil
+						end
+						unlockAtt()
+						ctx.CleanupCast(player, character, cast)
+					end
+				end)
+			end,
+		})
+	end)
+end
+
+-- [R / Slot 5] Kurama (Transformed): Rugido da Kurama (Treme tela ao redor + Atordoa inimigos próximos)
+function NarutoSkills.ExecuteKuramaRoar(
+	ctx: any,
+	player: Player,
+	character: Model,
+	skill: any,
+	slotIndex: number,
+	_initialAimDir: Vector3?,
+	vfxRemote: RemoteEvent
+)
+	local root = getRoot(character)
+	local attHum = character:FindFirstChildOfClass("Humanoid")
+	if not root or not attHum then
+		return
+	end
+
+	local windupTime = 0.16
+	local totalDuration = 0.62
+	local stunRadius = 24
+	local shakeRadius = 78
+
+	local cast = ctx.BeginCast(player, character, "KuramaRoar", slotIndex, skill.Cooldown, totalDuration, nil)
+	ctx.StartCooldown(player, skill.Id, slotIndex, skill.Cooldown, vfxRemote)
+
+	local holdBV: BodyVelocity? = nil
+	if not cast.IsAirborne then
+		root.AssemblyLinearVelocity = Vector3.new(0, root.AssemblyLinearVelocity.Y, 0)
+		local bv = Instance.new("BodyVelocity")
+		bv.Name = "KuramaRoarAnchor"
+		bv.Velocity = Vector3.zero
+		bv.MaxForce = Vector3.new(1e5, 0, 1e5)
+		bv.Parent = root
+		Debris:AddItem(bv, totalDuration + 0.1)
+		holdBV = bv
+	end
+
+	vfxRemote:FireAllClients("SkillCast", {
+		Character = character,
+		SkillId = "KuramaRoar",
+		Duration = totalDuration,
+		Windup = windupTime,
+	})
+	vfxRemote:FireAllClients("KuramaRoarWave", {
+		Character = character,
+		Origin = root.Position,
+		Radius = stunRadius,
+		ShakeRadius = shakeRadius,
+		Windup = windupTime,
+	})
+
+	task.spawn(function()
+		task.wait(windupTime)
+		if not ctx.IsCastAlive(player, character, cast) or not root.Parent then
+			if holdBV and holdBV.Parent then
+				holdBV:Destroy()
+			end
+			ctx.CleanupCast(player, character, cast)
+			return
+		end
+
+		local centerPos = root.Position
+		ctx.HitboxDebugger.EmitSphere(
+			vfxRemote,
+			CFrame.new(centerPos),
+			Vector3.new(stunRadius * 2, stunRadius * 2, stunRadius * 2),
+			Color3.fromRGB(255, 42, 35),
+			0.36
+		)
+		for _, child in Workspace:GetChildren() do
+			if child:IsA("Model") and child ~= character and ctx.CombatUtils.IsHostileTarget(character, child) then
+				local tHum = child:FindFirstChildOfClass("Humanoid")
+				local tRoot = getRoot(child)
+				if tHum and tHum.Health > 0 and tRoot then
+					local delta = tRoot.Position - centerPos
+					if delta.Magnitude <= stunRadius then
+						local pushDir = safeFlatDir(delta)
+						local isDefClone = ctx.CombatUtils.GetDefenseCloneOwner(child) ~= nil
+						local blocked = (not isDefClone) and ctx.CombatUtils.IsBlockingAttack(root.CFrame, child, tRoot)
+						if isDefClone then
+							ctx.CombatUtils.NotifyDefenseCloneHit(child, 0.20)
+							tHum:TakeDamage(skill.Damage)
+						elseif blocked then
+							local bDmg = ctx.CombatUtils.ApplyBlockedDamage(tHum, skill.Damage, false)
+							ctx.ApplyPush(tRoot, pushDir, 16, 0, 0.12)
+							ctx.ProgressionService.RegisterSkillHit(character, child, "KuramaRoar", cast.ActivationId)
+							vfxRemote:FireAllClients("BlockedHit", {
+								Attacker = character,
+								Target = child,
+								Damage = bDmg,
+								Style = "Punch",
+							})
+						else
+							tHum:TakeDamage(skill.Damage)
+							ctx.StateManager.SetState(child, ctx.Constants.States.Stunned, 1.65)
+							ctx.ApplyPush(tRoot, pushDir, 28, 8, 0.16)
+							ctx.ProgressionService.RegisterSkillHit(character, child, "KuramaRoar", cast.ActivationId)
+							vfxRemote:FireAllClients("SkillHit", {
+								Attacker = character,
+								Target = child,
+								SkillId = "KuramaRoar",
+								Damage = skill.Damage,
+								Heavy = true,
+							})
+						end
+					end
+				end
+			end
+		end
+
+		task.wait(math.max(0.05, totalDuration - windupTime))
+		if holdBV and holdBV.Parent then
+			holdBV:Destroy()
+		end
+		ctx.CleanupCast(player, character, cast)
 	end)
 end
 

@@ -13,6 +13,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Constants = require(Shared:WaitForChild("Constants"))
 local CharacterRegistry = require(Shared:WaitForChild("Characters"))
+local Localization = require(Shared:WaitForChild("Localization"))
 local MasteryConfig = require(Shared:WaitForChild("MasteryConfig"))
 
 export type CharacterMasteryData = MasteryConfig.CharacterMasteryData
@@ -24,16 +25,29 @@ export type QuestDef = {
 	XPReward: number,
 }
 
+export type PlayerSettings = {
+	SprintToggleMode: boolean,
+	ShiftLock: boolean,
+	DamageNumbers: boolean,
+	PerformanceMode: boolean,
+}
+
 export type PlayerProfile = {
 	ActiveCharacterId: string,
+	Language: Localization.Language,
 	Masteries: { [string]: CharacterMasteryData },
 	TotalKills: number,
+	TotalDeaths: number,
+	SessionKillsDelta: number,
+	SessionDeathsDelta: number,
 	SessionStreak: number,
 	BestStreak: number,
 	DailyDayId: number,
 	DailyStreak: number,
 	QuestProgress: { [number]: number },
 	QuestClaimed: { [number]: boolean },
+	Settings: PlayerSettings,
+	LoadedFromCloud: boolean,
 	Dirty: boolean,
 }
 
@@ -62,15 +76,22 @@ local ProgressionService = {}
 
 local DATASTORE_NAME = "AnimeBattlegrounds_MasteryV1"
 local QUEST_POOL: { QuestDef } = {
-	{ Id = "Damage", Title = "Causar 350 de dano em combate", Goal = 350, XPReward = 6 },
-	{ Id = "Eliminations", Title = "Derrotar 4 oponentes ou dummies", Goal = 4, XPReward = 8 },
-	{ Id = "ParryOrBreak", Title = "Acertar 3 Parries ou Quebras de Defesa", Goal = 3, XPReward = 7 },
-	{ Id = "Destruction", Title = "Destruir 12 estruturas do cenário", Goal = 12, XPReward = 6 },
-	{ Id = "Awakening", Title = "Ativar o Despertar [G] 1 vez", Goal = 1, XPReward = 8 },
-	{ Id = "Finishers", Title = "Acertar 5 5º M1 ou Clashes", Goal = 5, XPReward = 6 },
+	{ Id = "Damage", Title = "Deal 350 damage in combat", Goal = 350, XPReward = 6 },
+	{ Id = "Eliminations", Title = "Defeat 4 opponents or dummies", Goal = 4, XPReward = 8 },
+	{ Id = "ParryOrBreak", Title = "Land 3 Parries or Guard Breaks", Goal = 3, XPReward = 7 },
+	{ Id = "Destruction", Title = "Destroy 12 arena structures", Goal = 12, XPReward = 6 },
+	{ Id = "Awakening", Title = "Activate Awakening [G] 1 time", Goal = 1, XPReward = 8 },
+	{ Id = "Finishers", Title = "Land 5 5th M1s or Clashes", Goal = 5, XPReward = 6 },
 }
 
 local profiles: { [Player]: PlayerProfile } = {}
+local loadingWaiters: { [Player]: { thread } } = {}
+local saveInFlight: { [Player]: boolean } = {}
+local saveQueuedAfterFlight: { [Player]: boolean } = {}
+local lastSaveAt: { [Player]: number } = {}
+local delayedSavePending: { [Player]: boolean } = {}
+local warnedStudioApiDisabled = false
+local isServerClosing = false
 local lastHitMap: { [Model]: HitTag } = {}
 local assistContributors: { [Model]: { [Player]: AssistRecord } } = {}
 local skillActivations: { [number]: SkillActivationRecord } = {}
@@ -244,11 +265,12 @@ local function syncLeaderstatsAndAttributes(player: Player, profile: PlayerProfi
 	local reqXP = MasteryConfig.GetRequiredXP(entry.Level)
 	local tier = MasteryConfig.GetTier(entry.Level)
 
+	player:SetAttribute("Language", profile.Language)
 	player:SetAttribute("MasteryCharacterId", activeCharId)
 	player:SetAttribute("MasteryLevel", entry.Level)
 	player:SetAttribute("MasteryXP", math.floor(entry.XP))
 	player:SetAttribute("MasteryXPRequired", reqXP)
-	player:SetAttribute("MasteryTitle", tier.Title)
+	player:SetAttribute("MasteryTitle", Localization.GetMasteryTierTitle(entry.Level, profile.Language))
 	player:SetAttribute("DailyStreak", profile.DailyStreak)
 	player:SetAttribute("TotalKills", profile.TotalKills)
 
@@ -258,7 +280,7 @@ local function syncLeaderstatsAndAttributes(player: Player, profile: PlayerProfi
 	if ls then
 		local killsVal = ls:FindFirstChild("Kills") :: IntValue?
 		local streakVal = ls:FindFirstChild("Streak") :: IntValue?
-		local masteryVal = ls:FindFirstChild("Maestria") :: IntValue?
+		local masteryVal = ls:FindFirstChild("Mastery") :: IntValue?
 		if killsVal then
 			killsVal.Value = profile.TotalKills
 		end
@@ -284,7 +306,8 @@ local function syncLeaderstatsAndAttributes(player: Player, profile: PlayerProfi
 		for i = 1, 3 do
 			local q = todayQuests[i]
 			table.insert(questPayload, {
-				Title = q.Title,
+				Id = q.Id,
+				Title = Localization.GetQuestTitle(q.Id, q.Title, profile.Language),
 				Progress = math.min(q.Goal, math.floor(profile.QuestProgress[i] or 0)),
 				Goal = q.Goal,
 				XPReward = q.XPReward,
@@ -292,15 +315,19 @@ local function syncLeaderstatsAndAttributes(player: Player, profile: PlayerProfi
 			})
 		end
 		vfxRemote:FireClient(player, "SyncProgression", {
+			Language = profile.Language,
 			ActiveCharacterId = activeCharId,
 			MasteryLevel = entry.Level,
 			MasteryXP = math.floor(entry.XP),
 			MasteryXPRequired = reqXP,
-			MasteryTitle = tier.Title,
+			MasteryTitle = Localization.GetMasteryTierTitle(entry.Level, profile.Language),
 			Masteries = buildMasterySyncTable(profile),
 			DailyStreak = profile.DailyStreak,
 			TotalKills = profile.TotalKills,
+			TotalDeaths = profile.TotalDeaths,
+			BestStreak = profile.BestStreak,
 			Streak = profile.SessionStreak,
+			Settings = profile.Settings,
 			Quests = questPayload,
 		})
 	end
@@ -334,17 +361,47 @@ local function scheduleThrottledSync(player: Player)
 	end
 end
 
-local function saveProfile(player: Player)
-	local profile = profiles[player]
-	if not profile or not profile.Dirty or player.UserId <= 0 then
-		return
-	end
-	local store = getStore()
-	if not store then
-		return
-	end
-	profile.Dirty = false
+local MIN_SAVE_INTERVAL = 6.5
+local MAX_DATASTORE_RETRIES = 4
 
+local function isStudioApiError(err: any): boolean
+	local msg = string.lower(tostring(err or ""))
+	return string.find(msg, "studio access", 1, true) ~= nil
+		or string.find(msg, "api services", 1, true) ~= nil
+		or string.find(msg, "403", 1, true) ~= nil
+		or string.find(msg, "502", 1, true) ~= nil
+end
+
+local function warnStudioApiOnce(err: any)
+	if not warnedStudioApiDisabled then
+		warnedStudioApiDisabled = true
+		warn("[ProgressionService] Studio API Services disabled — progress stays in session memory until 'Enable Studio Access to API Services' is turned on in Game Settings. (" .. tostring(err) .. ")")
+	end
+end
+
+local function createDefaultSettings(): PlayerSettings
+	return {
+		SprintToggleMode = true,
+		ShiftLock = false,
+		DamageNumbers = true,
+		PerformanceMode = false,
+	}
+end
+
+local function sanitizeSettings(raw: any): PlayerSettings
+	local defaults = createDefaultSettings()
+	if typeof(raw) ~= "table" then
+		return defaults
+	end
+	return {
+		SprintToggleMode = if typeof(raw.SprintToggleMode) == "boolean" then raw.SprintToggleMode else defaults.SprintToggleMode,
+		ShiftLock = if typeof(raw.ShiftLock) == "boolean" then raw.ShiftLock else defaults.ShiftLock,
+		DamageNumbers = if typeof(raw.DamageNumbers) == "boolean" then raw.DamageNumbers else defaults.DamageNumbers,
+		PerformanceMode = if typeof(raw.PerformanceMode) == "boolean" then raw.PerformanceMode else defaults.PerformanceMode,
+	}
+end
+
+local function buildSaveSnapshot(profile: PlayerProfile): { [string]: any }
 	local savedMasteries: { [string]: CharacterMasteryData } = {}
 	for charId, entry in profile.Masteries do
 		savedMasteries[charId] = {
@@ -356,21 +413,227 @@ local function saveProfile(player: Player)
 		}
 	end
 
-	local dataToSave = {
+	return {
+		SchemaVersion = 2,
+		UpdatedAt = os.time(),
 		ActiveCharacterId = profile.ActiveCharacterId,
+		Language = "en",
 		Masteries = savedMasteries,
-		TotalKills = profile.TotalKills,
-		BestStreak = profile.BestStreak,
+		TotalKills = math.max(0, math.floor(profile.TotalKills)),
+		TotalDeaths = math.max(0, math.floor(profile.TotalDeaths)),
+		BestStreak = math.max(0, math.floor(profile.BestStreak)),
 		DailyDayId = profile.DailyDayId,
-		DailyStreak = profile.DailyStreak,
-		QuestProgress = profile.QuestProgress,
-		QuestClaimed = profile.QuestClaimed,
+		DailyStreak = math.max(1, math.floor(profile.DailyStreak)),
+		QuestProgress = {
+			[1] = math.floor(profile.QuestProgress[1] or 0),
+			[2] = math.floor(profile.QuestProgress[2] or 0),
+			[3] = math.floor(profile.QuestProgress[3] or 0),
+		},
+		QuestClaimed = {
+			[1] = profile.QuestClaimed[1] == true,
+			[2] = profile.QuestClaimed[2] == true,
+			[3] = profile.QuestClaimed[3] == true,
+		},
+		Settings = table.clone(profile.Settings),
 	}
-	task.spawn(function()
-		pcall(function()
-			store:SetAsync("Player_" .. tostring(player.UserId), dataToSave)
+end
+
+-- Mescla monotonicamente com a nuvem via UpdateAsync para NUNCA perder ou sobrescrever progresso
+-- mesmo em reconexões rápidas entre servidores ou falhas transitórias de leitura inicial.
+local function mergeSnapshotIntoCloud(
+	snapshot: { [string]: any },
+	oldCloud: any,
+	loadedFromCloud: boolean,
+	sessionKillsDelta: number,
+	sessionDeathsDelta: number
+): { [string]: any }
+	if typeof(oldCloud) ~= "table" then
+		return snapshot
+	end
+
+	local merged = table.clone(snapshot)
+	local mergedMasteries: { [string]: any } = {}
+	local oldMasteries = if typeof(oldCloud.Masteries) == "table" then oldCloud.Masteries else {}
+	local newMasteries = snapshot.Masteries :: { [string]: CharacterMasteryData }
+
+	for _, charId in CharacterRegistry.Order do
+		local n = newMasteries[charId] or MasteryConfig.CreateEmptyEntry()
+		local o = oldMasteries[charId]
+		if typeof(o) == "table" then
+			local oLvl = if typeof(o.Level) == "number" then math.floor(o.Level) else MasteryConfig.StartingLevel
+			local oXP = if typeof(o.XP) == "number" then o.XP else 0
+			local oTotXP = if typeof(o.TotalXP) == "number" then math.floor(o.TotalXP) else 0
+			local oDmg = if typeof(o.DamageDealt) == "number" then math.floor(o.DamageDealt) else 0
+			local oElim = if typeof(o.Eliminations) == "number" then math.floor(o.Eliminations) else 0
+
+			if loadedFromCloud then
+				local pickNew = (n.Level > oLvl) or (n.Level == oLvl and n.XP >= oXP)
+				mergedMasteries[charId] = {
+					Level = math.max(n.Level, oLvl),
+					XP = if pickNew then n.XP else oXP,
+					TotalXP = math.max(n.TotalXP, oTotXP),
+					DamageDealt = math.max(n.DamageDealt, oDmg),
+					Eliminations = math.max(n.Eliminations, oElim),
+				}
+			else
+				-- Se a leitura inicial falhou por instabilidade da DataStore, soma o ganho desta sessão ao dado real da nuvem!
+				local combinedXP = oXP + n.TotalXP
+				local combinedLvl = oLvl
+				while combinedXP >= MasteryConfig.GetRequiredXP(combinedLvl) do
+					combinedXP -= MasteryConfig.GetRequiredXP(combinedLvl)
+					combinedLvl += 1
+				end
+				mergedMasteries[charId] = {
+					Level = combinedLvl,
+					XP = math.floor(combinedXP * 10) / 10,
+					TotalXP = oTotXP + n.TotalXP,
+					DamageDealt = oDmg + n.DamageDealt,
+					Eliminations = oElim + n.Eliminations,
+				}
+			end
+		else
+			mergedMasteries[charId] = n
+		end
+	end
+	merged.Masteries = mergedMasteries
+
+	local oldKills = if typeof(oldCloud.TotalKills) == "number" then math.floor(oldCloud.TotalKills) else 0
+	local oldDeaths = if typeof(oldCloud.TotalDeaths) == "number" then math.floor(oldCloud.TotalDeaths) else 0
+	local oldBest = if typeof(oldCloud.BestStreak) == "number" then math.floor(oldCloud.BestStreak) else 0
+	local oldDailyStreak = if typeof(oldCloud.DailyStreak) == "number" then math.floor(oldCloud.DailyStreak) else 1
+
+	if loadedFromCloud then
+		merged.TotalKills = math.max(snapshot.TotalKills, oldKills)
+		merged.TotalDeaths = math.max(snapshot.TotalDeaths, oldDeaths)
+	else
+		merged.TotalKills = oldKills + math.max(0, sessionKillsDelta)
+		merged.TotalDeaths = oldDeaths + math.max(0, sessionDeathsDelta)
+	end
+	merged.BestStreak = math.max(snapshot.BestStreak, oldBest)
+	if snapshot.DailyDayId == oldCloud.DailyDayId then
+		merged.DailyStreak = math.max(snapshot.DailyStreak, oldDailyStreak)
+	end
+
+	return merged
+end
+
+-- Executa salvamento atômico real (UpdateAsync + retries exponenciais).
+-- Quando `blocking == true` (PlayerRemoving / BindToClose), aguarda a conclusão antes de retornar.
+local function saveProfileNow(player: Player, blocking: boolean): boolean
+	local profile = profiles[player]
+	if not profile or not profile.Dirty or player.UserId <= 0 then
+		return true
+	end
+
+	local store = getStore()
+	if not store then
+		return false
+	end
+
+	if saveInFlight[player] then
+		saveQueuedAfterFlight[player] = true
+		if blocking then
+			local waitStart = os.clock()
+			while saveInFlight[player] and (os.clock() - waitStart) < 8.0 do
+				task.wait(0.1)
+			end
+		else
+			return true
+		end
+	end
+
+	if not profile.Dirty then
+		return true
+	end
+
+	saveInFlight[player] = true
+	profile.Dirty = false
+
+	local snapshot = buildSaveSnapshot(profile)
+	local loadedFromCloud = profile.LoadedFromCloud
+	local killsDelta = profile.SessionKillsDelta
+	local deathsDelta = profile.SessionDeathsDelta
+	local key = "Player_" .. tostring(player.UserId)
+
+	local function performWrite(): boolean
+		local success = false
+		for attempt = 1, MAX_DATASTORE_RETRIES do
+			local ok, err = pcall(function()
+				store:UpdateAsync(key, function(oldData: any)
+					return mergeSnapshotIntoCloud(snapshot, oldData, loadedFromCloud, killsDelta, deathsDelta)
+				end)
+			end)
+			if ok then
+				success = true
+				lastSaveAt[player] = os.clock()
+				-- Após sincronizar com a nuvem com sucesso, o perfil em memória passa a estar ancorado
+				if profiles[player] == profile then
+					profile.LoadedFromCloud = true
+					profile.SessionKillsDelta = 0
+					profile.SessionDeathsDelta = 0
+				end
+				break
+			end
+			if isStudioApiError(err) then
+				warnStudioApiOnce(err)
+				break
+			end
+			if attempt < MAX_DATASTORE_RETRIES then
+				task.wait(0.75 * (2 ^ (attempt - 1)))
+			else
+				warn("[ProgressionService] Failed to auto-save profile for " .. player.Name .. ": " .. tostring(err))
+			end
+		end
+
+		if not success and profiles[player] == profile then
+			-- Restaura flag Dirty para tentar salvar novamente no próximo ciclo
+			profile.Dirty = true
+		end
+
+		saveInFlight[player] = nil
+		if saveQueuedAfterFlight[player] and profiles[player] == profile and not isServerClosing then
+			saveQueuedAfterFlight[player] = nil
+			if profile.Dirty then
+				task.delay(MIN_SAVE_INTERVAL, function()
+					if profiles[player] == profile and profile.Dirty then
+						saveProfileNow(player, false)
+					end
+				end)
+			end
+		else
+			saveQueuedAfterFlight[player] = nil
+		end
+		return success
+	end
+
+	if blocking then
+		return performWrite()
+	end
+
+	task.spawn(performWrite)
+	return true
+end
+
+-- Agenda salvamento em segundo plano respeitando o intervalo mínimo de 6.5s por chave da DataStore.
+local function saveProfile(player: Player)
+	local profile = profiles[player]
+	if not profile or not profile.Dirty or player.UserId <= 0 then
+		return
+	end
+	local now = os.clock()
+	local elapsed = now - (lastSaveAt[player] or 0)
+	if elapsed >= MIN_SAVE_INTERVAL and not saveInFlight[player] then
+		saveProfileNow(player, false)
+	elseif not delayedSavePending[player] then
+		delayedSavePending[player] = true
+		local waitSec = math.max(0.5, MIN_SAVE_INTERVAL - elapsed)
+		task.delay(waitSec, function()
+			delayedSavePending[player] = nil
+			if profiles[player] and profiles[player].Dirty and not isServerClosing then
+				saveProfileNow(player, false)
+			end
 		end)
-	end)
+	end
 end
 
 local function grantMasteryXP(
@@ -409,15 +672,17 @@ local function grantMasteryXP(
 
 	local vfxRemote = getVfxRemote()
 	if vfxRemote then
+		local lang = profile.Language
 		local cfg = CharacterRegistry.Get(validCharId)
 		local newTier = MasteryConfig.GetTier(entry.Level)
+		local newTierTitle = Localization.GetMasteryTierTitle(entry.Level, lang)
 		if leveledUp then
 			local sub = if newTier.Title ~= prevTier.Title
-				then ("Nova Patente: %s!"):format(newTier.Title)
-				else ("Patente: %s  •  Próx.: %d XP"):format(newTier.Title, MasteryConfig.GetRequiredXP(entry.Level))
+				then Localization.Format("Toast_MasteryNewRank", lang, newTierTitle)
+				else Localization.Format("Toast_MasteryNextXP", lang, newTierTitle, MasteryConfig.GetRequiredXP(entry.Level))
 			vfxRemote:FireClient(player, "ProgressionToast", {
 				Kind = "MasteryUp",
-				Title = ("MAESTRIA Nv. %d — %s"):format(entry.Level, string.upper(cfg.DisplayName)),
+				Title = Localization.Format("Toast_MasteryUpTitle", lang, entry.Level, string.upper(cfg.DisplayName)),
 				Subtitle = sub,
 				CharacterId = validCharId,
 			})
@@ -426,7 +691,7 @@ local function grantMasteryXP(
 					Character = player.Character,
 					CharacterId = validCharId,
 					Level = entry.Level,
-					TierTitle = newTier.Title,
+					TierTitle = newTierTitle,
 				})
 			end
 			saveProfile(player)
@@ -434,10 +699,19 @@ local function grantMasteryXP(
 			vfxRemote:FireClient(player, "ProgressionToast", {
 				Kind = "QuestDone",
 				Title = reasonText,
-				Subtitle = ("+%d Maestria XP (%s)"):format(math.round(amount), cfg.DisplayName),
+				Subtitle = Localization.Format("Toast_MasteryXPGain", lang, math.round(amount), cfg.DisplayName),
 				CharacterId = validCharId,
 			})
 		end
+	end
+end
+
+function ProgressionService.SetLanguage(player: Player, _rawLang: any)
+	player:SetAttribute("Language", "en")
+	local profile = profiles[player]
+	if profile then
+		profile.Language = "en"
+		syncLeaderstatsAndAttributes(player, profile, true)
 	end
 end
 
@@ -447,9 +721,33 @@ function ProgressionService.SetActiveCharacter(player: Player, characterId: stri
 		return
 	end
 	local validId = resolveValidCharacterId(characterId)
-	profile.ActiveCharacterId = validId
+	if profile.ActiveCharacterId ~= validId then
+		profile.ActiveCharacterId = validId
+		profile.Dirty = true
+		saveProfile(player)
+	end
+	player:SetAttribute("SelectedCharacter", validId)
 	ensureMasteryEntry(profile, validId)
 	syncLeaderstatsAndAttributes(player, profile, true)
+end
+
+function ProgressionService.UpdateSettings(player: Player, rawSettings: any)
+	local profile = profiles[player]
+	if not profile or typeof(rawSettings) ~= "table" then
+		return
+	end
+	local nextSettings = sanitizeSettings(rawSettings)
+	local cur = profile.Settings
+	if
+		cur.SprintToggleMode ~= nextSettings.SprintToggleMode
+		or cur.ShiftLock ~= nextSettings.ShiftLock
+		or cur.DamageNumbers ~= nextSettings.DamageNumbers
+		or cur.PerformanceMode ~= nextSettings.PerformanceMode
+	then
+		profile.Settings = nextSettings
+		profile.Dirty = true
+		saveProfile(player)
+	end
 end
 
 function ProgressionService.GetCharacterMastery(player: Player, characterId: string?): CharacterMasteryData?
@@ -582,7 +880,8 @@ function ProgressionService.RecordQuestAction(actor: Instance?, questId: string,
 				changed = true
 				if nextVal >= q.Goal then
 					profile.QuestClaimed[idx] = true
-					grantMasteryXP(player, charId, q.XPReward, "MISSÃO CONCLUÍDA: " .. q.Title, false)
+					local qTitle = Localization.GetQuestTitle(q.Id, q.Title, profile.Language)
+					grantMasteryXP(player, charId, q.XPReward, Localization.Format("Toast_QuestDone", profile.Language, qTitle), false)
 					saveProfile(player)
 					return
 				end
@@ -613,18 +912,22 @@ function ProgressionService.AddAwakening(character: Model?, delta: number)
 		return
 	end
 	local nextCharge = math.clamp(prev + delta, 0, Constants.Awakening.MaxCharge)
+	if nextCharge >= (Constants.Awakening.MaxCharge - 0.001) then
+		nextCharge = Constants.Awakening.MaxCharge
+	end
 	realChar:SetAttribute("Awakening", nextCharge)
 
 	if prev < Constants.Awakening.MaxCharge and nextCharge >= Constants.Awakening.MaxCharge then
 		local player = Players:GetPlayerFromCharacter(realChar)
 		local vfxRemote = getVfxRemote()
 		if player and vfxRemote then
+			local lang = Localization.GetPlayerLanguage(player)
 			local charId = (realChar:GetAttribute("CharacterId") :: string?) or "Natsu"
 			local cfg = CharacterRegistry.Get(charId)
 			vfxRemote:FireClient(player, "ProgressionToast", {
 				Kind = "AwakeningReady",
-				Title = "DESPERTAR PRONTO! [G]",
-				Subtitle = cfg.AwakeningName,
+				Title = Localization.T("Awaken_ReadyToastTitle", lang),
+				Subtitle = Localization.GetAwakeningName(charId, cfg.AwakeningName, lang),
 			})
 		end
 	end
@@ -638,7 +941,7 @@ function ProgressionService.TagHit(attacker: Model?, target: Model?, moveName: s
 	local resolvedMove = moveName
 	if not resolvedMove or resolvedMove == "" then
 		local activeSkill = realAttacker:GetAttribute("ActiveSkillId")
-		resolvedMove = if typeof(activeSkill) == "string" and activeSkill ~= "" then activeSkill else "Combate"
+		resolvedMove = if typeof(activeSkill) == "string" and activeSkill ~= "" then activeSkill else "Combat"
 	end
 	local charId = resolveValidCharacterId(realAttacker:GetAttribute("CharacterId") :: string?)
 	lastHitMap[target] = {
@@ -746,8 +1049,10 @@ function ProgressionService.HookCharacter(character: Model)
 
 					local attackerPlayer = Players:GetPlayerFromCharacter(validTag.Attacker)
 					if attackerPlayer and profiles[attackerPlayer] then
-						local attEntry = ensureMasteryEntry(profiles[attackerPlayer], validTag.AttackerCharId)
+						local attProf = profiles[attackerPlayer]
+						local attEntry = ensureMasteryEntry(attProf, validTag.AttackerCharId)
 						attEntry.DamageDealt += deltaLoss
+						attProf.Dirty = true
 						if attackerPlayer ~= ownerPlayer then
 							local bucket = assistContributors[character]
 							if not bucket then
@@ -772,10 +1077,14 @@ function ProgressionService.HookCharacter(character: Model)
 			local vicPlayer = Players:GetPlayerFromCharacter(character)
 			local victimPrevStreak = 0
 			if vicPlayer and profiles[vicPlayer] then
-				victimPrevStreak = profiles[vicPlayer].SessionStreak
-				profiles[vicPlayer].SessionStreak = 0
+				local vProf = profiles[vicPlayer]
+				victimPrevStreak = vProf.SessionStreak
+				vProf.SessionStreak = 0
+				vProf.TotalDeaths += 1
+				vProf.SessionDeathsDelta += 1
+				vProf.Dirty = true
 				character:SetAttribute("KillStreak", 0)
-				syncLeaderstatsAndAttributes(vicPlayer, profiles[vicPlayer], true)
+				syncLeaderstatsAndAttributes(vicPlayer, vProf, true)
 			end
 
 			local tag = lastHitMap[character]
@@ -804,6 +1113,7 @@ function ProgressionService.HookCharacter(character: Model)
 					local kProf = profiles[killerPlayer]
 					if vicPlayer then
 						kProf.TotalKills += 1
+						kProf.SessionKillsDelta += 1
 						kProf.SessionStreak += 1
 						if kProf.SessionStreak > kProf.BestStreak then
 							kProf.BestStreak = kProf.SessionStreak
@@ -894,40 +1204,80 @@ local function sanitizeLoadedMasteries(raw: any): { [string]: CharacterMasteryDa
 	return masteries
 end
 
-local function setupPlayer(player: Player)
+local function setupPlayer(player: Player): PlayerProfile?
 	if profiles[player] then
-		return
+		return profiles[player]
 	end
 
-	local ls = Instance.new("Folder")
-	ls.Name = "leaderstats"
-	ls.Parent = player
+	-- Se outra corrotina já iniciou o carregamento deste jogador, aguarda o término sem duplicar GetAsync
+	if loadingWaiters[player] then
+		table.insert(loadingWaiters[player], coroutine.running())
+		coroutine.yield()
+		return profiles[player]
+	end
+	loadingWaiters[player] = {}
 
-	local killsVal = Instance.new("IntValue")
-	killsVal.Name = "Kills"
-	killsVal.Value = 0
-	killsVal.Parent = ls
+	if not player:FindFirstChild("leaderstats") then
+		local ls = Instance.new("Folder")
+		ls.Name = "leaderstats"
+		ls.Parent = player
 
-	local streakVal = Instance.new("IntValue")
-	streakVal.Name = "Streak"
-	streakVal.Value = 0
-	streakVal.Parent = ls
+		local killsVal = Instance.new("IntValue")
+		killsVal.Name = "Kills"
+		killsVal.Value = 0
+		killsVal.Parent = ls
 
-	local masteryVal = Instance.new("IntValue")
-	masteryVal.Name = "Maestria"
-	masteryVal.Value = MasteryConfig.StartingLevel
-	masteryVal.Parent = ls
+		local streakVal = Instance.new("IntValue")
+		streakVal.Name = "Streak"
+		streakVal.Value = 0
+		streakVal.Parent = ls
+
+		local masteryVal = Instance.new("IntValue")
+		masteryVal.Name = "Mastery"
+		masteryVal.Value = MasteryConfig.StartingLevel
+		masteryVal.Parent = ls
+	end
 
 	local todayId = getCurrentDayId()
 	local loaded: any = nil
+	local loadedFromCloud = false
 	local store = getStore()
 	if store and player.UserId > 0 then
-		local ok, res = pcall(function()
-			return store:GetAsync("Player_" .. tostring(player.UserId))
-		end)
-		if ok and typeof(res) == "table" then
-			loaded = res
+		local key = "Player_" .. tostring(player.UserId)
+		for attempt = 1, MAX_DATASTORE_RETRIES do
+			local ok, res = pcall(function()
+				return store:GetAsync(key)
+			end)
+			if ok then
+				loadedFromCloud = true
+				if typeof(res) == "table" then
+					loaded = res
+				end
+				break
+			end
+			if isStudioApiError(res) then
+				warnStudioApiOnce(res)
+				break
+			end
+			if attempt < MAX_DATASTORE_RETRIES then
+				task.wait(0.6 * (2 ^ (attempt - 1)))
+			else
+				warn("[ProgressionService] Failed to load profile for " .. player.Name .. " after retries: " .. tostring(res))
+			end
 		end
+	else
+		loadedFromCloud = (player.UserId <= 0)
+	end
+
+	if not player.Parent then
+		local waiters = loadingWaiters[player]
+		loadingWaiters[player] = nil
+		if waiters then
+			for _, th in waiters do
+				task.spawn(th)
+			end
+		end
+		return nil
 	end
 
 	local savedDay = if loaded and typeof(loaded.DailyDayId) == "number" then loaded.DailyDayId else 0
@@ -957,26 +1307,44 @@ local function setupPlayer(player: Player)
 		end
 	end
 
+	-- Prioriza o personagem salvo na nuvem antes de usar o fallback padrão ("Natsu")
+	local savedChar = if loaded and typeof(loaded.ActiveCharacterId) == "string" then loaded.ActiveCharacterId else nil
 	local charAttr = if player.Character then player.Character:GetAttribute("CharacterId") :: string? else nil
-	local selectedChar = charAttr
+	local selectedChar = savedChar
+		or charAttr
 		or (player:GetAttribute("SelectedCharacter") :: string?)
-		or (if loaded and typeof(loaded.ActiveCharacterId) == "string" then loaded.ActiveCharacterId else nil)
 		or "Natsu"
+	local resolvedActiveChar = resolveValidCharacterId(selectedChar)
+	player:SetAttribute("SelectedCharacter", resolvedActiveChar)
 
 	local profile: PlayerProfile = {
-		ActiveCharacterId = resolveValidCharacterId(selectedChar),
+		ActiveCharacterId = resolvedActiveChar,
+		Language = "en",
 		Masteries = sanitizeLoadedMasteries(if loaded then loaded.Masteries else nil),
 		TotalKills = if loaded and typeof(loaded.TotalKills) == "number" then math.floor(loaded.TotalKills) else 0,
+		TotalDeaths = if loaded and typeof(loaded.TotalDeaths) == "number" then math.floor(loaded.TotalDeaths) else 0,
+		SessionKillsDelta = 0,
+		SessionDeathsDelta = 0,
 		SessionStreak = 0,
 		BestStreak = if loaded and typeof(loaded.BestStreak) == "number" then math.floor(loaded.BestStreak) else 0,
 		DailyDayId = todayId,
 		DailyStreak = dailyStreak,
 		QuestProgress = qProg,
 		QuestClaimed = qClaimed,
+		Settings = sanitizeSettings(if loaded then loaded.Settings else nil),
+		LoadedFromCloud = loadedFromCloud,
 		Dirty = gotDailyBonus,
 	}
 	profiles[player] = profile
 	syncLeaderstatsAndAttributes(player, profile, true)
+
+	local waiters = loadingWaiters[player]
+	loadingWaiters[player] = nil
+	if waiters then
+		for _, th in waiters do
+			task.spawn(th)
+		end
+	end
 
 	if gotDailyBonus then
 		task.delay(2.0, function()
@@ -987,12 +1355,19 @@ local function setupPlayer(player: Player)
 					player,
 					bonusCharId,
 					4 + math.min(6, dailyStreak),
-					("BÔNUS DIÁRIO (%d DIAS SEGUIDOS!)"):format(dailyStreak),
+					Localization.Format("Toast_DailyBonus", p.Language, dailyStreak),
 					false
 				)
+				saveProfile(player)
 			end
 		end)
 	end
+
+	return profile
+end
+
+function ProgressionService.LoadPlayerProfile(player: Player): PlayerProfile?
+	return setupPlayer(player)
 end
 
 function ProgressionService.Init()
@@ -1001,32 +1376,55 @@ function ProgressionService.Init()
 	end
 	initialized = true
 
-	Players.PlayerAdded:Connect(setupPlayer)
+	Players.PlayerAdded:Connect(function(player: Player)
+		setupPlayer(player)
+	end)
 	for _, player in Players:GetPlayers() do
 		task.spawn(setupPlayer, player)
 	end
 
 	Players.PlayerRemoving:Connect(function(player: Player)
-		saveProfile(player)
+		-- Bloqueia nesta corrotina até concluir o salvamento final do jogador antes de limpar a memória
+		saveProfileNow(player, true)
 		profiles[player] = nil
+		lastSaveAt[player] = nil
+		delayedSavePending[player] = nil
 		lastSyncClock[player] = nil
 		queuedSyncPending[player] = nil
 	end)
 
+	-- Auto-save periódico silencioso em segundo plano a cada 60s (escalonado para não estourar limite de requisições)
 	task.spawn(function()
-		while true do
-			task.wait(45)
-			for player in profiles do
-				if player.Parent then
+		while not isServerClosing do
+			task.wait(60)
+			if isServerClosing then
+				break
+			end
+			for player, profile in profiles do
+				if player.Parent and profile.Dirty then
 					saveProfile(player)
+					task.wait(0.25)
 				end
 			end
 		end
 	end)
 
+	-- Flush paralelo garantido ao fechar/atualizar o servidor (aguarda todos os saves concluírem antes de encerrar)
 	game:BindToClose(function()
-		for player in profiles do
-			saveProfile(player)
+		isServerClosing = true
+		local pendingCount = 0
+		for player, profile in profiles do
+			if profile.Dirty and player.UserId > 0 then
+				pendingCount += 1
+				task.spawn(function()
+					saveProfileNow(player, true)
+					pendingCount -= 1
+				end)
+			end
+		end
+		local closeStart = os.clock()
+		while pendingCount > 0 and (os.clock() - closeStart) < 25.0 do
+			task.wait(0.1)
 		end
 	end)
 end

@@ -23,13 +23,13 @@ local MasteryConfig = {}
 MasteryConfig.StartingLevel = 1
 
 MasteryConfig.Tiers = {
-	{ MinLevel = 30, Title = "Lenda", Color = Color3.fromRGB(255, 84, 112) },
-	{ MinLevel = 20, Title = "Grão-Mestre", Color = Color3.fromRGB(255, 146, 52) },
-	{ MinLevel = 12, Title = "Mestre", Color = Color3.fromRGB(255, 214, 72) },
-	{ MinLevel = 8, Title = "Veterano", Color = Color3.fromRGB(182, 112, 255) },
-	{ MinLevel = 5, Title = "Adepto", Color = Color3.fromRGB(72, 224, 142) },
-	{ MinLevel = 3, Title = "Praticante", Color = Color3.fromRGB(82, 192, 255) },
-	{ MinLevel = 1, Title = "Iniciante", Color = Color3.fromRGB(188, 196, 214) },
+	{ MinLevel = 30, Title = "Legend", Color = Color3.fromRGB(255, 84, 112) },
+	{ MinLevel = 20, Title = "Grandmaster", Color = Color3.fromRGB(255, 146, 52) },
+	{ MinLevel = 12, Title = "Master", Color = Color3.fromRGB(255, 214, 72) },
+	{ MinLevel = 8, Title = "Veteran", Color = Color3.fromRGB(182, 112, 255) },
+	{ MinLevel = 5, Title = "Adept", Color = Color3.fromRGB(72, 224, 142) },
+	{ MinLevel = 3, Title = "Practitioner", Color = Color3.fromRGB(82, 192, 255) },
+	{ MinLevel = 1, Title = "Beginner", Color = Color3.fromRGB(188, 196, 214) },
 } :: { MasteryTierInfo }
 
 MasteryConfig.Rewards = {

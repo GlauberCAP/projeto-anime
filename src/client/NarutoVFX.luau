@@ -19,6 +19,8 @@ local CHAKRA_BLUE = Color3.fromRGB(55, 185, 255)
 local FOX_ORANGE = Color3.fromRGB(255, 138, 35)
 local KYUUBI_RED = Color3.fromRGB(235, 32, 38)
 local KYUUBI_CORE = Color3.fromRGB(255, 145, 70)
+local KYUUBI_ORANGE = Color3.fromRGB(255, 68, 22)
+local KURAMA_SLIT_DARK = Color3.fromRGB(14, 12, 18)
 local SMOKE_WHITE = Color3.fromRGB(236, 240, 248)
 
 local function makeVFXFolder(): Folder
@@ -30,6 +32,709 @@ local function makeVFXFolder(): Folder
 	folder.Name = "AnimeVFXFolder"
 	folder.Parent = Workspace
 	return folder
+end
+
+local function easeOutCubic(t: number): number
+	local inv = 1 - math.clamp(t, 0, 1)
+	return 1 - inv * inv * inv
+end
+
+local function easeInOutCubic(t: number): number
+	local c = math.clamp(t, 0, 1)
+	if c < 0.5 then
+		return 4 * c * c * c
+	end
+	return 1 - ((-2 * c + 2) ^ 3) / 2
+end
+
+local function easeOutQuint(t: number): number
+	local inv = 1 - math.clamp(t, 0, 1)
+	return 1 - inv * inv * inv * inv * inv
+end
+
+local function makeCloakPart(
+	name: string,
+	size: Vector3,
+	color: Color3,
+	transparency: number,
+	material: Enum.Material,
+	shape: Enum.PartType?,
+	useWedge: boolean?
+): BasePart
+	local p: BasePart
+	if useWedge then
+		p = Instance.new("WedgePart")
+	else
+		local norm = Instance.new("Part")
+		if shape then
+			norm.Shape = shape
+		end
+		p = norm
+	end
+	p.Name = name
+	p.Size = size
+	p.Color = color
+	p.Material = material
+	p.Transparency = transparency
+	p.Anchored = false
+	p.CanCollide = false
+	p.CanQuery = false
+	p.CanTouch = false
+	p.Massless = true
+	p.CastShadow = false
+	return p
+end
+
+local function weldCloakPart(parentPart: BasePart, part: BasePart, localCF: CFrame, rigParent: Instance)
+	part.CFrame = parentPart.CFrame * localCF
+	part.Parent = rigParent
+	local wc = Instance.new("WeldConstraint")
+	wc.Part0 = parentPart
+	wc.Part1 = part
+	wc.Parent = part
+end
+
+type ShroudShellEntry = {
+	Inner: BasePart,
+	Outer: BasePart,
+	BaseInnerSize: Vector3,
+	BaseOuterSize: Vector3,
+	DelayFrac: number,
+}
+
+type BlisterEntry = {
+	Part: BasePart,
+	BaseSize: Vector3,
+	Phase: number,
+}
+
+type TailSegEntry = {
+	Inner: Part,
+	Outer: Part,
+	Radius: number,
+}
+
+type KuramaCloakState = {
+	Character: Model,
+	RigModel: Model,
+	Root: BasePart,
+	LowerTorso: BasePart,
+	UpperTorso: BasePart,
+	StartedAt: number,
+	Duration: number,
+	PoseDuration: number,
+	RoarFired: boolean,
+	ClimaxAt: number,
+	NextBubbleAt: number,
+	NextRoarRingAt: number,
+	NextRunTrailAt: number,
+	Shells: { ShroudShellEntry },
+	Blisters: { BlisterEntry },
+	TailSegs: { TailSegEntry },
+	FaceParts: { { Part: BasePart, BaseTrans: number } },
+	EarParts: { { Part: BasePart, BaseTrans: number } },
+	ClawParts: { { Part: BasePart, BaseTrans: number } },
+	Light: PointLight?,
+}
+
+local activeKuramaCloaks: { [Model]: KuramaCloakState } = {}
+local kuramaLoopConn: RBXScriptConnection? = nil
+
+local function buildKuramaCloakRig(character: Model): KuramaCloakState?
+	local root = character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	local upperTorso = character:FindFirstChild("UpperTorso") :: BasePart?
+	local lowerTorso = (character:FindFirstChild("LowerTorso") or upperTorso or root) :: BasePart?
+	if not root or not upperTorso or not lowerTorso then
+		return nil
+	end
+
+	local rigModel = Instance.new("Model")
+	rigModel.Name = "NarutoKuramaCloakRig"
+	rigModel.Parent = makeVFXFolder()
+
+	local shells: { ShroudShellEntry } = {}
+	local blisters: { BlisterEntry } = {}
+	local earParts: { { Part: BasePart, BaseTrans: number } } = {}
+	local faceParts: { { Part: BasePart, BaseTrans: number } } = {}
+	local clawParts: { { Part: BasePart, BaseTrans: number } } = {}
+
+	local r15Parts = {
+		"Head",
+		"UpperTorso",
+		"LowerTorso",
+		"RightUpperArm",
+		"RightLowerArm",
+		"RightHand",
+		"LeftUpperArm",
+		"LeftLowerArm",
+		"LeftHand",
+		"RightUpperLeg",
+		"RightLowerLeg",
+		"RightFoot",
+		"LeftUpperLeg",
+		"LeftLowerLeg",
+		"LeftFoot",
+	}
+
+	for idx, limbName in r15Parts do
+		local limb = character:FindFirstChild(limbName)
+		if limb and limb:IsA("BasePart") then
+			local sz = limb.Size
+			local isHead = (limbName == "Head")
+			local shape = if isHead then Enum.PartType.Ball else Enum.PartType.Block
+			local inPad = if isHead then Vector3.new(0.28, 0.24, 0.28) else Vector3.new(0.22, 0.16, 0.22)
+			local outPad = if isHead then Vector3.new(0.50, 0.44, 0.50) else Vector3.new(0.42, 0.34, 0.42)
+			local innerSize = sz + inPad
+			local outerSize = sz + outPad
+			local inner = makeCloakPart("CloakInner_" .. limbName, innerSize, KYUUBI_ORANGE, 1, Enum.Material.Neon, shape, false)
+			local outer = makeCloakPart("CloakOuter_" .. limbName, outerSize, KYUUBI_RED, 1, Enum.Material.Neon, shape, false)
+			weldCloakPart(limb, inner, CFrame.identity, rigModel)
+			weldCloakPart(limb, outer, CFrame.identity, rigModel)
+			local delayFrac = if limbName == "UpperTorso" or limbName == "LowerTorso"
+				then 0.0
+				elseif limbName:find("Upper") then 0.09
+				elseif limbName:find("Lower") then 0.16
+				else 0.22
+			table.insert(shells, {
+				Inner = inner,
+				Outer = outer,
+				BaseInnerSize = innerSize,
+				BaseOuterSize = outerSize,
+				DelayFrac = delayFrac,
+			})
+
+			-- Bolhas pulsantes na superfície do manto (textura líquida fervente)
+			if limbName == "UpperTorso" or limbName == "RightUpperArm" or limbName == "LeftUpperArm" or limbName == "LowerTorso" then
+				local bCount = if limbName == "UpperTorso" then 3 else 2
+				for b = 1, bCount do
+					local rad = 0.28 + (b % 2) * 0.12
+					local bSize = Vector3.new(rad, rad * 1.15, rad)
+					local blister = makeCloakPart("ChakraBlister", bSize, if b % 2 == 0 then KYUUBI_CORE else KYUUBI_RED, 1, Enum.Material.Neon, Enum.PartType.Ball, false)
+					local ox = ((b % 3) - 1) * (sz.X * 0.32)
+					local oy = ((b % 2) - 0.5) * (sz.Y * 0.35)
+					local oz = if idx % 2 == 0 then sz.Z * 0.48 else -sz.Z * 0.48
+					weldCloakPart(limb, blister, CFrame.new(ox, oy, oz), rigModel)
+					table.insert(blisters, {
+						Part = blister,
+						BaseSize = bSize,
+						Phase = idx * 1.1 + b * 1.7,
+					})
+				end
+			end
+		end
+	end
+
+	-- Cabeça: 2 Orelhas Pontudas de Raposa + Olhos Carmesim Fenda Vertical + Presas + Bigodes Selvagens
+	local head = character:FindFirstChild("Head")
+	if head and head:IsA("BasePart") then
+		local hs = head.Size
+		for _, sideSign in { -1, 1 } do
+			local earTilt = CFrame.Angles(math.rad(-12), math.rad(sideSign * -12), math.rad(-sideSign * 18))
+			local earCF = CFrame.new(sideSign * hs.X * 0.34, hs.Y * 0.62, hs.Z * 0.04) * earTilt
+			local outerEar = makeCloakPart(
+				"FoxEarOuter",
+				Vector3.new(0.42 * hs.X, 0.94 * hs.Y, 0.44 * hs.Z),
+				KYUUBI_RED,
+				1,
+				Enum.Material.Neon,
+				nil,
+				true
+			)
+			local innerEar = makeCloakPart(
+				"FoxEarInner",
+				Vector3.new(0.24 * hs.X, 0.68 * hs.Y, 0.26 * hs.Z),
+				KYUUBI_CORE,
+				1,
+				Enum.Material.Neon,
+				nil,
+				true
+			)
+			local earDirCF = if sideSign > 0 then earCF else (earCF * CFrame.Angles(0, math.rad(180), 0))
+			weldCloakPart(head, outerEar, earDirCF, rigModel)
+			weldCloakPart(head, innerEar, earDirCF * CFrame.new(0, -0.04, -0.05), rigModel)
+			table.insert(earParts, { Part = outerEar, BaseTrans = 0.24 })
+			table.insert(earParts, { Part = innerEar, BaseTrans = 0.14 })
+
+			-- Olhos vermelho-carmesim + pupila vertical em fenda + sobrancelha feroz
+			local zFront = -hs.Z * 0.515
+			local eyeX = sideSign * hs.X * 0.19
+			local eyeY = hs.Y * 0.08
+			local eyeAngle = CFrame.Angles(0, 0, math.rad(-sideSign * 16))
+			local eyeGlow = makeCloakPart("KuramaEye", Vector3.new(0.20 * hs.X, 0.12 * hs.Y, 0.04), Color3.fromRGB(255, 22, 34), 1, Enum.Material.Neon, Enum.PartType.Block, false)
+			local slit = makeCloakPart("KuramaSlit", Vector3.new(0.042 * hs.X, 0.135 * hs.Y, 0.048), KURAMA_SLIT_DARK, 1, Enum.Material.SmoothPlastic, Enum.PartType.Block, false)
+			local brow = makeCloakPart("KuramaBrow", Vector3.new(0.24 * hs.X, 0.048 * hs.Y, 0.05), KURAMA_SLIT_DARK, 1, Enum.Material.SmoothPlastic, Enum.PartType.Block, false)
+			weldCloakPart(head, eyeGlow, CFrame.new(eyeX, eyeY, zFront) * eyeAngle, rigModel)
+			weldCloakPart(head, slit, CFrame.new(eyeX, eyeY, zFront - 0.008) * eyeAngle, rigModel)
+			weldCloakPart(head, brow, CFrame.new(eyeX, eyeY + hs.Y * 0.085, zFront - 0.01) * CFrame.Angles(0, 0, math.rad(-sideSign * 22)), rigModel)
+			table.insert(faceParts, { Part = eyeGlow, BaseTrans = 0.02 })
+			table.insert(faceParts, { Part = slit, BaseTrans = 0.0 })
+			table.insert(faceParts, { Part = brow, BaseTrans = 0.05 })
+
+			-- Canino / Presa alongada + linha de rosnado feroz
+			local fang = makeCloakPart("KuramaFang", Vector3.new(0.065 * hs.X, 0.14 * hs.Y, 0.055), Color3.fromRGB(248, 245, 240), 1, Enum.Material.SmoothPlastic, nil, true)
+			weldCloakPart(head, fang, CFrame.new(sideSign * hs.X * 0.13, -hs.Y * 0.25, zFront - 0.012) * CFrame.Angles(math.rad(180), 0, 0), rigModel)
+			table.insert(faceParts, { Part = fang, BaseTrans = 0.02 })
+
+			-- 3 bigodes grossos e selvagens em cada bochecha
+			for w = 1, 3 do
+				local wY = -hs.Y * (0.04 + (w - 1) * 0.075)
+				local wRot = CFrame.Angles(0, math.rad(-sideSign * 14), math.rad(sideSign * ((w - 2) * 11 - 4)))
+				local whisker = makeCloakPart(
+					"KuramaWhisker",
+					Vector3.new(0.27 * hs.X, 0.052 * hs.Y, 0.045),
+					KURAMA_SLIT_DARK,
+					1,
+					Enum.Material.SmoothPlastic,
+					Enum.PartType.Block,
+					false
+				)
+				weldCloakPart(head, whisker, CFrame.new(sideSign * hs.X * 0.33, wY, zFront - 0.004) * wRot, rigModel)
+				table.insert(faceParts, { Part = whisker, BaseTrans = 0.04 })
+			end
+		end
+
+		local snarlMouth = makeCloakPart("KuramaSnarl", Vector3.new(0.32 * hs.X, 0.048 * hs.Y, 0.046), KURAMA_SLIT_DARK, 1, Enum.Material.SmoothPlastic, Enum.PartType.Block, false)
+		weldCloakPart(head, snarlMouth, CFrame.new(0, -hs.Y * 0.20, -hs.Z * 0.515), rigModel)
+		table.insert(faceParts, { Part = snarlMouth, BaseTrans = 0.06 })
+	end
+
+	-- Mãos: Unhas alongadas em garras envoltas por energia vermelha nas pontas dos dedos
+	for _, handName in { "RightHand", "LeftHand" } do
+		local hand = (character:FindFirstChild(handName) or character:FindFirstChild(if handName == "RightHand" then "RightLowerArm" else "LeftLowerArm"))
+		if hand and hand:IsA("BasePart") then
+			local hSz = hand.Size
+			for f = 1, 4 do
+				local offsetX = ((f - 2.5) / 1.5) * (hSz.X * 0.40)
+				local nailCore = makeCloakPart("ClawNailCore", Vector3.new(0.065, 0.52, 0.065), KYUUBI_CORE, 1, Enum.Material.Neon, Enum.PartType.Block, false)
+				local nailAura = makeCloakPart("ClawNailAura", Vector3.new(0.13, 0.70, 0.13), KYUUBI_RED, 1, Enum.Material.Neon, Enum.PartType.Block, false)
+				local clawCF = CFrame.new(offsetX, -hSz.Y * 0.52 - 0.18, -hSz.Z * 0.18) * CFrame.Angles(math.rad(-22), 0, math.rad(offsetX * 14))
+				weldCloakPart(hand, nailCore, clawCF, rigModel)
+				weldCloakPart(hand, nailAura, clawCF * CFrame.new(0, -0.05, 0), rigModel)
+				table.insert(clawParts, { Part = nailCore, BaseTrans = 0.08 })
+				table.insert(clawParts, { Part = nailAura, BaseTrans = 0.34 })
+			end
+		end
+	end
+
+	-- 1 Cauda longa, grossa e ondulante de chakra vermelho atrás das costas (9 segmentos articulados)
+	local tailSegs: { TailSegEntry } = {}
+	local radii = { 0.62, 0.84, 1.02, 1.14, 1.18, 1.10, 0.94, 0.74, 0.50 }
+	for sIdx, rad in radii do
+		local tInner = makeCloakPart("TailInner_" .. tostring(sIdx), Vector3.new(rad * 1.12, rad * 1.12, rad * 1.45), KYUUBI_ORANGE, 1, Enum.Material.Neon, Enum.PartType.Ball, false)
+		local tOuter = makeCloakPart("TailOuter_" .. tostring(sIdx), Vector3.new(rad * 1.48, rad * 1.48, rad * 1.85), KYUUBI_RED, 1, Enum.Material.Neon, Enum.PartType.Ball, false)
+		tInner.Anchored = true
+		tOuter.Anchored = true
+		tInner.Parent = rigModel
+		tOuter.Parent = rigModel
+		table.insert(tailSegs, {
+			Inner = tInner :: Part,
+			Outer = tOuter :: Part,
+			Radius = rad,
+		})
+	end
+
+	local light = Instance.new("PointLight")
+	light.Name = "KuramaCloakLight"
+	light.Color = KYUUBI_RED
+	light.Range = 22
+	light.Brightness = 0
+	light.Parent = upperTorso
+
+	return {
+		Character = character,
+		RigModel = rigModel,
+		Root = root,
+		LowerTorso = lowerTorso,
+		UpperTorso = upperTorso,
+		StartedAt = os.clock(),
+		Duration = 90,
+		PoseDuration = 1.05,
+		RoarFired = false,
+		ClimaxAt = 0.52,
+		NextBubbleAt = os.clock() + 0.03,
+		NextRoarRingAt = os.clock() + 0.54,
+		NextRunTrailAt = os.clock(),
+		Shells = shells,
+		Blisters = blisters,
+		TailSegs = tailSegs,
+		FaceParts = faceParts,
+		EarParts = earParts,
+		ClawParts = clawParts,
+		Light = light,
+	}
+end
+
+local function emitKuramaBubble(pos: Vector3, upBias: number, scale: number)
+	local folder = makeVFXFolder()
+	local r = (0.35 + math.random() * 0.45) * scale
+	local bubble = makeCloakPart("ChakraBubblePop", Vector3.new(r, r, r), if math.random() > 0.4 then KYUUBI_RED else KYUUBI_ORANGE, 0.24, Enum.Material.Neon, Enum.PartType.Ball, false)
+	bubble.Anchored = true
+	bubble.Position = pos
+	bubble.Parent = folder
+	local drift = Vector3.new((math.random() - 0.5) * 4.5, upBias + math.random() * 4.0, (math.random() - 0.5) * 4.5)
+	local startT = os.clock()
+	local life = 0.28 + math.random() * 0.14
+	local conn: RBXScriptConnection
+	conn = RunService.RenderStepped:Connect(function()
+		local p = (os.clock() - startT) / life
+		if p >= 1 or not bubble.Parent then
+			conn:Disconnect()
+			if bubble.Parent then
+				bubble:Destroy()
+			end
+			return
+		end
+		bubble.Position = pos + drift * p
+		local s = r * (1 + p * 0.95)
+		bubble.Size = Vector3.new(s, s, s)
+		bubble.Transparency = 0.24 + 0.76 * (p ^ 1.3)
+	end)
+end
+
+local function updateSingleKuramaCloak(state: KuramaCloakState, now: number)
+	local elapsed = now - state.StartedAt
+	local envAlpha = math.clamp(elapsed / math.max(0.28, state.PoseDuration * 0.45), 0, 1)
+	local pulse = math.sin(now * 13) * 0.04
+	local swell = 0.78 + 0.22 * envAlpha + pulse * 0.5
+
+	for _, s in state.Shells do
+		if s.Inner.Parent and s.Outer.Parent then
+			local startT = state.PoseDuration * s.DelayFrac
+			local localAlpha = math.clamp((elapsed - startT) / math.max(0.18, state.PoseDuration * 0.24), 0, 1)
+			local localSwell = 0.68 + 0.32 * localAlpha + pulse * 0.5
+			s.Inner.Size = s.BaseInnerSize * (localSwell + 0.03 * math.sin(now * 16 + s.BaseInnerSize.Y))
+			s.Outer.Size = s.BaseOuterSize * (localSwell + 0.05 * math.cos(now * 14 + s.BaseOuterSize.X))
+			s.Inner.Transparency = 1 - (1 - 0.66) * localAlpha + pulse * 0.4
+			s.Outer.Transparency = 1 - (1 - 0.76) * localAlpha + pulse * 0.5
+		end
+	end
+
+	for _, b in state.Blisters do
+		if b.Part.Parent then
+			local throb = 0.80 + 0.42 * (0.5 + 0.5 * math.sin(now * 10.5 + b.Phase))
+			b.Part.Size = b.BaseSize * throb * envAlpha
+			b.Part.Transparency = 1 - (1 - 0.36) * envAlpha
+		end
+	end
+
+	local featureAlpha = math.clamp((elapsed - state.PoseDuration * 0.18) / (state.PoseDuration * 0.34), 0, 1)
+	for _, f in state.FaceParts do
+		if f.Part.Parent then
+			f.Part.Transparency = 1 - (1 - f.BaseTrans) * featureAlpha
+		end
+	end
+	for _, e in state.EarParts do
+		if e.Part.Parent then
+			e.Part.Transparency = 1 - (1 - e.BaseTrans) * envAlpha
+		end
+	end
+	for _, c in state.ClawParts do
+		if c.Part.Parent then
+			c.Part.Transparency = 1 - (1 - c.BaseTrans) * envAlpha
+		end
+	end
+
+	if state.Light and state.Light.Parent then
+		state.Light.Brightness = 3.1 * envAlpha + math.sin(now * 12) * 0.4
+	end
+
+	-- Atualiza 1 Cauda longa e ondulante atrás das costas
+	local ltCF = state.LowerTorso.CFrame
+	local basePos = (ltCF * CFrame.new(0, -0.05, state.LowerTorso.Size.Z * 0.50)).Position
+	local backDir = -ltCF.LookVector
+	local upDir = ltCF.UpVector
+	local rightDir = ltCF.RightVector
+	local flatSpd = Vector3.new(state.Root.AssemblyLinearVelocity.X, 0, state.Root.AssemblyLinearVelocity.Z).Magnitude
+	local waveFreq = 5.4 + math.clamp(flatSpd / 20, 0, 3.2)
+
+	local curPos = basePos
+	for idx, seg in state.TailSegs do
+		if seg.Inner.Parent and seg.Outer.Parent then
+			local waveSide = math.sin(now * waveFreq - idx * 0.62) * (0.20 + idx * 0.14)
+			local waveUp = math.cos(now * (waveFreq * 0.72) - idx * 0.55) * 0.18 + (0.28 + idx * 0.04)
+			local stepVec = (backDir + rightDir * waveSide + upDir * waveUp).Unit * 0.88
+			local nextPos = curPos + stepVec
+			local segCF = CFrame.lookAt(curPos, nextPos)
+			local rPulse = 1 + 0.08 * math.sin(now * 16 - idx * 0.9)
+			seg.Inner.Size = Vector3.new(seg.Radius * 1.12, seg.Radius * 1.12, seg.Radius * 1.50) * rPulse
+			seg.Outer.Size = Vector3.new(seg.Radius * 1.48, seg.Radius * 1.48, seg.Radius * 1.90) * rPulse
+			seg.Inner.CFrame = segCF
+			seg.Outer.CFrame = segCF
+			seg.Inner.Transparency = 1 - (1 - 0.44) * envAlpha
+			seg.Outer.Transparency = 1 - (1 - 0.68) * envAlpha
+			curPos = nextPos
+		end
+	end
+
+	-- Explosão da aura e rugido feroz na ativação
+	if not state.RoarFired and elapsed >= state.ClimaxAt then
+		state.RoarFired = true
+		local pos = state.Root.Position
+		AnimeVFX.SetCharacterPersistentGlow(state.Character, true, KYUUBI_RED, 0.74, Color3.fromRGB(255, 130, 52), 0.10, 6.5, 0.06)
+		AnimeVFX.FlashCharacterRim(state.Character, KYUUBI_CORE, 0.42)
+		AnimeVFX.SpawnCelBurst(pos, 2.4, 15.0, KYUUBI_CORE, KYUUBI_RED, 0.42, 20)
+		AnimeVFX.SpawnShockwaveRing(CFrame.new(pos - Vector3.new(0, 2.2, 0)), 1.6, 16.5, 1.35, KYUUBI_RED, 0.40)
+		AnimeVFX.SpawnShockwaveRing(CFrame.new(pos) * CFrame.Angles(math.rad(90), 0, 0), 1.4, 12.5, 1.0, KYUUBI_CORE, 0.34)
+		AnimeVFX.SpawnFlameTongues(pos - Vector3.new(0, 1.5, 0), 8, KYUUBI_CORE, KYUUBI_RED, 0.95, 12.5, 2.4)
+		AnimeVFX.SpawnSparkShards(pos, 14, KYUUBI_CORE, KYUUBI_RED, 34, 0.72, 0.25)
+	end
+
+	-- Ondas sonoras vermelhas durante o rugido (0.52..0.78 de PoseDuration)
+	if state.RoarFired and elapsed < (state.PoseDuration * 0.80) and now >= state.NextRoarRingAt then
+		state.NextRoarRingAt = now + 0.09
+		local head = state.Character:FindFirstChild("Head")
+		if head and head:IsA("BasePart") then
+			local mouthCF = head.CFrame * CFrame.new(0, -0.1, -0.8) * CFrame.Angles(math.rad(90), 0, 0)
+			AnimeVFX.SpawnShockwaveRing(mouthCF, 0.65, 6.2, 0.48, KYUUBI_RED, 0.24)
+		end
+	end
+
+	-- Emissão contínua de bolhas ferventes, chamas e faíscas vermelhas do manto
+	if now >= state.NextBubbleAt then
+		state.NextBubbleAt = now + (if elapsed < state.PoseDuration * 0.35 then 0.032 else 0.075)
+		local srcPos = state.UpperTorso.Position + Vector3.new((math.random() - 0.5) * 2.2, (math.random() - 0.5) * 1.8, (math.random() - 0.5) * 2.2)
+		emitKuramaBubble(srcPos, if elapsed < state.ClimaxAt then 7.5 else 4.2, if elapsed < state.ClimaxAt then 1.25 else 0.92)
+		if math.random() < 0.42 then
+			AnimeVFX.SpawnFlameTongues(state.UpperTorso.Position - Vector3.new(0, 0.6, 0), 1, KYUUBI_CORE, KYUUBI_RED, 0.46, 5.4, 1.1)
+		end
+		if math.random() < 0.30 then
+			AnimeVFX.SpawnSparkShards(state.UpperTorso.Position, 2, KYUUBI_CORE, KYUUBI_RED, 16, 0.28, 0.05)
+		end
+	end
+
+	-- Rastro espesso de energia vermelha em corridas e saltos rasantes
+	if flatSpd > 14 and now >= state.NextRunTrailAt then
+		state.NextRunTrailAt = now + 0.07
+		local folder = makeVFXFolder()
+		local streak = makeCloakPart(
+			"KuramaRunStreak",
+			Vector3.new(0.45, 0.45, 5.2 + math.random() * 2.4),
+			if math.random() > 0.35 then KYUUBI_RED else KYUUBI_ORANGE,
+			0.38,
+			Enum.Material.Neon,
+			Enum.PartType.Block,
+			false
+		)
+		streak.Anchored = true
+		local back = -state.Root.CFrame.LookVector
+		local off = Vector3.new((math.random() - 0.5) * 2.2, -0.3 + (math.random() - 0.5) * 1.4, (math.random() - 0.5) * 2.2)
+		local p = state.Root.Position + off
+		streak.CFrame = CFrame.lookAt(p, p + back * 6.0)
+		streak.Parent = folder
+		Debris:AddItem(streak, 0.22)
+		AnimeVFX.SpawnAfterimage(state.Character, KYUUBI_RED, 0.18)
+	end
+end
+
+function NarutoVFX.StopKuramaCloakMode(character: Model)
+	local st = activeKuramaCloaks[character]
+	if not st then
+		return
+	end
+	activeKuramaCloaks[character] = nil
+	if st.Light and st.Light.Parent then
+		st.Light:Destroy()
+	end
+	if st.RigModel and st.RigModel.Parent then
+		st.RigModel:Destroy()
+	end
+	if character.Parent then
+		AnimeVFX.SetCharacterPersistentGlow(character, false)
+	end
+end
+
+local function ensureKuramaCloakLoop()
+	if kuramaLoopConn then
+		return
+	end
+	kuramaLoopConn = RunService.RenderStepped:Connect(function()
+		local now = os.clock()
+		local toRemove: { Model } = {}
+		for char, st in activeKuramaCloaks do
+			local elapsed = now - st.StartedAt
+			local hum = char:FindFirstChildOfClass("Humanoid")
+			if
+				not char.Parent
+				or not st.Root.Parent
+				or (hum ~= nil and hum.Health <= 0)
+				or elapsed >= (st.Duration + 0.4)
+				or (elapsed > 0.70 and char:GetAttribute("Awakened") ~= true)
+			then
+				table.insert(toRemove, char)
+			else
+				updateSingleKuramaCloak(st, now)
+			end
+		end
+		for _, char in toRemove do
+			NarutoVFX.StopKuramaCloakMode(char)
+		end
+		if next(activeKuramaCloaks) == nil and kuramaLoopConn then
+			kuramaLoopConn:Disconnect()
+			kuramaLoopConn = nil
+		end
+	end)
+end
+
+function NarutoVFX.StartKuramaCloakMode(character: Model, duration: number, poseDuration: number?)
+	NarutoVFX.StopKuramaCloakMode(character)
+	local state = buildKuramaCloakRig(character)
+	if not state then
+		return
+	end
+	state.Duration = math.max(1.0, duration)
+	state.PoseDuration = math.max(0.55, poseDuration or 1.05)
+	state.ClimaxAt = state.PoseDuration * 0.48
+	activeKuramaCloaks[character] = state
+	AnimeVFX.SetCharacterPersistentGlow(character, true, KYUUBI_RED, 0.80, KYUUBI_CORE, 0.16, 5.5, 0.05)
+	AnimeVFX.AttachLimbTrail(character, "UpperTorso", KYUUBI_CORE, KYUUBI_RED, state.Duration, 2.6)
+	ensureKuramaCloakLoop()
+end
+
+-- Estica membros e garras gigantes de chakra vermelho para atacar à média distância (14-16 studs)
+function NarutoVFX.SpawnKuramaClawStretch(character: Model, comboStep: number)
+	local root = character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	local torso = (character:FindFirstChild("UpperTorso") or root) :: BasePart?
+	if not root or not torso then
+		return
+	end
+
+	local isFinisher = comboStep >= 5
+	local armsToStretch: { string } = if isFinisher
+		then { "RightShoulderAttachment", "LeftShoulderAttachment" }
+		elseif (comboStep == 2 or comboStep == 4) then { "LeftShoulderAttachment" }
+		else { "RightShoulderAttachment" }
+
+	local folder = makeVFXFolder()
+	local maxReach = if isFinisher then 15.2 else 13.4
+	local totalDur = if isFinisher then 0.42 else 0.28
+
+	type StretchArmRec = {
+		Core: Part,
+		Sheath: Part,
+		Paw: Part,
+		Claws: { Part },
+		SideX: number,
+	}
+	local recs: { StretchArmRec } = {}
+	for _, armTag in armsToStretch do
+		local sideX = if armTag:sub(1, 5) == "Right" then 1.35 else -1.35
+		local core = makeCloakPart("KuramaStretchCore", Vector3.new(0.85, 0.85, 2.0), KYUUBI_CORE, 0.16, Enum.Material.Neon, Enum.PartType.Block, false) :: Part
+		local sheath = makeCloakPart("KuramaStretchSheath", Vector3.new(1.55, 1.55, 2.4), KYUUBI_RED, 0.46, Enum.Material.Neon, Enum.PartType.Block, false) :: Part
+		local paw = makeCloakPart("KuramaStretchPaw", Vector3.new(1.85, 1.35, 1.95), KYUUBI_RED, 0.36, Enum.Material.Neon, Enum.PartType.Ball, false) :: Part
+		core.Anchored = true
+		sheath.Anchored = true
+		paw.Anchored = true
+		core.Parent = folder
+		sheath.Parent = folder
+		paw.Parent = folder
+
+		local clawList: { Part } = {}
+		for c = 1, 4 do
+			local claw = makeCloakPart("KuramaBigClaw", Vector3.new(0.18, 0.18, 2.35), if c % 2 == 0 then KYUUBI_CORE else KYUUBI_RED, 0.12, Enum.Material.Neon, Enum.PartType.Block, false) :: Part
+			claw.Anchored = true
+			claw.Parent = folder
+			table.insert(clawList, claw)
+		end
+		table.insert(recs, {
+			Core = core,
+			Sheath = sheath,
+			Paw = paw,
+			Claws = clawList,
+			SideX = sideX,
+		})
+	end
+
+	-- Arco de garra na ponta máxima + bolhas
+	local slashFired = false
+	local t0 = os.clock()
+	local conn: RBXScriptConnection
+	conn = RunService.RenderStepped:Connect(function()
+		local p = (os.clock() - t0) / totalDur
+		if p >= 1 or not character.Parent or not root.Parent then
+			conn:Disconnect()
+			for _, rec in recs do
+				rec.Core:Destroy()
+				rec.Sheath:Destroy()
+				rec.Paw:Destroy()
+				for _, c in rec.Claws do
+					c:Destroy()
+				end
+			end
+			return
+		end
+
+		local extAlpha = if p < 0.32
+			then easeOutQuint(p / 0.32)
+			elseif p < 0.56 then 1
+			else math.max(0, 1 - easeOutCubic((p - 0.56) / 0.44))
+		local curLen = math.max(2.0, maxReach * extAlpha)
+		local fadeTrans = math.max(0, (p - 0.65) / 0.35)
+		local baseRot = root.CFrame.Rotation
+		local fwd = root.CFrame.LookVector
+
+		for _, rec in recs do
+			local startPos = (root.CFrame * CFrame.new(rec.SideX, -0.35, -0.8)).Position
+			local midPos = startPos + fwd * (curLen * 0.5)
+			local tipPos = startPos + fwd * curLen
+			local armCF = CFrame.new(midPos) * baseRot
+
+			rec.Core.Size = Vector3.new(0.80, 0.80, curLen)
+			rec.Sheath.Size = Vector3.new(1.52, 1.52, curLen + 0.4)
+			rec.Core.CFrame = armCF
+			rec.Sheath.CFrame = armCF
+			rec.Core.Transparency = 0.16 + 0.84 * fadeTrans
+			rec.Sheath.Transparency = 0.46 + 0.54 * fadeTrans
+
+			local pawCF = CFrame.new(tipPos) * baseRot
+			rec.Paw.CFrame = pawCF
+			rec.Paw.Transparency = 0.36 + 0.64 * fadeTrans
+			for idx, claw in rec.Claws do
+				local cx = ((idx - 2.5) / 1.5) * 0.68
+				claw.CFrame = pawCF * CFrame.new(cx, -0.1, -1.25) * CFrame.Angles(math.rad(-8), math.rad(cx * -12), 0)
+				claw.Transparency = 0.12 + 0.88 * fadeTrans
+			end
+
+			if not slashFired and p >= 0.30 then
+				AnimeVFX.SpawnCrescentSlash(
+					pawCF * CFrame.Angles(0, 0, math.rad(if isFinisher then 0 elseif rec.SideX > 0 then -28 else 28)),
+					1.6,
+					if isFinisher then 6.2 else 4.6,
+					150,
+					0.62,
+					KYUUBI_CORE,
+					KYUUBI_RED,
+					0.20,
+					if rec.SideX > 0 then 36 else -36
+				)
+				emitKuramaBubble(tipPos, 3.5, 1.1)
+			end
+		end
+		if p >= 0.30 then
+			slashFired = true
+		end
+	end)
+end
+
+-- Pulso da armadura viva de chakra repelindo e absorvendo ataques no manto
+function NarutoVFX.SpawnKuramaShroudRepel(target: Model, dirVec: Vector3, repelled: boolean)
+	local torso = (target:FindFirstChild("UpperTorso") or target:FindFirstChild("HumanoidRootPart")) :: BasePart?
+	if not torso then
+		return
+	end
+	local dir = if dirVec.Magnitude > 0.05 then dirVec.Unit else torso.CFrame.LookVector
+	AnimeVFX.FlashCharacterRim(target, KYUUBI_CORE, 0.20)
+	local ringPos = torso.Position + dir * 1.1
+	AnimeVFX.SpawnShockwaveRing(
+		CFrame.lookAt(ringPos, ringPos + dir) * CFrame.Angles(math.rad(90), 0, 0),
+		0.9,
+		if repelled then 6.6 else 4.4,
+		0.65,
+		KYUUBI_RED,
+		0.22
+	)
+	AnimeVFX.SpawnCelBurst(ringPos, 0.85, if repelled then 4.6 else 3.2, KYUUBI_CORE, KYUUBI_RED, 0.18, 10)
+	AnimeVFX.SpawnSparkShards(ringPos, if repelled then 9 else 5, KYUUBI_CORE, KYUUBI_RED, 26, 0.30, 0.08)
+	emitKuramaBubble(torso.Position, 4.5, 1.15)
 end
 
 type CloneJointEntry = {
@@ -89,21 +794,26 @@ local function clonePuppetFromAttacker(attacker: Model, startCF: CFrame): (Model
 			d.CanTouch = false
 			d.Massless = true
 			d.CastShadow = false
+			d.LocalTransparencyModifier = 0
 			table.insert(cloneParts, d)
 		elseif d:IsA("Motor6D") then
-			joints[d.Name] = {
-				Joint = d,
-				RestC0 = d.C0,
-				IsMotor6D = true,
-			}
-			d.Transform = CFrame.identity
+			if d.Parent and d.Parent.Parent == clone and not d:FindFirstAncestorOfClass("Accessory") then
+				joints[d.Name] = {
+					Joint = d,
+					RestC0 = d.C0,
+					IsMotor6D = true,
+				}
+				d.Transform = CFrame.identity
+			end
 		elseif d:IsA("AnimationConstraint") then
-			joints[d.Name] = {
-				Joint = d,
-				RestC0 = CFrame.identity,
-				IsMotor6D = false,
-			}
-			(d :: any).Transform = CFrame.identity
+			if d.Parent and d.Parent.Parent == clone and not d:FindFirstAncestorOfClass("Accessory") then
+				joints[d.Name] = {
+					Joint = d,
+					RestC0 = CFrame.identity,
+					IsMotor6D = false,
+				}
+				(d :: any).Transform = CFrame.identity
+			end
 		elseif d:IsA("Humanoid") then
 			d.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
 			d.AutoRotate = false
@@ -181,30 +891,55 @@ local function applyCloneJointPose(joints: CloneJointMap, pose: { [string]: CFra
 	lerpCloneJoints(joints, pose, pose, 1)
 end
 
-local function easeOutCubic(t: number): number
-	local inv = 1 - math.clamp(t, 0, 1)
-	return 1 - inv * inv * inv
-end
-
-local function easeInOutCubic(t: number): number
-	local c = math.clamp(t, 0, 1)
-	if c < 0.5 then
-		return 4 * c * c * c
+-- Passiva Kurama (M1): 3 riscos vermelhos paralelos em formato de garras rasgando o ar
+function NarutoVFX.SpawnKuramaThreeClawSlash(character: Model, comboStep: number)
+	local root = character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if not root then
+		return
 	end
-	return 1 - ((-2 * c + 2) ^ 3) / 2
-end
+	local forward = Vector3.new(root.CFrame.LookVector.X, 0, root.CFrame.LookVector.Z)
+	if forward.Magnitude < 0.05 then
+		forward = Vector3.new(0, 0, -1)
+	else
+		forward = forward.Unit
+	end
+	local baseRot = CFrame.lookAt(Vector3.zero, forward)
+	local roll = if comboStep >= 5
+		then 0
+		elseif (comboStep % 2 == 0) then -28
+		else 28
+	local centerPos = root.Position + forward * 3.1 + Vector3.new(0, 0.25, 0)
+	local planeCF = CFrame.new(centerPos) * baseRot * CFrame.Angles(0, 0, math.rad(roll))
+	local radius = if comboStep >= 5 then 5.6 else 4.2
+	local spinDir = if comboStep % 2 == 0 then 38 else -38
 
-local function easeOutQuint(t: number): number
-	local inv = 1 - math.clamp(t, 0, 1)
-	return 1 - inv * inv * inv * inv * inv
+	-- 3 linhas de corte vermelhas paralelas lembrando garras
+	for _, offset in { -0.58, 0, 0.58 } do
+		local lineCF = planeCF * CFrame.new(0, offset, 0)
+		AnimeVFX.SpawnCrescentSlash(
+			lineCF,
+			radius * 0.48,
+			radius,
+			142,
+			if offset == 0 then 0.28 else 0.22,
+			KYUUBI_CORE,
+			KYUUBI_RED,
+			0.18,
+			spinDir
+		)
+	end
+	emitKuramaBubble(centerPos + forward * 1.4, 3.2, 0.95)
 end
 
 function NarutoVFX.SpawnM1Taijutsu(character: Model, comboStep: number)
+	local isKyuubi = character:GetAttribute("Awakened") == true
+	if isKyuubi then
+		NarutoVFX.SpawnKuramaClawStretch(character, comboStep)
+	end
 	local limbName = if comboStep == 2
 		then (if character:FindFirstChild("RightFoot") then "RightFoot" else "RightLowerLeg")
 		elseif comboStep == 4 then (if character:FindFirstChild("LeftHand") then "LeftHand" else "LeftLowerArm")
 		else (if character:FindFirstChild("RightHand") then "RightHand" else "RightLowerArm")
-	local isKyuubi = character:GetAttribute("SkinId") == "KyuubiChakra"
 	local edge = if isKyuubi then KYUUBI_RED else FOX_ORANGE
 	AnimeVFX.AttachLimbTrail(character, limbName, CHAKRA_CORE, edge, if comboStep >= 5 then 0.34 else 0.22, if comboStep >= 5 then 0.95 else 0.68)
 end
@@ -240,9 +975,13 @@ function NarutoVFX.SpawnCloneRush(character: Model, startPos: Vector3, aimDir: V
 	end
 end
 
+local RASENGAN_KURAMA_CORE = Color3.fromRGB(165, 222, 255)
+local RASENGAN_KURAMA_PURPLE = Color3.fromRGB(98, 116, 255)
+
 type ActiveOrbState = {
 	Core: Part,
 	Shell: Part,
+	Mantle: Part?,
 	Hand: BasePart,
 	Conn: RBXScriptConnection?,
 	Closed: boolean,
@@ -251,10 +990,10 @@ type ActiveOrbState = {
 local activeRasenganOrbs: { [Model]: ActiveOrbState } = {}
 local activeRasenganSpins: { [Model]: number } = {}
 
-local function makeRasenganOrbParts(hand: BasePart, isRedKyuubi: boolean?, scaleFactor: number?): (Part, Part)
+local function makeRasenganOrbParts(hand: BasePart, isRedKyuubi: boolean?, scaleFactor: number?): (Part, Part, Part?)
 	local sc = scaleFactor or 1
-	local mainCol = if isRedKyuubi then KYUUBI_RED else CHAKRA_BLUE
-	local coreCol = if isRedKyuubi then KYUUBI_CORE else CHAKRA_CORE
+	local mainCol = if isRedKyuubi then RASENGAN_KURAMA_PURPLE else CHAKRA_BLUE
+	local coreCol = if isRedKyuubi then RASENGAN_KURAMA_CORE else CHAKRA_CORE
 
 	local orbCore = Instance.new("Part")
 	orbCore.Name = "RasenganCore"
@@ -277,7 +1016,7 @@ local function makeRasenganOrbParts(hand: BasePart, isRedKyuubi: boolean?, scale
 	orbShell.Size = Vector3.new(1.80, 1.80, 1.80) * sc
 	orbShell.Color = mainCol
 	orbShell.Material = Enum.Material.Neon
-	orbShell.Transparency = 0.38
+	orbShell.Transparency = if isRedKyuubi then 0.34 else 0.38
 	orbShell.CanCollide = false
 	orbShell.CanQuery = false
 	orbShell.CanTouch = false
@@ -285,6 +1024,29 @@ local function makeRasenganOrbParts(hand: BasePart, isRedKyuubi: boolean?, scale
 	orbShell.Massless = true
 	orbShell.CFrame = orbCore.CFrame
 	orbShell.Parent = orbCore.Parent
+
+	local orbMantle: Part? = nil
+	if isRedKyuubi then
+		local mantle = Instance.new("Part")
+		mantle.Name = "RasenganKuramaMantle"
+		mantle.Shape = Enum.PartType.Ball
+		mantle.Size = Vector3.new(2.38, 2.38, 2.38) * sc
+		mantle.Color = KYUUBI_RED
+		mantle.Material = Enum.Material.Neon
+		mantle.Transparency = 0.56
+		mantle.CanCollide = false
+		mantle.CanQuery = false
+		mantle.CanTouch = false
+		mantle.CastShadow = false
+		mantle.Massless = true
+		mantle.CFrame = orbCore.CFrame
+		mantle.Parent = orbCore.Parent
+		local w3 = Instance.new("WeldConstraint")
+		w3.Part0 = hand
+		w3.Part1 = mantle
+		w3.Parent = mantle
+		orbMantle = mantle
+	end
 
 	local w1 = Instance.new("WeldConstraint")
 	w1.Part0 = hand
@@ -296,7 +1058,7 @@ local function makeRasenganOrbParts(hand: BasePart, isRedKyuubi: boolean?, scale
 	w2.Part1 = orbShell
 	w2.Parent = orbShell
 
-	return orbCore, orbShell
+	return orbCore, orbShell, orbMantle
 end
 
 function NarutoVFX.DismissRasenganOrb(character: Model, shrink: boolean)
@@ -313,6 +1075,7 @@ function NarutoVFX.DismissRasenganOrb(character: Model, shrink: boolean)
 
 	local core = state.Core
 	local shell = state.Shell
+	local mantle = state.Mantle
 	if not shrink then
 		if core.Parent then
 			core:Destroy()
@@ -320,11 +1083,15 @@ function NarutoVFX.DismissRasenganOrb(character: Model, shrink: boolean)
 		if shell.Parent then
 			shell:Destroy()
 		end
+		if mantle and mantle.Parent then
+			mantle:Destroy()
+		end
 		return
 	end
 
 	local startCoreSz = core.Size
 	local startShellSz = shell.Size
+	local startMantleSz = if mantle then mantle.Size else Vector3.zero
 	local startTime = os.clock()
 	local shrinkDur = 0.28
 	local shrinkConn: RBXScriptConnection
@@ -339,6 +1106,10 @@ function NarutoVFX.DismissRasenganOrb(character: Model, shrink: boolean)
 			shell.Size = startShellSz * s
 			shell.Transparency = math.clamp(0.38 + u * 0.62, 0, 1)
 		end
+		if mantle and mantle.Parent then
+			mantle.Size = startMantleSz * s
+			mantle.Transparency = math.clamp(0.56 + u * 0.44, 0, 1)
+		end
 		if u >= 1 then
 			shrinkConn:Disconnect()
 			if core.Parent then
@@ -347,11 +1118,15 @@ function NarutoVFX.DismissRasenganOrb(character: Model, shrink: boolean)
 			if shell.Parent then
 				shell:Destroy()
 			end
+			if mantle and mantle.Parent then
+				mantle:Destroy()
+			end
 		end
 	end)
 end
 
 -- Formação fiel do Rasengan: clone surge em frente à mão direita dando soquinhos alternados enquanto partículas de vento azuis aceleram, multiplicam e engrossam até condensar na esfera
+-- No Manto da Kurama: molda direto sem clone com esfera azul-arroxeada envolta pelo manto vermelho
 function NarutoVFX.SpawnRasenganCharge(character: Model, formDuration: number, isStoppedFn: (() -> boolean)?)
 	NarutoVFX.DismissRasenganOrb(character, false)
 	local root = character:FindFirstChild("HumanoidRootPart") :: BasePart?
@@ -360,23 +1135,27 @@ function NarutoVFX.SpawnRasenganCharge(character: Model, formDuration: number, i
 		return
 	end
 
-	local isRed = character:GetAttribute("SkinId") == "KyuubiChakra"
-	local mainCol = if isRed then KYUUBI_RED else CHAKRA_BLUE
-	local coreCol = if isRed then KYUUBI_CORE else CHAKRA_CORE
+	local isRed = character:GetAttribute("Awakened") == true
+	local mainCol = if isRed then RASENGAN_KURAMA_PURPLE else CHAKRA_BLUE
+	local coreCol = if isRed then RASENGAN_KURAMA_CORE else CHAKRA_CORE
 	local vfxFolder = makeVFXFolder()
 
-	-- Invoca clone visual ao lado direito do Naruto, do outro lado do Rasengan (Naruto à esquerda, Rasengan no meio, Clone à direita)
 	local initPalm = (hand.CFrame * CFrame.new(0, -0.4, -0.08)).Position
 	local lookFlat = Vector3.new(root.CFrame.LookVector.X, 0, root.CFrame.LookVector.Z)
 	local baseFwd = if lookFlat.Magnitude > 0.05 then lookFlat.Unit else Vector3.new(0, 0, -1)
 	local baseRight = baseFwd:Cross(Vector3.new(0, 1, 0)).Unit
-	local clonePos = root.Position + baseRight * 5.25 + baseFwd * 0.6
-	local cloneCF = CFrame.lookAt(clonePos, Vector3.new(initPalm.X, clonePos.Y, initPalm.Z))
-	NarutoVFX.SpawnSmokePoof(cloneCF.Position, 1.05)
-	CombatSFX.PlaySmokePoof(cloneCF.Position)
-	local cloneModel, cloneRoot, cloneJoints = clonePuppetFromAttacker(character, cloneCF)
+	local cloneModel: Model? = nil
+	local cloneRoot: BasePart? = nil
+	local cloneJoints: CloneJointMap = {}
+	if not isRed then
+		local clonePos = root.Position + baseRight * 5.25 + baseFwd * 0.6
+		local cloneCF = CFrame.lookAt(clonePos, Vector3.new(initPalm.X, clonePos.Y, initPalm.Z))
+		NarutoVFX.SpawnSmokePoof(cloneCF.Position, 1.05)
+		CombatSFX.PlaySmokePoof(cloneCF.Position)
+		cloneModel, cloneRoot, cloneJoints = clonePuppetFromAttacker(character, cloneCF)
+	end
 
-	-- Partículas de vento azuis em órbita espiral na mão (vão ficando mais numerosas, mais rápidas e mais grossas)
+	-- Partículas de vento/chakra em órbita espiral na mão (vão ficando mais numerosas, mais rápidas e mais grossas)
 	type WindRibbon = {
 		Part: Part,
 		Angle: number,
@@ -393,7 +1172,7 @@ function NarutoVFX.SpawnRasenganCharge(character: Model, formDuration: number, i
 		ribbon.Name = "RasenganWindParticle"
 		ribbon.Shape = Enum.PartType.Block
 		ribbon.Size = Vector3.new(0.06, 0.06, 0.5)
-		ribbon.Color = if i % 3 == 0 then coreCol else mainCol
+		ribbon.Color = if isRed and (i % 2 == 0) then KYUUBI_RED elseif (i % 3 == 0) then coreCol else mainCol
 		ribbon.Material = Enum.Material.Neon
 		ribbon.Transparency = 1
 		ribbon.Anchored = true
@@ -443,6 +1222,24 @@ function NarutoVFX.SpawnRasenganCharge(character: Model, formDuration: number, i
 	previewShell.CastShadow = false
 	previewShell.Parent = vfxFolder
 
+	local previewMantle: Part? = nil
+	if isRed then
+		local mantle = Instance.new("Part")
+		mantle.Name = "RasenganChargeMantle"
+		mantle.Shape = Enum.PartType.Ball
+		mantle.Size = Vector3.new(0.2, 0.2, 0.2)
+		mantle.Color = KYUUBI_RED
+		mantle.Material = Enum.Material.Neon
+		mantle.Transparency = 1
+		mantle.Anchored = true
+		mantle.CanCollide = false
+		mantle.CanQuery = false
+		mantle.CanTouch = false
+		mantle.CastShadow = false
+		mantle.Parent = vfxFolder
+		previewMantle = mantle
+	end
+
 	local chargeStart = os.clock()
 	local lastClock = chargeStart
 	local wavePhase = 0
@@ -465,6 +1262,9 @@ function NarutoVFX.SpawnRasenganCharge(character: Model, formDuration: number, i
 		end
 		if previewShell.Parent then
 			previewShell:Destroy()
+		end
+		if previewMantle and previewMantle.Parent then
+			previewMantle:Destroy()
 		end
 		if cloneModel and cloneModel.Parent then
 			if spawnSmokeOnClone and cloneRoot and cloneRoot.Parent then
@@ -518,7 +1318,7 @@ function NarutoVFX.SpawnRasenganCharge(character: Model, formDuration: number, i
 			})
 		end
 
-		-- Vento azul girando progressivamente mais rápido, denso e grosso na mão
+		-- Vento girando progressivamente mais rápido, denso e grosso na mão
 		local angSpeed = 5 + 34 * (p ^ 1.75)
 		local thickness = 0.05 + 0.24 * (p ^ 1.35)
 		local lenScale = 0.65 + 0.95 * p
@@ -553,11 +1353,20 @@ function NarutoVFX.SpawnRasenganCharge(character: Model, formDuration: number, i
 			previewShell.CFrame = CFrame.new(palmPos)
 			previewCore.Transparency = 0.85 - 0.77 * sphereT
 			previewShell.Transparency = 0.92 - 0.54 * sphereT
+			if previewMantle then
+				local mantleSz = 2.38 * sphereT
+				previewMantle.Size = Vector3.new(mantleSz, mantleSz, mantleSz)
+				previewMantle.CFrame = CFrame.new(palmPos)
+				previewMantle.Transparency = 0.94 - 0.38 * sphereT
+			end
 		end
 
 		if p >= 1 then
-			AnimeVFX.SpawnShockwaveRing(CFrame.new(palmPos) * CFrame.Angles(math.rad(90), 0, 0), 0.7, 3.6, 0.45, mainCol, 0.22)
+			AnimeVFX.SpawnShockwaveRing(CFrame.new(palmPos) * CFrame.Angles(math.rad(90), 0, 0), 0.7, 3.6, 0.45, if isRed then KYUUBI_RED else mainCol, 0.22)
 			AnimeVFX.SpawnSparkShards(palmPos, 8, coreCol, mainCol, 18, 0.38, 0)
+			if isRed then
+				emitKuramaBubble(palmPos, 2.2, 0.8)
+			end
 			cleanupCharge(true)
 		end
 	end)
@@ -571,15 +1380,16 @@ function NarutoVFX.AttachRasenganOrb(character: Model, holdDuration: number, isR
 		return
 	end
 
-	local red = if isRedKyuubi ~= nil then isRedKyuubi else (character:GetAttribute("SkinId") == "KyuubiChakra")
-	local mainCol = if red then KYUUBI_RED else CHAKRA_BLUE
-	local coreCol = if red then KYUUBI_CORE else CHAKRA_CORE
-	local orbCore, orbShell = makeRasenganOrbParts(hand, red, 1.0)
-	AnimeVFX.AttachLimbTrail(character, hand.Name, coreCol, mainCol, holdDuration, 0.95)
+	local red = if isRedKyuubi ~= nil then isRedKyuubi else (character:GetAttribute("Awakened") == true)
+	local mainCol = if red then RASENGAN_KURAMA_PURPLE else CHAKRA_BLUE
+	local coreCol = if red then RASENGAN_KURAMA_CORE else CHAKRA_CORE
+	local orbCore, orbShell, orbMantle = makeRasenganOrbParts(hand, red, 1.0)
+	AnimeVFX.AttachLimbTrail(character, hand.Name, mainCol, if red then KYUUBI_RED else mainCol, holdDuration, 0.95)
 
 	local state: ActiveOrbState = {
 		Core = orbCore,
 		Shell = orbShell,
+		Mantle = orbMantle,
 		Hand = hand,
 		Conn = nil,
 		Closed = false,
@@ -599,10 +1409,17 @@ function NarutoVFX.AttachRasenganOrb(character: Model, holdDuration: number, isR
 		if orbShell.Parent then
 			orbShell.Size = Vector3.new(1.80, 1.80, 1.80) * pulse
 		end
+		if orbMantle and orbMantle.Parent then
+			local mPulse = 1 + math.cos(elapsed * 19) * 0.08
+			orbMantle.Size = Vector3.new(2.38, 2.38, 2.38) * mPulse
+		end
 		if (now - lastBurst) >= 0.055 and orbCore.Parent then
 			lastBurst = now
 			AnimeVFX.SpawnLightningArcs(orbCore.Position, 2, coreCol, mainCol, 2.0, 0.08, 0.11)
-			AnimeVFX.SpawnShockwaveRing(CFrame.new(orbCore.Position) * CFrame.Angles(math.random() * 6, math.random() * 6, 0), 0.72, 2.15, 0.25, mainCol, 0.14)
+			AnimeVFX.SpawnShockwaveRing(CFrame.new(orbCore.Position) * CFrame.Angles(math.random() * 6, math.random() * 6, 0), 0.72, 2.15, 0.25, if red then KYUUBI_RED else mainCol, 0.14)
+			if red then
+				emitKuramaBubble(orbCore.Position, 1.6, 0.65)
+			end
 		end
 		if elapsed >= holdDuration + 0.5 then
 			NarutoVFX.DismissRasenganOrb(character, true)
@@ -616,8 +1433,8 @@ function NarutoVFX.SpawnRasenganSpinTarget(target: Model, totalDuration: number,
 	activeRasenganSpins[target] = token
 
 	local red = isRedKyuubi == true
-	local mainCol = if red then KYUUBI_RED else CHAKRA_BLUE
-	local coreCol = if red then KYUUBI_CORE else CHAKRA_CORE
+	local mainCol = if red then RASENGAN_KURAMA_PURPLE else CHAKRA_BLUE
+	local coreCol = if red then RASENGAN_KURAMA_CORE else CHAKRA_CORE
 	local startClock = os.clock()
 
 	task.spawn(function()
@@ -659,8 +1476,8 @@ function NarutoVFX.SpawnRasenganWallImpact(
 	local wallPlaneCF = CFrame.fromMatrix(hitPos + n * 0.25, tangU, n, tangV)
 
 	local red = isRedKyuubi == true
-	local mainCol = if red then KYUUBI_RED else CHAKRA_BLUE
-	local coreCol = if red then KYUUBI_CORE else CHAKRA_CORE
+	local mainCol = if red then RASENGAN_KURAMA_PURPLE else CHAKRA_BLUE
+	local coreCol = if red then RASENGAN_KURAMA_CORE else CHAKRA_CORE
 
 	AnimeVFX.PlayImpactFrame(mainCol, 0.085, true)
 	AnimeVFX.FlashSpeedLines(mainCol, 0.38, 0.88)
@@ -684,13 +1501,13 @@ function NarutoVFX.SpawnRasenganImpact(target: Model, isRedKyuubi: boolean?)
 		return
 	end
 	local pos = torso.Position
-	local mainCol = if isRedKyuubi then KYUUBI_RED else CHAKRA_BLUE
-	local coreCol = if isRedKyuubi then KYUUBI_CORE else CHAKRA_CORE
+	local mainCol = if isRedKyuubi then RASENGAN_KURAMA_PURPLE else CHAKRA_BLUE
+	local coreCol = if isRedKyuubi then RASENGAN_KURAMA_CORE else CHAKRA_CORE
 
-	AnimeVFX.PlayImpactFrame(mainCol, 0.065, isRedKyuubi == true)
+	AnimeVFX.PlayImpactFrame(if isRedKyuubi then KYUUBI_RED else mainCol, 0.065, isRedKyuubi == true)
 	AnimeVFX.FlashCharacterRim(target, mainCol, 0.38)
 	AnimeVFX.SpawnCelBurst(pos, 2.4, 13.5, coreCol, mainCol, 0.36, 18)
-	AnimeVFX.SpawnShockwaveRing(CFrame.new(pos), 1.6, 13.5, 1.1, mainCol, 0.34)
+	AnimeVFX.SpawnShockwaveRing(CFrame.new(pos), 1.6, 13.5, 1.1, if isRedKyuubi then KYUUBI_RED else mainCol, 0.34)
 	AnimeVFX.SpawnShockwaveRing(CFrame.new(pos) * CFrame.Angles(math.rad(65), math.rad(25), 0), 1.2, 10.5, 0.85, coreCol, 0.30)
 end
 
@@ -705,7 +1522,7 @@ function NarutoVFX.SpawnUzumakiApproachDash(
 	if not root then
 		return
 	end
-	local isKyuubi = character:GetAttribute("SkinId") == "KyuubiChakra"
+	local isKyuubi = character:GetAttribute("Awakened") == true
 	local accent = if isKyuubi then KYUUBI_RED else FOX_ORANGE
 	local safeDur = math.max(0.05, duration)
 	local burst = math.min(safeDur, math.max(0.05, burstTime or GrabPaths.UzumakiBarrageApproachBurstTime))
@@ -851,7 +1668,7 @@ function NarutoVFX.SpawnUzumakiCutscene(
 	local total = math.max(0.4, totalDuration or GrabPaths.UzumakiBarrageTotalDuration)
 	local F = GrabPaths.UzumakiBarrageFractions
 	local dropY = groundDropY or 0
-	local isKyuubi = attacker:GetAttribute("SkinId") == "KyuubiChakra"
+	local isKyuubi = attacker:GetAttribute("Awakened") == true
 	local accentCol = if isKyuubi then KYUUBI_RED else FOX_ORANGE
 
 	-- Geometria local dos 4 clones relativa a originCF
@@ -1613,6 +2430,563 @@ function NarutoVFX.SpawnKunaiProjectile(projId: string, startPos: Vector3, aimDi
 		if p >= 1 then
 			NarutoVFX.StopKunaiProjectile(projId, nil)
 		end
+	end)
+end
+
+-- =========================================================================
+-- VFX SKILLSET TRANSFORMADO DA KURAMA (MANTO DE 1 CAUDA)
+-- =========================================================================
+
+local function evalBezierVfx(p0: Vector3, p1: Vector3, p2: Vector3, p3: Vector3, t: number): Vector3
+	local u = math.clamp(t, 0, 1)
+	local inv = 1 - u
+	return p0 * (inv * inv * inv)
+		+ p1 * (3 * inv * inv * u)
+		+ p2 * (3 * inv * u * u)
+		+ p3 * (u * u * u)
+end
+
+local function makeKyuubiPawRig(folder: Folder, hasRasengan: boolean?): (Part, Part?, Part?, Part?, { Part })
+	local palm = Instance.new("Part")
+	palm.Name = "KuramaWhipPalm"
+	palm.Shape = Enum.PartType.Ball
+	palm.Size = Vector3.new(2.3, 1.9, 2.5)
+	palm.Color = KYUUBI_RED
+	palm.Material = Enum.Material.Neon
+	palm.Transparency = 0.25
+	palm.Anchored = true
+	palm.CanCollide = false
+	palm.CanQuery = false
+	palm.CanTouch = false
+	palm.CastShadow = false
+	palm.Parent = folder
+
+	local claws: { Part } = {}
+	if not hasRasengan then
+		for i = 1, 4 do
+			local c = Instance.new("WedgePart")
+			c.Name = "KuramaWhipClaw" .. tostring(i)
+			c.Size = Vector3.new(0.28, 0.36, 1.85)
+			c.Color = KYUUBI_CORE
+			c.Material = Enum.Material.Neon
+			c.Transparency = 0.08
+			c.Anchored = true
+			c.CanCollide = false
+			c.CanQuery = false
+			c.CanTouch = false
+			c.CastShadow = false
+			c.Parent = folder
+			table.insert(claws, c)
+		end
+		return palm, nil, nil, nil, claws
+	end
+
+	local rCore = Instance.new("Part")
+	rCore.Name = "KuramaWhipRasenganCore"
+	rCore.Shape = Enum.PartType.Ball
+	rCore.Size = Vector3.new(1.38, 1.38, 1.38)
+	rCore.Color = RASENGAN_KURAMA_CORE
+	rCore.Material = Enum.Material.Neon
+	rCore.Transparency = 0.06
+	rCore.Anchored = true
+	rCore.CanCollide = false
+	rCore.CanQuery = false
+	rCore.CanTouch = false
+	rCore.CastShadow = false
+	rCore.Parent = folder
+
+	local rShell = Instance.new("Part")
+	rShell.Name = "KuramaWhipRasenganShell"
+	rShell.Shape = Enum.PartType.Ball
+	rShell.Size = Vector3.new(2.05, 2.05, 2.05)
+	rShell.Color = RASENGAN_KURAMA_PURPLE
+	rShell.Material = Enum.Material.Neon
+	rShell.Transparency = 0.30
+	rShell.Anchored = true
+	rShell.CanCollide = false
+	rShell.CanQuery = false
+	rShell.CanTouch = false
+	rShell.CastShadow = false
+	rShell.Parent = folder
+
+	local rMantle = Instance.new("Part")
+	rMantle.Name = "KuramaWhipRasenganMantle"
+	rMantle.Shape = Enum.PartType.Ball
+	rMantle.Size = Vector3.new(2.72, 2.72, 2.72)
+	rMantle.Color = KYUUBI_RED
+	rMantle.Material = Enum.Material.Neon
+	rMantle.Transparency = 0.50
+	rMantle.Anchored = true
+	rMantle.CanCollide = false
+	rMantle.CanQuery = false
+	rMantle.CanTouch = false
+	rMantle.CastShadow = false
+	rMantle.Parent = folder
+
+	return palm, rCore, rShell, rMantle, claws
+end
+
+-- [1] Kurama: Braço de Chakra Extensível articulado (com garra gigante ou Rasengan azul-arroxeado+vermelho na ponta)
+function NarutoVFX.SpawnKuramaWhipStretch(opts: { [string]: any })
+	local character = opts.Character :: Model?
+	if not character then
+		return
+	end
+	local vfxFolder = makeVFXFolder()
+	local startPos = (opts.StartPos :: Vector3?) or Vector3.zero
+	local endPos = (opts.EndPos :: Vector3?) or (startPos + Vector3.new(0, 0, -32))
+	local ctrl1 = (opts.Ctrl1 :: Vector3?) or startPos:Lerp(endPos, 0.33)
+	local ctrl2 = (opts.Ctrl2 :: Vector3?) or startPos:Lerp(endPos, 0.66)
+	local target = opts.Target :: Model?
+	local windup = (opts.Windup :: number?) or 0.16
+	local extendDur = (opts.ExtendDur :: number?) or 0.24
+	local retractDur = (opts.RetractDur :: number?) or 0.20
+	local hasRasengan = opts.HasRasengan == true
+
+	local segCount = 14
+	local cores: { Part } = {}
+	local sheaths: { Part } = {}
+	for i = 1, segCount do
+		local c = Instance.new("Part")
+		c.Name = "KuramaWhipCore" .. tostring(i)
+		c.Shape = Enum.PartType.Block
+		c.Color = KYUUBI_CORE
+		c.Material = Enum.Material.Neon
+		c.Transparency = 0.14
+		c.Anchored = true
+		c.CanCollide = false
+		c.CanQuery = false
+		c.CanTouch = false
+		c.CastShadow = false
+		c.Parent = vfxFolder
+		table.insert(cores, c)
+
+		local s = Instance.new("Part")
+		s.Name = "KuramaWhipSheath" .. tostring(i)
+		s.Shape = Enum.PartType.Block
+		s.Color = KYUUBI_RED
+		s.Material = Enum.Material.Neon
+		s.Transparency = 0.44
+		s.Anchored = true
+		s.CanCollide = false
+		s.CanQuery = false
+		s.CanTouch = false
+		s.CastShadow = false
+		s.Parent = vfxFolder
+		table.insert(sheaths, s)
+	end
+
+	local palm, rCore, rShell, rMantle, claws = makeKyuubiPawRig(vfxFolder, hasRasengan)
+	local t0 = os.clock()
+	local lastBubble = 0
+	local totalT = windup + extendDur + 0.10 + retractDur
+	local conn: RBXScriptConnection
+
+	local function destroyAll()
+		for _, p in cores do
+			if p.Parent then
+				p:Destroy()
+			end
+		end
+		for _, p in sheaths do
+			if p.Parent then
+				p:Destroy()
+			end
+		end
+		if palm.Parent then
+			palm:Destroy()
+		end
+		if rCore and rCore.Parent then
+			rCore:Destroy()
+		end
+		if rShell and rShell.Parent then
+			rShell:Destroy()
+		end
+		if rMantle and rMantle.Parent then
+			rMantle:Destroy()
+		end
+		for _, c in claws do
+			if c.Parent then
+				c:Destroy()
+			end
+		end
+	end
+
+	conn = RunService.RenderStepped:Connect(function()
+		local now = os.clock()
+		local elapsed = now - t0
+		if elapsed >= totalT or not character.Parent then
+			conn:Disconnect()
+			destroyAll()
+			return
+		end
+
+		local hand = (character:FindFirstChild("RightHand") or character:FindFirstChild("RightLowerArm") or character:FindFirstChild("UpperTorso")) :: BasePart?
+		local liveStart = if hand and hand.Parent then hand.Position else startPos
+		local liveEnd = endPos
+		if target and target.Parent then
+			local tRoot = target:FindFirstChild("HumanoidRootPart") :: BasePart?
+			if tRoot and (tRoot.Position - liveStart).Magnitude <= 50 then
+				liveEnd = tRoot.Position
+			end
+		end
+
+		local reachFrac = 0.06
+		local fade = 0
+		if elapsed < windup then
+			reachFrac = 0.06 + 0.08 * (elapsed / math.max(0.04, windup))
+		elseif elapsed < (windup + extendDur) then
+			reachFrac = math.max(0.10, easeOutCubic((elapsed - windup) / math.max(0.04, extendDur)))
+		elseif elapsed < (windup + extendDur + 0.10) then
+			reachFrac = 1.0
+		else
+			local rLin = math.clamp((elapsed - windup - extendDur - 0.10) / math.max(0.04, retractDur), 0, 1)
+			reachFrac = math.max(0.02, 1 - easeOutCubic(rLin))
+			fade = rLin
+		end
+
+		local tipPos = liveStart
+		for i = 1, segCount do
+			local f0 = ((i - 1) / segCount) * reachFrac
+			local f1 = (i / segCount) * reachFrac
+			local wobble = math.sin(now * 26 + i * 0.65) * 0.28 * reachFrac
+			local perp = (liveEnd - liveStart):Cross(Vector3.new(0, 1, 0))
+			local sideVec = if perp.Magnitude > 0.05 then perp.Unit * wobble else Vector3.zero
+			local pA = evalBezierVfx(liveStart, ctrl1, ctrl2, liveEnd, f0) + sideVec
+			local pB = evalBezierVfx(liveStart, ctrl1, ctrl2, liveEnd, f1) + sideVec
+			if i == segCount then
+				tipPos = pB
+			end
+			local diff = pB - pA
+			local segLen = math.max(0.45, diff.Magnitude + 0.25)
+			local dir = if diff.Magnitude > 0.02 then diff.Unit else Vector3.new(0, 0, -1)
+			local segCF = CFrame.lookAt(pA:Lerp(pB, 0.5), pA:Lerp(pB, 0.5) + dir)
+			local taper = 0.78 + (i / segCount) * 0.42
+			cores[i].Size = Vector3.new(0.75 * taper, 0.75 * taper, segLen)
+			cores[i].CFrame = segCF
+			cores[i].Transparency = 0.14 + 0.86 * fade
+
+			sheaths[i].Size = Vector3.new(1.42 * taper, 1.42 * taper, segLen + 0.16)
+			sheaths[i].CFrame = segCF
+			sheaths[i].Transparency = 0.44 + 0.56 * fade
+		end
+
+		local tipDir = if (liveEnd - tipPos).Magnitude > 0.05 then (liveEnd - tipPos).Unit else (liveEnd - liveStart).Unit
+		local palmCF = CFrame.lookAt(tipPos, tipPos + tipDir)
+		palm.CFrame = palmCF
+		palm.Transparency = 0.25 + 0.75 * fade
+		if hasRasengan and rCore and rShell and rMantle then
+			local orbPos = tipPos + tipDir * 1.15
+			local pulse = 1 + math.sin(now * 28) * 0.08
+			rCore.CFrame = CFrame.new(orbPos)
+			rShell.CFrame = CFrame.new(orbPos) * CFrame.Angles(now * 9, now * 6, 0)
+			rMantle.CFrame = CFrame.new(orbPos)
+			rShell.Size = Vector3.new(2.05, 2.05, 2.05) * pulse
+			rMantle.Size = Vector3.new(2.72, 2.72, 2.72) * pulse
+			rCore.Transparency = 0.06 + 0.94 * fade
+			rShell.Transparency = 0.30 + 0.70 * fade
+			rMantle.Transparency = 0.50 + 0.50 * fade
+		else
+			for idx, c in claws do
+				local cx = ((idx - 2.5) / 1.5) * 0.78
+				c.CFrame = palmCF * CFrame.new(cx, -0.08, -1.45) * CFrame.Angles(math.rad(-10), math.rad(cx * -14), 0)
+				c.Transparency = 0.08 + 0.92 * fade
+			end
+		end
+
+		if (now - lastBubble) >= 0.045 and reachFrac > 0.15 then
+			lastBubble = now
+			emitKuramaBubble(tipPos, 2.2, 0.85)
+			if hasRasengan then
+				AnimeVFX.SpawnLightningArcs(tipPos + tipDir * 1.15, 2, RASENGAN_KURAMA_CORE, RASENGAN_KURAMA_PURPLE, 2.4, 0.08, 0.10)
+			end
+		end
+	end)
+end
+
+function NarutoVFX.SpawnKuramaWhipHit(hitPos: Vector3, hasRasengan: boolean?)
+	if hasRasengan then
+		AnimeVFX.SpawnCelBurst(hitPos, 2.2, 9.6, RASENGAN_KURAMA_CORE, RASENGAN_KURAMA_PURPLE, 0.30, 14)
+		AnimeVFX.SpawnShockwaveRing(CFrame.new(hitPos), 1.4, 14.5, 1.35, KYUUBI_RED, 0.32)
+		AnimeVFX.SpawnShockwaveRing(CFrame.new(hitPos) * CFrame.Angles(math.rad(65), 0, math.rad(22)), 1.0, 11.2, 0.9, RASENGAN_KURAMA_PURPLE, 0.28)
+		AnimeVFX.SpawnSparkShards(hitPos, 14, RASENGAN_KURAMA_CORE, KYUUBI_RED, 42, 0.42, 0.10)
+	else
+		AnimeVFX.SpawnCelBurst(hitPos, 1.4, 7.2, KYUUBI_CORE, KYUUBI_RED, 0.24, 12)
+		AnimeVFX.SpawnShockwaveRing(CFrame.new(hitPos), 1.0, 10.2, 0.95, KYUUBI_RED, 0.26)
+		AnimeVFX.SpawnSparkShards(hitPos, 12, KYUUBI_CORE, KYUUBI_RED, 34, 0.36, 0.08)
+	end
+	emitKuramaBubble(hitPos, 4.5, 1.25)
+end
+
+-- [2] Kurama: Onda subterrânea de energia e rachaduras até os pés do alvo
+function NarutoVFX.SpawnKuramaUnderground(opts: { [string]: any })
+	local startPos = (opts.StartPos :: Vector3?) or Vector3.zero
+	local endPos = (opts.EndPos :: Vector3?) or (startPos + Vector3.new(0, 0, -28))
+	local target = opts.Target :: Model?
+	local windup = (opts.Windup :: number?) or 0.20
+	local travelDur = (opts.TravelDur :: number?) or 0.32
+
+	AnimeVFX.SpawnGroundCrater(startPos, 3.8, 5)
+	AnimeVFX.SpawnDustBurst(startPos + Vector3.new(0, 0.5, 0), KYUUBI_ORANGE, 7)
+
+	task.delay(windup, function()
+		local t0 = os.clock()
+		local lastStep = 0
+		local prevPos = startPos
+		local conn: RBXScriptConnection
+		conn = RunService.RenderStepped:Connect(function()
+			local now = os.clock()
+			local p = math.clamp((now - t0) / math.max(0.05, travelDur), 0, 1)
+			local liveEnd = endPos
+			if target and target.Parent then
+				local tRoot = target:FindFirstChild("HumanoidRootPart") :: BasePart?
+				if tRoot then
+					liveEnd = Vector3.new(tRoot.Position.X, endPos.Y, tRoot.Position.Z)
+				end
+			end
+			local curPos = startPos:Lerp(liveEnd, easeOutCubic(p))
+			if (now - lastStep) >= 0.05 then
+				lastStep = now
+				local segDir = if (curPos - prevPos).Magnitude > 0.1 then (curPos - prevPos).Unit else (liveEnd - startPos).Unit
+				AnimeVFX.SpawnGroundCrack(curPos, segDir, 5.2, KYUUBI_RED)
+				AnimeVFX.SpawnDustBurst(curPos + Vector3.new(0, 0.4, 0), FOX_ORANGE, 4)
+				emitKuramaBubble(curPos + Vector3.new(0, 0.9, 0), 2.0, 0.9)
+				prevPos = curPos
+			end
+			if p >= 1 then
+				conn:Disconnect()
+			end
+		end)
+	end)
+end
+
+-- [2] Kurama: Garra gigante irrompe do solo agarrando e puxando o oponente
+function NarutoVFX.SpawnKuramaUndergroundGrabHit(opts: { [string]: any })
+	local character = opts.Character :: Model?
+	local target = opts.Target :: Model?
+	local burstPos = (opts.BurstPos :: Vector3?) or Vector3.zero
+	local pullDur = (opts.PullDur :: number?) or 0.24
+
+	AnimeVFX.SpawnGroundCrater(burstPos, 6.2, 8)
+	AnimeVFX.SpawnDustBurst(burstPos + Vector3.new(0, 0.9, 0), KYUUBI_ORANGE, 9)
+	AnimeVFX.SpawnShockwaveRing(CFrame.new(burstPos + Vector3.new(0, 0.4, 0)), 1.5, 11.5, 1.1, KYUUBI_RED, 0.28)
+	AnimeVFX.SpawnCelBurst(burstPos + Vector3.new(0, 2.2, 0), 1.8, 7.6, KYUUBI_CORE, KYUUBI_RED, 0.24, 12)
+
+	local vfxFolder = makeVFXFolder()
+	local col = Instance.new("Part")
+	col.Name = "KuramaEarthArm"
+	col.Shape = Enum.PartType.Cylinder
+	col.Color = KYUUBI_RED
+	col.Material = Enum.Material.Neon
+	col.Transparency = 0.34
+	col.Anchored = true
+	col.CanCollide = false
+	col.CanQuery = false
+	col.CanTouch = false
+	col.CastShadow = false
+	col.Size = Vector3.new(7.5, 2.6, 2.6)
+	col.CFrame = CFrame.new(burstPos + Vector3.new(0, 3.2, 0)) * CFrame.Angles(0, 0, math.rad(90))
+	col.Parent = vfxFolder
+
+	local palm, _, _, _, claws = makeKyuubiPawRig(vfxFolder, false)
+	palm.Size = Vector3.new(3.4, 2.6, 3.4)
+	for _, c in claws do
+		c.Size = Vector3.new(0.45, 0.55, 2.45)
+	end
+
+	local t0 = os.clock()
+	local totalT = pullDur + 0.26
+	local lastTrail = 0
+	local conn: RBXScriptConnection
+	conn = RunService.RenderStepped:Connect(function()
+		local now = os.clock()
+		local elapsed = now - t0
+		local fade = math.clamp((elapsed - pullDur) / 0.26, 0, 1)
+		local rise = math.min(1, elapsed / 0.12)
+		local palmPos = burstPos + Vector3.new(0, 1.2 + rise * 4.8, 0)
+		local pullDir = Vector3.new(0, 1, 0)
+
+		if target and target.Parent then
+			local tRoot = target:FindFirstChild("HumanoidRootPart") :: BasePart?
+			if tRoot and elapsed <= pullDur + 0.12 then
+				palmPos = tRoot.Position
+				if character and character.Parent then
+					local cRoot = character:FindFirstChild("HumanoidRootPart") :: BasePart?
+					if cRoot then
+						local toC = cRoot.Position - palmPos
+						if toC.Magnitude > 0.2 then
+							pullDir = toC.Unit
+						end
+					end
+				end
+			end
+		end
+
+		col.Transparency = 0.34 + 0.66 * fade
+		local mid = burstPos:Lerp(palmPos, 0.5)
+		local span = math.max(2.0, (palmPos - burstPos).Magnitude)
+		col.Size = Vector3.new(span, 2.4, 2.4)
+		col.CFrame = CFrame.lookAt(mid, palmPos) * CFrame.Angles(0, math.rad(90), 0)
+
+		local pCF = CFrame.lookAt(palmPos, palmPos + pullDir)
+		palm.CFrame = pCF
+		palm.Transparency = 0.28 + 0.72 * fade
+		for idx, c in claws do
+			local cx = ((idx - 2.5) / 1.5) * 0.95
+			c.CFrame = pCF * CFrame.new(cx, -0.1, -1.65) * CFrame.Angles(math.rad(-22), math.rad(cx * -18), 0)
+			c.Transparency = 0.10 + 0.90 * fade
+		end
+
+		if (now - lastTrail) >= 0.04 and elapsed < pullDur then
+			lastTrail = now
+			emitKuramaBubble(palmPos, 2.6, 0.9)
+		end
+
+		if elapsed >= totalT then
+			conn:Disconnect()
+			if col.Parent then
+				col:Destroy()
+			end
+			if palm.Parent then
+				palm:Destroy()
+			end
+			for _, c in claws do
+				if c.Parent then
+					c:Destroy()
+				end
+			end
+		end
+	end)
+end
+
+function NarutoVFX.SpawnKuramaUndergroundBurst(pos: Vector3, dir: Vector3)
+	local flatDir = Vector3.new(dir.X, 0, dir.Z)
+	local fwd = if flatDir.Magnitude > 0.05 then flatDir.Unit else Vector3.new(0, 0, -1)
+	AnimeVFX.SpawnCelBurst(pos, 1.8, 8.8, KYUUBI_CORE, KYUUBI_RED, 0.26, 14)
+	AnimeVFX.SpawnShockwaveRing(CFrame.lookAt(pos, pos + fwd) * CFrame.Angles(math.rad(90), 0, 0), 1.0, 12.2, 1.1, KYUUBI_RED, 0.28)
+	AnimeVFX.SpawnFlameWedgeBurst(CFrame.lookAt(pos, pos + fwd), 12, KYUUBI_CORE, KYUUBI_RED, 0.30, 8.5)
+	AnimeVFX.SpawnSparkShards(pos, 14, KYUUBI_CORE, KYUUBI_RED, 42, 0.36, 0.08)
+	emitKuramaBubble(pos, 4.2, 1.2)
+end
+
+-- [4] Kurama: Dash explosivo com onda radial + poeira sob os pés + linhas de velocidade
+function NarutoVFX.SpawnKuramaRushDash(character: Model, duration: number, _burstTime: number)
+	local root = character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if not root then
+		return
+	end
+	local feetPos = root.Position - Vector3.new(0, 2.7, 0)
+	AnimeVFX.SpawnShockwaveRing(CFrame.new(feetPos), 1.4, 13.5, 1.15, KYUUBI_RED, 0.26)
+	AnimeVFX.SpawnDustBurst(feetPos, Color3.fromRGB(220, 185, 160), 9)
+	AnimeVFX.SpawnSparkShards(root.Position, 10, KYUUBI_CORE, KYUUBI_RED, 30, 0.28, 0.06)
+
+	local t0 = os.clock()
+	local lastEmit = 0
+	local conn: RBXScriptConnection
+	conn = RunService.RenderStepped:Connect(function()
+		local now = os.clock()
+		local elapsed = now - t0
+		if elapsed >= duration or not character.Parent or not root.Parent then
+			conn:Disconnect()
+			return
+		end
+		if (now - lastEmit) >= 0.045 then
+			lastEmit = now
+			local fwd = Vector3.new(root.CFrame.LookVector.X, 0, root.CFrame.LookVector.Z)
+			local uFwd = if fwd.Magnitude > 0.05 then fwd.Unit else Vector3.new(0, 0, -1)
+			local footNow = root.Position - Vector3.new(0, 2.6, 0)
+			AnimeVFX.SpawnDustBurst(footNow, FOX_ORANGE, 3)
+			AnimeVFX.SpawnGroundCrack(footNow, -uFwd, 3.2, KYUUBI_RED)
+			emitKuramaBubble(root.Position - uFwd * 1.4, 2.2, 0.8)
+		end
+	end)
+end
+
+-- [4] Kurama Cutscene: 2 impactos secos nos socos + explosão vermelha na joelhada ascendente
+function NarutoVFX.SpawnKuramaRushCutscene(attacker: Model, target: Model, originCF: CFrame, totalDuration: number)
+	local total = math.max(0.4, totalDuration)
+	local F = GrabPaths.KuramaRushFractions
+	local tPunch1 = total * F.Punch1
+	local tPunch2 = total * F.Punch2
+	local tKnee = total * F.KneeFinisher
+
+	task.delay(tPunch1, function()
+		if target.Parent then
+			local tRoot = target:FindFirstChild("HumanoidRootPart") :: BasePart?
+			if tRoot then
+				local p = tRoot.Position + Vector3.new(0, -0.15, 0)
+				AnimeVFX.SpawnCelBurst(p, 1.1, 5.2, KYUUBI_CORE, KYUUBI_RED, 0.16, 8)
+				AnimeVFX.SpawnShockwaveRing(CFrame.lookAt(p, p + originCF.LookVector) * CFrame.Angles(math.rad(90), 0, 0), 0.7, 5.8, 0.65, KYUUBI_CORE, 0.16)
+			end
+		end
+	end)
+
+	task.delay(tPunch2, function()
+		if target.Parent then
+			local tRoot = target:FindFirstChild("HumanoidRootPart") :: BasePart?
+			if tRoot then
+				local p = tRoot.Position + Vector3.new(0, 0.45, 0)
+				AnimeVFX.SpawnCelBurst(p, 1.2, 5.8, KYUUBI_CORE, KYUUBI_RED, 0.16, 10)
+				AnimeVFX.SpawnShockwaveRing(CFrame.lookAt(p, p + originCF.LookVector) * CFrame.Angles(math.rad(90), 0, 0), 0.8, 6.4, 0.70, KYUUBI_RED, 0.18)
+			end
+		end
+	end)
+
+	task.delay(tKnee, function()
+		if attacker.Parent and target.Parent then
+			local tRoot = target:FindFirstChild("HumanoidRootPart") :: BasePart?
+			local hitP = if tRoot then tRoot.Position else (originCF * CFrame.new(0, 0.6, -4.4)).Position
+			AnimeVFX.SpawnCelBurst(hitP, 2.0, 9.5, KYUUBI_CORE, KYUUBI_RED, 0.28, 14)
+			AnimeVFX.SpawnShockwaveRing(CFrame.lookAt(hitP, hitP + originCF.LookVector) * CFrame.Angles(math.rad(68), 0, 0), 1.2, 13.8, 1.25, KYUUBI_RED, 0.28)
+			AnimeVFX.SpawnCrescentSlash(CFrame.lookAt(hitP, hitP + originCF.LookVector) * CFrame.Angles(0, 0, math.rad(90)), 1.6, 7.2, 150, 0.45, KYUUBI_CORE, KYUUBI_RED, 0.22, 34)
+			AnimeVFX.SpawnSparkShards(hitP, 16, KYUUBI_CORE, KYUUBI_RED, 44, 0.40, 0.10)
+			emitKuramaBubble(hitP, 4.5, 1.3)
+		end
+	end)
+end
+
+-- [4] Kurama Vítima Arremessada: rastro aéreo + quicando/deslizando na superfície ao cair
+function NarutoVFX.SpawnKuramaKneeBounce(target: Model, direction: Vector3, duration: number)
+	local t0 = os.clock()
+	local lastEmit = 0
+	local flatDir = Vector3.new(direction.X, 0, direction.Z)
+	local fwd = if flatDir.Magnitude > 0.05 then flatDir.Unit else Vector3.new(0, 0, -1)
+	local conn: RBXScriptConnection
+	conn = RunService.RenderStepped:Connect(function()
+		local now = os.clock()
+		local elapsed = now - t0
+		if elapsed >= duration or not target.Parent then
+			conn:Disconnect()
+			return
+		end
+		local tRoot = target:FindFirstChild("HumanoidRootPart") :: BasePart?
+		if not tRoot then
+			conn:Disconnect()
+			return
+		end
+		if (now - lastEmit) >= 0.06 then
+			lastEmit = now
+			local ray = Workspace:Raycast(tRoot.Position, Vector3.new(0, -4.4, 0))
+			if ray then
+				AnimeVFX.SpawnDustBurst(ray.Position + Vector3.new(0, 0.35, 0), Color3.fromRGB(215, 200, 185), 5)
+				AnimeVFX.SpawnGroundCrack(ray.Position, fwd, 4.2, KYUUBI_RED)
+			else
+				AnimeVFX.SpawnShockwaveRing(CFrame.new(tRoot.Position) * CFrame.Angles(math.random() * 6, math.random() * 6, 0), 0.8, 3.2, 0.35, KYUUBI_RED, 0.14)
+			end
+		end
+	end)
+end
+
+-- [R] Kurama: Rugido feroz com ondas sônicas carmesim em expansão radial
+function NarutoVFX.SpawnKuramaRoarWave(origin: Vector3, radius: number, windup: number)
+	task.delay(math.max(0.05, windup), function()
+		AnimeVFX.SpawnCelBurst(origin + Vector3.new(0, 1.4, 0), 2.4, radius * 0.72, KYUUBI_CORE, KYUUBI_RED, 0.36, 16)
+		AnimeVFX.SpawnShockwaveRing(CFrame.new(origin - Vector3.new(0, 2.2, 0)), 2.2, radius * 2.15, 1.5, KYUUBI_RED, 0.38)
+		AnimeVFX.SpawnShockwaveRing(CFrame.new(origin + Vector3.new(0, 0.8, 0)) * CFrame.Angles(math.rad(68), math.rad(15), 0), 1.8, radius * 1.9, 1.15, KYUUBI_CORE, 0.32)
+		AnimeVFX.SpawnShockwaveRing(CFrame.new(origin + Vector3.new(0, 0.8, 0)) * CFrame.Angles(math.rad(-68), math.rad(-15), 0), 1.8, radius * 1.9, 1.15, KYUUBI_ORANGE, 0.32)
+		AnimeVFX.SpawnFlameWedgeBurst(CFrame.new(origin), 16, KYUUBI_CORE, KYUUBI_RED, 0.38, radius * 0.68)
+		AnimeVFX.SpawnSparkShards(origin + Vector3.new(0, 1.2, 0), 18, KYUUBI_CORE, KYUUBI_RED, 48, 0.45, 0.12)
+		emitKuramaBubble(origin + Vector3.new(0, 1.8, 0), 8.0, 1.65)
 	end)
 end
 

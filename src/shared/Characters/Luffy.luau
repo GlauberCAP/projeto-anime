@@ -3,13 +3,12 @@
 local Natsu = require(script.Parent:WaitForChild("Natsu"))
 
 export type SkillInfo = Natsu.SkillInfo
-export type SkinConfig = Natsu.SkinConfig
 export type CharacterConfig = Natsu.CharacterConfig
 
 local Luffy: CharacterConfig = {
 	Id = "Luffy",
 	DisplayName = "Monkey D. Luffy",
-	Anime = "One Piece (Pré-Timeskip)",
+	Anime = "One Piece (Pre-Timeskip)",
 	Classifications = {
 		Anime = "OnePiece",
 		FightingStyle = "Fists",
@@ -21,40 +20,6 @@ local Luffy: CharacterConfig = {
 	DefaultElement = "Wind",
 	AwakeningName = "Gear Second",
 	AnimationPack = "LuffyStyle",
-	Skins = {
-		Default = {
-			Id = "Default",
-			DisplayName = "Pré-Timeskip (Chapéu de Palha)",
-			Colors = {
-				Head = Color3.fromRGB(246, 200, 164),
-				Torso = Color3.fromRGB(246, 200, 164),
-				Arms = Color3.fromRGB(246, 200, 164),
-				Legs = Color3.fromRGB(246, 200, 164),
-			},
-			ShirtId = 18184009596,
-			PantsId = 18431191944,
-			Accessories = {
-				Hair = "14103619177",
-				Face = "14377842328",
-			},
-		},
-		GearSecond = {
-			Id = "GearSecond",
-			DisplayName = "Gear Second (Vapor Rosado)",
-			Colors = {
-				Head = Color3.fromRGB(255, 142, 150),
-				Torso = Color3.fromRGB(255, 142, 150),
-				Arms = Color3.fromRGB(255, 142, 150),
-				Legs = Color3.fromRGB(255, 142, 150),
-			},
-			ShirtId = 18184009596,
-			PantsId = 18431191944,
-			Accessories = {
-				Hair = "14103619177",
-				Face = "13584003386",
-			},
-		},
-	},
 	Animations = {
 		M1 = { "", "", "", "", "" },
 		Block = "",
@@ -67,7 +32,7 @@ local Luffy: CharacterConfig = {
 			Cooldown = 7,
 			Damage = 22,
 			GuardBreak = false,
-			Description = "Estica o punho direito como borracha em alta velocidade para atingir o inimigo à longa distância.",
+			Description = "Stretches the right fist like rubber at high speed to punch enemies from long range.",
 		},
 		{
 			Id = "GomuBazooka",
@@ -75,7 +40,7 @@ local Luffy: CharacterConfig = {
 			Cooldown = 10,
 			Damage = 28,
 			GuardBreak = true,
-			Description = "Estica os dois braços para trás acumulando tensão elástica e dispara impacto duplo com as palmas que quebra defesas.",
+			Description = "Stretches both arms backward building elastic tension and fires a guard-breaking double palm blast.",
 		},
 		{
 			Id = "GomuGatling",
@@ -85,7 +50,7 @@ local Luffy: CharacterConfig = {
 			GuardBreak = false,
 			Holdable = true,
 			MaxHoldDuration = 5,
-			Description = "Segure para desferir uma rajada contínua (até 5s) de socos multiplicados em alta pressão à frente.",
+			Description = "Hold to unleash a continuous rapid-fire barrage (up to 5s) of high-pressure stretched punches forward.",
 		},
 		{
 			Id = "GomuWhip",
@@ -93,7 +58,7 @@ local Luffy: CharacterConfig = {
 			Cooldown = 13,
 			Damage = 30,
 			GuardBreak = true,
-			Description = "Estica a perna em um arco gigante de 270 graus que varre e arremessa todos os inimigos ao redor.",
+			Description = "Stretches the leg in a sweeping 270-degree arc that breaks guards and hurls all nearby enemies away.",
 		},
 	},
 	AwakenedSkills = {
@@ -103,7 +68,7 @@ local Luffy: CharacterConfig = {
 			Cooldown = 7,
 			Damage = 22,
 			GuardBreak = false,
-			Description = "Dispara um soco a jato em super velocidade com riscos supersônicos que atingem o alvo instantaneamente.",
+			Description = "Fires a supersonic jet punch with shockwave streaks that hits the target almost instantly.",
 		},
 		{
 			Id = "GomuBazooka",
@@ -111,7 +76,7 @@ local Luffy: CharacterConfig = {
 			Cooldown = 10,
 			Damage = 28,
 			GuardBreak = true,
-			Description = "Avança com um dash relâmpago (Soru) e explode o oponente com impacto duplo supersônico que quebra defesas.",
+			Description = "Rushes in with Soru flash-step and blasts the opponent with a guard-breaking supersonic double palm impact.",
 		},
 		{
 			Id = "GomuGatling",
@@ -121,7 +86,7 @@ local Luffy: CharacterConfig = {
 			GuardBreak = false,
 			Holdable = true,
 			MaxHoldDuration = 5,
-			Description = "Segure por até 5s para disparar uma tempestade de riscos supersônicos invisíveis à frente.",
+			Description = "Hold up to 5s to unleash a relentless storm of near-invisible supersonic punches ahead.",
 		},
 		{
 			Id = "GomuYari",
@@ -129,7 +94,7 @@ local Luffy: CharacterConfig = {
 			Cooldown = 12,
 			Damage = 32,
 			GuardBreak = true,
-			Description = "Teleporta acima do inimigo e despenca cravando os dois pés juntos como uma lança supersônica que quebra defesas.",
+			Description = "Teleports above the enemy and drops down driving both feet together like a guard-breaking supersonic spear.",
 		},
 	},
 }

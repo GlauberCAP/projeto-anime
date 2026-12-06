@@ -8,8 +8,11 @@
 -- Zero ParticleEmitter — 100% geometria 3D + pool do AnimeVFX.
 
 local Debris = game:GetService("Debris")
+local Lighting = game:GetService("Lighting")
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
@@ -974,6 +977,42 @@ end
 -- SKILL 4: RAJADA DE LEÕES / SHISHI RENDAN (Dc2HrGjWwos)
 -- ============================================================================
 
+local function spawnShishiSpeedStreaks(centerPos: Vector3, flowDir: Vector3, count: number)
+	local folder = makeVFXFolder()
+	local dirUnit = if flowDir.Magnitude > 0.05 then flowDir.Unit else Vector3.yAxis
+	for i = 1, count do
+		local off = Vector3.new((math.random() - 0.5) * 4.4, (math.random() - 0.5) * 4.4, (math.random() - 0.5) * 4.4)
+		local p = Instance.new("Part")
+		p.Name = "ShishiSpeedLine"
+		p.Material = Enum.Material.SmoothPlastic
+		p.Color = if i % 3 == 0 then CHIDORI_WHITE else Color3.fromRGB(22, 24, 34)
+		p.Transparency = if i % 3 == 0 then 0.22 else 0.14
+		p.Size = Vector3.new(0.08, 0.08, 4.8 + math.random() * 2.8)
+		p.Anchored = true
+		p.CanCollide = false
+		p.CanQuery = false
+		p.CanTouch = false
+		p.CastShadow = false
+		local pos = centerPos + off
+		p.CFrame = CFrame.lookAt(pos, pos + dirUnit * 6.0)
+		p.Parent = folder
+		Debris:AddItem(p, 0.20)
+	end
+end
+
+local function spawnDryMeleeFlash(pos: Vector3, impactDir: Vector3)
+	AnimeVFX.SpawnCelBurst(pos, 0.72, 4.2, CHIDORI_WHITE, Color3.fromRGB(200, 224, 250), 0.16, 10)
+	AnimeVFX.SpawnShockwaveRing(
+		CFrame.lookAt(pos, pos + impactDir) * CFrame.Angles(math.rad(90), 0, 0),
+		0.5,
+		3.8,
+		0.42,
+		Color3.fromRGB(235, 244, 255),
+		0.16
+	)
+	AnimeVFX.SpawnSparkShards(pos, 6, CHIDORI_WHITE, Color3.fromRGB(165, 200, 245), 18, 0.24, 0.07)
+end
+
 function SasukeVFX.SpawnShishiRendanCutscene(
 	attacker: Model,
 	target: Model,
@@ -985,18 +1024,22 @@ function SasukeVFX.SpawnShishiRendanCutscene(
 	local F = GrabPaths.ShishiRendanFractions
 	local dropY = groundDropY or 0
 	local airTopY = math.max(13.2, dropY + 14.2)
-	local airMidY = math.max(10.0, dropY + 10.6)
+	local airMidY = math.max(9.8, dropY + 10.6)
 
-	AnimeVFX.AttachLimbTrail(attacker, if attacker:FindFirstChild("RightFoot") then "RightFoot" else "RightLowerLeg", CHIDORI_WHITE, CHIDORI_BLUE, total * 0.92, 0.95)
-	AnimeVFX.AttachLimbTrail(attacker, if attacker:FindFirstChild("LeftHand") then "LeftHand" else "LeftLowerArm", CHIDORI_WHITE, CHIDORI_BLUE, total * 0.65, 0.72)
+	AnimeVFX.AttachLimbTrail(attacker, if attacker:FindFirstChild("RightFoot") then "RightFoot" else "RightLowerLeg", CHIDORI_WHITE, CHIDORI_BLUE, total * 0.92, 0.96)
+	AnimeVFX.AttachLimbTrail(attacker, if attacker:FindFirstChild("RightHand") then "RightHand" else "RightLowerArm", CHIDORI_WHITE, CHIDORI_BLUE, total * 0.70, 0.65)
+	AnimeVFX.AttachLimbTrail(attacker, if attacker:FindFirstChild("LeftHand") then "LeftHand" else "LeftLowerArm", CHIDORI_WHITE, CHIDORI_BLUE, total * 0.70, 0.65)
 
-	local upkickDone = false
+	local launcherDone = false
+	local handPlantDone = false
 	local kageDone = false
-	local strike1Done = false
-	local strike2Done = false
-	local strike3Done = false
-	local apexDone = false
+	local vaultDone = false
+	local punch1Done = false
+	local punch2Done = false
+	local flipDone = false
+	local axeArcDone = false
 	local smashDone = false
+	local lastFallStreak = 0
 
 	local t0 = os.clock()
 	local conn: RBXScriptConnection
@@ -1004,58 +1047,122 @@ function SasukeVFX.SpawnShishiRendanCutscene(
 		local elapsed = os.clock() - t0
 		local u = math.clamp(elapsed / total, 0, 1)
 
-		if not upkickDone and u >= F.Upkick then
-			upkickDone = true
-			local p = (originCF * CFrame.new(0, 1.1, -4.0)).Position
-			AnimeVFX.SpawnCrescentSlash(originCF * CFrame.new(0, 1.0, -3.4) * CFrame.Angles(0, 0, math.rad(82)), 1.4, 5.8, 175, 0.80, CHIDORI_WHITE, CHIDORI_BLUE, 0.22, 36)
-			AnimeVFX.SpawnDustBurst(originCF.Position - Vector3.new(0, 2.0, 0), nil, 8)
-			AnimeVFX.SpawnSparkShards(p, 8, CHIDORI_WHITE, CHIDORI_BLUE, 24, 0.42, 0.1)
+		-- Golpe 1: Chute ascendente vertical + linhas de velocidade subindo
+		if not launcherDone and u >= F.Launcher then
+			launcherDone = true
+			local p = (originCF * CFrame.new(0, 1.1, -3.9)).Position
+			AnimeVFX.SpawnCrescentSlash(
+				originCF * CFrame.new(0, 1.1, -3.3) * CFrame.Angles(0, 0, math.rad(90)),
+				1.3,
+				5.4,
+				175,
+				0.72,
+				CHIDORI_WHITE,
+				CHIDORI_BLUE,
+				0.22,
+				-44
+			)
+			spawnShishiSpeedStreaks(p + Vector3.new(0, 2.2, 0), Vector3.yAxis, 8)
+			AnimeVFX.SpawnSparkShards(p, 7, CHIDORI_WHITE, CHIDORI_BLUE, 22, 0.36, 0.08)
 			if target.Parent then
-				AnimeVFX.FlashCharacterRim(target, CHIDORI_BLUE, 0.18)
+				AnimeVFX.FlashCharacterRim(target, CHIDORI_WHITE, 0.16)
 			end
 		end
 
-		if not kageDone and u >= F.KageBuyo then
-			kageDone = true
-			local p = (originCF * CFrame.new(0, airTopY + 0.35, -6.3)).Position
-			AnimeVFX.SpawnAfterimage(attacker, UCHIHA_INK, 0.22)
-			AnimeVFX.SpawnShockwaveRing(CFrame.new(p) * CFrame.Angles(math.rad(14), 0, 0), 0.9, 5.4, 0.48, Color3.fromRGB(220, 238, 255), 0.20)
+		-- Apoio rápido de uma mão no chão + poeira de impulso
+		if not handPlantDone and u >= F.HandPlant then
+			handPlantDone = true
+			local handGround = (originCF * CFrame.new(0, dropY - 2.9, -2.8)).Position
+			AnimeVFX.SpawnDustBurst(handGround, nil, 7)
+			AnimeVFX.SpawnShockwaveRing(CFrame.new(handGround + Vector3.new(0, 0.12, 0)), 0.7, 4.6, 0.44, Color3.fromRGB(215, 224, 238), 0.18)
+			spawnShishiSpeedStreaks(handGround + Vector3.new(0, 4.0, -1.5), Vector3.yAxis, 6)
 		end
 
-		if not strike1Done and u >= F.AirStrike1 then
-			strike1Done = true
-			local p = (originCF * CFrame.new(0.28, airMidY + 1.3, -8.3)).Position
-			AnimeVFX.SpawnCrescentSlash(originCF * CFrame.new(0.2, airMidY + 1.3, -7.8) * CFrame.Angles(0, 0, math.rad(18)), 1.2, 4.8, 155, 0.58, CHIDORI_WHITE, CHIDORI_BLUE, 0.18, -28)
-			AnimeVFX.SpawnSparkShards(p, 6, CHIDORI_WHITE, CHIDORI_BLUE, 20, 0.36, 0.1)
+		-- Perseguição aérea atrás/abaixo do alvo
+		if not kageDone and u >= F.KageBuyo then
+			kageDone = true
+			local p = (originCF * CFrame.new(0, airTopY - 1.5, -6.1)).Position
+			AnimeVFX.SpawnAfterimage(attacker, UCHIHA_INK, 0.22)
+			AnimeVFX.SpawnShockwaveRing(CFrame.new(p) * CFrame.Angles(math.rad(14), 0, 0), 0.9, 5.2, 0.42, Color3.fromRGB(220, 238, 255), 0.18)
+		end
+
+		-- Giro acrobático ao redor até ficar acima
+		if not vaultDone and u >= F.VaultTop then
+			vaultDone = true
+			local p = (originCF * CFrame.new(0, airTopY + 1.8, -7.5)).Position
+			AnimeVFX.SpawnAfterimage(attacker, UCHIHA_INK, 0.20)
+			AnimeVFX.SpawnShockwaveRing(CFrame.new(p), 0.7, 4.4, 0.36, CHIDORI_WHITE, 0.16)
+		end
+
+		-- Golpe 2: Impacto físico seco no estômago de cima para baixo
+		if not punch1Done and u >= F.AirPunch1 then
+			punch1Done = true
+			local p = (originCF * CFrame.new(0.15, airMidY + 1.5, -7.8)).Position
+			spawnDryMeleeFlash(p, -Vector3.yAxis)
 			if target.Parent then
 				AnimeVFX.FlashCharacterRim(target, CHIDORI_WHITE, 0.14)
 			end
 		end
 
-		if not strike2Done and u >= F.AirStrike2 then
-			strike2Done = true
-			local p = (originCF * CFrame.new(-0.24, airMidY + 0.2, -8.5)).Position
-			AnimeVFX.SpawnCrescentSlash(originCF * CFrame.new(-0.2, airMidY + 0.2, -7.8) * CFrame.Angles(0, 0, math.rad(-24)), 1.2, 5.0, 165, 0.60, CHIDORI_WHITE, CHIDORI_BLUE, 0.18, 28)
-			AnimeVFX.SpawnSparkShards(p, 7, CHIDORI_WHITE, CHIDORI_BLUE, 22, 0.38, 0.1)
+		-- Linhas de velocidade durante a queda conjunta
+		if u >= F.AirPunch1 and u < F.HeelSmash and (elapsed - lastFallStreak) >= 0.075 then
+			lastFallStreak = elapsed
+			local torso = (attacker:FindFirstChild("UpperTorso") or attacker:FindFirstChild("HumanoidRootPart")) :: BasePart?
+			if torso then
+				spawnShishiSpeedStreaks(torso.Position, -Vector3.yAxis, 4)
+			end
 		end
 
-		if not strike3Done and u >= F.AirStrike3 then
-			strike3Done = true
-			local p = (originCF * CFrame.new(0, airMidY - 1.1, -8.8)).Position
-			AnimeVFX.SpawnShockwaveRing(CFrame.new(p), 1.0, 6.2, 0.55, CHIDORI_BLUE, 0.22)
-			AnimeVFX.SpawnCrescentSlash(originCF * CFrame.new(0, airMidY - 0.8, -8.0) * CFrame.Angles(0, 0, math.rad(76)), 1.4, 5.6, 180, 0.68, CHIDORI_WHITE, CHIDORI_BLUE, 0.20, 38)
+		-- Golpe 3: Segundo impacto físico seco no meio da queda
+		if not punch2Done and u >= F.AirPunch2 then
+			punch2Done = true
+			local p = (originCF * CFrame.new(-0.15, dropY + 6.5, -8.2)).Position
+			spawnDryMeleeFlash(p, -Vector3.yAxis)
+			spawnShishiSpeedStreaks(p, -Vector3.yAxis, 8)
+			if target.Parent then
+				AnimeVFX.FlashCharacterRim(target, CHIDORI_WHITE, 0.14)
+			end
 		end
 
-		if not apexDone and u >= F.SlamApex then
-			apexDone = true
-			local topP = (originCF * CFrame.new(0, airTopY + 1.9, -8.8)).Position
-			AnimeVFX.SpawnAfterimage(attacker, UCHIHA_INK, 0.20)
-			AnimeVFX.SpawnShockwaveRing(CFrame.new(topP) * CFrame.Angles(math.rad(76), 0, 0), 1.1, 6.8, 0.54, CHIDORI_WHITE, 0.20)
+		-- Rastro circular no ar durante o mortal frontal rápido próximo ao solo
+		if not flipDone and u >= (F.AirPunch2 + 0.03) then
+			flipDone = true
+			local flipPos = (originCF * CFrame.new(0, dropY + 5.8, -8.0)).Position
+			AnimeVFX.SpawnAfterimage(attacker, UCHIHA_INK, 0.22)
+			AnimeVFX.SpawnCrescentSlash(
+				CFrame.new(flipPos) * (originCF - originCF.Position) * CFrame.Angles(0, 0, math.rad(90)),
+				1.9,
+				4.2,
+				315,
+				0.48,
+				CHIDORI_WHITE,
+				CHIDORI_BLUE,
+				0.24,
+				145
+			)
 		end
 
+		-- Arco vertical descendente acompanhando a perna do chute machado final
+		if not axeArcDone and u >= F.AxeChamber then
+			axeArcDone = true
+			local arcCenter = (originCF * CFrame.new(0, dropY + 2.8, -8.1)).Position
+			AnimeVFX.SpawnCrescentSlash(
+				CFrame.new(arcCenter) * (originCF - originCF.Position) * CFrame.Angles(math.rad(28), 0, math.rad(90)),
+				1.6,
+				6.2,
+				195,
+				0.82,
+				CHIDORI_WHITE,
+				CHIDORI_BLUE,
+				0.24,
+				118
+			)
+		end
+
+		-- Golpe 4: Esmagamento violento contra o chão (onda de choque, poeira e rachaduras)
 		if not smashDone and u >= F.HeelSmash then
 			smashDone = true
-			local slamPos = (originCF * CFrame.new(0, dropY - 2.6, -8.8)).Position
+			local slamPos = (originCF * CFrame.new(0, dropY - 2.6, -8.5)).Position
 			AnimeVFX.PlayImpactFrame(CHIDORI_BLUE, 0.085, true)
 			AnimeVFX.FlashSpeedLines(CHIDORI_BLUE, 0.38, 0.88)
 			if target.Parent then
@@ -1066,8 +1173,8 @@ function SasukeVFX.SpawnShishiRendanCutscene(
 			AnimeVFX.SpawnShockwaveRing(CFrame.new(slamPos + Vector3.new(0, 0.8, 0)), 1.4, 13.0, 1.05, CHIDORI_WHITE, 0.34)
 			AnimeVFX.SpawnDustBurst(slamPos, Color3.fromRGB(230, 236, 245), 14)
 			AnimeVFX.SpawnGroundCrater(slamPos - Vector3.new(0, 0.25, 0), 8.2, 14)
-			for r = 1, 8 do
-				local ang = (r / 8) * math.pi * 2
+			for r = 1, 10 do
+				local ang = (r / 10) * math.pi * 2
 				local rDir = Vector3.new(math.cos(ang), 0, math.sin(ang))
 				AnimeVFX.SpawnGroundCrack(slamPos + Vector3.new(0, 0.1, 0), rDir, 14.5, CHIDORI_BLUE)
 			end
@@ -1090,6 +1197,446 @@ function SasukeVFX.SpawnSharinganActivation(character: Model)
 	AnimeVFX.SpawnShockwaveRing(eyeOrigin * CFrame.Angles(math.rad(90), 0, 0), 0.25, 3.6, 0.42, sharinganRed, 0.24)
 	AnimeVFX.SpawnCelBurst(eyeOrigin.Position, 0.45, 2.8, Color3.fromRGB(255, 195, 195), sharinganRed, 0.22, 8)
 	AnimeVFX.SpawnSparkShards(eyeOrigin.Position, 6, Color3.fromRGB(255, 225, 225), sharinganRed, 16, 0.26, 0.04)
+end
+
+type SharinganVisualSession = {
+	Token: number,
+	IsLocal: boolean,
+	EyeFolder: Folder?,
+	SpinConn: RBXScriptConnection?,
+	VisionConn: RBXScriptConnection?,
+	HighlightFolder: Folder?,
+	ScreenVignette: ScreenGui?,
+}
+
+local sharinganSessions: { [Model]: SharinganVisualSession } = {}
+local sharinganTokenCounter = 0
+
+local IGNORED_VFX_PREFIXES = {
+	"Smoke",
+	"Dust",
+	"Crater",
+	"Crack",
+	"Debris",
+	"Afterimage",
+	"Ghost",
+	"TargetRing",
+	"Mist",
+	"WindRing",
+	"ShockRing",
+	"Ground",
+	"Rim",
+}
+
+local function isHighlightableVfxInstance(inst: Instance): boolean
+	if not inst:IsA("BasePart") and not inst:IsA("Model") then
+		return false
+	end
+	local n = inst.Name
+	for _, prefix in IGNORED_VFX_PREFIXES do
+		if string.find(n, prefix, 1, true) ~= nil then
+			return false
+		end
+	end
+	if inst:IsA("BasePart") then
+		return inst.Transparency < 0.88 and inst.Size.Magnitude > 0.35
+	end
+	return true
+end
+
+local function createSharinganEyesRig(character: Model): (Folder?, { Weld })
+	local old = character:FindFirstChild("SasukeSharinganEyes")
+	if old then
+		old:Destroy()
+	end
+	local head = character:FindFirstChild("Head") :: BasePart?
+	if not head then
+		return nil, {}
+	end
+
+	local folder = Instance.new("Folder")
+	folder.Name = "SasukeSharinganEyes"
+	folder.Parent = character
+
+	local hs = head.Size
+	local zFront = -hs.Z * 0.515
+	local eyeX = hs.X * 0.19
+	local eyeY = hs.Y * 0.08
+	local irisSize = math.max(0.11, hs.Y * 0.21)
+	local spinWelds: { Weld } = {}
+
+	for _, sideSign in { -1, 1 } do
+		local iris = Instance.new("Part")
+		iris.Name = if sideSign < 0 then "SharinganEyeL" else "SharinganEyeR"
+		iris.Shape = Enum.PartType.Cylinder
+		iris.Size = Vector3.new(0.045, irisSize, irisSize)
+		iris.Material = Enum.Material.Neon
+		iris.Color = Color3.fromRGB(220, 22, 34)
+		iris.CanCollide = false
+		iris.CanQuery = false
+		iris.CanTouch = false
+		iris.Massless = true
+		iris.Parent = folder
+
+		local irisWeld = Instance.new("Weld")
+		irisWeld.Name = "EyeBaseOffset"
+		irisWeld.Part0 = head
+		irisWeld.Part1 = iris
+		irisWeld.C0 = CFrame.new(sideSign * eyeX, eyeY, zFront) * CFrame.Angles(0, math.rad(90), 0)
+		irisWeld.Parent = iris
+		table.insert(spinWelds, irisWeld)
+
+		local pupil = Instance.new("Part")
+		pupil.Name = "Pupil"
+		pupil.Shape = Enum.PartType.Cylinder
+		pupil.Size = Vector3.new(0.055, irisSize * 0.34, irisSize * 0.34)
+		pupil.Material = Enum.Material.SmoothPlastic
+		pupil.Color = Color3.fromRGB(14, 12, 16)
+		pupil.CanCollide = false
+		pupil.CanQuery = false
+		pupil.CanTouch = false
+		pupil.Massless = true
+		pupil.Parent = folder
+
+		local pWeld = Instance.new("Weld")
+		pWeld.Part0 = iris
+		pWeld.Part1 = pupil
+		pWeld.C0 = CFrame.new(0.008, 0, 0)
+		pWeld.Parent = pupil
+
+		for t = 1, 3 do
+			local ang = ((t - 1) / 3) * math.pi * 2
+			local rTomoe = irisSize * 0.31
+			local tomoe = Instance.new("Part")
+			tomoe.Name = "Tomoe" .. tostring(t)
+			tomoe.Shape = Enum.PartType.Ball
+			tomoe.Size = Vector3.new(0.052, irisSize * 0.16, irisSize * 0.16)
+			tomoe.Material = Enum.Material.SmoothPlastic
+			tomoe.Color = Color3.fromRGB(14, 12, 16)
+			tomoe.CanCollide = false
+			tomoe.CanQuery = false
+			tomoe.CanTouch = false
+			tomoe.Massless = true
+			tomoe.Parent = folder
+
+			local tWeld = Instance.new("Weld")
+			tWeld.Part0 = iris
+			tWeld.Part1 = tomoe
+			tWeld.C0 = CFrame.new(0.009, math.cos(ang) * rTomoe, math.sin(ang) * rTomoe)
+			tWeld.Parent = tomoe
+		end
+	end
+
+	return folder, spinWelds
+end
+
+local function createSharinganScreenVignette(localPlayer: Player): ScreenGui?
+	local playerGui = localPlayer:FindFirstChildOfClass("PlayerGui")
+	if not playerGui then
+		return nil
+	end
+	local existing = playerGui:FindFirstChild("SharinganScreenVignette")
+	if existing then
+		existing:Destroy()
+	end
+
+	local gui = Instance.new("ScreenGui")
+	gui.Name = "SharinganScreenVignette"
+	gui.DisplayOrder = 1
+	gui.IgnoreGuiInset = true
+	gui.ResetOnSpawn = false
+	gui.Parent = playerGui
+
+	local edges = {
+		{ Pos = UDim2.fromScale(0, 0), Size = UDim2.new(1, 0, 0.12, 0), Rot = 90 },
+		{ Pos = UDim2.fromScale(0, 0.88), Size = UDim2.new(1, 0, 0.12, 0), Rot = -90 },
+		{ Pos = UDim2.fromScale(0, 0), Size = UDim2.new(0.08, 0, 1, 0), Rot = 0 },
+		{ Pos = UDim2.fromScale(0.92, 0), Size = UDim2.new(0.08, 0, 1, 0), Rot = 180 },
+	}
+	for _, cfg in edges do
+		local bar = Instance.new("Frame")
+		bar.BackgroundColor3 = Color3.fromRGB(165, 12, 22)
+		bar.BorderSizePixel = 0
+		bar.Position = cfg.Pos
+		bar.Size = cfg.Size
+		bar.Parent = gui
+
+		local grad = Instance.new("UIGradient")
+		grad.Rotation = cfg.Rot
+		grad.Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.56),
+			NumberSequenceKeypoint.new(1, 1.0),
+		})
+		grad.Parent = bar
+	end
+
+	return gui
+end
+
+function SasukeVFX.StopSharinganVisual(character: Model)
+	local session = sharinganSessions[character]
+	if session then
+		session.Token += 1
+		sharinganSessions[character] = nil
+		if session.SpinConn then
+			session.SpinConn:Disconnect()
+			session.SpinConn = nil
+		end
+		if session.VisionConn then
+			session.VisionConn:Disconnect()
+			session.VisionConn = nil
+		end
+		if session.EyeFolder and session.EyeFolder.Parent then
+			session.EyeFolder:Destroy()
+		end
+		if session.HighlightFolder and session.HighlightFolder.Parent then
+			session.HighlightFolder:Destroy()
+		end
+		if session.ScreenVignette and session.ScreenVignette.Parent then
+			session.ScreenVignette:Destroy()
+		end
+		if session.IsLocal then
+			local cc = Lighting:FindFirstChild("SasukeSharinganCC")
+			if cc and cc:IsA("ColorCorrectionEffect") then
+				local tween = TweenService:Create(cc, TweenInfo.new(0.24, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+					TintColor = Color3.fromRGB(255, 255, 255),
+					Contrast = 0,
+					Saturation = 0,
+					Brightness = 0,
+				})
+				tween:Play()
+				Debris:AddItem(cc, 0.26)
+			end
+		end
+	else
+		local leftoverEyes = character:FindFirstChild("SasukeSharinganEyes")
+		if leftoverEyes then
+			leftoverEyes:Destroy()
+		end
+	end
+end
+
+function SasukeVFX.StartSharinganVisual(character: Model, duration: number, isLocalPlayer: boolean)
+	SasukeVFX.StopSharinganVisual(character)
+	SasukeVFX.SpawnSharinganActivation(character)
+
+	local eyeFolder, spinWelds = createSharinganEyesRig(character)
+	sharinganTokenCounter += 1
+	local myToken = sharinganTokenCounter
+
+	local session: SharinganVisualSession = {
+		Token = myToken,
+		IsLocal = isLocalPlayer,
+		EyeFolder = eyeFolder,
+		SpinConn = nil,
+		VisionConn = nil,
+		HighlightFolder = nil,
+		ScreenVignette = nil,
+	}
+	sharinganSessions[character] = session
+
+	local head = character:FindFirstChild("Head") :: BasePart?
+	if head and #spinWelds > 0 then
+		local baseC0s: { CFrame } = {}
+		for i, w in spinWelds do
+			baseC0s[i] = w.C0
+		end
+		local started = os.clock()
+		session.SpinConn = RunService.Heartbeat:Connect(function()
+			if sharinganSessions[character] ~= session or not character.Parent then
+				SasukeVFX.StopSharinganVisual(character)
+				return
+			end
+			local angle = (os.clock() - started) * 2.8
+			for i, w in spinWelds do
+				if w.Parent then
+					w.C0 = baseC0s[i] * CFrame.Angles(angle, 0, 0)
+				end
+			end
+		end)
+	end
+
+	if isLocalPlayer then
+		local existingCC = Lighting:FindFirstChild("SasukeSharinganCC")
+		if existingCC then
+			existingCC:Destroy()
+		end
+		local cc = Instance.new("ColorCorrectionEffect")
+		cc.Name = "SasukeSharinganCC"
+		cc.TintColor = Color3.fromRGB(255, 255, 255)
+		cc.Contrast = 0
+		cc.Saturation = 0
+		cc.Brightness = 0
+		cc.Parent = Lighting
+		TweenService:Create(cc, TweenInfo.new(0.25, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+			TintColor = Color3.fromRGB(255, 202, 208),
+			Contrast = 0.08,
+			Saturation = 0.14,
+			Brightness = -0.02,
+		}):Play()
+
+		local lp = Players.LocalPlayer
+		if lp then
+			session.ScreenVignette = createSharinganScreenVignette(lp)
+		end
+
+		local hlFolder = Instance.new("Folder")
+		hlFolder.Name = "SasukeSharinganHighlights"
+		hlFolder.Parent = makeVFXFolder()
+		session.HighlightFolder = hlFolder
+
+		local activeHighlights: { [Instance]: Highlight } = {}
+		local lastScan = 0
+
+		session.VisionConn = RunService.Heartbeat:Connect(function()
+			if sharinganSessions[character] ~= session or not character.Parent or character:GetAttribute("SharinganActive") ~= true then
+				SasukeVFX.StopSharinganVisual(character)
+				return
+			end
+
+			local now = os.clock()
+			if (now - lastScan) < 0.08 then
+				return
+			end
+			lastScan = now
+
+			local charRoot = character:FindFirstChild("HumanoidRootPart") :: BasePart?
+			if not charRoot then
+				return
+			end
+			local origin = charRoot.Position
+
+			local candidates: { { Inst: Instance, Dist: number, IsEnemy: boolean, IsAttacking: boolean } } = {}
+			local enemyCount = 0
+			for _, child in Workspace:GetChildren() do
+				if child:IsA("Model") and child ~= character and child.Name ~= "SasukeSharinganHighlights" then
+					local hum = child:FindFirstChildOfClass("Humanoid")
+					local cRoot = child:FindFirstChild("HumanoidRootPart") :: BasePart?
+					if hum and hum.Health > 0 and cRoot then
+						local d = (cRoot.Position - origin).Magnitude
+						if d <= 185 then
+							table.insert(candidates, {
+								Inst = child,
+								Dist = d,
+								IsEnemy = true,
+								IsAttacking = child:GetAttribute("State") == Constants.States.Attacking,
+							})
+							enemyCount += 1
+						end
+					end
+				end
+			end
+
+			local vfxFolder = Workspace:FindFirstChild("AnimeVFXFolder")
+			local vfxCandidates: { { Inst: Instance, Dist: number } } = {}
+			if vfxFolder then
+				for _, item in vfxFolder:GetChildren() do
+					if item ~= hlFolder and isHighlightableVfxInstance(item) then
+						local p = if item:IsA("BasePart")
+							then item.Position
+							elseif item:IsA("Model") then item:GetPivot().Position
+							else nil
+						if p then
+							local d = (p - origin).Magnitude
+							if d <= 165 then
+								table.insert(vfxCandidates, { Inst = item, Dist = d })
+							end
+						end
+					end
+				end
+			end
+
+			table.sort(candidates, function(a, b)
+				return a.Dist < b.Dist
+			end)
+			table.sort(vfxCandidates, function(a, b)
+				return a.Dist < b.Dist
+			end)
+
+			local wanted: { [Instance]: { Fill: Color3, Outline: Color3, FillT: number, OutT: number } } = {}
+			local maxEnemies = math.min(#candidates, 12)
+			for i = 1, maxEnemies do
+				local entry = candidates[i]
+				local fillCol = if entry.IsAttacking then Color3.fromRGB(255, 55, 55) else Color3.fromRGB(220, 40, 48)
+				local outCol = if entry.IsAttacking then Color3.fromRGB(255, 220, 120) else Color3.fromRGB(255, 90, 96)
+				wanted[entry.Inst] = {
+					Fill = fillCol,
+					Outline = outCol,
+					FillT = if entry.IsAttacking then 0.62 else 0.78,
+					OutT = 0.08,
+				}
+			end
+
+			local maxVfx = math.min(#vfxCandidates, 26 - math.min(enemyCount, 12))
+			for i = 1, maxVfx do
+				local item = vfxCandidates[i].Inst
+				wanted[item] = {
+					Fill = Color3.fromRGB(255, 95, 55),
+					Outline = Color3.fromRGB(255, 210, 95),
+					FillT = 0.74,
+					OutT = 0.14,
+				}
+			end
+
+			for inst, hl in pairs(activeHighlights) do
+				if not inst.Parent or not wanted[inst] then
+					hl:Destroy()
+					activeHighlights[inst] = nil
+				end
+			end
+
+			for inst, style in pairs(wanted) do
+				local hl = activeHighlights[inst]
+				if not hl or not hl.Parent then
+					hl = Instance.new("Highlight")
+					hl.Name = "SharinganVisionHL"
+					hl.DepthMode = Enum.HighlightDepthMode.Occluded
+					hl.Adornee = inst
+					hl.Parent = hlFolder
+					activeHighlights[inst] = hl
+				end
+				hl.FillColor = style.Fill
+				hl.OutlineColor = style.Outline
+				hl.FillTransparency = style.FillT
+				hl.OutlineTransparency = style.OutT
+			end
+		end)
+	end
+
+	task.delay(duration + 0.5, function()
+		if sharinganSessions[character] == session and character:GetAttribute("SharinganActive") ~= true then
+			SasukeVFX.StopSharinganVisual(character)
+		end
+	end)
+end
+
+function SasukeVFX.SpawnSharinganCopyFlash(character: Model, target: Model?)
+	local head = (character:FindFirstChild("Head") or character:FindFirstChild("HumanoidRootPart")) :: BasePart?
+	if not head then
+		return
+	end
+	local sharinganRed = Color3.fromRGB(230, 28, 38)
+	local eyeOrigin = head.CFrame * CFrame.new(0, 0.14, -0.52)
+	AnimeVFX.FlashCharacterRim(character, sharinganRed, 0.24)
+	AnimeVFX.SpawnShockwaveRing(eyeOrigin * CFrame.Angles(math.rad(90), 0, 0), 0.2, 2.8, 0.35, Color3.fromRGB(255, 180, 185), 0.20)
+
+	if target and target.Parent then
+		local tHead = (target:FindFirstChild("Head") or target:FindFirstChild("HumanoidRootPart")) :: BasePart?
+		if tHead then
+			local delta = tHead.Position - eyeOrigin.Position
+			if delta.Magnitude > 0.5 then
+				local linkCF = CFrame.lookAt((eyeOrigin.Position + tHead.Position) * 0.5, eyeOrigin.Position)
+				AnimeVFX.SpawnBeamSegment(
+					linkCF.Position,
+					(eyeOrigin.Position - tHead.Position).Unit,
+					delta.Magnitude,
+					0.12,
+					sharinganRed,
+					0.18
+				)
+			end
+		end
+	end
 end
 
 return SasukeVFX

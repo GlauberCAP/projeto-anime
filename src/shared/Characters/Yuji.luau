@@ -3,7 +3,6 @@
 local Natsu = require(script.Parent:WaitForChild("Natsu"))
 
 export type SkillInfo = Natsu.SkillInfo
-export type SkinConfig = Natsu.SkinConfig
 export type CharacterConfig = Natsu.CharacterConfig
 
 local Yuji: CharacterConfig = {
@@ -19,61 +18,8 @@ local Yuji: CharacterConfig = {
 	VFXStyle = "CursedEnergy",
 	AttackSoundStyle = "Punch",
 	DefaultElement = "None",
-	AwakeningName = "Zona do Fulgor Negro",
+	AwakeningName = "Black Flash Zone",
 	AnimationPack = "YujiStyle",
-	Skins = {
-		Default = {
-			Id = "Default",
-			DisplayName = "Uniforme Jujutsu",
-			Colors = {
-				Head = Color3.fromRGB(245, 206, 178),
-				Torso = Color3.fromRGB(245, 206, 178),
-				Arms = Color3.fromRGB(245, 206, 178),
-				Legs = Color3.fromRGB(245, 206, 178),
-			},
-			ShirtId = 14608526616,
-			PantsId = 14617716776,
-			Accessories = {
-				Hair = "15368796198",
-				Face = "14390768974",
-				Neck = "15162421315",
-				Front = "15571345938",
-			},
-		},
-		Shibuya = {
-			Id = "Shibuya",
-			DisplayName = "Incidente de Shibuya",
-			Colors = {
-				Head = Color3.fromRGB(242, 198, 170),
-				Torso = Color3.fromRGB(242, 198, 170),
-				Arms = Color3.fromRGB(242, 198, 170),
-				Legs = Color3.fromRGB(242, 198, 170),
-			},
-			ShirtId = 16793378756,
-			PantsId = 16800583691,
-			Accessories = {
-				Hair = "15738984489",
-				Face = "106504281137082",
-				Neck = "15162799721",
-			},
-		},
-		SukunaVessel = {
-			Id = "SukunaVessel",
-			DisplayName = "Receptáculo (Sukuna)",
-			Colors = {
-				Head = Color3.fromRGB(238, 195, 170),
-				Torso = Color3.fromRGB(238, 195, 170),
-				Arms = Color3.fromRGB(238, 195, 170),
-				Legs = Color3.fromRGB(238, 195, 170),
-			},
-			ShirtId = 16843128292,
-			PantsId = 16843137334,
-			Accessories = {
-				Hair = "15372678418",
-				Face = "121591127655421",
-			},
-		},
-	},
 	Animations = {
 		M1 = { "", "", "", "", "" },
 		Block = "",
@@ -82,35 +28,35 @@ local Yuji: CharacterConfig = {
 	BaseSkills = {
 		{
 			Id = "DivergentFist",
-			Name = "Punho Divergente",
+			Name = "Divergent Fist",
 			Cooldown = 8,
 			Damage = 24,
 			GuardBreak = false,
-			Description = "Avança com soco de Energia Amaldiçoada e eco atrasado. Aperte [1] ou [M1] no instante exato antes do eco para ativar Fulgor Negro (2x dano).",
+			Description = "Lunges with a Cursed Energy punch and delayed shockwave. Press [1] or [M1] right before impact for Black Flash (2x damage).",
 		},
 		{
 			Id = "ManjiKick",
-			Name = "Chute Manji",
+			Name = "Manji Kick",
 			Cooldown = 10,
 			Damage = 26,
 			GuardBreak = true,
-			Description = "Chute acrobático giratório que quebra defesas. Na Corrida [4], vira uma voadora frontal com os dois pés (10% Fulgor Negro).",
+			Description = "Acrobatic spinning kick that breaks guards. During Cursed Sprint [4], becomes a flying double dropkick (10% Black Flash).",
 		},
 		{
 			Id = "CursedRush",
-			Name = "Investida Brutal",
+			Name = "Brutal Rush",
 			Cooldown = 12,
 			Damage = 34,
 			GuardBreak = false,
-			Description = "Combo fluido de 3 socos pesados em curta distância, com 10% de chance por golpe de ativar Fulgor Negro (2x dano).",
+			Description = "Fluid 3-hit close-range heavy punch combo with a 10% chance per strike to trigger Black Flash (2x damage).",
 		},
 		{
 			Id = "CursedSprint",
-			Name = "Arrancada Amaldiçoada",
+			Name = "Cursed Sprint",
 			Cooldown = 12,
 			Damage = 26,
 			GuardBreak = false,
-			Description = "Corre automaticamente para frente (2x vel.). [M1] dá dash-soco (15% Fulgor Negro); [1] Punho Divergente (10%); [2] Voadora Manji (10%).",
+			Description = "Auto-sprints forward at 2x speed. [M1] dash-punch (15% Black Flash); [1] Divergent Fist (10%); [2] Manji Dropkick (10%).",
 		},
 	},
 }

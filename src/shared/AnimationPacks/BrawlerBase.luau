@@ -49,113 +49,134 @@ function BrawlerBase.SmoothStep(t: number): number
 end
 
 function BrawlerBase.Idle(_j: any, now: number): PoseMap
-	-- Respiração orgânica com leve micro-transferência de peso nos quadris, ombros e punhos
-	local breath = math.sin(now * 2.1)
-	local sway = math.sin(now * 1.15)
-	local bob = breath * 0.022
+	-- Postura viva e natural de lutador de anime: base equilibrada com pés firmes, respiração
+	-- em camadas (diafragma -> peito -> ombros com leve atraso -> cotovelos -> punhos) e guarda relaxada.
+	local breath = math.sin(now * 1.95)
+	local chestLag = math.sin(now * 1.95 - 0.50)
+	local armLag = math.sin(now * 1.95 - 0.85)
+	local sway = math.sin(now * 0.88)
+	local headScan = math.sin(now * 0.58)
+	local bob = breath * 0.018
+
 	return {
-		Root = CFrame.new(sway * 0.015, bob - 0.02, 0) * BrawlerBase.AnglesDeg(-1.5, sway * 1.6, -sway * 0.8),
-		Waist = BrawlerBase.AnglesDeg(breath * 1.2 - 1.0, -sway * 1.8, sway * 0.8),
-		Neck = BrawlerBase.AnglesDeg(2.5 - breath * 0.9, sway * 1.2, 0),
-		RightShoulder = BrawlerBase.AnglesDeg(4 + breath * 1.2, -3, 3.5 + breath * 1.1),
-		RightElbow = BrawlerBase.ElbowBend(12 + breath * 1.5),
-		RightWrist = BrawlerBase.AnglesDeg(0, 4, 0),
-		LeftShoulder = BrawlerBase.AnglesDeg(4 - breath * 1.0, 3, -3.5 - breath * 1.1),
-		LeftElbow = BrawlerBase.ElbowBend(12 + breath * 1.5),
-		LeftWrist = BrawlerBase.AnglesDeg(0, -4, 0),
-		RightHip = BrawlerBase.AnglesDeg(-2, 0, 2 + sway * 0.6),
-		RightKnee = BrawlerBase.KneeBend(4),
-		RightAnkle = BrawlerBase.AnglesDeg(2, 0, 0),
-		LeftHip = BrawlerBase.AnglesDeg(2, 0, -2 + sway * 0.6),
-		LeftKnee = BrawlerBase.KneeBend(4),
-		LeftAnkle = BrawlerBase.AnglesDeg(-2, 0, 0),
+		Root = CFrame.new(sway * 0.026, bob - 0.06, 0) * BrawlerBase.AnglesDeg(-2.0, 12 + sway * 1.6, -sway * 1.2),
+		Waist = BrawlerBase.AnglesDeg(-3.0 + breath * 1.6, -10 - sway * 1.5, sway * 1.2),
+		Neck = BrawlerBase.AnglesDeg(4.5 - chestLag * 1.2, -2 + headScan * 2.8, -sway * 0.45),
+		-- Em R15: +ry no braço direito e -ry no esquerdo curvam naturalmente o antebraço para dentro (guarda fluida)
+		RightShoulder = BrawlerBase.AnglesDeg(16 + chestLag * 1.8, 10, 8.5 + chestLag * 1.2),
+		RightElbow = BrawlerBase.ElbowBend(42 + armLag * 2.8),
+		RightWrist = BrawlerBase.AnglesDeg(-4 + armLag * 1.8, 8, -4),
+		LeftShoulder = BrawlerBase.AnglesDeg(22 - chestLag * 1.4, -12, -8.5 - chestLag * 1.2),
+		LeftElbow = BrawlerBase.ElbowBend(52 + armLag * 2.6),
+		LeftWrist = BrawlerBase.AnglesDeg(-4 - armLag * 1.8, -8, 4),
+		RightHip = BrawlerBase.AnglesDeg(-7, -3, 3.2 + sway * 0.8),
+		RightKnee = BrawlerBase.KneeBend(12 - breath * 1.1),
+		RightAnkle = BrawlerBase.AnglesDeg(5 + breath * 0.6, 0, -2),
+		LeftHip = BrawlerBase.AnglesDeg(9, 3, -3.2 + sway * 0.8),
+		LeftKnee = BrawlerBase.KneeBend(14 - breath * 1.1),
+		LeftAnkle = BrawlerBase.AnglesDeg(-5 + breath * 0.6, 0, 2),
 	}
 end
 
 function BrawlerBase.Walk(_j: any, now: number, speed: number, overridePhase: number?): PoseMap
-	local cadence = 6.2 * math.clamp(speed / 16, 0.5, 1.15)
+	-- Ciclo natural calibrado ao comprimento de passada R15 (sem foot sliding):
+	-- transferência limpa de peso, apoio firme no solo, elevação suave do joelho no avanço e braços em contra-fase.
+	local cadence = 9.9 * math.clamp(speed / 16, 0.45, 1.35)
 	local phase = if overridePhase ~= nil then overridePhase else (now * cadence)
 	local strideSin = math.sin(phase)
 	local strideCos = math.cos(phase)
-	local armWave = math.sin(phase - 0.25)
+	local armWave = math.sin(phase - 0.24)
 	local wristWave = math.sin(phase - 0.55)
 
-	local rightHip = strideSin * 29 + 3
-	local leftHip = -strideSin * 29 + 3
+	local speedRatio = math.clamp(speed / 16, 0.45, 1.25)
+	local hipAmp = 24 + speedRatio * 9.5
+	local rightHip = strideSin * hipAmp + 3.5
+	local leftHip = -strideSin * hipAmp + 3.5
 
-	-- Joelho dobra naturalmente quando a perna avança no ar e amortece suave no apoio
-	local rightKnee = 9 + math.max(0, strideCos) * 35 + math.max(0, -strideSin) * 14
-	local leftKnee = 9 + math.max(0, -strideCos) * 35 + math.max(0, strideSin) * 14
+	-- Curva assimétrica de joelho: flexão nítida durante o balanço à frente e amortecimento suave no apoio
+	local rightSwing = math.max(0, strideCos)
+	local leftSwing = math.max(0, -strideCos)
+	local rightPush = math.max(0, -strideSin)
+	local leftPush = math.max(0, strideSin)
+	local rightKnee = 8 + rightSwing * 38 + rightPush * 13
+	local leftKnee = 8 + leftSwing * 38 + leftPush * 13
 
-	local rightAnkle = -strideSin * 13 + math.max(0, strideCos) * 9
-	local leftAnkle = strideSin * 13 + math.max(0, -strideCos) * 9
+	-- Tornozelo: dorsiflexão no ataque de calcanhar e extensão natural no impulso dos dedos
+	local rightAnkle = -strideSin * 14 + rightSwing * 10 - rightPush * 7
+	local leftAnkle = strideSin * 14 + leftSwing * 10 - leftPush * 7
 
-	local hipYaw = strideSin * 5.5
-	local hipRoll = strideCos * 1.8
-	local waistYaw = -strideSin * 9.5
-	local bob = (1 - math.cos(phase * 2)) * 0.052 - 0.045
+	local hipYaw = strideSin * 6.5
+	local hipRoll = strideCos * 2.1
+	local waistYaw = -strideSin * 10.5
+	-- Elevação natural mais alta no meio do apoio simples e mais baixa na troca de peso
+	local bob = (1 - math.cos(phase * 2)) * 0.058 - 0.055
 
 	return {
-		Root = CFrame.new(strideCos * 0.025, bob, 0) * BrawlerBase.AnglesDeg(-4.5, hipYaw, hipRoll),
-		Waist = BrawlerBase.AnglesDeg(-4.5, waistYaw, -hipRoll * 1.1),
-		Neck = BrawlerBase.AnglesDeg(7, -waistYaw * 0.55, 0),
-		RightShoulder = BrawlerBase.AnglesDeg(-armWave * 22 + 3, 2, 5 + math.max(0, armWave) * 3),
-		RightElbow = BrawlerBase.ElbowBend(20 + math.max(0, -armWave) * 22),
-		RightWrist = BrawlerBase.AnglesDeg(-wristWave * 8, 6, 0),
-		LeftShoulder = BrawlerBase.AnglesDeg(armWave * 22 + 3, -2, -5 - math.max(0, -armWave) * 3),
-		LeftElbow = BrawlerBase.ElbowBend(20 + math.max(0, armWave) * 22),
-		LeftWrist = BrawlerBase.AnglesDeg(wristWave * 8, -6, 0),
-		RightHip = BrawlerBase.AnglesDeg(rightHip, 0, 1.8),
+		Root = CFrame.new(strideCos * 0.028, bob, 0) * BrawlerBase.AnglesDeg(-5.5, hipYaw, hipRoll),
+		Waist = BrawlerBase.AnglesDeg(-5.0, waistYaw, -hipRoll * 1.15),
+		Neck = BrawlerBase.AnglesDeg(8.5, -waistYaw * 0.58, -hipRoll * 0.25),
+		RightShoulder = BrawlerBase.AnglesDeg(-armWave * 26 + 5, 3, 6 + math.max(0, armWave) * 3.5),
+		RightElbow = BrawlerBase.ElbowBend(24 + math.max(0, -armWave) * 26),
+		RightWrist = BrawlerBase.AnglesDeg(-wristWave * 9, 6, 0),
+		LeftShoulder = BrawlerBase.AnglesDeg(armWave * 26 + 5, -3, -6 - math.max(0, -armWave) * 3.5),
+		LeftElbow = BrawlerBase.ElbowBend(24 + math.max(0, armWave) * 26),
+		LeftWrist = BrawlerBase.AnglesDeg(wristWave * 9, -6, 0),
+		RightHip = BrawlerBase.AnglesDeg(rightHip, 0, 2.0),
 		RightKnee = BrawlerBase.KneeBend(rightKnee),
 		RightAnkle = BrawlerBase.AnglesDeg(rightAnkle, 0, 0),
-		LeftHip = BrawlerBase.AnglesDeg(leftHip, 0, -1.8),
+		LeftHip = BrawlerBase.AnglesDeg(leftHip, 0, -2.0),
 		LeftKnee = BrawlerBase.KneeBend(leftKnee),
 		LeftAnkle = BrawlerBase.AnglesDeg(leftAnkle, 0, 0),
 	}
 end
 
 function BrawlerBase.Run(_j: any, now: number, speed: number, overridePhase: number?): PoseMap
-	-- Corrida atlética estilo velocista: coluna baixa/inclinada, cadência fluida com fase contínua
-	local cadence = 13.5 * math.clamp(speed / 24, 0.8, 1.35)
+	-- Corrida atlética estilo anime arena: inclinação proporcional à velocidade,
+	-- impulsão vigorosa de joelhos e braços em contra-rotação com sensação real de velocidade.
+	local cadence = 13.0 * math.clamp(speed / 24, 0.78, 1.55)
 	local phase = if overridePhase ~= nil then overridePhase else (now * cadence)
 	local legSin = math.sin(phase)
 	local legCos = math.cos(phase)
-	local armSin = math.sin(phase - 0.18)
-	local wristSin = math.sin(phase - 0.45)
+	local armSin = math.sin(phase - 0.16)
+	local wristSin = math.sin(phase - 0.44)
 
-	local rightHip = legSin * 50 + 12
-	local leftHip = -legSin * 50 + 12
+	local speedIntensity = math.clamp((speed - 16) / 14, 0.25, 1.35)
+	local hipAmp = 48 + speedIntensity * 9
+	local rightHip = legSin * hipAmp + 13
+	local leftHip = -legSin * hipAmp + 13
 
-	local rightKnee = 18 + math.max(0, legCos) * 56 + math.max(0, -legSin) * 34
-	local leftKnee = 18 + math.max(0, -legCos) * 56 + math.max(0, legSin) * 34
+	local rightKnee = 17 + math.max(0, legCos) * 60 + math.max(0, -legSin) * 38
+	local leftKnee = 17 + math.max(0, -legCos) * 60 + math.max(0, legSin) * 38
 
-	local rightAnkle = -legSin * 18 + math.max(0, legCos) * 14
-	local leftAnkle = legSin * 18 + math.max(0, -legCos) * 14
+	local rightAnkle = -legSin * 20 + math.max(0, legCos) * 15 - math.max(0, -legSin) * 8
+	local leftAnkle = legSin * 20 + math.max(0, -legCos) * 15 - math.max(0, legSin) * 8
 
-	local rightShoulder = -armSin * 62 + 38
-	local leftShoulder = armSin * 62 + 38
-	local rightElbow = 72 + (0.5 - 0.5 * armSin) * 36
-	local leftElbow = 72 + (0.5 + 0.5 * armSin) * 36
+	local rightShoulder = -armSin * 66 + 38
+	local leftShoulder = armSin * 66 + 38
+	local rightElbow = 78 + (0.5 - 0.5 * armSin) * 36
+	local leftElbow = 78 + (0.5 + 0.5 * armSin) * 36
 
-	local hipYaw = legSin * 10
-	local hipRoll = legCos * 2.6
-	local waistYaw = -armSin * 16
-	local bounce = -math.cos(phase * 2) * 0.12 - 0.14
+	local hipYaw = legSin * 11
+	local hipRoll = legCos * 2.8
+	local waistYaw = -armSin * 17.5
+	local forwardLeanRoot = -18 - speedIntensity * 5.5
+	local forwardLeanWaist = -25 - speedIntensity * 6.5
+	local bounce = -math.cos(phase * 2) * 0.13 - 0.15
 
 	return {
-		Root = CFrame.new(legCos * 0.035, bounce, 0) * BrawlerBase.AnglesDeg(-20, hipYaw, hipRoll),
-		Waist = BrawlerBase.AnglesDeg(-28, waistYaw, -hipRoll * 1.15),
-		Neck = BrawlerBase.AnglesDeg(40, -waistYaw * 0.6, 0),
-		RightShoulder = BrawlerBase.AnglesDeg(rightShoulder, 8, 5 - math.max(0, -armSin) * 8),
+		Root = CFrame.new(legCos * 0.038, bounce, 0) * BrawlerBase.AnglesDeg(forwardLeanRoot, hipYaw, hipRoll),
+		Waist = BrawlerBase.AnglesDeg(forwardLeanWaist, waistYaw, -hipRoll * 1.18),
+		Neck = BrawlerBase.AnglesDeg(-(forwardLeanRoot + forwardLeanWaist) * 0.88, -waistYaw * 0.62, -hipRoll * 0.2),
+		RightShoulder = BrawlerBase.AnglesDeg(rightShoulder, 9, 6 - math.max(0, -armSin) * 9),
 		RightElbow = BrawlerBase.ElbowBend(rightElbow),
-		RightWrist = BrawlerBase.AnglesDeg(6 - wristSin * 10, 10, 0),
-		LeftShoulder = BrawlerBase.AnglesDeg(leftShoulder, -8, -5 + math.max(0, armSin) * 8),
+		RightWrist = BrawlerBase.AnglesDeg(6 - wristSin * 11, 10, 0),
+		LeftShoulder = BrawlerBase.AnglesDeg(leftShoulder, -9, -6 + math.max(0, armSin) * 9),
 		LeftElbow = BrawlerBase.ElbowBend(leftElbow),
-		LeftWrist = BrawlerBase.AnglesDeg(6 + wristSin * 10, -10, 0),
-		RightHip = BrawlerBase.AnglesDeg(rightHip, 0, 2),
+		LeftWrist = BrawlerBase.AnglesDeg(6 + wristSin * 11, -10, 0),
+		RightHip = BrawlerBase.AnglesDeg(rightHip, 0, 2.2),
 		RightKnee = BrawlerBase.KneeBend(rightKnee),
 		RightAnkle = BrawlerBase.AnglesDeg(rightAnkle, 0, 0),
-		LeftHip = BrawlerBase.AnglesDeg(leftHip, 0, -2),
+		LeftHip = BrawlerBase.AnglesDeg(leftHip, 0, -2.2),
 		LeftKnee = BrawlerBase.KneeBend(leftKnee),
 		LeftAnkle = BrawlerBase.AnglesDeg(leftAnkle, 0, 0),
 	}
@@ -277,63 +298,160 @@ end
 
 function BrawlerBase.Jump(_j: any): PoseMap
 	return {
-		Root = BrawlerBase.AnglesDeg(-6, 0, 0),
-		Waist = BrawlerBase.AnglesDeg(-6, 8, 0),
-		Neck = BrawlerBase.AnglesDeg(10, -8, 0),
-		RightShoulder = BrawlerBase.AnglesDeg(36, 0, 26),
-		RightElbow = BrawlerBase.ElbowBend(48),
-		LeftShoulder = BrawlerBase.AnglesDeg(-18, 0, -24),
-		LeftElbow = BrawlerBase.ElbowBend(56),
-		RightHip = BrawlerBase.AnglesDeg(48, 0, 4),
-		RightKnee = BrawlerBase.KneeBend(78),
-		RightAnkle = BrawlerBase.AnglesDeg(-18, 0, 0),
-		LeftHip = BrawlerBase.AnglesDeg(-16, 0, -4),
-		LeftKnee = BrawlerBase.KneeBend(28),
-		LeftAnkle = BrawlerBase.AnglesDeg(-22, 0, 0),
+		Root = CFrame.new(0, 0.04, 0) * BrawlerBase.AnglesDeg(-5, 4, 0),
+		Waist = BrawlerBase.AnglesDeg(-4, 8, 0),
+		Neck = BrawlerBase.AnglesDeg(8, -8, 0),
+		RightShoulder = BrawlerBase.AnglesDeg(46, -6, 26),
+		RightElbow = BrawlerBase.ElbowBend(46),
+		RightWrist = BrawlerBase.AnglesDeg(-6, 6, 0),
+		LeftShoulder = BrawlerBase.AnglesDeg(-14, 6, -24),
+		LeftElbow = BrawlerBase.ElbowBend(54),
+		LeftWrist = BrawlerBase.AnglesDeg(-6, -6, 0),
+		RightHip = BrawlerBase.AnglesDeg(54, 0, 5),
+		RightKnee = BrawlerBase.KneeBend(82),
+		RightAnkle = BrawlerBase.AnglesDeg(-22, 0, 0),
+		LeftHip = BrawlerBase.AnglesDeg(-18, 0, -5),
+		LeftKnee = BrawlerBase.KneeBend(24),
+		LeftAnkle = BrawlerBase.AnglesDeg(-26, 0, 0),
 	}
 end
 
--- Pose aérea dinâmica guiada pela velocidade vertical (subida -> ápice -> queda) e inclinação horizontal no ar
-function BrawlerBase.GetDynamicAirPose(_j: any, vertVel: number, localFlatVel: Vector3, now: number): PoseMap
-	local riseT = BrawlerBase.SmoothStep((vertVel + 6) / 38)
-	local fallT = BrawlerBase.SmoothStep((-vertVel - 8) / 44)
-	local flutter = math.sin(now * 16) * fallT
+-- Salto biomecânico: breve compressão/impulsão explosiva (0..0.095s) -> extensão atlética de subida
+function BrawlerBase.GetJumpPose(_j: any, jumpElapsed: number, vertVel: number, localFlatVel: Vector3, _now: number): PoseMap
+	local riseT = BrawlerBase.SmoothStep((vertVel - 4) / 34)
+	-- Fase 1 (0..95ms): antecipação rápida + empurrão total das pernas/tornozelos -> Fase 2: recolhimento atlético
+	local launchT = BrawlerBase.EaseOutCubic(math.clamp(jumpElapsed / 0.095, 0, 1))
+	local pushRecoil = 1 - launchT
 
-	-- Inclina sutilmente na direção do deslocamento aéreo (-Z = frente -> -pitch; +X = direita -> -roll)
-	local airPitch = math.clamp(localFlatVel.Z * 0.34, -11, 11)
-	local airRoll = math.clamp(-localFlatVel.X * 0.28, -9, 9)
+	local airPitch = math.clamp(localFlatVel.Z * 0.28, -9, 9)
+	local airRoll = math.clamp(-localFlatVel.X * 0.24, -8, 8)
 
-	local rootPitch = -8 + riseT * 6 - fallT * 8 + airPitch
-	local waistPitch = -6 + riseT * 8 - fallT * 6 + airPitch * 0.4
-	local neckPitch = 8 - riseT * 10 + fallT * 14
+	local rootY = -0.18 * pushRecoil + 0.06 * launchT
+	local rootPitch = (-14 * pushRecoil) + (-3 + riseT * 5) * launchT + airPitch
+	local waistPitch = (-12 * pushRecoil) + (-2 + riseT * 6) * launchT + airPitch * 0.35
+	local neckPitch = 14 * pushRecoil + (3 - riseT * 7) * launchT
 
-	local rShoulderPitch = 28 + riseT * 24 + fallT * 18 + flutter * 3
-	local lShoulderPitch = -10 + riseT * 22 + fallT * 34 - flutter * 3
-	local rShoulderRoll = 22 + fallT * 18 + flutter * 2.5
-	local lShoulderRoll = -22 - fallT * 18 - flutter * 2.5
+	-- Braços balançam brevemente para trás no impulso e sobem coordenados com o ganho de altura
+	local rShoulderPitch = -18 * pushRecoil + (36 + riseT * 20) * launchT
+	local lShoulderPitch = -22 * pushRecoil + (14 + riseT * 18) * launchT
+	local rShoulderRoll = 10 + launchT * 12
+	local lShoulderRoll = -10 - launchT * 12
 
-	local rHipPitch = 34 + riseT * 20 - fallT * 10
-	local rKneeDeg = 54 + riseT * 30 - fallT * 14
-	local lHipPitch = -6 - riseT * 16 + fallT * 22
-	local lKneeDeg = 32 - riseT * 8 + fallT * 18
+	-- Perna da frente impulsiona e dobra com força; perna de trás estende empurrando o ar com ponta do pé
+	local rHipPitch = -10 * pushRecoil + (42 + riseT * 16) * launchT
+	local rKneeDeg = 36 * pushRecoil + (58 + riseT * 22) * launchT
+	local lHipPitch = -26 * pushRecoil + (-16 - riseT * 10) * launchT
+	local lKneeDeg = 14 * pushRecoil + (20 + (1 - riseT) * 16) * launchT
 
 	return {
-		Root = BrawlerBase.AnglesDeg(rootPitch, 4 - fallT * 4, airRoll),
-		Waist = BrawlerBase.AnglesDeg(waistPitch, 8 - fallT * 4, airRoll * 0.5),
-		Neck = BrawlerBase.AnglesDeg(neckPitch, -8 + fallT * 4, -airRoll * 0.5),
-		RightShoulder = BrawlerBase.AnglesDeg(rShoulderPitch, -6, rShoulderRoll),
-		RightElbow = BrawlerBase.ElbowBend(52 - fallT * 14),
-		RightWrist = BrawlerBase.AnglesDeg(-8 * fallT, 0, 0),
-		LeftShoulder = BrawlerBase.AnglesDeg(lShoulderPitch, 6, lShoulderRoll),
-		LeftElbow = BrawlerBase.ElbowBend(58 - fallT * 16),
-		LeftWrist = BrawlerBase.AnglesDeg(-8 * fallT, 0, 0),
-		RightHip = BrawlerBase.AnglesDeg(rHipPitch, 0, 5 + fallT * 4),
+		Root = CFrame.new(0, rootY, 0) * BrawlerBase.AnglesDeg(rootPitch, 5, airRoll),
+		Waist = BrawlerBase.AnglesDeg(waistPitch, 7, airRoll * 0.45),
+		Neck = BrawlerBase.AnglesDeg(neckPitch, -8, -airRoll * 0.45),
+		RightShoulder = BrawlerBase.AnglesDeg(rShoulderPitch, 8, rShoulderRoll),
+		RightElbow = BrawlerBase.ElbowBend(44 + pushRecoil * 20),
+		RightWrist = BrawlerBase.AnglesDeg(-8, 6, 0),
+		LeftShoulder = BrawlerBase.AnglesDeg(lShoulderPitch, -8, lShoulderRoll),
+		LeftElbow = BrawlerBase.ElbowBend(50 + pushRecoil * 20),
+		LeftWrist = BrawlerBase.AnglesDeg(-8, -6, 0),
+		RightHip = BrawlerBase.AnglesDeg(rHipPitch, -3, 4),
 		RightKnee = BrawlerBase.KneeBend(rKneeDeg),
-		RightAnkle = BrawlerBase.AnglesDeg(-18 + fallT * 10, 0, 0),
-		LeftHip = BrawlerBase.AnglesDeg(lHipPitch, 0, -5 - fallT * 4),
+		RightAnkle = BrawlerBase.AnglesDeg(-32 + launchT * 10, 0, 0),
+		LeftHip = BrawlerBase.AnglesDeg(lHipPitch, 3, -4),
 		LeftKnee = BrawlerBase.KneeBend(lKneeDeg),
-		LeftAnkle = BrawlerBase.AnglesDeg(-22 + fallT * 14, 0, 0),
+		LeftAnkle = BrawlerBase.AnglesDeg(-34 + launchT * 8, 0, 0),
 	}
+end
+
+-- Queda coerente com a gravidade: rollover suave no ápice -> descida com equilíbrio de braços e pernas prontas para o chão
+function BrawlerBase.GetFallPose(_j: any, fallElapsed: number, vertVel: number, localFlatVel: Vector3, now: number): PoseMap
+	local fallT = BrawlerBase.SmoothStep((-vertVel - 5) / 40)
+	local settleT = BrawlerBase.EaseOutCubic(math.clamp(fallElapsed / 0.24, 0, 1))
+	local gravWeight = math.max(fallT, settleT * 0.42)
+	local windFlutter = math.sin(now * 14.5) * fallT
+	local wristFlutter = math.sin(now * 14.5 - 0.55) * fallT
+
+	local airPitch = math.clamp(localFlatVel.Z * 0.30, -10, 10)
+	local airRoll = math.clamp(-localFlatVel.X * 0.25, -8, 8)
+
+	-- Olhar naturalmente direcionado ao ponto de pouso enquanto braços contrabalançam a resistência do ar
+	local rootPitch = -5 - gravWeight * 9 + airPitch
+	local waistPitch = -4 - gravWeight * 7 + airPitch * 0.35
+	local neckPitch = 5 + gravWeight * 14
+
+	local rShoulderPitch = 24 + gravWeight * 22 + windFlutter * 2.8
+	local lShoulderPitch = 18 + gravWeight * 28 - windFlutter * 2.8
+	local rShoulderRoll = 22 + gravWeight * 20 + windFlutter * 2.2
+	local lShoulderRoll = -22 - gravWeight * 20 - windFlutter * 2.2
+
+	-- Pernas desfazem o tuck do salto e descem escalonadas prontas para absorver o impacto no solo
+	local rHipPitch = 24 - gravWeight * 10
+	local rKneeDeg = 42 - gravWeight * 10
+	local lHipPitch = 6 + gravWeight * 14
+	local lKneeDeg = 28 + gravWeight * 14
+
+	return {
+		Root = BrawlerBase.AnglesDeg(rootPitch, 2 * (1 - gravWeight), airRoll),
+		Waist = BrawlerBase.AnglesDeg(waistPitch, 4 * (1 - gravWeight), airRoll * 0.45),
+		Neck = BrawlerBase.AnglesDeg(neckPitch, -4 * (1 - gravWeight), -airRoll * 0.45),
+		RightShoulder = BrawlerBase.AnglesDeg(rShoulderPitch, 6, rShoulderRoll),
+		RightElbow = BrawlerBase.ElbowBend(44 - gravWeight * 14),
+		RightWrist = BrawlerBase.AnglesDeg(-10 * gravWeight + wristFlutter * 3, 4, 0),
+		LeftShoulder = BrawlerBase.AnglesDeg(lShoulderPitch, -6, lShoulderRoll),
+		LeftElbow = BrawlerBase.ElbowBend(48 - gravWeight * 16),
+		LeftWrist = BrawlerBase.AnglesDeg(-10 * gravWeight - wristFlutter * 3, -4, 0),
+		RightHip = BrawlerBase.AnglesDeg(rHipPitch, -3, 5 + gravWeight * 3),
+		RightKnee = BrawlerBase.KneeBend(rKneeDeg),
+		RightAnkle = BrawlerBase.AnglesDeg(-14 + gravWeight * 12, 0, 0),
+		LeftHip = BrawlerBase.AnglesDeg(lHipPitch, 3, -5 - gravWeight * 3),
+		LeftKnee = BrawlerBase.KneeBend(lKneeDeg),
+		LeftAnkle = BrawlerBase.AnglesDeg(-16 + gravWeight * 14, 0, 0),
+	}
+end
+
+-- Aterrissagem com peso real: flexão profunda de joelhos + reação do tronco + braços equilibrando;
+-- o nivelamento de tornozelos e altura exata do quadril são resolvidos por FK (BiomechanicsIK.ApplyGroundContact).
+function BrawlerBase.GetLandingPose(_j: any, landProgress: number, landStrength: number, isMoving: boolean, _now: number): PoseMap
+	local p = math.clamp(landProgress, 0, 1)
+	local s = math.clamp(landStrength, 0.25, 1.0)
+
+	local impact = if p < 0.24
+		then BrawlerBase.EaseOutCubic(p / 0.24)
+		else (1 - BrawlerBase.EaseInOutSine((p - 0.24) / 0.76))
+	local amt = impact * s
+
+	local moveBias = if isMoving then 1 else 0
+	local rootPitch = -(9 + amt * 16 + moveBias * 6 * amt)
+	local waistPitch = -(9 + amt * 20 + moveBias * 5 * amt)
+	local neckPitch = 15 + amt * 28
+
+	local kneeFlex = 24 + amt * 52
+	local hipFlex = 22 + amt * 32
+
+	return {
+		Root = CFrame.new(0, -(0.20 + amt * 0.45), 0.04 * amt) * BrawlerBase.AnglesDeg(rootPitch, 8 * (1 - moveBias * 0.5), 0),
+		Waist = BrawlerBase.AnglesDeg(waistPitch, -6 * (1 - moveBias * 0.5), 0),
+		Neck = BrawlerBase.AnglesDeg(neckPitch, -2, 0),
+		RightShoulder = BrawlerBase.AnglesDeg(20 - amt * 24, 10, 14 + amt * 20),
+		RightElbow = BrawlerBase.ElbowBend(44 + amt * 28),
+		RightWrist = BrawlerBase.AnglesDeg(-8 * amt, 6, 0),
+		LeftShoulder = BrawlerBase.AnglesDeg(26 - amt * 20, -10, -14 - amt * 20),
+		LeftElbow = BrawlerBase.ElbowBend(50 + amt * 28),
+		LeftWrist = BrawlerBase.AnglesDeg(-8 * amt, -6, 0),
+		RightHip = BrawlerBase.AnglesDeg(hipFlex - 5, -4, 4 + amt * 4),
+		RightKnee = BrawlerBase.KneeBend(kneeFlex),
+		RightAnkle = BrawlerBase.AnglesDeg(0, 0, 0),
+		LeftHip = BrawlerBase.AnglesDeg(hipFlex + 7, 4, -4 - amt * 4),
+		LeftKnee = BrawlerBase.KneeBend(kneeFlex + 5 * amt),
+		LeftAnkle = BrawlerBase.AnglesDeg(0, 0, 0),
+	}
+end
+
+-- Pose aérea dinâmica unificada (mantém compatibilidade com Rasengan/Chidori/skills existentes)
+function BrawlerBase.GetDynamicAirPose(_j: any, vertVel: number, localFlatVel: Vector3, now: number): PoseMap
+	if vertVel >= -4 then
+		return BrawlerBase.GetJumpPose(_j, 0.14, vertVel, localFlatVel, now)
+	end
+	return BrawlerBase.GetFallPose(_j, 0.25, vertVel, localFlatVel, now)
 end
 
 -- Parkour Wall-Hop estilo JJS: planta o pé/mão na parede (Front/Left/Right/Back) e salta girando com estilo

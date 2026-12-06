@@ -8,6 +8,7 @@ local Workspace = game:GetService("Workspace")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Constants = require(Shared:WaitForChild("Constants"))
 local GrabPaths = require(Shared:WaitForChild("GrabPaths"))
+local SharinganCopyConfig = require(Shared:WaitForChild("SharinganCopyConfig"))
 local CharactersFolder = Shared:WaitForChild("Characters")
 local CharacterRegistry = require(CharactersFolder)
 local StateManager = require(script.Parent:WaitForChild("StateManager"))
@@ -15,6 +16,7 @@ local CombatUtils = require(script.Parent:WaitForChild("CombatUtils"))
 local CombatService = require(script.Parent:WaitForChild("CombatService"))
 local ProjectileService = require(script.Parent:WaitForChild("ProjectileService"))
 local RigBuilder = require(script.Parent:WaitForChild("RigBuilder"))
+local AnimeAppearance = require(script.Parent:WaitForChild("AnimeAppearance"))
 local HitboxDebugger = require(script.Parent:WaitForChild("HitboxDebugger"))
 local DestructionService = require(script.Parent:WaitForChild("DestructionService"))
 local ProgressionService = require(script.Parent:WaitForChild("ProgressionService"))
@@ -52,13 +54,25 @@ type ActiveCast = {
 	ActivationId: number?,
 }
 
-local lastUsed: { [Player]: { [string]: number } } = {}
-local noCooldowns: { [Player]: boolean } = {}
-local activeCasts: { [Player]: ActiveCast } = {}
-local pendingLockedTarget: { [Player]: Model? } = {}
-local slotHeld: { [Player]: { [number]: boolean } } = {}
+local lastUsed: { [any]: { [string]: number } } = {}
+local noCooldowns: { [any]: boolean } = {}
+local activeCasts: { [any]: ActiveCast } = {}
+local pendingLockedTarget: { [any]: Model? } = {}
+local slotHeld: { [any]: { [number]: boolean } } = {}
 local castTokenCounter = 0
 local runPathDashSkill: (opts: any) -> ()
+local dispatchSkillById: (
+	actor: any,
+	character: Model,
+	skill: any,
+	slotIndex: number,
+	aimDir: Vector3?,
+	resolvedAimDir: Vector3?,
+	targetHint: Model?,
+	moveDir: Vector3?,
+	vfxRemote: RemoteEvent,
+	isDefenseCloneCast: boolean
+) -> ()
 
 local function getCharacterConfig(character: Model): any
 	local charId = (character:GetAttribute("CharacterId") :: string?) or "Natsu"
@@ -144,7 +158,7 @@ local function registerCastActivation(character: Model, cast: ActiveCast): numbe
 	return actId
 end
 
-local function cleanupCast(player: Player, character: Model?, cast: ActiveCast)
+local function cleanupCast(player: any, character: Model?, cast: ActiveCast)
 	local wasActiveCast = activeCasts[player] == cast
 	if wasActiveCast then
 		activeCasts[player] = nil
@@ -154,9 +168,13 @@ local function cleanupCast(player: Player, character: Model?, cast: ActiveCast)
 		character:SetAttribute("RotationLocked", false)
 		character:SetAttribute("AstaSwordBlock", false)
 		character:SetAttribute("GomuGatlingChanneling", nil)
+		character:SetAttribute("OraBarrageChanneling", nil)
 		character:SetAttribute("SuperArmorHits", nil)
 		if wasActiveCast then
 			character:SetAttribute("ActiveSkillId", nil)
+			character:SetAttribute("SharinganExecutingCopy", nil)
+			character:SetAttribute("SharinganCopyNoCursed", nil)
+			character:SetAttribute("SharinganCopyNoSpecialVFX", nil)
 			if cast.ActivationId ~= nil and character:GetAttribute("ActiveSkillActivationId") == cast.ActivationId then
 				character:SetAttribute("ActiveSkillActivationId", nil)
 			end
@@ -315,11 +333,15 @@ local function queryConeTargets(
 	return hits
 end
 
-local function startCooldown(player: Player, skillId: string, slotIndex: number, cooldown: number, vfxRemote: RemoteEvent)
+local function startCooldown(player: any, skillId: string, slotIndex: number, cooldown: number, vfxRemote: RemoteEvent)
 	if noCooldowns[player] then
 		return
 	end
-	local char = player.Character
+	local isPlayer = typeof(player) == "Instance" and player:IsA("Player")
+	local char = if isPlayer
+		then (player :: Player).Character
+		elseif typeof(player) == "Instance" and player:IsA("Model") then player :: Model
+		else nil
 	local effCooldown = if char and char:GetAttribute("Awakened") == true
 		then cooldown * Constants.Awakening.CooldownMultiplier
 		else cooldown
@@ -328,11 +350,17 @@ local function startCooldown(player: Player, skillId: string, slotIndex: number,
 		playerCooldowns = {}
 		lastUsed[player] = playerCooldowns
 	end
+	if char and char:GetAttribute("SharinganExecutingCopy") == true and skillId ~= "Sharingan" then
+		playerCooldowns["SharinganCopy_" .. skillId] = os.clock() - (cooldown - effCooldown)
+		return
+	end
 	playerCooldowns[skillId] = os.clock() - (cooldown - effCooldown)
-	vfxRemote:FireClient(player, "SkillCooldown", {
-		Slot = slotIndex,
-		Cooldown = effCooldown,
-	})
+	if isPlayer and (player :: Player).Parent then
+		vfxRemote:FireClient(player :: Player, "SkillCooldown", {
+			Slot = slotIndex,
+			Cooldown = effCooldown,
+		})
+	end
 end
 
 local function executeRoar(
@@ -638,6 +666,23 @@ local function executeIronFist(
 				if hitTarget then
 					local targetHumanoid = hitTarget:FindFirstChildOfClass("Humanoid")
 					local targetRoot = hitTarget:FindFirstChild("HumanoidRootPart") :: BasePart?
+					if targetHumanoid and targetRoot and CombatUtils.TryTriggerSuperSpeedDodge(approachOrigin, hitTarget, vfxRemote, false) then
+						vfxRemote:FireAllClients("SkillStop", {
+							Character = character,
+							SkillId = "IronFist",
+							Recovery = recoveryTime,
+						})
+						StateManager.SetState(character, Constants.States.Attacking, recoveryTime)
+						local postHum = character:FindFirstChildOfClass("Humanoid")
+						if postHum then
+							postHum.WalkSpeed = 0
+							postHum.JumpPower = 0
+						end
+						task.delay(recoveryTime, function()
+							cleanupCast(player, character, cast)
+						end)
+						return
+					end
 					local isBlocking = targetRoot ~= nil and CombatUtils.IsBlockingAttack(approachOrigin, hitTarget, targetRoot)
 					local guardBroken = isBlocking and (skill.GuardBreak == true)
 					local blocked = isBlocking and not guardBroken
@@ -865,7 +910,7 @@ local function executeExplodingFlameBlade(
 			return
 		end
 
-		if CombatUtils.TryTriggerSuperSpeedDodge(currentRoot, hitTarget, vfxRemote, false) then
+		if CombatUtils.TryTriggerSuperSpeedDodge(currentRoot, hitTarget, vfxRemote, false, true) then
 			vfxRemote:FireAllClients("SkillStop", {
 				Character = character,
 				SkillId = "ExplodingFlameBlade",
@@ -1397,7 +1442,15 @@ function SkillService.UpdateAirAim(player: Player, aimDir: Vector3)
 	end
 end
 
+function SkillService.UpdateUtilityAim(player: Player, aimDir: Vector3?, targetHint: Model?)
+	UtilitySkills.UpdateAim(player, aimDir, targetHint)
+end
+
 function SkillService.TriggerBlackFlashTiming(player: Player, vfxRemote: RemoteEvent)
+	local char = player.Character
+	if char and char:GetAttribute("SharinganCopyNoCursed") == true then
+		return
+	end
 	local cast = activeCasts[player]
 	if not cast then
 		return
@@ -1411,16 +1464,20 @@ function SkillService.TriggerBlackFlashTiming(player: Player, vfxRemote: RemoteE
 	if not cast.TimingWindowOpen then
 		-- Jogador apertou cedo / tentou spamar: invalida a chance de Black Flash deste cast
 		cast.TimingFailed = true
-		vfxRemote:FireClient(player, "BlackFlashMissed", {
-			Character = player.Character,
-		})
+		if typeof(player) == "Instance" and player:IsA("Player") and player.Parent then
+			vfxRemote:FireClient(player, "BlackFlashMissed", {
+				Character = player.Character,
+			})
+		end
 		return
 	end
 	cast.TimingWindowOpen = false
 	cast.TimingHit = true
-	vfxRemote:FireClient(player, "BlackFlashCritArmed", {
-		Character = player.Character,
-	})
+	if typeof(player) == "Instance" and player:IsA("Player") and player.Parent then
+		vfxRemote:FireClient(player, "BlackFlashCritArmed", {
+			Character = player.Character,
+		})
+	end
 end
 
 runPathDashSkill = function(opts: {
@@ -1449,6 +1506,7 @@ runPathDashSkill = function(opts: {
 	local character = opts.Character
 	local cast = opts.Cast
 	local vfxRemote = opts.VfxRemote
+	local isPlayerOwned = typeof(player) == "Instance" and player:IsA("Player")
 
 	local function isAlive(): boolean
 		return character.Parent ~= nil
@@ -1562,15 +1620,17 @@ runPathDashSkill = function(opts: {
 				character:SetAttribute("SkillFreeAim", false)
 				local flatDir = Vector3.new(dashDir.X, 0, dashDir.Z)
 				local uprightDir = if flatDir.Magnitude > 0.05 then flatDir.Unit else Vector3.new(0, 0, -1)
-				local curPos = liveRoot.Position
-				if dashHum and hitY ~= nil then
-					local minStandY = hitY + liveRoot.Size.Y * 0.5 + dashHum.HipHeight + 0.08
-					if curPos.Y < minStandY then
-						curPos = Vector3.new(curPos.X, minStandY, curPos.Z)
+				if not isPlayerOwned then
+					local curPos = liveRoot.Position
+					if dashHum and hitY ~= nil then
+						local minStandY = hitY + liveRoot.Size.Y * 0.5 + dashHum.HipHeight + 0.08
+						if curPos.Y < minStandY then
+							curPos = Vector3.new(curPos.X, minStandY, curPos.Z)
+						end
 					end
+					liveRoot.AssemblyAngularVelocity = Vector3.zero
+					liveRoot.CFrame = safeLookAt(curPos, uprightDir)
 				end
-				liveRoot.AssemblyAngularVelocity = Vector3.zero
-				liveRoot.CFrame = safeLookAt(curPos, uprightDir)
 				if dashDir.Y < -0.62 or flatDir.Magnitude < 0.25 then
 					-- Mergulho quase vertical no chão: encerra o dash limpo sem perfurar o piso
 					break
@@ -1633,20 +1693,22 @@ runPathDashSkill = function(opts: {
 		end
 	end
 
-	if bv.Parent then
-		bv:Destroy()
-	end
-
 	local finalRoot = character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	local keepClientBrakeBV = false
 	if finalRoot then
-		finalRoot.AssemblyLinearVelocity = Vector3.zero
-		finalRoot.AssemblyAngularVelocity = Vector3.zero
 		local finalHum = character:FindFirstChildOfClass("Humanoid")
 		local endFloorY, endDistBelow = StateManager.RaycastFloorBelow(character, finalRoot, 4.5)
 		local groundedNow = (finalHum ~= nil and finalHum.FloorMaterial ~= Enum.Material.Air)
 			or (endFloorY ~= nil and endDistBelow ~= nil and endDistBelow <= 2.2)
 
 		if cast.IsAirborne and not groundedNow then
+			if bv.Parent then
+				bv:Destroy()
+			end
+			if not isPlayerOwned then
+				finalRoot.AssemblyLinearVelocity = Vector3.zero
+				finalRoot.AssemblyAngularVelocity = Vector3.zero
+			end
 			local pauseHold = Instance.new("BodyVelocity")
 			pauseHold.Name = "SkillAirHold"
 			pauseHold.Velocity = Vector3.zero
@@ -1654,23 +1716,45 @@ runPathDashSkill = function(opts: {
 			pauseHold.Parent = finalRoot
 			cast.AirHold = pauseHold
 		else
-			-- No chão (ou encostando nele): nunca cria SkillAirHold nem deixa SkillFreeAim inclinado
+			-- No chão (ou encostando nele): nunca cria SkillAirHold nem deixa SkillFreeAim inclinado.
+			-- Para personagens controlados por jogadores, NUNCA reescrever finalRoot.CFrame no servidor após um BodyVelocity rápido
+			-- (senão a latência de rede puxa o jogador de volta ao ponto inicial da skill, como no Shunpo).
 			cast.IsAirborne = false
 			character:SetAttribute("SkillFreeAim", false)
-			local flatLook = Vector3.new(finalRoot.CFrame.LookVector.X, 0, finalRoot.CFrame.LookVector.Z)
-			if flatLook.Magnitude < 0.05 then
-				flatLook = Vector3.new(dashDir.X, 0, dashDir.Z)
-			end
-			local uprightDir = if flatLook.Magnitude > 0.05 then flatLook.Unit else Vector3.new(0, 0, -1)
-			local pos = finalRoot.Position
-			if finalHum and endFloorY ~= nil then
-				local minStandY = endFloorY + finalRoot.Size.Y * 0.5 + finalHum.HipHeight + 0.08
-				if pos.Y < minStandY then
-					pos = Vector3.new(pos.X, minStandY, pos.Z)
+			if isPlayerOwned then
+				if bv.Parent and not (opts.StopOnHit and hitTarget ~= nil) then
+					keepClientBrakeBV = true
+					bv.MaxForce = Vector3.new(1e5, 0, 1e5)
+					bv.Velocity = Vector3.zero
+					Debris:AddItem(bv, 0.05)
+				elseif bv.Parent then
+					bv:Destroy()
 				end
+			else
+				if bv.Parent then
+					bv:Destroy()
+				end
+				finalRoot.AssemblyLinearVelocity = Vector3.zero
+				finalRoot.AssemblyAngularVelocity = Vector3.zero
+				local flatLook = Vector3.new(finalRoot.CFrame.LookVector.X, 0, finalRoot.CFrame.LookVector.Z)
+				if flatLook.Magnitude < 0.05 then
+					flatLook = Vector3.new(dashDir.X, 0, dashDir.Z)
+				end
+				local uprightDir = if flatLook.Magnitude > 0.05 then flatLook.Unit else Vector3.new(0, 0, -1)
+				local pos = finalRoot.Position
+				if finalHum and endFloorY ~= nil then
+					local minStandY = endFloorY + finalRoot.Size.Y * 0.5 + finalHum.HipHeight + 0.08
+					if pos.Y < minStandY then
+						pos = Vector3.new(pos.X, minStandY, pos.Z)
+					end
+				end
+				finalRoot.CFrame = safeLookAt(pos, uprightDir)
 			end
-			finalRoot.CFrame = safeLookAt(pos, uprightDir)
 		end
+	end
+
+	if not keepClientBrakeBV and bv.Parent then
+		bv:Destroy()
 	end
 
 	if not isAlive() then
@@ -1681,9 +1765,48 @@ runPathDashSkill = function(opts: {
 	opts.OnFinish(hitTarget, approachOrigin, dashDir, finalRoot)
 end
 
-local skillCtx = {
+local function getConfigByCharacterId(charId: string): any
+	local mod = CharactersFolder:FindFirstChild(charId)
+	if mod and mod:IsA("ModuleScript") then
+		return require(mod)
+	end
+	return require(CharactersFolder:WaitForChild("Natsu"))
+end
+
+local function findSkillConfigById(sourceCharId: string, skillId: string): any?
+	local cfg = getConfigByCharacterId(sourceCharId)
+	if cfg then
+		if cfg.BaseSkills then
+			for _, sk in cfg.BaseSkills do
+				if sk.Id == skillId then
+					return sk
+				end
+			end
+		end
+		if cfg.AwakenedSkills then
+			for _, sk in cfg.AwakenedSkills do
+				if sk.Id == skillId then
+					return sk
+				end
+			end
+		end
+	end
+	return nil
+end
+
+local function recordLastSkill(character: Model, skillId: string, skillName: string, charId: string, wasAwakened: boolean, slotIndex: number)
+	character:SetAttribute("LastSkillUsed", skillId)
+	character:SetAttribute("LastSkillName", skillName)
+	character:SetAttribute("LastSkillCharId", charId)
+	character:SetAttribute("LastSkillWasAwakened", wasAwakened)
+	character:SetAttribute("LastSkillSlot", slotIndex)
+end
+
+local skillCtx: { [string]: any }
+skillCtx = {
 	Constants = Constants,
 	GrabPaths = GrabPaths,
+	SharinganCopyConfig = SharinganCopyConfig,
 	StateManager = StateManager,
 	CombatUtils = CombatUtils,
 	CombatService = CombatService,
@@ -1695,7 +1818,7 @@ local skillCtx = {
 	CharacterRegistry = CharacterRegistry,
 	GetCharacterConfig = getCharacterConfig,
 	NoCooldowns = noCooldowns,
-	IsSlotHeld = function(player: Player, slotIndex: number): boolean
+	IsSlotHeld = function(player: any, slotIndex: number): boolean
 		local map = slotHeld[player]
 		return map ~= nil and map[slotIndex] == true
 	end,
@@ -1712,7 +1835,7 @@ local skillCtx = {
 	end,
 	CreateCharacterRig = RigBuilder.CreateCharacterRig,
 	BeginCast = function(
-		player: Player,
+		player: any,
 		character: Model,
 		skillId: string,
 		slotIndex: number,
@@ -1757,7 +1880,7 @@ local skillCtx = {
 		end
 		return cast
 	end,
-	IsCastAlive = function(player: Player, character: Model, cast: ActiveCast): boolean
+	IsCastAlive = function(player: any, character: Model, cast: ActiveCast): boolean
 		return character.Parent ~= nil
 			and activeCasts[player] == cast
 			and StateManager.GetState(character) == Constants.States.Attacking
@@ -1821,127 +1944,18 @@ local skillCtx = {
 	end,
 }
 
-function SkillService.TryConsumeOrbitDash(player: Player, moveDirection: Vector3, vfxRemote: RemoteEvent): boolean
-	local character = player.Character
-	local cast = activeCasts[player]
-	if not character or not cast or cast.SkillId ~= "ShunpoOrbit" or cast.OrbitConsumed then
-		return false
-	end
-	if character:GetAttribute("GrabLocked") then
-		return false
-	end
-	cast.OrbitConsumed = true
-	IchigoSkills.ExecuteOrbitEscapeDash(skillCtx, player, character, cast, moveDirection, vfxRemote)
-	return true
-end
-
-function SkillService.HandleUseSkill(
-	player: Player,
+dispatchSkillById = function(
+	player: any,
+	character: Model,
+	skill: any,
 	slotIndex: number,
-	isPressed: boolean,
 	aimDir: Vector3?,
-	vfxRemote: RemoteEvent,
+	resolvedAimDir: Vector3?,
 	targetHint: Model?,
-	moveDir: Vector3?
+	moveDir: Vector3?,
+	vfxRemote: RemoteEvent,
+	isDefenseCloneCast: boolean
 )
-	if slotIndex == 0 then
-		UtilitySkills.HandleUse(skillCtx, player, isPressed, aimDir, targetHint, vfxRemote)
-		return
-	end
-
-	slotHeld[player] = slotHeld[player] or {}
-	slotHeld[player][slotIndex] = isPressed
-
-	if not isPressed then
-		local active = activeCasts[player]
-		if active and active.SlotIndex == slotIndex then
-			active.Released = true
-		end
-		return
-	end
-
-	local character = player.Character
-	if not character or character:GetAttribute("GrabLocked") or character:GetAttribute("RasenganActive") or character:GetAttribute("ChidoriActive") then
-		return
-	end
-
-	local config = getCharacterConfig(character)
-	local skill = CharacterRegistry.ResolveSkill(config, slotIndex, character:GetAttribute("Awakened") == true)
-	if not skill then
-		return
-	end
-
-	local isYujiSprint = character:GetAttribute("YujiSprinting") == true
-	if isYujiSprint and skill.Id == "CursedRush" then
-		-- Durante a arrancada do Yuji (Skill 4), usar Skill 3 não faz nada
-		return
-	end
-
-	local active = activeCasts[player]
-	local isOrbitFollowUp = (active ~= nil)
-		and active.SkillId == "ShunpoOrbit"
-		and not active.OrbitConsumed
-		and slotIndex >= 1
-		and slotIndex <= 3
-	local isDefenseCloneCast = (skill.Id == "CloneRush")
-		and (StateManager.GetState(character) == Constants.States.Blocking)
-	local isSprintFollowUp = isYujiSprint and (skill.Id == "DivergentFist" or skill.Id == "ManjiKick")
-	local isGokuSpeedRecast = (skill.Id == "SuperSpeedDodge") and (character:GetAttribute("GokuSuperSpeed") == true)
-	local isSasukeWireRecast = (skill.Id == "SasukeShuriken") and SasukeSkills.HasPendingWire(character)
-
-	if not isOrbitFollowUp and not isDefenseCloneCast and not isSprintFollowUp and not isGokuSpeedRecast and not isSasukeWireRecast and not StateManager.CanAct(character) then
-		return
-	end
-	if isGokuSpeedRecast or isSasukeWireRecast then
-		local curState = StateManager.GetState(character)
-		if curState == Constants.States.Stunned or curState == Constants.States.Ragdolled then
-			return
-		end
-	end
-
-	if isSasukeWireRecast then
-		if SasukeSkills.TryRedirectFuuma(skillCtx, player, character, aimDir, targetHint, vfxRemote) then
-			return
-		end
-	end
-
-	if not noCooldowns[player] and not isGokuSpeedRecast then
-		local playerCooldowns = lastUsed[player]
-		local prev = if playerCooldowns then playerCooldowns[skill.Id] else nil
-		if prev and (os.clock() - prev) < skill.Cooldown then
-			return
-		end
-	end
-
-	local resolvedAimDir = aimDir
-	if isOrbitFollowUp and active then
-		active.OrbitConsumed = true
-		local orbitTarget = active.OrbitTarget
-		local root = character:FindFirstChild("HumanoidRootPart") :: BasePart?
-		if active.EndOrbitFn then
-			active.EndOrbitFn(false, true)
-		end
-		if orbitTarget and orbitTarget.Parent and root then
-			local tRoot = orbitTarget:FindFirstChild("HumanoidRootPart") :: BasePart?
-			local tHum = orbitTarget:FindFirstChildOfClass("Humanoid")
-			if tRoot and tHum and tHum.Health > 0 then
-				local toTarget = tRoot.Position - root.Position
-				if toTarget.Magnitude > 0.05 then
-					resolvedAimDir = toTarget.Unit
-				end
-				local flatLook = Vector3.new(tRoot.Position.X, root.Position.Y, tRoot.Position.Z)
-				if (flatLook - root.Position).Magnitude > 0.05 then
-					root.CFrame = CFrame.lookAt(root.Position, flatLook)
-				end
-				pendingLockedTarget[player] = orbitTarget
-				vfxRemote:FireClient(player, "OrbitFollowUpAim", {
-					Target = orbitTarget,
-					Duration = 0.36,
-				})
-			end
-		end
-	end
-
 	if skill.Id == "Roar" then
 		executeRoar(player, character, skill, slotIndex, aimDir, vfxRemote)
 	elseif skill.Id == "IronFist" then
@@ -1984,6 +1998,14 @@ function SkillService.HandleUseSkill(
 		NarutoSkills.ExecuteKyuubiFury(skillCtx, player, character, skill, slotIndex, aimDir, vfxRemote)
 	elseif skill.Id == "FuumaShuriken" then
 		NarutoSkills.ExecuteFuumaShuriken(skillCtx, player, character, skill, slotIndex, aimDir, vfxRemote, moveDir)
+	elseif skill.Id == "KuramaStretchGrab" then
+		NarutoSkills.ExecuteKuramaStretchGrab(skillCtx, player, character, skill, slotIndex, resolvedAimDir, targetHint, vfxRemote)
+	elseif skill.Id == "KuramaUndergroundGrab" then
+		NarutoSkills.ExecuteKuramaUndergroundGrab(skillCtx, player, character, skill, slotIndex, resolvedAimDir, targetHint, vfxRemote)
+	elseif skill.Id == "KuramaRushCombo" then
+		NarutoSkills.ExecuteKuramaRushCombo(skillCtx, player, character, skill, slotIndex, resolvedAimDir, vfxRemote)
+	elseif skill.Id == "KuramaRoar" then
+		NarutoSkills.ExecuteKuramaRoar(skillCtx, player, character, skill, slotIndex, resolvedAimDir, vfxRemote)
 	elseif skill.Id == "SasukeShuriken" then
 		SasukeSkills.ExecuteSasukeShuriken(skillCtx, player, character, skill, slotIndex, resolvedAimDir, targetHint, vfxRemote)
 	elseif skill.Id == "FireballJutsu" then
@@ -1992,6 +2014,8 @@ function SkillService.HandleUseSkill(
 		SasukeSkills.ExecuteChidori(skillCtx, player, character, skill, slotIndex, resolvedAimDir, vfxRemote)
 	elseif skill.Id == "ShishiRendan" then
 		SasukeSkills.ExecuteShishiRendan(skillCtx, player, character, skill, slotIndex, resolvedAimDir, vfxRemote)
+	elseif skill.Id == "Sharingan" then
+		SasukeSkills.ExecuteSharingan(skillCtx, player, character, skill, slotIndex, resolvedAimDir, targetHint, vfxRemote)
 	elseif skill.Id == "ShunpoStrike" then
 		IchigoSkills.ExecuteShunpoStrike(skillCtx, player, character, skill, slotIndex, resolvedAimDir, vfxRemote)
 	elseif skill.Id == "GetsugaTensho" then
@@ -2027,12 +2051,307 @@ function SkillService.HandleUseSkill(
 	elseif skill.Id == "FloorFlip" then
 		GonSkills.ExecuteFloorFlip(skillCtx, player, character, skill, slotIndex, resolvedAimDir, vfxRemote)
 	else
-		print(("[%s] Skill %d (%s) ainda será implementada."):format(config.DisplayName, slotIndex, skill.Name))
+		local cfg = getCharacterConfig(character)
+		print(("[%s] Skill %d (%s) is not implemented yet."):format(cfg.DisplayName, slotIndex, skill.Name))
+	end
+end
+
+skillCtx.ExecuteCopiedSkill = function(
+	actor: any,
+	character: Model,
+	copiedSkillId: string,
+	sourceCharId: string,
+	_sourceSlot: number,
+	sourceWasAwakened: boolean,
+	aimDir: Vector3?,
+	targetHint: Model?,
+	vfxRemote: RemoteEvent,
+	eval: any
+)
+	if not character.Parent then
+		return
+	end
+
+	character:SetAttribute("SharinganExecutingCopy", true)
+	character:SetAttribute("SharinganCopyNoCursed", eval.NoCursedVFX == true)
+	character:SetAttribute("SharinganCopyNoSpecialVFX", eval.NoSpecialVFX == true)
+
+	if eval.IsUtility then
+		local srcCfg = getConfigByCharacterId(sourceCharId)
+		local utilCfg = CharacterRegistry.ResolveUtility(srcCfg, sourceWasAwakened == true)
+		if utilCfg then
+			UtilitySkills.HandleUse(skillCtx, actor, true, aimDir, targetHint, vfxRemote, character, utilCfg, true)
+		end
+		character:SetAttribute("SharinganExecutingCopy", nil)
+		character:SetAttribute("SharinganCopyNoCursed", nil)
+		character:SetAttribute("SharinganCopyNoSpecialVFX", nil)
+		return
+	end
+
+	local skillCfg = findSkillConfigById(sourceCharId, copiedSkillId)
+	if not skillCfg then
+		character:SetAttribute("SharinganExecutingCopy", nil)
+		character:SetAttribute("SharinganCopyNoCursed", nil)
+		character:SetAttribute("SharinganCopyNoSpecialVFX", nil)
+		return
+	end
+
+	local beforeCast = activeCasts[actor]
+	dispatchSkillById(actor, character, skillCfg, 5, aimDir, aimDir, targetHint, nil, vfxRemote, false)
+
+	if activeCasts[actor] == beforeCast then
+		character:SetAttribute("SharinganExecutingCopy", nil)
+		if copiedSkillId == "CursedSprint" then
+			task.delay(4.35, function()
+				if character.Parent and character:GetAttribute("YujiSprinting") ~= true and not activeCasts[actor] then
+					character:SetAttribute("SharinganCopyNoCursed", nil)
+					character:SetAttribute("SharinganCopyNoSpecialVFX", nil)
+				end
+			end)
+		else
+			character:SetAttribute("SharinganCopyNoCursed", nil)
+			character:SetAttribute("SharinganCopyNoSpecialVFX", nil)
+		end
+	end
+end
+
+function SkillService.TryConsumeOrbitDash(player: Player, moveDirection: Vector3, vfxRemote: RemoteEvent): boolean
+	local character = player.Character
+	local cast = activeCasts[player]
+	if not character or not cast or cast.SkillId ~= "ShunpoOrbit" or cast.OrbitConsumed then
+		return false
+	end
+	if character:GetAttribute("GrabLocked") then
+		return false
+	end
+	cast.OrbitConsumed = true
+	IchigoSkills.ExecuteOrbitEscapeDash(skillCtx, player, character, cast, moveDirection, vfxRemote)
+	return true
+end
+
+function SkillService.HandleUseSkill(
+	player: Player,
+	slotIndex: number,
+	isPressed: boolean,
+	aimDir: Vector3?,
+	vfxRemote: RemoteEvent,
+	targetHint: Model?,
+	moveDir: Vector3?
+)
+	if slotIndex == 0 then
+		if isPressed then
+			local utilChar = player.Character
+			if utilChar and utilChar.Parent and StateManager.CanAct(utilChar) then
+				local utilCfg = getCharacterConfig(utilChar)
+				local util = CharacterRegistry.ResolveUtility(utilCfg, utilChar:GetAttribute("Awakened") == true)
+				if util then
+					recordLastSkill(utilChar, util.Id, util.Name, utilCfg.Id, utilChar:GetAttribute("Awakened") == true, 0)
+				end
+			end
+		end
+		UtilitySkills.HandleUse(skillCtx, player, isPressed, aimDir, targetHint, vfxRemote)
+		return
+	end
+
+	slotHeld[player] = slotHeld[player] or {}
+	slotHeld[player][slotIndex] = isPressed
+
+	if not isPressed then
+		local active = activeCasts[player]
+		if active and active.SlotIndex == slotIndex then
+			active.Released = true
+		end
+		return
+	end
+
+	local character = player.Character
+	if not character or character:GetAttribute("GrabLocked") or character:GetAttribute("ChidoriActive") then
+		return
+	end
+
+	local config = getCharacterConfig(character)
+	local skill = CharacterRegistry.ResolveSkill(config, slotIndex, character:GetAttribute("Awakened") == true)
+	if not skill then
+		return
+	end
+
+	local isKuramaStretchRasengan = (skill.Id == "KuramaStretchGrab") and (character:GetAttribute("RasenganActive") == true)
+	if character:GetAttribute("RasenganActive") and not isKuramaStretchRasengan then
+		return
+	end
+
+	local isYujiSprint = character:GetAttribute("YujiSprinting") == true
+	if isYujiSprint and skill.Id == "CursedRush" then
+		-- Durante a arrancada do Yuji (Skill 4), usar Skill 3 não faz nada
+		return
+	end
+
+	local active = activeCasts[player]
+	local isOrbitFollowUp = (active ~= nil)
+		and active.SkillId == "ShunpoOrbit"
+		and not active.OrbitConsumed
+		and slotIndex >= 1
+		and slotIndex <= 3
+	local isDefenseCloneCast = (skill.Id == "CloneRush")
+		and (StateManager.GetState(character) == Constants.States.Blocking)
+	local isSprintFollowUp = isYujiSprint and (skill.Id == "DivergentFist" or skill.Id == "ManjiKick")
+	local isGokuSpeedRecast = (skill.Id == "SuperSpeedDodge") and (character:GetAttribute("GokuSuperSpeed") == true)
+	local isSasukeWireRecast = (skill.Id == "SasukeShuriken") and SasukeSkills.HasPendingWire(character)
+	local isSharinganCopyOnly = (skill.Id == "Sharingan")
+		and (character:GetAttribute("SharinganActive") == true)
+		and ((character:GetAttribute("SharinganState") :: string?) == "ReadyToCopy")
+
+	if
+		not isOrbitFollowUp
+		and not isDefenseCloneCast
+		and not isSprintFollowUp
+		and not isGokuSpeedRecast
+		and not isSasukeWireRecast
+		and not isSharinganCopyOnly
+		and not StateManager.CanAct(character)
+	then
+		return
+	end
+	if isGokuSpeedRecast or isSasukeWireRecast or isSharinganCopyOnly then
+		local curState = StateManager.GetState(character)
+		if curState == Constants.States.Stunned or curState == Constants.States.Ragdolled then
+			return
+		end
+	end
+
+	if isSasukeWireRecast then
+		if SasukeSkills.TryRedirectFuuma(skillCtx, player, character, aimDir, targetHint, vfxRemote) then
+			return
+		end
+	end
+
+	if not noCooldowns[player] and not isGokuSpeedRecast then
+		local playerCooldowns = lastUsed[player]
+		local prev = if playerCooldowns then playerCooldowns[skill.Id] else nil
+		if prev and (os.clock() - prev) < skill.Cooldown then
+			return
+		end
+	end
+
+	local resolvedAimDir = aimDir
+	if isOrbitFollowUp and active then
+		active.OrbitConsumed = true
+		local orbitTarget = active.OrbitTarget
+		local root = character:FindFirstChild("HumanoidRootPart") :: BasePart?
+		if active.EndOrbitFn then
+			active.EndOrbitFn(false, true)
+		end
+		if orbitTarget and orbitTarget.Parent and root then
+			local tRoot = orbitTarget:FindFirstChild("HumanoidRootPart") :: BasePart?
+			local tHum = orbitTarget:FindFirstChildOfClass("Humanoid")
+			if tRoot and tHum and tHum.Health > 0 then
+				local toTarget = tRoot.Position - root.Position
+				if toTarget.Magnitude > 0.05 then
+					resolvedAimDir = toTarget.Unit
+				end
+				local flatLook = Vector3.new(tRoot.Position.X, root.Position.Y, tRoot.Position.Z)
+				if (flatLook - root.Position).Magnitude > 0.05 then
+					root.CFrame = CFrame.lookAt(root.Position, flatLook)
+				end
+				pendingLockedTarget[player] = orbitTarget
+				if typeof(player) == "Instance" and player:IsA("Player") and player.Parent then
+					vfxRemote:FireClient(player, "OrbitFollowUpAim", {
+						Target = orbitTarget,
+						Duration = 0.36,
+					})
+				end
+			end
+		end
+	end
+
+	if skill.Id ~= "Sharingan" then
+		recordLastSkill(character, skill.Id, skill.Name, config.Id, character:GetAttribute("Awakened") == true, slotIndex)
+	end
+
+	dispatchSkillById(player, character, skill, slotIndex, aimDir, resolvedAimDir, targetHint, moveDir, vfxRemote, isDefenseCloneCast)
+end
+
+function SkillService.ExecuteNpcSkill(
+	npc: Model,
+	slotIndex: number,
+	isPressed: boolean,
+	aimDir: Vector3?,
+	targetHint: Model?,
+	vfxRemote: RemoteEvent,
+	useAwakenedSkill: boolean?
+)
+	if not npc or not npc.Parent then
+		return
+	end
+	if slotIndex == 0 then
+		if isPressed and StateManager.CanAct(npc) then
+			local utilCfg = getCharacterConfig(npc)
+			local util = CharacterRegistry.ResolveUtility(utilCfg, useAwakenedSkill == true)
+			if util then
+				recordLastSkill(npc, util.Id, util.Name, utilCfg.Id, (useAwakenedSkill == true) or (npc:GetAttribute("Awakened") == true), 0)
+			end
+		end
+		local cfg = getCharacterConfig(npc)
+		local utilCfg = CharacterRegistry.ResolveUtility(cfg, useAwakenedSkill == true)
+		UtilitySkills.HandleUse(skillCtx, npc, isPressed, aimDir, targetHint, vfxRemote, npc, utilCfg, true)
+		return
+	end
+
+	slotHeld[npc] = slotHeld[npc] or {}
+	slotHeld[npc][slotIndex] = isPressed
+
+	if not isPressed then
+		local active = activeCasts[npc]
+		if active and active.SlotIndex == slotIndex then
+			active.Released = true
+		end
+		return
+	end
+
+	local hum = npc:FindFirstChildOfClass("Humanoid")
+	if not hum or hum.Health <= 0 then
+		return
+	end
+	if npc:GetAttribute("GrabLocked") or npc:GetAttribute("ChidoriActive") or npc:GetAttribute("RasenganActive") then
+		return
+	end
+
+	local config = getCharacterConfig(npc)
+	local isAwk = (useAwakenedSkill == true) or (npc:GetAttribute("Awakened") == true)
+	local skill = CharacterRegistry.ResolveSkill(config, slotIndex, isAwk)
+	if not skill or skill.Id == "Sharingan" then
+		return
+	end
+	if not StateManager.CanAct(npc) then
+		return
+	end
+
+	noCooldowns[npc] = true
+	recordLastSkill(npc, skill.Id, skill.Name, config.Id, isAwk, slotIndex)
+	dispatchSkillById(npc, npc, skill, slotIndex, aimDir, aimDir, targetHint, nil, vfxRemote, false)
+end
+
+function SkillService.CleanupNpc(npc: Model, vfxRemote: RemoteEvent?)
+	pendingLockedTarget[npc] = nil
+	slotHeld[npc] = nil
+	local active = activeCasts[npc]
+	if active then
+		if active.EndOrbitFn then
+			active.EndOrbitFn(true, false)
+		end
+		cleanupCast(npc, npc, active)
+	end
+	lastUsed[npc] = nil
+	noCooldowns[npc] = nil
+	if vfxRemote then
+		UtilitySkills.ClearPlayer(npc, vfxRemote)
 	end
 end
 
 function SkillService.ClearCastAndCooldowns(player: Player)
 	pendingLockedTarget[player] = nil
+	local vfxRemote = getVfxRemote()
+	SasukeSkills.DeactivateSharingan(skillCtx, player, player.Character, vfxRemote, false)
 	local active = activeCasts[player]
 	if active then
 		if active.EndOrbitFn then
@@ -2041,12 +2360,19 @@ function SkillService.ClearCastAndCooldowns(player: Player)
 		cleanupCast(player, player.Character, active)
 	end
 	lastUsed[player] = nil
-	UtilitySkills.ClearPlayer(player, getVfxRemote())
+	UtilitySkills.ClearPlayer(player, vfxRemote)
 end
 
 function SkillService.ClearPlayer(player: Player)
 	SkillService.ClearCastAndCooldowns(player)
+	NarutoSkills.ClearPlayer(player)
 	noCooldowns[player] = nil
+end
+
+function SkillService.PrewarmPlayer(player: Player, characterId: string)
+	if characterId == "Naruto" then
+		task.spawn(NarutoSkills.PrewarmPlayerClone, RigBuilder.CreateCharacterRig, player)
+	end
 end
 
 function SkillService.ShaveCooldowns(player: Player, seconds: number)
@@ -2091,17 +2417,13 @@ function SkillService.HandleAwaken(player: Player, vfxRemote: RemoteEvent)
 	vfxRemote:FireClient(player, "ResetAllCooldowns", {})
 
 	local isLuffy = cfg.Id == "Luffy"
-	local transformDur = if isLuffy then 0.92 else 0.34
-	local iframeDur = if isLuffy then 1.05 else 0.55
+	local isNaruto = cfg.Id == "Naruto"
+	local transformDur = if isLuffy then 0.92 elseif isNaruto then 1.05 else 0.34
+	local iframeDur = if isLuffy or isNaruto then 1.15 else 0.55
 
-	local savedPreSkin = character:GetAttribute("PreAwakeningSkin")
-	local preAwakeningSkin = if typeof(savedPreSkin) == "string" and savedPreSkin ~= ""
-		then savedPreSkin :: string
-		else ((character:GetAttribute("SkinId") :: string?) or "Default")
-	local swappedToSharingan = cfg.Id == "Sasuke" and preAwakeningSkin ~= "Sharingan"
-	if swappedToSharingan then
-		character:SetAttribute("PreAwakeningSkin", preAwakeningSkin)
-		task.spawn(RigBuilder.SwapCharacterSkin, character, "Sasuke", "Sharingan")
+	AnimeAppearance.SetAwakened(character, cfg.Id, true)
+	if cfg.Id == "Goku" then
+		GokuSkills.ActivateAwakenedKaioken(character, Constants.Awakening.Duration, vfxRemote)
 	end
 
 	CombatUtils.CancelSurfaceMonitor(character)
@@ -2114,7 +2436,7 @@ function SkillService.HandleAwaken(player: Player, vfxRemote: RemoteEvent)
 	end
 
 	StateManager.SetState(character, Constants.States.Attacking, transformDur, true)
-	if isLuffy then
+	if isLuffy or isNaruto then
 		local awkHum = character:FindFirstChildOfClass("Humanoid")
 		if awkHum then
 			awkHum.WalkSpeed = 0
@@ -2124,11 +2446,10 @@ function SkillService.HandleAwaken(player: Player, vfxRemote: RemoteEvent)
 
 	ProgressionService.StartAwakeningState(character, function()
 		if character.Parent then
-			if swappedToSharingan and character:GetAttribute("CharacterId") == "Sasuke" then
-				character:SetAttribute("PreAwakeningSkin", nil)
-				task.spawn(RigBuilder.SwapCharacterSkin, character, "Sasuke", preAwakeningSkin)
-			end
-			if StateManager.GetState(character) == Constants.States.Idle then
+			AnimeAppearance.SetAwakened(character, cfg.Id, false)
+			if cfg.Id == "Goku" then
+				GokuSkills.EndAwakenedKaioken(skillCtx, character, vfxRemote)
+			elseif StateManager.GetState(character) == Constants.States.Idle then
 				StateManager.SetState(character, Constants.States.Idle)
 			end
 			vfxRemote:FireAllClients("AwakeningEnd", {
@@ -2178,9 +2499,5 @@ function SkillService.HandleAwaken(player: Player, vfxRemote: RemoteEvent)
 end
 
 CombatService.SetCooldownShaveHandler(SkillService.ShaveCooldowns)
-
-task.spawn(function()
-	NarutoSkills.PrewarmCloneTemplates(RigBuilder.CreateCharacterRig)
-end)
 
 return SkillService

@@ -126,7 +126,16 @@ local function applyDummyAppearance(character: Model)
 	end
 end
 
+local function removeDragonForceScales(character: Model)
+	for _, desc in character:GetChildren() do
+		if desc:IsA("BasePart") and desc.Name:sub(1, 12) == "DragonScale_" then
+			desc:Destroy()
+		end
+	end
+end
+
 local function applyDragonForceScales(character: Model)
+	removeDragonForceScales(character)
 	local rLA = character:FindFirstChild("RightLowerArm") :: BasePart?
 	local lLA = character:FindFirstChild("LeftLowerArm") :: BasePart?
 	for _, limb in { rLA, lLA } do
@@ -148,7 +157,7 @@ local function applyDragonForceScales(character: Model)
 end
 
 -- Constrói a Espada Matadora de Demônios (Danma) na mão direita do Asta
-local function applyAstaWeapon(character: Model, skinId: string?)
+local function applyAstaWeapon(character: Model, isAwakened: boolean?)
 	local existingSword = character:FindFirstChild("DanmaSword")
 	if existingSword then
 		existingSword:Destroy()
@@ -159,7 +168,7 @@ local function applyAstaWeapon(character: Model, skinId: string?)
 		return
 	end
 
-	local isDevilUnion = skinId == "DevilUnion"
+	local isDevilUnion = isAwakened == true
 	local bladeDark = if isDevilUnion then Color3.fromRGB(16, 14, 20) else Color3.fromRGB(26, 26, 32)
 	local bladeBevel = if isDevilUnion then Color3.fromRGB(38, 22, 28) else Color3.fromRGB(48, 48, 56)
 	local guardMetal = Color3.fromRGB(20, 20, 25)
@@ -210,9 +219,9 @@ local function applyAstaWeapon(character: Model, skinId: string?)
 end
 
 -- Constrói a Zanpakutou do Ichigo:
---   • Default / SoulSociety / HollowMask: Zangetsu enorme em "triângulo" sem guarda, cabo branco enfaixado e faixa longa
---   • Bankai: Tensa Zangetsu (katana esguia inteira negra com guarda em cruz e corrente)
-local function applyIchigoWeapon(character: Model, skinId: string?)
+--   • Base (Shikai): Zangetsu enorme em "triângulo" sem guarda, cabo branco enfaixado e faixa longa
+--   • Awakened (Bankai): Tensa Zangetsu (katana esguia inteira negra com guarda em cruz e corrente)
+local function applyIchigoWeapon(character: Model, isBankai: boolean?)
 	local existingSword = character:FindFirstChild("ZangetsuSword")
 	if existingSword then
 		existingSword:Destroy()
@@ -230,7 +239,7 @@ local function applyIchigoWeapon(character: Model, skinId: string?)
 	local gripOffset = CFrame.new(0, -0.22, 0)
 	local bladeMain: BasePart
 
-	if skinId == "Bankai" then
+	if isBankai == true then
 		local blackMetal = Color3.fromRGB(16, 16, 22)
 		local darkEdge = Color3.fromRGB(54, 58, 68)
 		local crimsonWrap = Color3.fromRGB(145, 22, 34)
@@ -378,24 +387,36 @@ local function applyIchigoWeapon(character: Model, skinId: string?)
 	local halfLen = bladeMain.Size.Z * 0.48
 	local baseAtt = Instance.new("Attachment")
 	baseAtt.Name = "SwordBase"
-	baseAtt.Position = if skinId == "Bankai" then Vector3.new(0, 0, halfLen) else Vector3.new(0, -0.45, halfLen)
+	baseAtt.Position = if isBankai == true then Vector3.new(0, 0, halfLen) else Vector3.new(0, -0.45, halfLen)
 	baseAtt.Parent = bladeMain
 
 	local tipAtt = Instance.new("Attachment")
 	tipAtt.Name = "SwordTip"
-	tipAtt.Position = if skinId == "Bankai" then Vector3.new(0, 0, -halfLen) else Vector3.new(0, 0.72, -halfLen)
+	tipAtt.Position = if isBankai == true then Vector3.new(0, 0, -halfLen) else Vector3.new(0, 0.72, -halfLen)
 	tipAtt.Parent = bladeMain
 end
 
-function AnimeAppearance.Apply(character: Model, characterId: string, skinId: string?)
+function AnimeAppearance.SetAwakened(character: Model, characterId: string, isAwakened: boolean)
+	if characterId == "Natsu" then
+		if isAwakened then
+			applyDragonForceScales(character)
+		else
+			removeDragonForceScales(character)
+		end
+	elseif characterId == "Asta" then
+		applyAstaWeapon(character, isAwakened)
+	elseif characterId == "Ichigo" then
+		applyIchigoWeapon(character, isAwakened)
+	end
+end
+
+function AnimeAppearance.Apply(character: Model, characterId: string)
 	if characterId == "Dummy" then
 		applyDummyAppearance(character)
-	elseif characterId == "Natsu" and skinId == "DragonForce" then
-		applyDragonForceScales(character)
 	elseif characterId == "Asta" then
-		applyAstaWeapon(character, skinId)
+		applyAstaWeapon(character, false)
 	elseif characterId == "Ichigo" then
-		applyIchigoWeapon(character, skinId)
+		applyIchigoWeapon(character, false)
 	end
 end
 

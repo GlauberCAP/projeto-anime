@@ -12,6 +12,7 @@ local TweenService = game:GetService("TweenService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local CharacterRegistry = require(Shared:WaitForChild("Characters"))
+local Localization = require(Shared:WaitForChild("Localization"))
 local MasteryConfig = require(Shared:WaitForChild("MasteryConfig"))
 local StatusEffects = require(Shared:WaitForChild("StatusEffects"))
 
@@ -19,10 +20,9 @@ local BattlegroundsHUD = {}
 
 export type Callbacks = {
 	GetCharacterId: () -> string,
-	GetSkinId: () -> string,
 	GetConfig: () -> any,
 	IsAwakened: (() -> boolean)?,
-	SelectCharacter: (charId: string, skinId: string) -> (),
+	SelectCharacter: (charId: string) -> (),
 	UseSkill: (slotIndex: number, isPressed: boolean) -> (),
 	UseUtility: ((isPressed: boolean) -> ())?,
 	TriggerAwaken: () -> (),
@@ -32,6 +32,8 @@ export type Callbacks = {
 	ToggleDamageNumbers: () -> boolean,
 	ToggleHitboxes: () -> boolean,
 	TogglePerformanceMode: () -> boolean,
+	SpawnTestNpc: ((charId: string, slotIndex: number, awakened: boolean) -> ())?,
+	ClearTestNpcs: (() -> ())?,
 	GetStates: () -> {
 		SprintToggleMode: boolean,
 		ShiftLock: boolean,
@@ -48,6 +50,7 @@ export type HUDController = {
 	SyncOptions: () -> (),
 	StartCooldown: (slotIndex: number, duration: number) -> (),
 	ClearCooldowns: () -> (),
+	SetSlotOverrideLabel: (slotIndex: number, text: string?) -> (),
 	PulseSkill: (slotIndex: number) -> (),
 	PulseUtility: () -> (),
 	SyncUtilityState: (utilityId: string?, maxCharges: number, cooldown: number, remDurations: { number }) -> (),
@@ -358,7 +361,7 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 	questKeyLabel.Position = UDim2.fromOffset(26, 0)
 	questKeyLabel.Size = UDim2.new(1, -30, 1, 0)
 	questKeyLabel.BackgroundTransparency = 1
-	questKeyLabel.Text = "[J] Maestria"
+	questKeyLabel.Text = Localization.T("Top_MasteryBtn")
 	questKeyLabel.TextColor3 = PALETTE.TextMain
 	questKeyLabel.TextStrokeColor3 = PALETTE.InkBorder
 	questKeyLabel.TextStrokeTransparency = 0.35
@@ -526,20 +529,20 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 				return
 			end
 			local parts = {
-				string.format("Dano %d", util.Damage),
-				"Recarga " .. formatCooldownStr(util.Cooldown),
+				Localization.Format("Tip_Damage", nil, util.Damage),
+				Localization.Format("Tip_Cooldown", nil, formatCooldownStr(util.Cooldown)),
 			}
 			if util.MaxCharges and util.MaxCharges > 1 then
-				table.insert(parts, ("%d Cargas"):format(util.MaxCharges))
+				table.insert(parts, Localization.Format("Tip_Charges", nil, util.MaxCharges))
 			end
 			if util.Holdable then
-				table.insert(parts, "Segurar")
+				table.insert(parts, Localization.T("Tip_Holdable"))
 			end
 			tipAccent.BackgroundColor3 = cfg.AccentColor
-			tipTitle.Text = "[E] " .. util.Name
+			tipTitle.Text = "[E] " .. Localization.GetSkillName(util.Id, isAwk, util.Name)
 			tipStats.Text = table.concat(parts, "  •  ")
 			tipStats.TextColor3 = cfg.AccentColor
-			tipDesc.Text = util.Description
+			tipDesc.Text = Localization.GetSkillDescription(util.Id, isAwk, util.Description)
 			skillTooltip.Position = UDim2.new(1, tooltipX, 1, -16)
 			skillTooltip.Visible = true
 			return
@@ -553,23 +556,23 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 		end
 
 		local parts = {
-			string.format("Dano %d", skill.Damage),
-			"Recarga " .. formatCooldownStr(skill.Cooldown),
+			Localization.Format("Tip_Damage", nil, skill.Damage),
+			Localization.Format("Tip_Cooldown", nil, formatCooldownStr(skill.Cooldown)),
 		}
 		if skill.GuardBreak then
-			table.insert(parts, "Quebra Defesa")
+			table.insert(parts, Localization.T("Tip_GuardBreak"))
 		end
 		if skill.Holdable then
-			table.insert(parts, "Segurar")
+			table.insert(parts, Localization.T("Tip_Holdable"))
 		end
 
 		local keyTag = if sIdx == 5 then "R" else tostring(sIdx)
 		local rowOffsetY = if sIdx <= 4 then (-16 - (4 - sIdx) * 50) else -16
 		tipAccent.BackgroundColor3 = cfg.AccentColor
-		tipTitle.Text = string.format("[%s] %s", keyTag, skill.Name)
+		tipTitle.Text = string.format("[%s] %s", keyTag, Localization.GetSkillName(skill.Id, isAwk, skill.Name))
 		tipStats.Text = table.concat(parts, "  •  ")
 		tipStats.TextColor3 = cfg.AccentColor
-		tipDesc.Text = skill.Description
+		tipDesc.Text = Localization.GetSkillDescription(skill.Id, isAwk, skill.Description)
 		skillTooltip.Position = UDim2.new(1, tooltipX, 1, rowOffsetY)
 		skillTooltip.Visible = true
 	end
@@ -824,7 +827,7 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 	bfBanner.Size = UDim2.fromOffset(360, 28)
 	bfBanner.BackgroundColor3 = PALETTE.PanelBg
 	bfBanner.BackgroundTransparency = 0.35
-	bfBanner.Text = "FULGOR NEGRO — APERTE [4] OU [M1]"
+	bfBanner.Text = Localization.T("BlackFlash_Prompt")
 	bfBanner.TextColor3 = PALETTE.AlertRed
 	bfBanner.TextStrokeColor3 = PALETTE.InkBorder
 	bfBanner.TextStrokeTransparency = 0.15
@@ -873,7 +876,7 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 	comboDmgLabel.Position = UDim2.fromOffset(2, 28)
 	comboDmgLabel.Size = UDim2.new(1, 0, 0, 15)
 	comboDmgLabel.BackgroundTransparency = 1
-	comboDmgLabel.Text = "15 de dano"
+	comboDmgLabel.Text = Localization.Format("Combo_Damage", nil, 15)
 	comboDmgLabel.TextColor3 = PALETTE.TextDim
 	comboDmgLabel.TextStrokeColor3 = PALETTE.InkBorder
 	comboDmgLabel.TextStrokeTransparency = 0.25
@@ -891,7 +894,7 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 	controlsHint.Position = UDim2.new(0.5, 0, 1, -6)
 	controlsHint.Size = UDim2.fromOffset(620, 16)
 	controlsHint.BackgroundTransparency = 1
-	controlsHint.Text = "M1 Golpe  •  F Block/Parry  •  Q Dash/Evasiva  •  G Despertar  •  J Maestria  •  2x Espaço Pulo/Wall-Hop"
+	controlsHint.Text = Localization.T("Controls_Hint")
 	controlsHint.TextColor3 = PALETTE.TextMain
 	controlsHint.TextTransparency = 0.24
 	controlsHint.TextStrokeColor3 = PALETTE.InkBorder
@@ -917,7 +920,7 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 	rankTagLabel.Position = UDim2.fromOffset(2, 0)
 	rankTagLabel.Size = UDim2.new(0.64, 0, 0, 14)
 	rankTagLabel.BackgroundTransparency = 1
-	rankTagLabel.Text = "Maestria 1 • Iniciante"
+	rankTagLabel.Text = Localization.Format("QuestMenu_MasteryTag", nil, 1, Localization.GetMasteryTierTitle(1))
 	rankTagLabel.TextColor3 = MasteryConfig.GetTier(1).Color
 	rankTagLabel.TextStrokeColor3 = PALETTE.InkBorder
 	rankTagLabel.TextStrokeTransparency = 0.25
@@ -994,7 +997,7 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 	awakenNameLabel.Position = UDim2.fromOffset(7, 0)
 	awakenNameLabel.Size = UDim2.new(0.72, -7, 1, 0)
 	awakenNameLabel.BackgroundTransparency = 1
-	awakenNameLabel.Text = "[G] " .. callbacks.GetConfig().AwakeningName
+	awakenNameLabel.Text = "[G] " .. Localization.GetAwakeningName(callbacks.GetConfig().Id, callbacks.GetConfig().AwakeningName)
 	awakenNameLabel.TextColor3 = PALETTE.TextMain
 	awakenNameLabel.TextStrokeColor3 = PALETTE.InkBorder
 	awakenNameLabel.TextStrokeTransparency = 0.2
@@ -1060,7 +1063,7 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 	end
 
 	local _, dashPillFill, dashPillLabel = createMobilityPill(0, 0, 1 / 3, -3, "Dash [Q]", Color3.fromRGB(95, 195, 255))
-	local _, evasivePillFill, evasivePillLabel = createMobilityPill(1 / 3, 1, 1 / 3, -2, "Evasiva", Color3.fromRGB(145, 235, 255))
+	local _, evasivePillFill, evasivePillLabel = createMobilityPill(1 / 3, 1, 1 / 3, -2, "Evasive", Color3.fromRGB(145, 235, 255))
 	local _, parryPillFill, parryPillLabel = createMobilityPill(2 / 3, 3, 1 / 3, -3, "Parry [F]", Color3.fromRGB(255, 214, 92))
 
 	local statusRow = Instance.new("Frame")
@@ -1153,7 +1156,7 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 	local cutInLabel = Instance.new("TextLabel")
 	cutInLabel.Size = UDim2.fromScale(1, 1)
 	cutInLabel.BackgroundTransparency = 1
-	cutInLabel.Text = "★ DESPERTAR ★"
+	cutInLabel.Text = "★ " .. string.upper(Localization.T("Awaken_Fallback")) .. " ★"
 	cutInLabel.TextColor3 = PALETTE.TextMain
 	cutInLabel.TextStrokeColor3 = PALETTE.InkBorder
 	cutInLabel.TextStrokeTransparency = 0.1
@@ -1224,7 +1227,7 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 	optionsMenu.Name = "OptionsPopover"
 	optionsMenu.AnchorPoint = Vector2.new(0, 0)
 	optionsMenu.Position = UDim2.fromOffset(14, 102)
-	optionsMenu.Size = UDim2.fromOffset(238, 0)
+	optionsMenu.Size = UDim2.fromOffset(258, 0)
 	optionsMenu.AutomaticSize = Enum.AutomaticSize.Y
 	optionsMenu.BackgroundColor3 = PALETTE.PanelBg
 	optionsMenu.BackgroundTransparency = 0.06
@@ -1255,7 +1258,7 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 	local optTitle = Instance.new("TextLabel")
 	optTitle.Size = UDim2.new(1, -24, 1, 0)
 	optTitle.BackgroundTransparency = 1
-	optTitle.Text = "Configurações"
+	optTitle.Text = Localization.T("Settings_Title")
 	optTitle.TextColor3 = PALETTE.TextMain
 	optTitle.Font = Enum.Font.GothamBlack
 	optTitle.TextSize = 13
@@ -1279,7 +1282,7 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 		optionsMenu.Visible = false
 	end)
 
-	local function createStateRow(order: number, labelText: string, onClick: () -> ()): TextButton
+	local function createStateRow(order: number, labelText: string, onClick: () -> ()): (TextButton, TextLabel)
 		local row = Instance.new("Frame")
 		row.Size = UDim2.new(1, 0, 0, 28)
 		row.BackgroundColor3 = PALETTE.RowBg
@@ -1291,7 +1294,7 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 
 		local lbl = Instance.new("TextLabel")
 		lbl.Position = UDim2.fromOffset(8, 0)
-		lbl.Size = UDim2.new(1, -76, 1, 0)
+		lbl.Size = UDim2.new(1, -82, 1, 0)
 		lbl.BackgroundTransparency = 1
 		lbl.Text = labelText
 		lbl.TextColor3 = PALETTE.TextMain
@@ -1303,7 +1306,7 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 		local statusBtn = Instance.new("TextButton")
 		statusBtn.AnchorPoint = Vector2.new(1, 0.5)
 		statusBtn.Position = UDim2.new(1, -5, 0.5, 0)
-		statusBtn.Size = UDim2.fromOffset(60, 20)
+		statusBtn.Size = UDim2.fromOffset(68, 20)
 		statusBtn.BackgroundColor3 = PALETTE.ToggleOff
 		statusBtn.Text = "OFF"
 		statusBtn.TextColor3 = PALETTE.TextMain
@@ -1315,38 +1318,244 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 		addCorner(statusBtn, 3)
 		statusBtn.MouseButton1Click:Connect(onClick)
 
-		return statusBtn
+		return statusBtn, lbl
 	end
 
 	local syncOptions: () -> ()
-	local sprintStateBtn = createStateRow(2, "Correr (Shift)", function()
+	local sprintStateBtn = createStateRow(2, Localization.T("Settings_Sprint"), function()
 		callbacks.ToggleSprintMode()
 		syncOptions()
 	end)
-	local shiftStateBtn = createStateRow(3, "ShiftLock (C)", function()
+	local shiftStateBtn = createStateRow(3, Localization.T("Settings_ShiftLock"), function()
 		callbacks.ToggleShiftLock()
 		syncOptions()
 	end)
-	local dmgStateBtn = createStateRow(4, "Números de Dano", function()
+	local dmgStateBtn = createStateRow(4, Localization.T("Settings_DamageNumbers"), function()
 		callbacks.ToggleDamageNumbers()
 		syncOptions()
 	end)
-	local controlsStateBtn = createStateRow(5, "Mostrar Controles", function()
+	local controlsStateBtn = createStateRow(5, Localization.T("Settings_ShowControls"), function()
 		showControlsText = not showControlsText
 		controlsHint.Visible = showControlsText
 		syncOptions()
 	end)
-	local cdStateBtn = createStateRow(6, "Sem Cooldown", function()
+	local cdStateBtn = createStateRow(6, Localization.T("Settings_NoCooldown"), function()
 		callbacks.ToggleNoCooldown()
 		syncOptions()
 	end)
-	local hbStateBtn = createStateRow(7, "Ver Hitboxes", function()
+	local hbStateBtn = createStateRow(7, Localization.T("Settings_ShowHitboxes"), function()
 		callbacks.ToggleHitboxes()
 		syncOptions()
 	end)
-	local fpsStateBtn = createStateRow(8, "Modo Leve (FPS+)", function()
+	local fpsStateBtn = createStateRow(8, Localization.T("Settings_PerformanceMode"), function()
 		callbacks.TogglePerformanceMode()
 		syncOptions()
+	end)
+
+	-- Subseção de NPC de Teste (para testar Sharingan, esquiva e cópia de skills)
+	type NpcSkillChoice = {
+		Label: string,
+		SlotIndex: number,
+		Awakened: boolean,
+	}
+
+	local function getNpcSkillChoices(charId: string): { NpcSkillChoice }
+		local choices: { NpcSkillChoice } = {}
+		local cfg = CharacterRegistry.ById[charId]
+		if not cfg then
+			return choices
+		end
+		if cfg.BaseSkills then
+			for idx, sk in cfg.BaseSkills do
+				if sk.Id ~= "Sharingan" then
+					table.insert(choices, {
+						Label = string.format("[%d] %s", idx, Localization.GetSkillName(sk.Id, false, sk.Name)),
+						SlotIndex = idx,
+						Awakened = false,
+					})
+				end
+			end
+		end
+		if cfg.Utility then
+			table.insert(choices, {
+				Label = "[E] " .. Localization.GetSkillName(cfg.Utility.Id, false, cfg.Utility.Name),
+				SlotIndex = 0,
+				Awakened = false,
+			})
+		end
+		if cfg.AwakenedSkills then
+			local awkTag = Localization.T("Npc_AwakenedTag")
+			for idx, sk in cfg.AwakenedSkills do
+				table.insert(choices, {
+					Label = string.format("[%s %d] %s", awkTag, idx, Localization.GetSkillName(sk.Id, true, sk.Name)),
+					SlotIndex = idx,
+					Awakened = true,
+				})
+			end
+		end
+		return choices
+	end
+
+	local npcOrder = CharacterRegistry.Order
+	local npcCharIdx = 1
+	local npcSkillIdx = 1
+
+	local npcHeader = Instance.new("TextLabel")
+	npcHeader.Size = UDim2.new(1, 0, 0, 16)
+	npcHeader.BackgroundTransparency = 1
+	npcHeader.Text = Localization.T("Npc_Header")
+	npcHeader.TextColor3 = PALETTE.AlertGold
+	npcHeader.Font = Enum.Font.GothamBold
+	npcHeader.TextSize = 11
+	npcHeader.TextXAlignment = Enum.TextXAlignment.Left
+	npcHeader.LayoutOrder = 10
+	npcHeader.Parent = optionsMenu
+
+	local function createCyclerRow(order: number, onStep: (delta: number) -> ()): TextLabel
+		local row = Instance.new("Frame")
+		row.Size = UDim2.new(1, 0, 0, 26)
+		row.BackgroundColor3 = PALETTE.RowBg
+		row.BackgroundTransparency = 0.2
+		row.BorderSizePixel = 0
+		row.LayoutOrder = order
+		row.Parent = optionsMenu
+		addCorner(row, 3)
+
+		local prevBtn = Instance.new("TextButton")
+		prevBtn.Position = UDim2.fromOffset(3, 3)
+		prevBtn.Size = UDim2.fromOffset(22, 20)
+		prevBtn.BackgroundColor3 = PALETTE.ToggleOff
+		prevBtn.Text = "<"
+		prevBtn.TextColor3 = PALETTE.TextMain
+		prevBtn.Font = Enum.Font.GothamBold
+		prevBtn.TextSize = 11
+		prevBtn.AutoButtonColor = false
+		prevBtn.Selectable = false
+		prevBtn.Parent = row
+		addCorner(prevBtn, 3)
+		prevBtn.MouseButton1Click:Connect(function()
+			onStep(-1)
+		end)
+
+		local valueLbl = Instance.new("TextLabel")
+		valueLbl.Position = UDim2.fromOffset(28, 0)
+		valueLbl.Size = UDim2.new(1, -56, 1, 0)
+		valueLbl.BackgroundTransparency = 1
+		valueLbl.Text = "-"
+		valueLbl.TextColor3 = PALETTE.TextMain
+		valueLbl.Font = Enum.Font.GothamMedium
+		valueLbl.TextSize = 10
+		valueLbl.TextTruncate = Enum.TextTruncate.AtEnd
+		valueLbl.Parent = row
+
+		local nextBtn = Instance.new("TextButton")
+		nextBtn.AnchorPoint = Vector2.new(1, 0)
+		nextBtn.Position = UDim2.new(1, -3, 0, 3)
+		nextBtn.Size = UDim2.fromOffset(22, 20)
+		nextBtn.BackgroundColor3 = PALETTE.ToggleOff
+		nextBtn.Text = ">"
+		nextBtn.TextColor3 = PALETTE.TextMain
+		nextBtn.Font = Enum.Font.GothamBold
+		nextBtn.TextSize = 11
+		nextBtn.AutoButtonColor = false
+		nextBtn.Selectable = false
+		nextBtn.Parent = row
+		addCorner(nextBtn, 3)
+		nextBtn.MouseButton1Click:Connect(function()
+			onStep(1)
+		end)
+
+		return valueLbl
+	end
+
+	local npcCharLbl: TextLabel
+	local npcSkillLbl: TextLabel
+
+	local function refreshNpcSelectorLabels()
+		local charId = npcOrder[npcCharIdx] or "Natsu"
+		local cfg = CharacterRegistry.ById[charId]
+		npcCharLbl.Text = if cfg then cfg.DisplayName else charId
+		local choices = getNpcSkillChoices(charId)
+		if #choices == 0 then
+			npcSkillLbl.Text = Localization.T("Npc_NoSkills")
+			return
+		end
+		if npcSkillIdx < 1 or npcSkillIdx > #choices then
+			npcSkillIdx = 1
+		end
+		npcSkillLbl.Text = choices[npcSkillIdx].Label
+	end
+
+	npcCharLbl = createCyclerRow(11, function(delta: number)
+		if #npcOrder == 0 then
+			return
+		end
+		npcCharIdx = ((npcCharIdx - 1 + delta) % #npcOrder) + 1
+		npcSkillIdx = 1
+		refreshNpcSelectorLabels()
+	end)
+
+	npcSkillLbl = createCyclerRow(12, function(delta: number)
+		local charId = npcOrder[npcCharIdx] or "Natsu"
+		local choices = getNpcSkillChoices(charId)
+		if #choices == 0 then
+			return
+		end
+		npcSkillIdx = ((npcSkillIdx - 1 + delta) % #choices) + 1
+		refreshNpcSelectorLabels()
+	end)
+
+	refreshNpcSelectorLabels()
+
+	local npcActionsRow = Instance.new("Frame")
+	npcActionsRow.Size = UDim2.new(1, 0, 0, 26)
+	npcActionsRow.BackgroundTransparency = 1
+	npcActionsRow.LayoutOrder = 13
+	npcActionsRow.Parent = optionsMenu
+
+	local spawnNpcBtn = Instance.new("TextButton")
+	spawnNpcBtn.Size = UDim2.new(0.58, -3, 1, 0)
+	spawnNpcBtn.Position = UDim2.fromOffset(0, 0)
+	spawnNpcBtn.BackgroundColor3 = PALETTE.ToggleOn
+	spawnNpcBtn.Text = Localization.T("Npc_SpawnBtn")
+	spawnNpcBtn.TextColor3 = PALETTE.TextMain
+	spawnNpcBtn.Font = Enum.Font.GothamBold
+	spawnNpcBtn.TextSize = 11
+	spawnNpcBtn.AutoButtonColor = false
+	spawnNpcBtn.Selectable = false
+	spawnNpcBtn.Parent = npcActionsRow
+	addCorner(spawnNpcBtn, 3)
+	spawnNpcBtn.MouseButton1Click:Connect(function()
+		local charId = npcOrder[npcCharIdx] or "Natsu"
+		local choices = getNpcSkillChoices(charId)
+		local picked = choices[npcSkillIdx]
+		if picked and callbacks.SpawnTestNpc then
+			callbacks.SpawnTestNpc(charId, picked.SlotIndex, picked.Awakened)
+		end
+	end)
+
+	local clearNpcBtn = Instance.new("TextButton")
+	clearNpcBtn.Size = UDim2.new(0.42, -3, 1, 0)
+	clearNpcBtn.Position = UDim2.new(0.58, 3, 0, 0)
+	clearNpcBtn.BackgroundColor3 = PALETTE.AlertRed
+	clearNpcBtn.Text = Localization.T("Npc_ClearBtn")
+	clearNpcBtn.TextColor3 = PALETTE.TextMain
+	clearNpcBtn.Font = Enum.Font.GothamBold
+	clearNpcBtn.TextSize = 11
+	clearNpcBtn.AutoButtonColor = false
+	clearNpcBtn.Selectable = false
+	clearNpcBtn.Parent = npcActionsRow
+	addCorner(clearNpcBtn, 3)
+	clearNpcBtn.MouseButton1Click:Connect(function()
+		if callbacks.ClearTestNpcs then
+			callbacks.ClearTestNpcs()
+		end
+		clearNpcBtn.Text = Localization.T("Npc_ClearedBtn")
+		task.delay(0.7, function()
+			if clearNpcBtn.Parent then
+				clearNpcBtn.Text = Localization.T("Npc_ClearBtn")
+			end
+		end)
 	end)
 
 	local function setBtnState(btn: TextButton, active: boolean, activeText: string?, inactiveText: string?, activeColor: Color3?)
@@ -1461,7 +1670,6 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 		layout.Parent = charMenu
 
 		local activeCharId = callbacks.GetCharacterId()
-		local activeSkinId = callbacks.GetSkinId()
 		local activeCfg = callbacks.GetConfig()
 		local filteredIds = CharacterRegistry.Filter(selectedAnimeFilter, selectedStyleFilter)
 		local totalCount = #CharacterRegistry.Order
@@ -1476,8 +1684,8 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 		title.Size = UDim2.new(1, -24, 1, 0)
 		title.BackgroundTransparency = 1
 		title.Text = if #filteredIds == totalCount
-			then string.format("Personagens (%d)", totalCount)
-			else string.format("Personagens (%d/%d)", #filteredIds, totalCount)
+			then Localization.Format("CharMenu_TitleAll", nil, totalCount)
+			else Localization.Format("CharMenu_TitleFiltered", nil, #filteredIds, totalCount)
 		title.TextColor3 = PALETTE.TextMain
 		title.Font = Enum.Font.GothamBlack
 		title.TextSize = 13
@@ -1501,12 +1709,12 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 			charMenu.Visible = false
 		end)
 
-		-- Filtro: Estilo de luta (Punhos, Espada e futuros estilos)
+		-- Filter: Fighting Style
 		local styleLabel = Instance.new("TextLabel")
 		styleLabel.LayoutOrder = 2
 		styleLabel.Size = UDim2.new(1, 0, 0, 14)
 		styleLabel.BackgroundTransparency = 1
-		styleLabel.Text = CharacterRegistry.Classifications.CategoryLabels.FightingStyle
+		styleLabel.Text = Localization.GetClassificationCategory("FightingStyle")
 		styleLabel.TextColor3 = PALETTE.TextDim
 		styleLabel.Font = Enum.Font.GothamBold
 		styleLabel.TextSize = 10
@@ -1539,7 +1747,7 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 		styleRowLayout.Padding = UDim.new(0, 5)
 		styleRowLayout.Parent = styleScroll
 
-		createFilterPill(styleScroll, 1, "Todos", selectedStyleFilter == nil, activeCfg.AccentColor, function()
+		createFilterPill(styleScroll, 1, Localization.T("CharMenu_AllFilter"), selectedStyleFilter == nil, activeCfg.AccentColor, function()
 			if selectedStyleFilter ~= nil then
 				selectedStyleFilter = nil
 				rebuildCharacterMenu()
@@ -1550,7 +1758,7 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 			createFilterPill(
 				styleScroll,
 				idxStyle + 1,
-				styleEntry.DisplayName,
+				Localization.GetFightingStyleName(styleId),
 				selectedStyleFilter == styleId,
 				styleEntry.Color,
 				function()
@@ -1560,12 +1768,12 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 			)
 		end
 
-		-- Filtro: Animes
+		-- Filter: Anime
 		local animeLabel = Instance.new("TextLabel")
 		animeLabel.LayoutOrder = 4
 		animeLabel.Size = UDim2.new(1, 0, 0, 14)
 		animeLabel.BackgroundTransparency = 1
-		animeLabel.Text = CharacterRegistry.Classifications.CategoryLabels.Anime
+		animeLabel.Text = Localization.GetClassificationCategory("Anime")
 		animeLabel.TextColor3 = PALETTE.TextDim
 		animeLabel.Font = Enum.Font.GothamBold
 		animeLabel.TextSize = 10
@@ -1598,7 +1806,7 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 		animeRowLayout.Padding = UDim.new(0, 5)
 		animeRowLayout.Parent = animeScroll
 
-		createFilterPill(animeScroll, 1, "Todos", selectedAnimeFilter == nil, activeCfg.AccentColor, function()
+		createFilterPill(animeScroll, 1, Localization.T("CharMenu_AllFilter"), selectedAnimeFilter == nil, activeCfg.AccentColor, function()
 			if selectedAnimeFilter ~= nil then
 				selectedAnimeFilter = nil
 				rebuildCharacterMenu()
@@ -1637,7 +1845,7 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 			emptyLbl.Position = UDim2.fromOffset(8, 4)
 			emptyLbl.Size = UDim2.new(1, -16, 0, 16)
 			emptyLbl.BackgroundTransparency = 1
-			emptyLbl.Text = "Nenhum personagem nessa combinação."
+			emptyLbl.Text = Localization.T("CharMenu_Empty")
 			emptyLbl.TextColor3 = PALETTE.TextDim
 			emptyLbl.Font = Enum.Font.GothamMedium
 			emptyLbl.TextSize = 10
@@ -1648,7 +1856,7 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 			resetBtn.Position = UDim2.new(0.5, 0, 1, -4)
 			resetBtn.Size = UDim2.fromOffset(96, 18)
 			resetBtn.BackgroundColor3 = PALETTE.RowBg:Lerp(activeCfg.AccentColor, 0.25)
-			resetBtn.Text = "Limpar filtros"
+			resetBtn.Text = Localization.T("CharMenu_ClearFilters")
 			resetBtn.TextColor3 = PALETTE.TextMain
 			resetBtn.Font = Enum.Font.GothamBold
 			resetBtn.TextSize = 10
@@ -1723,7 +1931,7 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 				styleBadge.Size = UDim2.new(0, 0, 0, 15)
 				styleBadge.AutomaticSize = Enum.AutomaticSize.X
 				styleBadge.BackgroundColor3 = PALETTE.PanelBg:Lerp(styleInfo.Color, 0.22)
-				styleBadge.Text = styleInfo.DisplayName
+				styleBadge.Text = Localization.GetFightingStyleName(styleInfo.Id)
 				styleBadge.TextColor3 = styleInfo.Color
 				styleBadge.Font = Enum.Font.GothamBold
 				styleBadge.TextSize = 9
@@ -1757,7 +1965,7 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 				mBadgePad.Parent = masteryBadge
 
 				tabBtn.MouseButton1Click:Connect(function()
-					callbacks.SelectCharacter(charId, "Default")
+					callbacks.SelectCharacter(charId)
 					charMenu.Visible = false
 				end)
 			end
@@ -1772,11 +1980,11 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 		activeMeta.Size = UDim2.new(1, 0, 0, 15)
 		activeMeta.BackgroundTransparency = 1
 		activeMeta.Text = string.format(
-			"%s  •  %s  •  %s  •  Mst. %d",
+			"%s  •  %s  •  %s  •  %s",
 			activeCfg.DisplayName,
 			activeAnimeInfo.ShortLabel,
-			activeStyleInfo.DisplayName,
-			activeMastery.Level
+			Localization.GetFightingStyleName(activeStyleInfo.Id),
+			Localization.Format("CharMenu_MasteryShort", nil, activeMastery.Level)
 		)
 		activeMeta.TextColor3 = activeCfg.AccentColor
 		activeMeta.Font = Enum.Font.GothamBold
@@ -1784,42 +1992,6 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 		activeMeta.TextTruncate = Enum.TextTruncate.AtEnd
 		activeMeta.TextXAlignment = Enum.TextXAlignment.Left
 		activeMeta.Parent = charMenu
-
-		local skinHeader = Instance.new("TextLabel")
-		skinHeader.LayoutOrder = 8
-		skinHeader.Size = UDim2.new(1, 0, 0, 16)
-		skinHeader.BackgroundTransparency = 1
-		skinHeader.Text = "Skins"
-		skinHeader.TextColor3 = PALETTE.TextDim
-		skinHeader.Font = Enum.Font.GothamBold
-		skinHeader.TextSize = 11
-		skinHeader.TextXAlignment = Enum.TextXAlignment.Left
-		skinHeader.Parent = charMenu
-
-		for idxSkin, skin in CharacterRegistry.GetSkinList(activeCharId) do
-			local isSkinSelected = (skin.Id == activeSkinId)
-			local sBtn = Instance.new("TextButton")
-			sBtn.LayoutOrder = 8 + idxSkin
-			sBtn.Size = UDim2.new(1, 0, 0, 28)
-			sBtn.BackgroundColor3 = if isSkinSelected then PALETTE.RowBg:Lerp(activeCfg.AccentColor, 0.18) else PALETTE.RowBg
-			sBtn.Text = "  " .. skin.DisplayName
-			sBtn.TextColor3 = if isSkinSelected then PALETTE.TextMain else PALETTE.TextDim
-			sBtn.Font = if isSkinSelected then Enum.Font.GothamBold else Enum.Font.GothamMedium
-			sBtn.TextSize = 11
-			sBtn.TextXAlignment = Enum.TextXAlignment.Left
-			sBtn.AutoButtonColor = false
-			sBtn.Selectable = false
-			sBtn.Parent = charMenu
-			addCorner(sBtn, 3)
-			if isSkinSelected then
-				addOutline(sBtn, activeCfg.AccentColor, 1.2, 0.15)
-			end
-
-			sBtn.MouseButton1Click:Connect(function()
-				callbacks.SelectCharacter(activeCharId, skin.Id)
-				charMenu.Visible = false
-			end)
-		end
 	end
 
 	-- Eventos dos botões do canto superior esquerdo
@@ -1859,7 +2031,7 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 	local qHeaderTitle = Instance.new("TextLabel")
 	qHeaderTitle.Size = UDim2.new(1, -24, 1, 0)
 	qHeaderTitle.BackgroundTransparency = 1
-	qHeaderTitle.Text = "Maestria & Missões"
+	qHeaderTitle.Text = Localization.T("QuestMenu_Title")
 	qHeaderTitle.TextColor3 = PALETTE.TextMain
 	qHeaderTitle.Font = Enum.Font.GothamBlack
 	qHeaderTitle.TextSize = 13
@@ -1895,7 +2067,7 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 	rankSummaryTitle.Position = UDim2.fromOffset(8, 5)
 	rankSummaryTitle.Size = UDim2.new(1, -110, 0, 16)
 	rankSummaryTitle.BackgroundTransparency = 1
-	rankSummaryTitle.Text = "Natsu Dragneel • Nv. 1"
+	rankSummaryTitle.Text = Localization.Format("QuestMenu_SummaryTitle", nil, "Natsu Dragneel", 1)
 	rankSummaryTitle.TextColor3 = PALETTE.AlertGold
 	rankSummaryTitle.Font = Enum.Font.GothamBlack
 	rankSummaryTitle.TextSize = 12
@@ -1908,7 +2080,7 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 	dailySummarySub.Position = UDim2.new(1, -8, 0, 5)
 	dailySummarySub.Size = UDim2.fromOffset(96, 16)
 	dailySummarySub.BackgroundTransparency = 1
-	dailySummarySub.Text = "1 dia seguido"
+	dailySummarySub.Text = Localization.T("QuestMenu_DailyOne")
 	dailySummarySub.TextColor3 = PALETTE.TextDim
 	dailySummarySub.Font = Enum.Font.GothamBold
 	dailySummarySub.TextSize = 10
@@ -1919,7 +2091,7 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 	activeStatsLabel.Position = UDim2.fromOffset(8, 22)
 	activeStatsLabel.Size = UDim2.new(1, -16, 0, 14)
 	activeStatsLabel.BackgroundTransparency = 1
-	activeStatsLabel.Text = "Iniciante  •  0 abates  •  0 de dano"
+	activeStatsLabel.Text = Localization.Format("QuestMenu_ActiveStats", nil, Localization.GetMasteryTierTitle(1), 0, 0)
 	activeStatsLabel.TextColor3 = PALETTE.TextDim
 	activeStatsLabel.Font = Enum.Font.GothamMedium
 	activeStatsLabel.TextSize = 9
@@ -1944,7 +2116,7 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 	local xpBarText = Instance.new("TextLabel")
 	xpBarText.Size = UDim2.fromScale(1, 1)
 	xpBarText.BackgroundTransparency = 1
-	xpBarText.Text = "0 / 100 Maestria XP"
+	xpBarText.Text = Localization.Format("QuestMenu_XPBar", nil, 0, 100)
 	xpBarText.TextColor3 = PALETTE.TextMain
 	xpBarText.Font = Enum.Font.GothamBold
 	xpBarText.TextSize = 9
@@ -1955,7 +2127,7 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 	rosterHeader.LayoutOrder = 3
 	rosterHeader.Size = UDim2.new(1, 0, 0, 14)
 	rosterHeader.BackgroundTransparency = 1
-	rosterHeader.Text = "Maestria por Personagem"
+	rosterHeader.Text = Localization.T("QuestMenu_RosterHeader")
 	rosterHeader.TextColor3 = PALETTE.TextDim
 	rosterHeader.Font = Enum.Font.GothamBold
 	rosterHeader.TextSize = 10
@@ -2010,7 +2182,7 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 		nameLbl.Position = UDim2.fromOffset(8, 2)
 		nameLbl.Size = UDim2.new(0.56, -8, 0, 16)
 		nameLbl.BackgroundTransparency = 1
-		nameLbl.Text = string.format("%s (%s)", cfg.DisplayName, styleInfo.ShortLabel)
+		nameLbl.Text = string.format("%s (%s)", cfg.DisplayName, Localization.GetFightingStyleName(styleInfo.Id))
 		nameLbl.TextColor3 = PALETTE.TextMain
 		nameLbl.Font = Enum.Font.GothamBold
 		nameLbl.TextSize = 10
@@ -2023,7 +2195,7 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 		lvlLbl.Position = UDim2.new(1, -7, 0, 2)
 		lvlLbl.Size = UDim2.new(0.42, 0, 0, 16)
 		lvlLbl.BackgroundTransparency = 1
-		lvlLbl.Text = "Nv. 1 • Iniciante"
+		lvlLbl.Text = Localization.Format("QuestMenu_RowLevel", nil, 1, Localization.GetMasteryTierTitle(1))
 		lvlLbl.TextColor3 = MasteryConfig.GetTier(1).Color
 		lvlLbl.Font = Enum.Font.GothamBlack
 		lvlLbl.TextSize = 9
@@ -2058,7 +2230,7 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 	dailyHeader.LayoutOrder = 5
 	dailyHeader.Size = UDim2.new(1, 0, 0, 14)
 	dailyHeader.BackgroundTransparency = 1
-	dailyHeader.Text = "Missões Diárias (+Maestria para o lutador ativo)"
+	dailyHeader.Text = Localization.T("QuestMenu_DailyHeader")
 	dailyHeader.TextColor3 = PALETTE.TextDim
 	dailyHeader.Font = Enum.Font.GothamBold
 	dailyHeader.TextSize = 10
@@ -2085,7 +2257,7 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 		qTitle.Position = UDim2.fromOffset(8, 4)
 		qTitle.Size = UDim2.new(1, -92, 0, 15)
 		qTitle.BackgroundTransparency = 1
-		qTitle.Text = "Missão Diária"
+		qTitle.Text = Localization.T("QuestMenu_DefaultQuest")
 		qTitle.TextColor3 = PALETTE.TextMain
 		qTitle.Font = Enum.Font.GothamBold
 		qTitle.TextSize = 10
@@ -2127,40 +2299,71 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 		}
 	end
 
+	local lastQuestsCache: { any } = {}
+
+	local function renderQuestRows()
+		for idx = 1, 3 do
+			local q = lastQuestsCache[idx]
+			local ui = questRows[idx]
+			if q and ui then
+				local qId = if typeof(q.Id) == "string" then q.Id else nil
+				ui.Title.Text = if qId
+					then Localization.GetQuestTitle(qId, tostring(q.Title or Localization.T("QuestMenu_DefaultQuest")))
+					else tostring(q.Title or Localization.T("QuestMenu_DefaultQuest"))
+				local goal = math.max(1, tonumber(q.Goal) or 1)
+				local prog = math.clamp(tonumber(q.Progress) or 0, 0, goal)
+				local done = q.Completed == true
+				ui.Fill.Size = UDim2.fromScale(if done then 1 else (prog / goal), 1)
+				ui.Fill.BackgroundColor3 = if done then PALETTE.ToggleOn else PALETTE.ToggleBlue
+				ui.Status.Text = if done
+					then Localization.T("QuestMenu_Completed")
+					else Localization.Format("QuestMenu_Progress", nil, prog, goal, tonumber(q.XPReward) or 50)
+				ui.Status.TextColor3 = if done then PALETTE.ToggleOn else PALETTE.AlertGold
+			end
+		end
+	end
+
 	local function refreshMasteryPanelVisuals()
 		local activeId = callbacks.GetCharacterId()
 		local activeCfg = callbacks.GetConfig()
 		local snap = getMasterySnapshot(activeId)
 		local tier = MasteryConfig.GetTier(snap.Level)
+		local tierTitle = Localization.GetMasteryTierTitle(snap.Level)
 
-		rankTagLabel.Text = ("Maestria %d • %s"):format(snap.Level, tier.Title)
+		rankTagLabel.Text = Localization.Format("QuestMenu_MasteryTag", nil, snap.Level, tierTitle)
 		rankTagLabel.TextColor3 = tier.Color
 
-		rankSummaryTitle.Text = ("%s  •  Maestria %d"):format(activeCfg.DisplayName, snap.Level)
+		rankSummaryTitle.Text = Localization.Format("QuestMenu_SummaryTitle", nil, activeCfg.DisplayName, snap.Level)
 		rankSummaryTitle.TextColor3 = tier.Color
-		dailySummarySub.Text = if latestDailyStreak == 1 then "1 dia seguido" else ("%d dias seguidos"):format(latestDailyStreak)
-		activeStatsLabel.Text = ("%s  •  %d abates  •  %d de dano"):format(tier.Title, snap.Eliminations, snap.DamageDealt)
+		dailySummarySub.Text = if latestDailyStreak == 1
+			then Localization.T("QuestMenu_DailyOne")
+			else Localization.Format("QuestMenu_DailyMany", nil, latestDailyStreak)
+		activeStatsLabel.Text = Localization.Format("QuestMenu_ActiveStats", nil, tierTitle, snap.Eliminations, snap.DamageDealt)
 		xpBarFill.BackgroundColor3 = activeCfg.AccentColor
 		xpBarFill.Size = UDim2.fromScale(math.clamp(snap.XP / math.max(1, snap.XPRequired), 0, 1), 1)
-		xpBarText.Text = ("%d / %d Maestria XP"):format(snap.XP, snap.XPRequired)
+		xpBarText.Text = Localization.Format("QuestMenu_XPBar", nil, snap.XP, snap.XPRequired)
 
 		for _, charId in CharacterRegistry.Order do
 			local ui = rosterRows[charId]
 			if ui then
 				local cfg = CharacterRegistry.Get(charId)
+				local styleInfo = CharacterRegistry.GetFightingStyleInfo(charId)
 				local s = getMasterySnapshot(charId)
 				local rowTier = MasteryConfig.GetTier(s.Level)
+				local rowTierTitle = Localization.GetMasteryTierTitle(s.Level)
 				local isCur = (charId == activeId)
 
 				ui.Row.BackgroundColor3 = if isCur then PALETTE.RowBg:Lerp(cfg.AccentColor, 0.16) else PALETTE.RowBg
 				ui.Stroke.Color = if isCur then cfg.AccentColor else PALETTE.InkBorder
 				ui.Stroke.Transparency = if isCur then 0.1 else 0.35
+				ui.NameLabel.Text = string.format("%s (%s)", cfg.DisplayName, Localization.GetFightingStyleName(styleInfo.Id))
 				ui.NameLabel.TextColor3 = if isCur then PALETTE.TextMain else PALETTE.TextDim
-				ui.LevelLabel.Text = ("Nv. %d • %s"):format(s.Level, rowTier.Title)
+				ui.LevelLabel.Text = Localization.Format("QuestMenu_RowLevel", nil, s.Level, rowTierTitle)
 				ui.LevelLabel.TextColor3 = rowTier.Color
 				ui.Fill.Size = UDim2.fromScale(math.clamp(s.XP / math.max(1, s.XPRequired), 0, 1), 1)
 			end
 		end
+		renderQuestRows()
 	end
 
 	questsBtn.MouseEnter:Connect(function()
@@ -2226,13 +2429,19 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 		local st = callbacks.GetStates()
 		crosshair.Visible = st.ShiftLock
 
-		setBtnState(sprintStateBtn, st.SprintToggleMode, "Alternar", "Segurar", PALETTE.ToggleBlue)
-		setBtnState(shiftStateBtn, st.ShiftLock, "ON", "OFF", PALETTE.ToggleOn)
-		setBtnState(dmgStateBtn, st.DamageNumbers, "ON", "OFF", PALETTE.ToggleOn)
-		setBtnState(controlsStateBtn, showControlsText, "ON", "OFF", PALETTE.ToggleOn)
-		setBtnState(cdStateBtn, st.NoCooldowns, "ON", "OFF", PALETTE.ToggleOn)
-		setBtnState(hbStateBtn, st.ShowHitboxes, "ON", "OFF", PALETTE.AlertRed)
-		setBtnState(fpsStateBtn, st.PerformanceMode, "ON", "OFF", PALETTE.ToggleBlue)
+		setBtnState(
+			sprintStateBtn,
+			st.SprintToggleMode,
+			Localization.T("Settings_SprintToggle"),
+			Localization.T("Settings_SprintHold"),
+			PALETTE.ToggleBlue
+		)
+		setBtnState(shiftStateBtn, st.ShiftLock, Localization.T("Settings_On"), Localization.T("Settings_Off"), PALETTE.ToggleOn)
+		setBtnState(dmgStateBtn, st.DamageNumbers, Localization.T("Settings_On"), Localization.T("Settings_Off"), PALETTE.ToggleOn)
+		setBtnState(controlsStateBtn, showControlsText, Localization.T("Settings_On"), Localization.T("Settings_Off"), PALETTE.ToggleOn)
+		setBtnState(cdStateBtn, st.NoCooldowns, Localization.T("Settings_On"), Localization.T("Settings_Off"), PALETTE.ToggleOn)
+		setBtnState(hbStateBtn, st.ShowHitboxes, Localization.T("Settings_On"), Localization.T("Settings_Off"), PALETTE.AlertRed)
+		setBtnState(fpsStateBtn, st.PerformanceMode, Localization.T("Settings_On"), Localization.T("Settings_Off"), PALETTE.ToggleBlue)
 	end
 
 	local function renderUtilityStateNow()
@@ -2384,30 +2593,35 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 	end
 
 	local lastRefreshedKey = ""
+	local slotOverrideLabels: { [number]: string } = {}
 
 	local function refreshCharacter()
 		local cfg = callbacks.GetConfig()
 		local accent = cfg.AccentColor :: Color3
 		local isAwk = if callbacks.IsAwakened then callbacks.IsAwakened() else false
-		local charKey = tostring(cfg.Id) .. ":" .. callbacks.GetSkinId()
+		local charKey = tostring(cfg.Id)
 		local skills = CharacterRegistry.ResolveSkills(cfg, isAwk)
 		local util = CharacterRegistry.ResolveUtility(cfg, isAwk)
 
 		fightersAccent.BackgroundColor3 = accent
 		awakenFill.BackgroundColor3 = accent
-		awakenNameLabel.Text = "[G] " .. (cfg.AwakeningName or "Despertar")
+		awakenNameLabel.Text = "[G] " .. Localization.GetAwakeningName(cfg.Id, cfg.AwakeningName)
 
 		if lastRefreshedKey ~= charKey then
 			lastRefreshedKey = charKey
+			table.clear(slotOverrideLabels)
 			clearCooldowns()
 		end
 		for i = 1, 5 do
 			local refs = skillSlots[i]
 			local skill = skills[i]
 			if refs then
-				refs.AccentLine.BackgroundColor3 = accent
-				refs.KeyLabel.TextColor3 = accent
-				refs.NameLabel.Text = if skill then skill.Name else "-"
+				local overrideText = slotOverrideLabels[i]
+				local slotColor = if overrideText then PALETTE.AlertGold else accent
+				refs.AccentLine.BackgroundColor3 = slotColor
+				refs.KeyLabel.TextColor3 = slotColor
+				refs.NameLabel.Text = overrideText
+					or (if skill then Localization.GetSkillName(skill.Id, isAwk, skill.Name) else "-")
 				if i == 5 then
 					refs.Button.Visible = skill ~= nil
 				end
@@ -2417,7 +2631,7 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 		if util then
 			utilitySlotRefs.AccentLine.BackgroundColor3 = accent
 			utilitySlotRefs.KeyLabel.TextColor3 = accent
-			utilitySlotRefs.NameLabel.Text = util.Name
+			utilitySlotRefs.NameLabel.Text = Localization.GetSkillName(util.Id, isAwk, util.Name)
 			utilitySlotRefs.Button.Visible = true
 			if utilityState.UtilityId ~= util.Id then
 				syncUtilityState(util.Id, util.MaxCharges or 1, util.Cooldown, {})
@@ -2459,7 +2673,7 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 		bfBannerToken += 1
 		local myToken = bfBannerToken
 		bfBanner.Visible = true
-		bfBanner.Text = "FULGOR NEGRO — APERTE [4] OU [M1]"
+		bfBanner.Text = Localization.T("BlackFlash_Prompt")
 		bfBanner.TextColor3 = PALETTE.AlertRed
 		bfScale.Scale = 0.9
 		tweenProp(bfScale, 0.12, { Scale = 1 }, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
@@ -2475,7 +2689,7 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 		bfBannerToken += 1
 		local myToken = bfBannerToken
 		bfBanner.Visible = true
-		bfBanner.Text = "FULGOR NEGRO CRÍTICO!"
+		bfBanner.Text = Localization.T("BlackFlash_CritArmed")
 		bfBanner.TextColor3 = PALETTE.AlertGold
 		bfScale.Scale = 1.12
 		tweenProp(bfScale, 0.16, { Scale = 1 }, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
@@ -2495,9 +2709,11 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 
 		local accent = accentOverride or callbacks.GetConfig().AccentColor
 		comboFrame.Visible = true
-		comboCountLabel.Text = if comboCount == 1 then "1 HIT" else ("%d HITS"):format(comboCount)
+		comboCountLabel.Text = if comboCount == 1
+			then Localization.T("Combo_OneHit")
+			else Localization.Format("Combo_MultiHits", nil, comboCount)
 		comboCountLabel.TextColor3 = accent
-		comboDmgLabel.Text = ("%d de dano"):format(math.round(comboDamage))
+		comboDmgLabel.Text = Localization.Format("Combo_Damage", nil, math.round(comboDamage))
 
 		comboScale.Scale = 1.15
 		tweenProp(comboScale, 0.14, { Scale = 1 }, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
@@ -2532,9 +2748,9 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 		end
 		lastHpRatio = hpRatio
 
-		if masteryLevel and masteryTitle then
+		if masteryLevel then
 			local tier = MasteryConfig.GetTier(masteryLevel)
-			rankTagLabel.Text = ("Maestria %d • %s"):format(masteryLevel, masteryTitle)
+			rankTagLabel.Text = Localization.Format("QuestMenu_MasteryTag", nil, masteryLevel, Localization.GetMasteryTierTitle(masteryLevel))
 			rankTagLabel.TextColor3 = tier.Color
 		end
 
@@ -2542,12 +2758,12 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 		local accent = callbacks.GetConfig().AccentColor :: Color3
 		awakenFill.Size = UDim2.fromScale(awkRatio, 1)
 		if isAwakened then
-			awakenPctLabel.Text = "ATIVO!"
+			awakenPctLabel.Text = Localization.T("Awaken_Active")
 			awakenPctLabel.TextColor3 = PALETTE.AlertGold
 			awakenStroke.Color = PALETTE.AlertGold
 			awakenFill.BackgroundColor3 = accent:Lerp(Color3.new(1, 1, 1), 0.25)
 		elseif awkRatio >= 1.0 then
-			awakenPctLabel.Text = "PRONTO!"
+			awakenPctLabel.Text = Localization.T("Awaken_Ready")
 			awakenPctLabel.TextColor3 = PALETTE.AlertGold
 			awakenStroke.Color = PALETTE.AlertGold
 			awakenFill.BackgroundColor3 = accent
@@ -2563,26 +2779,26 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 		if dashLeft <= 0.02 then
 			dashPillFill.Size = UDim2.fromScale(1, 1)
 			dashPillFill.BackgroundColor3 = Color3.fromRGB(95, 195, 255)
-			dashPillLabel.Text = "Dash [Q] • OK"
+			dashPillLabel.Text = Localization.T("Mob_DashReady")
 			dashPillLabel.TextColor3 = PALETTE.TextMain
 		else
 			local r = 1 - math.clamp(dashLeft / math.max(0.1, dashTotal), 0, 1)
 			dashPillFill.Size = UDim2.fromScale(r, 1)
 			dashPillFill.BackgroundColor3 = PALETTE.ToggleOff
-			dashPillLabel.Text = string.format("Dash %.1fs", dashLeft)
+			dashPillLabel.Text = Localization.Format("Mob_DashCd", nil, dashLeft)
 			dashPillLabel.TextColor3 = PALETTE.TextDim
 		end
 
 		if evasiveLeft <= 0.02 then
 			evasivePillFill.Size = UDim2.fromScale(1, 1)
 			evasivePillFill.BackgroundColor3 = Color3.fromRGB(145, 235, 255)
-			evasivePillLabel.Text = "Evasiva • OK"
+			evasivePillLabel.Text = Localization.T("Mob_EvasiveReady")
 			evasivePillLabel.TextColor3 = PALETTE.TextMain
 		else
 			local r = 1 - math.clamp(evasiveLeft / math.max(0.1, evasiveTotal), 0, 1)
 			evasivePillFill.Size = UDim2.fromScale(r, 1)
 			evasivePillFill.BackgroundColor3 = PALETTE.ToggleOff
-			evasivePillLabel.Text = string.format("Evasiva %.1fs", evasiveLeft)
+			evasivePillLabel.Text = Localization.Format("Mob_EvasiveCd", nil, evasiveLeft)
 			evasivePillLabel.TextColor3 = PALETTE.TextDim
 		end
 
@@ -2591,13 +2807,13 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 		if pLeft <= 0.02 then
 			parryPillFill.Size = UDim2.fromScale(1, 1)
 			parryPillFill.BackgroundColor3 = Color3.fromRGB(255, 214, 92)
-			parryPillLabel.Text = "Parry [F] • OK"
+			parryPillLabel.Text = Localization.T("Mob_ParryReady")
 			parryPillLabel.TextColor3 = PALETTE.TextMain
 		else
 			local r = 1 - math.clamp(pLeft / math.max(0.1, pTotal), 0, 1)
 			parryPillFill.Size = UDim2.fromScale(r, 1)
 			parryPillFill.BackgroundColor3 = PALETTE.ToggleOff
-			parryPillLabel.Text = string.format("Parry %.1fs", pLeft)
+			parryPillLabel.Text = Localization.Format("Mob_ParryCd", nil, pLeft)
 			parryPillLabel.TextColor3 = PALETTE.TextDim
 		end
 	end
@@ -2613,7 +2829,7 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 				slot.Stroke.Color = st.Def.PrimaryColor
 				slot.Fill.BackgroundColor3 = st.Def.PrimaryColor
 				slot.Fill.Size = UDim2.fromScale(ratio, 1)
-				slot.Label.Text = string.format("%s %.1fs", st.Def.ShortLabel, st.Remaining)
+				slot.Label.Text = string.format("%s %.1fs", Localization.GetStatusShort(st.Id), st.Remaining)
 			else
 				slot.Frame.Visible = false
 			end
@@ -2666,20 +2882,8 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 		end
 
 		if typeof(data.Quests) == "table" then
-			for idx = 1, 3 do
-				local q = data.Quests[idx]
-				local ui = questRows[idx]
-				if q and ui then
-					ui.Title.Text = tostring(q.Title or "Missão")
-					local goal = math.max(1, tonumber(q.Goal) or 1)
-					local prog = math.clamp(tonumber(q.Progress) or 0, 0, goal)
-					local done = q.Completed == true
-					ui.Fill.Size = UDim2.fromScale(if done then 1 else (prog / goal), 1)
-					ui.Fill.BackgroundColor3 = if done then PALETTE.ToggleOn else PALETTE.ToggleBlue
-					ui.Status.Text = if done then "CONCLUÍDA" else ("%d/%d (+%d Mst.)"):format(prog, goal, tonumber(q.XPReward) or 50)
-					ui.Status.TextColor3 = if done then PALETTE.ToggleOn else PALETTE.AlertGold
-				end
-			end
+			lastQuestsCache = data.Quests
+			renderQuestRows()
 		end
 	end
 
@@ -2705,7 +2909,7 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 	local function showAwakeningCutIn(awakeningName: string, accentColor: Color3)
 		cutInToken += 1
 		local myTok = cutInToken
-		cutInLabel.Text = "★ DESPERTAR: " .. string.upper(awakeningName) .. " ★"
+		cutInLabel.Text = Localization.Format("Awaken_CutIn", nil, string.upper(awakeningName))
 		cutInLabel.TextColor3 = accentColor:Lerp(Color3.new(1, 1, 1), 0.35)
 		cutInStroke.Color = accentColor
 		cutInBanner.Visible = true
@@ -2766,9 +2970,22 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 		if isSelfKiller then
 			local healStr = if siphonHeal > 0 then ("+%d HP  "):format(siphonHeal) else ""
 			local charTag = if killerCharName and killerCharName ~= "" then (" (%s)"):format(killerCharName) else ""
-			local streakSub = if streak >= 2 then ("  •  Sequência %dx!"):format(streak) else ""
-			showToast("ELIMINADO!", string.format("%s+%d Mst.%s%s", healStr, xpGained, charTag, streakSub), Color3.fromRGB(72, 245, 152))
+			local streakSub = if streak >= 2 then Localization.Format("KillFeed_Streak", nil, streak) else ""
+			showToast(
+				Localization.T("KillFeed_Eliminated"),
+				string.format("%s+%d Mst.%s%s", healStr, xpGained, charTag, streakSub),
+				Color3.fromRGB(72, 245, 152)
+			)
 		end
+	end
+
+	local function setSlotOverrideLabel(slotIndex: number, text: string?)
+		if text and text ~= "" then
+			slotOverrideLabels[slotIndex] = text
+		else
+			slotOverrideLabels[slotIndex] = nil
+		end
+		refreshCharacter()
 	end
 
 	refreshCharacter()
@@ -2779,6 +2996,7 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 		SyncOptions = syncOptions,
 		StartCooldown = startCooldown,
 		ClearCooldowns = clearCooldowns,
+		SetSlotOverrideLabel = setSlotOverrideLabel,
 		PulseSkill = pulseSkill,
 		PulseUtility = pulseUtility,
 		SyncUtilityState = syncUtilityState,

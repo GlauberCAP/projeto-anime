@@ -53,8 +53,8 @@ local function ensureChargeState(player: Player, utility: any): UtilityChargeSta
 	return created
 end
 
-local function sendUtilitySync(player: Player, st: UtilityChargeState, vfxRemote: RemoteEvent)
-	if not player.Parent then
+local function sendUtilitySync(player: any, st: UtilityChargeState, vfxRemote: RemoteEvent)
+	if typeof(player) ~= "Instance" or not player:IsA("Player") or not player.Parent then
 		return
 	end
 	local now = os.clock()
@@ -106,37 +106,56 @@ local function consumeCharge(player: Player, utility: any, isNoCooldown: boolean
 	return true
 end
 
-local function cancelPendingHold(player: Player, vfxRemote: RemoteEvent?)
+local function resolveUtilityActorChar(actor: any): (boolean, Model?)
+	if typeof(actor) ~= "Instance" then
+		return false, nil
+	end
+	if actor:IsA("Player") then
+		return true, actor.Character
+	end
+	if actor:IsA("Model") then
+		return false, actor
+	end
+	return false, nil
+end
+
+local function cancelPendingHold(player: any, vfxRemote: RemoteEvent?)
 	local hold = utilityHolds[player]
 	if not hold then
 		return
 	end
 	utilityHolds[player] = nil
-	if hold.Charging and vfxRemote and player.Character then
+	local _, char = resolveUtilityActorChar(player)
+	if hold.Charging and vfxRemote and char then
 		vfxRemote:FireAllClients("UtilityKiChargeEnd", {
-			Character = player.Character,
+			Character = char,
 		})
 	end
 end
 
-function UtilitySkills.ClearPlayer(player: Player, vfxRemote: RemoteEvent?)
+function UtilitySkills.ClearPlayer(player: any, vfxRemote: RemoteEvent?)
 	cancelPendingHold(player, vfxRemote)
 	utilityCharges[player] = nil
 	lastRapidFireAt[player] = nil
-	if vfxRemote and player.Parent then
+	local isPlayer = resolveUtilityActorChar(player)
+	if isPlayer and vfxRemote and player.Parent then
 		vfxRemote:FireClient(player, "UtilitySync", {
 			Reset = true,
 		})
 	end
 end
 
-function UtilitySkills.ResetCooldowns(player: Player, utility: any?, vfxRemote: RemoteEvent?)
+function UtilitySkills.ResetCooldowns(player: any, utility: any?, vfxRemote: RemoteEvent?)
 	utilityCharges[player] = nil
 	lastRapidFireAt[player] = nil
-	if utility and vfxRemote and player.Parent then
+	local isPlayer = resolveUtilityActorChar(player)
+	if not isPlayer or not vfxRemote or not player.Parent then
+		return
+	end
+	if utility then
 		local st = ensureChargeState(player, utility)
 		sendUtilitySync(player, st, vfxRemote)
-	elseif vfxRemote and player.Parent then
+	else
 		vfxRemote:FireClient(player, "UtilitySync", {
 			Reset = true,
 		})
@@ -154,21 +173,24 @@ end
 -- Movimento totalmente livre, cooldown de 15s, 5 de dano, mira automática e colisão metálica entre projéteis.
 local function launchNinjaUtility(
 	ctx: any,
-	player: Player,
+	player: any,
 	character: Model,
 	utility: any,
 	aimDir: Vector3?,
 	targetHint: Model?,
-	vfxRemote: RemoteEvent
+	vfxRemote: RemoteEvent,
+	skipConsume: boolean?
 )
 	local root = getRoot(character)
 	if not root then
 		return
 	end
 
-	local isNoCd = ctx.NoCooldowns[player] == true
-	if not consumeCharge(player, utility, isNoCd, vfxRemote) then
-		return
+	local isNoCd = skipConsume == true or ctx.NoCooldowns[player] == true
+	if not skipConsume then
+		if not consumeCharge(player, utility, isNoCd, vfxRemote) then
+			return
+		end
 	end
 
 	local fallbackDir = resolveFallbackDir(root, aimDir)
@@ -181,7 +203,7 @@ local function launchNinjaUtility(
 	local duration = distance / speed
 	local isKunai = utility.Id == "UtilityKunai"
 	local projId = ctx.ProjectileService.NextId(if isKunai then "UtilKunai" else "UtilShuriken")
-	local isRed = character:GetAttribute("SkinId") == "KyuubiChakra"
+	local isRed = character:GetAttribute("Awakened") == true
 
 	vfxRemote:FireAllClients("UtilityCast", {
 		Character = character,
@@ -252,7 +274,7 @@ local function spawnKiBlastSegment(
 	local duration = distance / speed
 	local isKaioken = (reflectCount > 0)
 		or (ownerChar:GetAttribute("GokuKaioken") == true)
-		or (ownerChar:GetAttribute("SkinId") == "Kaioken")
+		or (ownerChar:GetAttribute("Awakened") == true)
 	local projId = ctx.ProjectileService.NextId(if isChargedBig then "UtilBigKi" else "UtilKi")
 
 	vfxRemote:FireAllClients("KiShot", {
@@ -321,6 +343,7 @@ local function handleKiBlastUtility(
 	end
 
 	cancelPendingHold(player, vfxRemote)
+	local holdStartedAt = os.clock()
 	holdTokenCounter += 1
 	local myToken = holdTokenCounter
 	local holdState: UtilityHoldState = {
@@ -335,7 +358,9 @@ local function handleKiBlastUtility(
 
 	task.spawn(function()
 		local tapThreshold = 0.20
-		local thresholdAt = os.clock() + tapThreshold
+		local minBigHold = 1.0
+		local maxHold = utility.MaxHoldDuration or 3.0
+		local thresholdAt = holdStartedAt + tapThreshold
 		while os.clock() < thresholdAt do
 			local hum = character:FindFirstChildOfClass("Humanoid")
 			if
@@ -404,16 +429,23 @@ local function handleKiBlastUtility(
 			return
 		end
 
-		-- Segurando [E]: carrega esfera de Ki na mão sem prender o movimento até soltar
+		-- Segurando [E]: carrega esfera de Ki na mão sem prender o movimento; precisa segurar >= 1s para virar grande e sai sozinho aos 3s
 		holdState.Charging = true
-		local isKaioken = (character:GetAttribute("GokuKaioken") == true) or (character:GetAttribute("SkinId") == "Kaioken")
+		local isKaioken = (character:GetAttribute("GokuKaioken") == true) or (character:GetAttribute("Awakened") == true)
+		local readyVisualDur = math.max(0.15, minBigHold - (os.clock() - holdStartedAt))
 		vfxRemote:FireAllClients("UtilityKiChargeStart", {
 			Character = character,
-			MaxHold = utility.MaxHoldDuration or 1.25,
+			MaxHold = maxHold,
+			ReadyHold = readyVisualDur,
 			Kaioken = isKaioken,
 		})
 
+		local timedOutAutoFire = false
 		while not holdState.Released do
+			if (os.clock() - holdStartedAt) >= maxHold then
+				timedOutAutoFire = true
+				break
+			end
 			local curHum = character:FindFirstChildOfClass("Humanoid")
 			if
 				utilityHolds[player] ~= holdState
@@ -432,14 +464,14 @@ local function handleKiBlastUtility(
 		vfxRemote:FireAllClients("UtilityKiChargeEnd", {
 			Character = character,
 		})
-		local wasReleasedCleanly = holdState.Released and utilityHolds[player] == holdState
+		local canFireCleanly = (holdState.Released or timedOutAutoFire) and utilityHolds[player] == holdState
 		if utilityHolds[player] == holdState then
 			utilityHolds[player] = nil
 		end
 
 		local endHum = character:FindFirstChildOfClass("Humanoid")
 		if
-			not wasReleasedCleanly
+			not canFireCleanly
 			or not character.Parent
 			or not endHum
 			or endHum.Health <= 0
@@ -449,17 +481,33 @@ local function handleKiBlastUtility(
 			return
 		end
 
-		fireKiNow(true, true)
+		local heldElapsed = os.clock() - holdStartedAt
+		local fireBig = timedOutAutoFire or heldElapsed >= minBigHold
+		fireKiNow(fireBig, fireBig)
 	end)
+end
+
+function UtilitySkills.UpdateAim(player: Player, aimDir: Vector3?, targetHint: Model?)
+	local hold = utilityHolds[player]
+	if not hold then
+		return
+	end
+	if aimDir and aimDir.Magnitude > 0.05 then
+		hold.AimDir = aimDir.Unit
+	end
+	hold.TargetHint = if targetHint and targetHint.Parent then targetHint else nil
 end
 
 function UtilitySkills.HandleUse(
 	ctx: any,
-	player: Player,
+	player: any,
 	isPressed: boolean,
 	aimDir: Vector3?,
 	targetHint: Model?,
-	vfxRemote: RemoteEvent
+	vfxRemote: RemoteEvent,
+	characterOverride: Model?,
+	utilityOverride: any?,
+	skipConsume: boolean?
 )
 	if not isPressed then
 		local hold = utilityHolds[player]
@@ -475,7 +523,7 @@ function UtilitySkills.HandleUse(
 		return
 	end
 
-	local character = player.Character
+	local character = characterOverride or (if typeof(player) == "Instance" and player:IsA("Player") then player.Character else nil)
 	if not character then
 		return
 	end
@@ -492,14 +540,17 @@ function UtilitySkills.HandleUse(
 		return
 	end
 
-	local cfg = ctx.GetCharacterConfig(character)
-	local utility = ctx.CharacterRegistry.ResolveUtility(cfg, character:GetAttribute("Awakened") == true)
+	local utility = utilityOverride
+	if not utility then
+		local cfg = ctx.GetCharacterConfig(character)
+		utility = ctx.CharacterRegistry.ResolveUtility(cfg, character:GetAttribute("Awakened") == true)
+	end
 	if not utility then
 		return
 	end
 
 	if utility.Id == "UtilityKunai" or utility.Id == "UtilityShuriken" then
-		launchNinjaUtility(ctx, player, character, utility, aimDir, targetHint, vfxRemote)
+		launchNinjaUtility(ctx, player, character, utility, aimDir, targetHint, vfxRemote, skipConsume)
 	elseif utility.Id == "KiBlast" then
 		handleKiBlastUtility(ctx, player, character, utility, aimDir, targetHint, vfxRemote)
 	end

@@ -89,7 +89,8 @@ function YujiSkills.ExecuteDivergentFist(
 					end
 
 					local blocked = targetRoot ~= nil and ctx.CombatUtils.IsBlockingAttack(approachOrigin, hitTarget, targetRoot)
-					local sprintBF = fromSprint and not blocked and (math.random() < 0.10)
+					local noCursed = character:GetAttribute("SharinganCopyNoCursed") == true
+					local sprintBF = (not noCursed) and fromSprint and not blocked and (math.random() < 0.10)
 
 					vfxRemote:FireAllClients("SkillImpact", {
 						Attacker = character,
@@ -138,8 +139,8 @@ function YujiSkills.ExecuteDivergentFist(
 									Damage = appliedFirst,
 									Heavy = false,
 								})
-								-- Modo normal: arma detecção anti-spam e depois abre janela curta em milissegundos
-								if not fromSprint then
+								-- Modo normal: arma detecção anti-spam e depois abre janela curta em milissegundos (desativado ao copiar pelo Sharingan)
+								if not fromSprint and not noCursed and typeof(player) == "Instance" and player:IsA("Player") then
 									vfxRemote:FireClient(player, "BlackFlashArm", {
 										Character = character,
 										Duration = armLeadDelay,
@@ -172,7 +173,7 @@ function YujiSkills.ExecuteDivergentFist(
 									return
 								end
 
-								local timingBF = (not fromSprint) and (cast.TimingHit == true)
+								local timingBF = (not noCursed) and (not fromSprint) and (cast.TimingHit == true)
 								if ctx.CombatUtils.IsBlockingAttack(finalRoot or approachOrigin, hitTarget, currentTargetRoot) then
 									local bDmg = ctx.CombatUtils.ApplyBlockedDamage(targetHumanoid, echoDamage, false)
 									ctx.ApplyPush(currentTargetRoot, knockDir, 14, 0, 0.10)
@@ -200,6 +201,14 @@ function YujiSkills.ExecuteDivergentFist(
 										Target = hitTarget,
 										Damage = finalEchoDmg,
 										Critical = true,
+									})
+								elseif noCursed then
+									vfxRemote:FireAllClients("SkillHit", {
+										Attacker = character,
+										Target = hitTarget,
+										SkillId = "DivergentFist",
+										Damage = finalEchoDmg,
+										Heavy = true,
 									})
 								else
 									vfxRemote:FireAllClients("DivergentEcho", {
@@ -292,7 +301,8 @@ function YujiSkills.ExecuteManjiKick(
 						local targetHumanoid = hitTarget:FindFirstChildOfClass("Humanoid")
 						local targetRoot = getRoot(hitTarget)
 						if targetHumanoid and targetRoot and not ctx.CombatUtils.TryTriggerSuperSpeedDodge(approachOrigin, hitTarget, vfxRemote, false) then
-							local isBF = math.random() < 0.10
+							local noCursed = character:GetAttribute("SharinganCopyNoCursed") == true
+							local isBF = (not noCursed) and (math.random() < 0.10)
 							local finalDmg = if isBF then (skill.Damage * 2) else skill.Damage
 							if ctx.CombatUtils.IsBlockingAttack(approachOrigin, hitTarget, targetRoot) then
 								targetRoot.AssemblyLinearVelocity = Vector3.zero
@@ -652,7 +662,8 @@ function YujiSkills.ExecuteCursedRush(
 			if not targetHumanoid.Parent or targetHumanoid.Health <= 0 then
 				return
 			end
-			local isBF = math.random() < 0.10
+			local noCursed = character:GetAttribute("SharinganCopyNoCursed") == true
+			local isBF = (not noCursed) and (math.random() < 0.10)
 			local dmg = if isBF then (baseDmg * 2) else baseDmg
 			if not isFinisherPunch then
 				targetHumanoid:TakeDamage(math.min(dmg, math.max(0, targetHumanoid.Health - 1)))

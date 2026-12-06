@@ -60,16 +60,18 @@ Constants.Combat = {
 
 Constants.Awakening = {
 	MaxCharge = 100,
-	Duration = 18.0,
+	Duration = 90.0,
 	DamageMultiplier = 1.35,
 	SpeedMultiplier = 1.22,
+	NarutoSpeedMultiplier = 2.05,
 	LuffySpeedMultiplier = 2.50,
 	CooldownMultiplier = 0.75,
 	HealAmount = 35,
-	GainPerDamageDealt = 0.90,
-	GainPerDamageTaken = 0.35,
-	GainOnKill = 18,
-	GainOnParry = 8,
+	GainPerDamageDealt = 100 / 300,
+	GainPerDamageTaken = 100 / 400,
+	GainOnKill = 0,
+	GainOnParry = 0,
+	GainOnClash = 0,
 }
 
 Constants.Parkour = {

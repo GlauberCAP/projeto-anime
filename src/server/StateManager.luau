@@ -235,8 +235,12 @@ function StateManager.SetState(
 		local awakeMult = if character:GetAttribute("Awakened") == true
 			then (if character:GetAttribute("CharacterId") == "Luffy"
 				then Constants.Awakening.LuffySpeedMultiplier
+				elseif character:GetAttribute("CharacterId") == "Naruto"
+					then Constants.Awakening.NarutoSpeedMultiplier
 				else Constants.Awakening.SpeedMultiplier)
 			else 1.0
+		local isKurama = character:GetAttribute("CharacterId") == "Naruto" and character:GetAttribute("Awakened") == true
+		local normalJumpPower = if isKurama then 44 else 50
 		if newState == Constants.States.Stunned or newState == Constants.States.Ragdolled then
 			humanoid.WalkSpeed = if character:GetAttribute("Status_Paralyze") == true then 0 else 2
 			humanoid.JumpPower = 0
@@ -248,13 +252,13 @@ function StateManager.SetState(
 			humanoid.JumpPower = 0
 		elseif character:GetAttribute("YujiSprinting") == true then
 			humanoid.WalkSpeed = Constants.Movement.SprintSpeed * 2.0 * awakeMult
-			humanoid.JumpPower = if m1Locked then 0 else 50
+			humanoid.JumpPower = if m1Locked then 0 else normalJumpPower
 		elseif character:GetAttribute("RasenganActive") == true or character:GetAttribute("ChidoriActive") == true then
 			humanoid.WalkSpeed = Constants.Movement.SprintSpeed * 1.30 * awakeMult
-			humanoid.JumpPower = if m1Locked then 0 else 50
+			humanoid.JumpPower = if m1Locked then 0 else normalJumpPower
 		else
 			humanoid.WalkSpeed = Constants.Movement.WalkSpeed * awakeMult
-			humanoid.JumpPower = if m1Locked then 0 else 50
+			humanoid.JumpPower = if m1Locked then 0 else normalJumpPower
 		end
 	end
 

@@ -3,13 +3,12 @@
 local Natsu = require(script.Parent:WaitForChild("Natsu"))
 
 export type SkillInfo = Natsu.SkillInfo
-export type SkinConfig = Natsu.SkinConfig
 export type CharacterConfig = Natsu.CharacterConfig
 
 local Naruto: CharacterConfig = {
 	Id = "Naruto",
 	DisplayName = "Naruto Uzumaki",
-	Anime = "Naruto Clássico",
+	Anime = "Classic Naruto",
 	Classifications = {
 		Anime = "Naruto",
 		FightingStyle = "Fists",
@@ -19,71 +18,38 @@ local Naruto: CharacterConfig = {
 	VFXStyle = "ShinobiChakra",
 	AttackSoundStyle = "Punch",
 	DefaultElement = "Wind",
-	AwakeningName = "Manto da Kyuubi",
+	AwakeningName = "Nine-Tails Cloak",
 	AnimationPack = "NarutoStyle",
-	Skins = {
-		Default = {
-			Id = "Default",
-			DisplayName = "Genin da Folha (Clássico)",
-			Colors = {
-				Head = Color3.fromRGB(248, 212, 182),
-				Torso = Color3.fromRGB(248, 212, 182),
-				Arms = Color3.fromRGB(248, 212, 182),
-				Legs = Color3.fromRGB(248, 212, 182),
-			},
-			ShirtId = 5847097002,
-			PantsId = 5847098261,
-			Accessories = {
-				Hair = "14777992630",
-				Face = "13613434810",
-			},
-		},
-		KyuubiChakra = {
-			Id = "KyuubiChakra",
-			DisplayName = "Chakra da Raposa (1 Cauda)",
-			Colors = {
-				Head = Color3.fromRGB(248, 206, 178),
-				Torso = Color3.fromRGB(248, 206, 178),
-				Arms = Color3.fromRGB(248, 206, 178),
-				Legs = Color3.fromRGB(248, 206, 178),
-			},
-			ShirtId = 9897118651,
-			PantsId = 9897469286,
-			Accessories = {
-				Hair = "14777992630",
-				Face = "13613434810",
-			},
-		},
-	},
 	Animations = {
 		M1 = { "", "", "", "", "" },
 		Block = "",
 		Dash = "",
 	},
+	DisableUtilityOnAwaken = true,
 	Utility = {
 		Id = "UtilityKunai",
 		Name = "Kunai",
 		Cooldown = 15,
 		Damage = 5,
 		GuardBreak = false,
-		Description = "Arremessa uma kunai em movimento com mira automática sob o mouse; causa 5 de dano à distância e interrompe habilidades canalizadas.",
+		Description = "Throws a kunai while moving with cursor auto-aim; deals 5 ranged damage and interrupts channeled skills.",
 	},
 	BaseSkills = {
 		{
 			Id = "UzumakiBarrage",
-			Name = "Combo Uzumaki",
+			Name = "Uzumaki Barrage",
 			Cooldown = 8,
 			Damage = 24,
 			GuardBreak = false,
-			Description = "Arranca em velocidade e corre na direção do alvo; ao alcançá-lo, invoca 4 clones cercando a luta, soca-o para 3 clones chutarem ao alto, usa o 4º como impulso e finaliza esmagando o inimigo no chão.",
+			Description = "Rushes toward the target; on hit summons 4 clones to juggle the enemy skyward, vaults off the 4th clone, and slams them into the ground.",
 		},
 		{
 			Id = "CloneRush",
-			Name = "Multi Clones das Sombras",
+			Name = "Multi Shadow Clone Jutsu",
 			Cooldown = 9,
 			Damage = 22,
 			GuardBreak = false,
-			Description = "Mirando em um alvo, invoca 3 clones em fumaça que o perseguem e atacam. Segurando defesa (F), invoca os 3 clones à frente em barreira defensiva protegendo o Naruto.",
+			Description = "Aiming at a target summons 3 clones in smoke to chase and strike them. Holding Block [F] summons 3 clones ahead as a defensive barrier.",
 		},
 		{
 			Id = "Rasengan",
@@ -91,16 +57,58 @@ local Naruto: CharacterConfig = {
 			Cooldown = 11,
 			Damage = 30,
 			GuardBreak = true,
-			Description = "Invoca um clone que molda uma esfera espiral de chakra azul em sua mão; ganhe +30% de velocidade por 5s e acerte o alvo para arremessá-lo girando contra obstáculos e paredes.",
+			Description = "Summons a clone to form a spiraling sphere of blue chakra in your hand; gain +30% speed for 5s and strike to send targets spinning into walls.",
 		},
 		{
 			Id = "FuumaShuriken",
-			Name = "Shuriken Vento Demoníaco",
+			Name = "Demon Wind Shuriken",
 			Cooldown = 14,
 			Damage = 20,
 			GuardBreak = false,
 			Holdable = true,
-			Description = "Toque 4 para invocar e lançar uma Fūma Shuriken bloqueável em cortina de fumaça. Segure 4 para se transformar na shuriken enquanto um clone anda como isca; acerte para destransformar com chute quebra-defesa ou arremesse uma kunai ao passar perto.",
+			Description = "Tap [4] to throw a blockable Fūma Shuriken in smoke. Hold [4] to transform into the shuriken while a decoy clone advances; land it for a guard-breaking kick or throw a kunai nearby.",
+		},
+	},
+	AwakenedSkills = {
+		{
+			Id = "KuramaStretchGrab",
+			Name = "Stretching Chakra Arm",
+			Cooldown = 8,
+			Damage = 26,
+			GuardBreak = false,
+			Description = "Extends the crimson cloak arm like a guided whip to grab and hurl enemies into terrain. Use after [3] Rasengan to fire it at long range (puts both on cooldown).",
+		},
+		{
+			Id = "KuramaUndergroundGrab",
+			Name = "Kurama Subterranean Grab",
+			Cooldown = 10,
+			Damage = 28,
+			GuardBreak = true,
+			Description = "Plunges a chakra arm underground beneath the enemy; erupts a giant claw that grabs, yanks them airborne, and finishes with a point-blank strike.",
+		},
+		{
+			Id = "Rasengan",
+			Name = "Kurama Rasengan",
+			Cooldown = 11,
+			Damage = 34,
+			GuardBreak = true,
+			Description = "Forms a crimson-wrapped violet Rasengan one-handed without a clone. Press [1] while active to launch it at long range by stretching your chakra arm.",
+		},
+		{
+			Id = "KuramaRushCombo",
+			Name = "Kurama Feral Rush",
+			Cooldown = 12,
+			Damage = 32,
+			GuardBreak = false,
+			Description = "Roars and sprints hunched at blinding speed; chains a left gut punch, right chest blow, and ferocious rising knee sending the enemy flying.",
+		},
+		{
+			Id = "KuramaRoar",
+			Name = "Kurama Roar",
+			Cooldown = 14,
+			Damage = 10,
+			GuardBreak = false,
+			Description = "[R] Unleashes a ferocious roar that shakes nearby players' screens and stuns close enemies (blockable).",
 		},
 	},
 }

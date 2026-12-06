@@ -28,7 +28,7 @@ local function makeVFXFolder(): Folder
 end
 
 local function isGearSecondActive(character: Model): boolean
-	return character:GetAttribute("SkinId") == "GearSecond" or character:GetAttribute("Awakened") == true
+	return character:GetAttribute("Awakened") == true
 end
 
 local function getSkinColor(character: Model): (Color3, Color3)
@@ -136,19 +136,59 @@ local function isCharacterInterrupted(character: Model): boolean
 	return st == "Stunned" or st == "Ragdolled" or character:GetAttribute("GrabLocked") == true
 end
 
+local function colorsAlmostEqual(a: Color3, b: Color3): boolean
+	return (math.abs(a.R - b.R) + math.abs(a.G - b.G) + math.abs(a.B - b.B)) < 0.04
+end
+
+-- Resolve a cor de pele real do avatar R15 (preservando também o tom rosado dinâmico do Gear Second)
+local function resolveAvatarSkinColor(
+	character: Model,
+	refPart: BasePart?,
+	extremityPart: BasePart?,
+	side: string,
+	isLeg: boolean
+): (Color3, Enum.Material)
+	local fallbackCol = getSkinColor(character)
+	local mat = if refPart then refPart.Material else Enum.Material.SmoothPlastic
+	local bc = character:FindFirstChildOfClass("BodyColors")
+	local head = character:FindFirstChild("Head") :: BasePart?
+	local rHand = character:FindFirstChild("RightHand") :: BasePart?
+	local lHand = character:FindFirstChild("LeftHand") :: BasePart?
+
+	local headCol = if head then head.Color elseif bc then bc.HeadColor3 else nil
+	local handCol = if rHand then rHand.Color elseif lHand then lHand.Color elseif bc then bc.RightArmColor3 else nil
+
+	if not isLeg then
+		local armCol = if extremityPart
+			then extremityPart.Color
+			elseif refPart then refPart.Color
+			elseif bc then (if side == "Left" then bc.LeftArmColor3 else bc.RightArmColor3)
+			else nil
+		return armCol or headCol or fallbackCol, mat
+	end
+
+	local legCol = if refPart
+		then refPart.Color
+		elseif extremityPart then extremityPart.Color
+		elseif bc then (if side == "Left" then bc.LeftLegColor3 else bc.RightLegColor3)
+		else nil
+	if legCol and ((headCol and colorsAlmostEqual(legCol, headCol)) or (handCol and colorsAlmostEqual(legCol, handCol))) then
+		return legCol, mat
+	end
+	return handCol or headCol or legCol or fallbackCol, mat
+end
+
 local function measureArmParts(character: Model, side: "Right" | "Left"): ArmParts
 	local upper = character:FindFirstChild(side .. "UpperArm") :: BasePart?
 	local lower = character:FindFirstChild(side .. "LowerArm") :: BasePart?
 	local hand = character:FindFirstChild(side .. "Hand") :: BasePart?
-	local refPart = lower or upper
-	local fallbackCol = getSkinColor(character)
+	local refPart = lower or upper or hand
+	local col, mat = resolveAvatarSkinColor(character, refPart, hand, side, false)
 
-	local w = if refPart then math.max(0.75, refPart.Size.X) else 0.95
-	local d = if refPart then math.max(0.75, refPart.Size.Z) else 0.95
-	local lowerLen = if lower then lower.Size.Y else 0.80
+	local w = if refPart then math.max(0.14, refPart.Size.X) else 0.95
+	local d = if refPart then math.max(0.14, refPart.Size.Z) else 0.95
+	local lowerLen = if lower then lower.Size.Y elseif upper then upper.Size.Y * 0.92 else 0.80
 	local handLen = if hand then hand.Size.Y else 0.35
-	local col = if refPart then refPart.Color else fallbackCol
-	local mat = if refPart then refPart.Material else Enum.Material.SmoothPlastic
 
 	return {
 		UpperArm = upper,
@@ -193,6 +233,9 @@ local function createWeldedArmExtension(
 			child:Destroy()
 		end
 		cloned.Name = namePrefix .. "_Fist"
+		if cloned:IsA("MeshPart") then
+			cloned.TextureID = ""
+		end
 		cloned.Color = arm.Color
 		cloned.Material = arm.Material
 		cloned.LocalTransparencyModifier = 0
@@ -223,7 +266,7 @@ local function createWeldedArmExtension(
 	end
 
 	local fistY = if isPalm
-		then math.max(arm.HandLen * 1.15, 0.42)
+		then math.max(arm.HandLen * 1.15, arm.Width * 0.48)
 		else math.max(arm.HandLen * 1.35, arm.Width * 0.56)
 	local fistW = if isPalm then arm.Width * 1.12 else arm.Width * 1.03
 	local fistD = if isPalm then arm.Depth * 1.08 else arm.Depth * 1.03
@@ -274,8 +317,8 @@ local function updateWeldedArmExtension(
 )
 	local arm = ext.Arm
 	local effLen = math.max(0.14, stretchLen)
-	local overlap = 0.14
-	local fistOverlap = 0.08
+	local overlap = math.clamp(arm.Width * 0.16, 0.04, 0.14)
+	local fistOverlap = math.clamp(arm.Width * 0.10, 0.03, 0.08)
 	local alpha = trans or 0
 
 	ext.Shaft.Size = Vector3.new(arm.Width, effLen + overlap, arm.Depth)
@@ -747,17 +790,16 @@ local function measureLegParts(character: Model, side: string): LegParts
 	local upperLeg = character:FindFirstChild(side .. "UpperLeg") :: BasePart?
 	local lowerLeg = character:FindFirstChild(side .. "LowerLeg") :: BasePart?
 	local foot = character:FindFirstChild(side .. "Foot") :: BasePart?
-	local skinCol, _ = getSkinColor(character)
-	local width = if lowerLeg then lowerLeg.Size.X elseif upperLeg then upperLeg.Size.X * 0.92 else 0.90
-	local depth = if lowerLeg then lowerLeg.Size.Z elseif upperLeg then upperLeg.Size.Z * 0.92 else 0.90
-	local col = if lowerLeg then lowerLeg.Color else skinCol
-	local mat = if lowerLeg then lowerLeg.Material else Enum.Material.SmoothPlastic
+	local refPart = lowerLeg or upperLeg or foot
+	local col, mat = resolveAvatarSkinColor(character, refPart, foot, side, true)
+	local width = if lowerLeg then lowerLeg.Size.X elseif upperLeg then upperLeg.Size.X * 0.92 elseif foot then foot.Size.X else 0.90
+	local depth = if lowerLeg then lowerLeg.Size.Z elseif upperLeg then upperLeg.Size.Z * 0.92 elseif foot then foot.Size.Z else 0.90
 	return {
 		UpperLeg = upperLeg,
 		LowerLeg = lowerLeg,
 		Foot = foot,
-		Width = math.max(0.55, width),
-		Depth = math.max(0.55, depth),
+		Width = math.max(0.14, width),
+		Depth = math.max(0.14, depth),
 		Color = col,
 		Material = mat,
 	}
@@ -775,19 +817,14 @@ local function createClonedFootPart(
 	if footPart and footPart:IsA("BasePart") then
 		local cloned = footPart:Clone()
 		for _, child in cloned:GetChildren() do
-			if
-				child:IsA("Motor6D")
-				or child:IsA("Weld")
-				or child:IsA("WeldConstraint")
-				or child:IsA("Attachment")
-				or child:IsA("Constraint")
-				or child:IsA("WrapTarget")
-				or child:IsA("WrapLayer")
-			then
-				child:Destroy()
-			end
+			child:Destroy()
 		end
 		cloned.Name = name
+		if cloned:IsA("MeshPart") then
+			cloned.TextureID = ""
+		end
+		cloned.Color = col
+		cloned.Material = mat
 		cloned.LocalTransparencyModifier = 0
 		cloned.Transparency = 0
 		cloned.CanCollide = false
@@ -799,7 +836,7 @@ local function createClonedFootPart(
 		cloned.Parent = parent
 		return cloned
 	end
-	return makeChildPart(parent, name, Vector3.new(legW * 1.04, 0.52, legD * 1.28), col, mat, 0, Enum.PartType.Block)
+	return makeChildPart(parent, name, Vector3.new(legW * 1.04, math.max(0.22, legW * 0.54), legD * 1.28), col, mat, 0, Enum.PartType.Block)
 end
 
 -- Windup enxuto do Gatling Gun: concentra pressão de vento ao redor do corpo antes da rajada multiplicada
@@ -824,6 +861,9 @@ type GatlingArmSlot = {
 	Arm: Part,
 	Fist: BasePart,
 	WindStreak: Part,
+	Width: number,
+	Depth: number,
+	FistH: number,
 	Active: boolean,
 	StartAt: number,
 	Life: number,
@@ -856,10 +896,7 @@ function LuffyVFX.SpawnGomuGatling(
 	local jetMode = isJet == true or character:GetAttribute("Awakened") == true
 	local armR = measureArmParts(character, "Right")
 	local armL = measureArmParts(character, "Left")
-	local baseW = armR.Width
-	local baseD = armR.Depth
 	local skinCol = armR.Color
-	local skinMat = armR.Material
 
 	local perf = AnimeVFX.IsPerformanceMode()
 	local slotCount = if jetMode then (if perf then 18 else 32) else (if perf then 14 else 26)
@@ -878,9 +915,14 @@ function LuffyVFX.SpawnGomuGatling(
 		Color3.fromRGB(28, 16, 26),
 	}
 
-	local fistH = math.max(armR.HandLen * 1.35, baseW * 0.58)
 	local slots: { GatlingArmSlot } = {}
 	for i = 1, slotCount do
+		local sideArm = if i % 2 == 0 then armR else armL
+		local slotW = sideArm.Width
+		local slotD = sideArm.Depth
+		local slotCol = sideArm.Color
+		local slotMat = sideArm.Material
+		local slotFistH = math.max(sideArm.HandLen * 1.35, slotW * 0.58)
 		local armSeg: Part
 		local fistPart: BasePart
 		local windStreak: Part
@@ -892,17 +934,20 @@ function LuffyVFX.SpawnGomuGatling(
 			fistPart = makeChildPart(container, "JetGatTip_" .. i, Vector3.new(0.20, 0.52, 0.20), jetColors[1], Enum.Material.Neon, 0.08)
 			windStreak = makeChildPart(container, "JetGatLine_" .. i, Vector3.new(0.05, 4.6, 0.05), jetColors[2], Enum.Material.Neon, 0.24)
 		else
-			armSeg = makeChildPart(container, "GatMultArm_" .. i, Vector3.new(baseW, 2.4, baseD), skinCol, skinMat, 0.14)
-			local refHand = if i % 2 == 0 then armR.Hand else armL.Hand
+			armSeg = makeChildPart(container, "GatMultArm_" .. i, Vector3.new(slotW, 2.4, slotD), slotCol, slotMat, 0.14)
+			local refHand = sideArm.Hand
 			if refHand and refHand:IsA("BasePart") then
 				local cloned = refHand:Clone()
 				for _, child in cloned:GetChildren() do
 					child:Destroy()
 				end
 				cloned.Name = "GatMultFist_" .. i
-				cloned.Size = Vector3.new(baseW * 1.04, fistH, baseD * 1.04)
-				cloned.Color = skinCol
-				cloned.Material = skinMat
+				if cloned:IsA("MeshPart") then
+					cloned.TextureID = ""
+				end
+				cloned.Size = Vector3.new(slotW * 1.04, slotFistH, slotD * 1.04)
+				cloned.Color = slotCol
+				cloned.Material = slotMat
 				cloned.LocalTransparencyModifier = 0
 				cloned.Transparency = 0.08
 				cloned.CanCollide = false
@@ -914,13 +959,13 @@ function LuffyVFX.SpawnGomuGatling(
 				cloned.Parent = container
 				fistPart = cloned
 			else
-				fistPart = makeChildPart(container, "GatMultFist_" .. i, Vector3.new(baseW * 1.04, fistH, baseD * 1.04), skinCol, skinMat, 0.08)
+				fistPart = makeChildPart(container, "GatMultFist_" .. i, Vector3.new(slotW * 1.04, slotFistH, slotD * 1.04), slotCol, slotMat, 0.08)
 			end
 
 			windStreak = makeChildPart(
 				container,
 				"GatMultWind_" .. i,
-				Vector3.new(baseW * 1.18, 2.8, baseD * 1.18),
+				Vector3.new(slotW * 1.18, 2.8, slotD * 1.18),
 				if isGear2 then VEST_RED else auraCol,
 				Enum.Material.Neon,
 				0.72
@@ -931,6 +976,9 @@ function LuffyVFX.SpawnGomuGatling(
 			Arm = armSeg,
 			Fist = fistPart,
 			WindStreak = windStreak,
+			Width = slotW,
+			Depth = slotD,
+			FistH = slotFistH,
 			Active = false,
 			StartAt = 0,
 			Life = 0.095,
@@ -1129,16 +1177,16 @@ function LuffyVFX.SpawnGomuGatling(
 				slot.WindStreak.Transparency = math.clamp(trans + 0.18, 0, 1)
 				slot.WindStreak.CFrame = CFrame.new(armCenter + sideShift - punchDir * 0.35) * segRot
 			else
-				slot.Arm.Size = Vector3.new(baseW, slot.ArmLen, baseD)
+				slot.Arm.Size = Vector3.new(slot.Width, slot.ArmLen, slot.Depth)
 				slot.Arm.Transparency = trans
 				slot.Arm.CFrame = CFrame.new(armCenter) * segRot
 
 				slot.Fist.Transparency = math.clamp(trans * 0.85, 0, 1)
-				slot.Fist.CFrame = CFrame.new(tipPos + punchDir * (fistH * 0.42)) * segRot
+				slot.Fist.CFrame = CFrame.new(tipPos + punchDir * (slot.FistH * 0.42)) * segRot
 
 				if u < 0.72 then
 					local windFade = u / 0.72
-					slot.WindStreak.Size = Vector3.new(baseW * 1.18, slot.ArmLen * 1.15, baseD * 1.18)
+					slot.WindStreak.Size = Vector3.new(slot.Width * 1.18, slot.ArmLen * 1.15, slot.Depth * 1.18)
 					slot.WindStreak.Transparency = 0.70 + windFade * 0.28
 					slot.WindStreak.CFrame = CFrame.new(armCenter - punchDir * 0.28) * segRot
 				else
@@ -1189,15 +1237,16 @@ function LuffyVFX.SpawnGomuWhip(character: Model, windup: number, totalDuration:
 	local SEG_COUNT = 6
 	local TRAIL_SLOTS = 10
 	local hideCF = CFrame.new(0, -5000, 0)
-	local baseDiam = math.max(0.55, math.min(legR.Width, legR.Depth) * 1.04)
+	local baseW = math.max(0.14, legR.Width * 1.04)
+	local baseD = math.max(0.14, legR.Depth * 1.04)
 
 	local segments: { Part } = {}
 	for i = 1, SEG_COUNT do
-		segments[i] = makeChildPart(container, "WhipSeg" .. tostring(i), Vector3.new(1, baseDiam, baseDiam), legR.Color, legR.Material, 0.02, Enum.PartType.Cylinder)
+		segments[i] = makeChildPart(container, "WhipSeg" .. tostring(i), Vector3.new(1, baseD, baseW), legR.Color, legR.Material, 0.02, Enum.PartType.Cylinder)
 	end
 	local joints: { Part } = {}
 	for i = 1, SEG_COUNT - 1 do
-		joints[i] = makeChildPart(container, "WhipJoint" .. tostring(i), Vector3.new(baseDiam, baseDiam, baseDiam), legR.Color, legR.Material, 0.02, Enum.PartType.Ball)
+		joints[i] = makeChildPart(container, "WhipJoint" .. tostring(i), Vector3.new(baseD, baseD, baseW), legR.Color, legR.Material, 0.02, Enum.PartType.Ball)
 	end
 
 	local footPart = createClonedFootPart(legR.Foot, legR.Width, legR.Depth, legR.Color, legR.Material, container, "GomuWhipFoot")
@@ -1252,14 +1301,14 @@ function LuffyVFX.SpawnGomuWhip(character: Model, windup: number, totalDuration:
 		end
 	end
 
-	local function orientCylinderSegment(part: Part, p0: Vector3, p1: Vector3, diam: number)
+	local function orientCylinderSegment(part: Part, p0: Vector3, p1: Vector3, diamW: number, diamD: number)
 		local seg = p1 - p0
 		local len = math.max(0.18, seg.Magnitude)
 		local xAxis = if len > 0.001 then seg.Unit else Vector3.xAxis
 		local refUp = if math.abs(xAxis.Y) > 0.94 then Vector3.zAxis else Vector3.yAxis
 		local zAxis = xAxis:Cross(refUp).Unit
 		local yAxis = zAxis:Cross(xAxis).Unit
-		part.Size = Vector3.new(len + diam * 0.10, diam, diam)
+		part.Size = Vector3.new(len + math.min(diamW, diamD) * 0.10, diamD, diamW)
 		part.CFrame = CFrame.fromMatrix((p0 + p1) * 0.5, xAxis, yAxis, zAxis)
 	end
 
@@ -1321,13 +1370,14 @@ function LuffyVFX.SpawnGomuWhip(character: Model, windup: number, totalDuration:
 
 		for i = 1, SEG_COUNT do
 			local uMid = (i - 0.5) / SEG_COUNT
-			local diam = baseDiam * (1.02 - 0.16 * uMid)
-			orientCylinderSegment(segments[i], pts[i], pts[i + 1], diam)
+			local taper = 1.02 - 0.16 * uMid
+			orientCylinderSegment(segments[i], pts[i], pts[i + 1], baseW * taper, baseD * taper)
 		end
 		for i = 1, SEG_COUNT - 1 do
 			local uKnot = i / SEG_COUNT
-			local diam = baseDiam * (1.02 - 0.16 * uKnot)
-			joints[i].Size = Vector3.new(diam, diam, diam)
+			local taper = 1.02 - 0.16 * uKnot
+			local jointD = baseD * taper
+			joints[i].Size = Vector3.new(jointD, jointD, baseW * taper)
 			joints[i].CFrame = CFrame.new(pts[i + 1])
 		end
 
@@ -2382,7 +2432,7 @@ function LuffyVFX.SpawnGomuYariStrike(
 	local fwdDir = if flatAim.Magnitude > 0.05 then flatAim.Unit else root.CFrame.LookVector
 	local footOffsetR = math.max(0.24, footR.Size.Y * 0.5)
 	local footOffsetL = math.max(0.24, footL.Size.Y * 0.5)
-	local sideSpread = math.max((legR.Width + legL.Width) * 0.27, 0.44)
+	local sideSpread = math.max((legR.Width + legL.Width) * 0.28, 0.18)
 
 	local function alignLegAndFoot(
 		shaft: Part,

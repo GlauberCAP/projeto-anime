@@ -7,6 +7,51 @@
       "Shared": {
         "$path": "src/shared"
       },
+      "Animations": {
+        "$className": "Folder",
+        "Movement": {
+          "$className": "Folder",
+          "Idle": {
+            "$className": "Animation",
+            "$properties": {
+              "AnimationId": ""
+            }
+          },
+          "Walk": {
+            "$className": "Animation",
+            "$properties": {
+              "AnimationId": ""
+            }
+          },
+          "Run": {
+            "$className": "Animation",
+            "$properties": {
+              "AnimationId": ""
+            }
+          },
+          "Jump": {
+            "$className": "Animation",
+            "$properties": {
+              "AnimationId": ""
+            }
+          },
+          "Fall": {
+            "$className": "Animation",
+            "$properties": {
+              "AnimationId": ""
+            }
+          },
+          "Landing": {
+            "$className": "Animation",
+            "$properties": {
+              "AnimationId": ""
+            }
+          }
+        },
+        "Combat": {
+          "$className": "Folder"
+        }
+      },
       "Remotes": {
         "$className": "Folder"
       }

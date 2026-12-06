@@ -17,7 +17,6 @@ export type FightingStyleId = Classifications.FightingStyleId
 export type ClassificationEntry = Classifications.ClassificationEntry
 export type CharacterClassifications = Classifications.CharacterClassifications
 export type CharacterConfig = Natsu.CharacterConfig
-export type SkinConfig = Natsu.SkinConfig
 export type SkillInfo = Natsu.SkillInfo
 export type UtilityConfig = Natsu.UtilityConfig
 
@@ -57,7 +56,15 @@ function CharacterRegistry.ResolveSkill(cfg: Natsu.CharacterConfig, slotIndex: n
 	return CharacterRegistry.ResolveSkills(cfg, isAwakened)[slotIndex]
 end
 
-function CharacterRegistry.ResolveUtility(cfg: Natsu.CharacterConfig, _isAwakened: boolean?): Natsu.UtilityConfig?
+function CharacterRegistry.ResolveUtility(cfg: Natsu.CharacterConfig, isAwakened: boolean?): Natsu.UtilityConfig?
+	if isAwakened then
+		if cfg.DisableUtilityOnAwaken then
+			return nil
+		end
+		if cfg.AwakenedUtility then
+			return cfg.AwakenedUtility
+		end
+	end
 	return cfg.Utility
 end
 
@@ -135,24 +142,6 @@ function CharacterRegistry.GetAvailableFightingStyles(): { ClassificationEntry }
 			table.insert(list, Classifications.GetFightingStyle(styleId))
 		end
 	end
-	return list
-end
-
-function CharacterRegistry.GetSkinList(characterId: string): { Natsu.SkinConfig }
-	local cfg = CharacterRegistry.Get(characterId)
-	local list: { Natsu.SkinConfig } = {}
-	for _, skin in cfg.Skins do
-		table.insert(list, skin)
-	end
-	table.sort(list, function(a, b)
-		if a.Id == "Default" then
-			return true
-		end
-		if b.Id == "Default" then
-			return false
-		end
-		return a.DisplayName < b.DisplayName
-	end)
 	return list
 end
 

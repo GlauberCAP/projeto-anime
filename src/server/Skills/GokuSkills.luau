@@ -47,9 +47,53 @@ local function findNearestAimEnemy(character: Model, originPos: Vector3, aimDir:
 	return best
 end
 
--- Ativa a Forma Kaioken (10s): cor avermelhada, aura ardente, 2x de dano em todas as skills/M1,
+local function triggerKaiokenExhaustion(ctx: any, character: Model, vfxRemote: RemoteEvent, activeToken: number)
+	local hum = character:FindFirstChildOfClass("Humanoid")
+	if not character.Parent or not hum or hum.Health <= 0 then
+		return
+	end
+
+	local exhaustDur = 3.0
+	character:SetAttribute("GokuExhausted", true)
+	character:SetAttribute("RotationLocked", true)
+	hum.WalkSpeed = 0
+	hum.JumpPower = 0
+	ctx.StateManager.SetState(character, ctx.Constants.States.Stunned, exhaustDur)
+	vfxRemote:FireAllClients("SkillCast", {
+		Character = character,
+		SkillId = "GokuExhausted",
+		Duration = exhaustDur,
+		Windup = 0.12,
+	})
+	task.delay(exhaustDur, function()
+		if character.Parent and kaiokenTokens[character] == activeToken then
+			character:SetAttribute("GokuExhausted", false)
+			character:SetAttribute("RotationLocked", false)
+		end
+	end)
+end
+
+local function endKaiokenState(ctx: any, character: Model, vfxRemote: RemoteEvent, activeToken: number, applyExhaustion: boolean)
+	if not character.Parent then
+		return
+	end
+	character:SetAttribute("GokuKaioken", false)
+	character:SetAttribute("DamageMultiplier", 1)
+	vfxRemote:FireAllClients("GokuKaiokenEnd", {
+		Character = character,
+	})
+
+	if applyExhaustion then
+		triggerKaiokenExhaustion(ctx, character, vfxRemote, activeToken)
+	end
+end
+
+-- Ativa a Forma Kaioken (15s via Skill 2): cor avermelhada, aura ardente, 2x de dano em todas as skills/M1,
 -- perda contínua de vida e 3s de exaustão imóvel ao terminar.
 local function activateKaiokenForm(ctx: any, character: Model, vfxRemote: RemoteEvent)
+	if character:GetAttribute("Awakened") == true then
+		return
+	end
 	local hum = character:FindFirstChildOfClass("Humanoid")
 	if not character.Parent or not hum or hum.Health <= 0 then
 		return
@@ -58,7 +102,7 @@ local function activateKaiokenForm(ctx: any, character: Model, vfxRemote: Remote
 	local nextTok = (kaiokenTokens[character] or 0) + 1
 	kaiokenTokens[character] = nextTok
 
-	local kaiokenDur = 10.0
+	local kaiokenDur = 15.0
 	character:SetAttribute("GokuKaioken", true)
 	character:SetAttribute("DamageMultiplier", 2)
 
@@ -70,7 +114,7 @@ local function activateKaiokenForm(ctx: any, character: Model, vfxRemote: Remote
 	task.spawn(function()
 		local startClock = os.clock()
 		local tickInterval = 0.25
-		local drainPerTick = 0.55 -- 2.2 HP/seg (~22 HP total em 10s, deixando ao menos 1 HP)
+		local drainPerTick = 0.55 -- 2.2 HP/seg (~33 HP total em 15s, deixando ao menos 1 HP)
 
 		while character.Parent and kaiokenTokens[character] == nextTok and hum.Health > 0 and (os.clock() - startClock) < kaiokenDur do
 			task.wait(tickInterval)
@@ -87,35 +131,33 @@ local function activateKaiokenForm(ctx: any, character: Model, vfxRemote: Remote
 			return
 		end
 
-		if character.Parent then
-			character:SetAttribute("GokuKaioken", false)
-			character:SetAttribute("DamageMultiplier", 1)
-			vfxRemote:FireAllClients("GokuKaiokenEnd", {
-				Character = character,
-			})
-
-			if hum.Health > 0 then
-				local exhaustDur = 3.0
-				character:SetAttribute("GokuExhausted", true)
-				character:SetAttribute("RotationLocked", true)
-				hum.WalkSpeed = 0
-				hum.JumpPower = 0
-				ctx.StateManager.SetState(character, ctx.Constants.States.Stunned, exhaustDur)
-				vfxRemote:FireAllClients("SkillCast", {
-					Character = character,
-					SkillId = "GokuExhausted",
-					Duration = exhaustDur,
-					Windup = 0.12,
-				})
-				task.delay(exhaustDur, function()
-					if character.Parent and kaiokenTokens[character] == nextTok then
-						character:SetAttribute("GokuExhausted", false)
-						character:SetAttribute("RotationLocked", false)
-					end
-				end)
-			end
-		end
+		endKaiokenState(ctx, character, vfxRemote, nextTok, true)
 	end)
+end
+
+-- Ativa a mesma Forma Kaioken no Despertar [G] (60s), sem dreno de vida, apenas com exaustão ao terminar
+function GokuSkills.ActivateAwakenedKaioken(character: Model, duration: number, vfxRemote: RemoteEvent)
+	if not character.Parent then
+		return
+	end
+	local nextTok = (kaiokenTokens[character] or 0) + 1
+	kaiokenTokens[character] = nextTok
+
+	character:SetAttribute("GokuExhausted", false)
+	character:SetAttribute("RotationLocked", false)
+	character:SetAttribute("GokuKaioken", true)
+	character:SetAttribute("DamageMultiplier", 2)
+
+	vfxRemote:FireAllClients("GokuKaiokenStart", {
+		Character = character,
+		Duration = duration,
+	})
+end
+
+function GokuSkills.EndAwakenedKaioken(ctx: any, character: Model, vfxRemote: RemoteEvent)
+	local nextTok = (kaiokenTokens[character] or 0) + 1
+	kaiokenTokens[character] = nextTok
+	endKaiokenState(ctx, character, vfxRemote, nextTok, true)
 end
 
 -- 1: Combo Meteoro (Enxurrada contínua de socos e chutes em movimento ~3s que arrasta o inimigo junto sem grab)
@@ -269,8 +311,45 @@ function GokuSkills.ExecuteMeteorFlurry(
 	end)
 end
 
--- 2: Ataque Kaioken (Voa mirando no alvo -> soco duplo pra cima -> passa por baixo e segura com uma mão -> arremessa)
--- Segurar [2] ao final da animação ativa a Forma Kaioken (10s: aura/tint vermelha, 2x dano, dreno de vida + exaustão 3s).
+local function clampKaiokenTeleportPos(character: Model, fromPos: Vector3, desiredPos: Vector3): Vector3
+	local filter: { Instance } = { character }
+	for _, child in Workspace:GetChildren() do
+		if child:IsA("Model") and child:FindFirstChildOfClass("Humanoid") then
+			table.insert(filter, child)
+		elseif
+			child.Name == "AnimeVFX"
+			or child.Name == "AnimeVFXFolder"
+			or child.Name == "AnimeVFXPool"
+			or child.Name == "HitboxDebug"
+			or child.Name == "GokuKaiokenAura"
+		then
+			table.insert(filter, child)
+		end
+	end
+
+	local rp = RaycastParams.new()
+	rp.FilterType = Enum.RaycastFilterType.Exclude
+	rp.FilterDescendantsInstances = filter
+	rp.RespectCanCollide = true
+
+	local outPos = desiredPos
+	local delta = desiredPos - fromPos
+	if delta.Magnitude > 0.25 then
+		local wallHit = Workspace:Raycast(fromPos, delta, rp)
+		if wallHit then
+			outPos = wallHit.Position + wallHit.Normal * 2.5
+		end
+	end
+
+	local floorHit = Workspace:Raycast(outPos + Vector3.new(0, 6, 0), Vector3.new(0, -48, 0), rp)
+	if floorHit then
+		outPos = Vector3.new(outPos.X, math.max(outPos.Y, floorHit.Position.Y + 3.2), outPos.Z)
+	end
+	return outPos
+end
+
+-- 2: Ataque Kaioken (Voa mirando no alvo -> contorno em arco fechado -> golpe nas costas -> pouso segurando acima da cabeça)
+-- No Despertar [G], substitui o voo por múltiplos teleportes em zig-zag ("S"/"Z") em velocidade extrema.
 function GokuSkills.ExecuteKaiokenAssault(
 	ctx: any,
 	player: Player,
@@ -326,100 +405,276 @@ function GokuSkills.ExecuteKaiokenAssault(
 		end
 
 		ctx.ReleaseAirHold(cast)
-		local flySpeed = 112
-		local flyBV = Instance.new("BodyVelocity")
-		flyBV.Name = "KaiokenAssaultBV"
-		flyBV.MaxForce = Vector3.new(1e5, 1e5, 1e5)
-		flyBV.Velocity = aimDir * flySpeed
-		flyBV.Parent = curRoot
-		Debris:AddItem(flyBV, maxFlightTime + 0.14)
-
-		-- BodyGyro mantém o corpo horizontal mirado em 3D sem sobrescrever CFrame (evita flickering)
-		local flyGyro = Instance.new("BodyGyro")
-		flyGyro.Name = "KaiokenAssaultGyro"
-		flyGyro.MaxTorque = Vector3.new(1e6, 1e6, 1e6)
-		flyGyro.P = 4.2e4
-		flyGyro.D = 850
-		flyGyro.CFrame = ctx.SafeLookAt(curRoot.Position, aimDir)
-		flyGyro.Parent = curRoot
-		Debris:AddItem(flyGyro, maxFlightTime + 0.14)
-
-		-- Hitbox ampliada e fixa diretamente nos braços estendidos à frente do Goku
-		local armHBSize = Vector3.new(8.2, 7.8, 9.4)
-		local armHitbox = ctx.CreateAttachedHitbox(character, curRoot, CFrame.new(0, 0.15, -4.6), armHBSize, "Block", Color3.fromRGB(245, 35, 55), maxFlightTime, "KaiokenAssault", vfxRemote)
-
-		vfxRemote:FireAllClients("Dash", {
-			Character = character,
-			Direction = "Forward",
-		})
+		local isAwakenedKaioken = (character:GetAttribute("Awakened") == true)
+		local flightHum = character:FindFirstChildOfClass("Humanoid")
+		local prevFlightAutoRotate = if flightHum then flightHum.AutoRotate else true
+		if flightHum then
+			flightHum.AutoRotate = false
+		end
 
 		local hitTarget: Model? = nil
-		local flyStart = os.clock()
-		local excludeParams = ctx.ExcludeAttacker(character)
 
-		while (os.clock() - flyStart) < maxFlightTime do
-			if not ctx.IsCastAlive(player, character, cast) then
-				break
-			end
-			local latestRoot = getRoot(character)
-			if not latestRoot then
-				break
-			end
+		if isAwakenedKaioken then
+			curRoot.AssemblyLinearVelocity = Vector3.zero
+			curRoot.Anchored = true
 
-			local steerDir = aimDir
+			vfxRemote:FireAllClients("Dash", {
+				Character = character,
+				Direction = "Forward",
+			})
+
+			local originPos = curRoot.Position
+			local initialGoal = originPos + safeFlatDir(aimDir) * 76 + Vector3.new(0, 2.4, 0)
 			if homingTarget and homingTarget.Parent then
 				local hHum = homingTarget:FindFirstChildOfClass("Humanoid")
 				local hRoot = getRoot(homingTarget)
 				if hHum and hHum.Health > 0 and hRoot and not homingTarget:GetAttribute("GrabLocked") then
-					local toTarget = (hRoot.Position + Vector3.new(0, 0.35, 0)) - latestRoot.Position
-					if toTarget.Magnitude > 0.2 then
-						steerDir = toTarget.Unit
-					end
-				end
-			else
-				local reacquired = findNearestAimEnemy(character, latestRoot.Position, steerDir, 95)
-				if reacquired then
-					homingTarget = reacquired
+					initialGoal = hRoot.Position + Vector3.new(0, 0.8, 0)
 				end
 			end
 
-			aimDir = steerDir
-			flyBV.Velocity = steerDir * flySpeed
-			flyGyro.CFrame = ctx.SafeLookAt(latestRoot.Position, steerDir)
+			local totalDist = (initialGoal - originPos).Magnitude
+			type ZigStep = { Frac: number, Side: number }
+			local steps: { ZigStep }
+			local lateralAmp: number
+			local hopPause: number
+			if totalDist < 16 then
+				steps = {
+					{ Frac = 0.34, Side = 1 },
+					{ Frac = 0.70, Side = -1 },
+					{ Frac = 1.0, Side = 0 },
+				}
+				lateralAmp = math.max(5.5, totalDist * 0.42)
+				hopPause = 0.068
+			elseif totalDist <= 68 then
+				steps = {
+					{ Frac = 0.24, Side = 1 },
+					{ Frac = 0.56, Side = -1 },
+					{ Frac = 0.82, Side = 0.8 },
+					{ Frac = 1.0, Side = 0 },
+				}
+				lateralAmp = math.clamp(totalDist * 0.25, 7.5, 13.5)
+				hopPause = 0.082
+			else
+				steps = {
+					{ Frac = 0.20, Side = 1 },
+					{ Frac = 0.42, Side = -1 },
+					{ Frac = 0.64, Side = 1 },
+					{ Frac = 0.84, Side = -0.85 },
+					{ Frac = 1.0, Side = 0 },
+				}
+				lateralAmp = 14.0
+				hopPause = 0.078
+			end
 
-			local parts = Workspace:GetPartsInPart(armHitbox, excludeParams)
-			local found = ctx.FindValidEnemyFromParts(parts, character)
-			local cands = if found then { found } else ctx.CombatUtils.SortAndFilterDefenseBarriers(latestRoot.Position, ctx.CollectModelsInOrientedBox(character, armHitbox.CFrame, armHBSize))
-			for _, cand in cands do
-				local cHum = cand:FindFirstChildOfClass("Humanoid")
-				local cRoot = getRoot(cand)
-				if cHum and cHum.Health > 0 and cRoot and not cand:GetAttribute("GrabLocked") then
-					if ctx.CombatUtils.TryTriggerSuperSpeedDodge(latestRoot, cand, vfxRemote, false) then
-						continue
-					end
-					hitTarget = cand
+			local liveGoal = initialGoal
+			for stepIdx, step in steps do
+				if not ctx.IsCastAlive(player, character, cast) then
 					break
 				end
+				local latestRoot = getRoot(character)
+				if not latestRoot then
+					break
+				end
+
+				local targetRootLive: BasePart? = nil
+				if homingTarget and homingTarget.Parent then
+					local hHum = homingTarget:FindFirstChildOfClass("Humanoid")
+					local hRoot = getRoot(homingTarget)
+					if hHum and hHum.Health > 0 and hRoot and not homingTarget:GetAttribute("GrabLocked") then
+						targetRootLive = hRoot
+						liveGoal = hRoot.Position + Vector3.new(0, 0.8, 0)
+					end
+				else
+					local reacquired = findNearestAimEnemy(character, latestRoot.Position, aimDir, 105)
+					if reacquired then
+						homingTarget = reacquired
+						local hRoot = getRoot(reacquired)
+						if hRoot then
+							targetRootLive = hRoot
+							liveGoal = hRoot.Position + Vector3.new(0, 0.8, 0)
+						end
+					end
+				end
+
+				local fromPos = latestRoot.Position
+				local isFinalStep = (stepIdx == #steps)
+				local flatFwd = safeFlatDir(liveGoal - originPos)
+				local sideAxis = flatFwd:Cross(Vector3.yAxis)
+				sideAxis = if sideAxis.Magnitude > 0.05 then sideAxis.Unit else Vector3.xAxis
+
+				local desiredPos: Vector3
+				if not isFinalStep then
+					local progressPos = originPos:Lerp(liveGoal, step.Frac)
+					local airArcY = math.sin(step.Frac * math.pi) * 3.8
+					desiredPos = progressPos + sideAxis * (step.Side * lateralAmp) + Vector3.new(0, airArcY, 0)
+				elseif targetRootLive then
+					local toTgtFlat = safeFlatDir(targetRootLive.Position - fromPos)
+					desiredPos = targetRootLive.Position - toTgtFlat * 4.0 + Vector3.new(0, 0.3, 0)
+				else
+					desiredPos = liveGoal
+				end
+
+				local toPos = clampKaiokenTeleportPos(character, fromPos, desiredPos)
+				local segVec = toPos - fromPos
+				local segDir = if segVec.Magnitude > 0.05 then segVec.Unit else aimDir
+				aimDir = if targetRootLive then safeFlatDir(targetRootLive.Position - toPos) else safeFlatDir(segDir)
+
+				local levelLook = Vector3.new(segDir.X, math.clamp(segDir.Y, -0.18, 0.18), segDir.Z)
+				levelLook = if levelLook.Magnitude > 0.05 then levelLook.Unit else aimDir
+				local bankRoll = if step.Side ~= 0 then math.rad(-step.Side * 24) else 0
+				latestRoot.AssemblyLinearVelocity = Vector3.zero
+				latestRoot.CFrame = ctx.SafeLookAt(toPos, levelLook) * CFrame.Angles(0, 0, bankRoll)
+
+				vfxRemote:FireAllClients("KaiokenTeleportStep", {
+					Attacker = character,
+					FromPos = fromPos,
+					ToPos = toPos,
+					IsFinal = isFinalStep,
+				})
+
+				local segLen = math.max(9.0, segVec.Magnitude + 4.8)
+				local segMid = (fromPos + toPos) * 0.5
+				local segCF = ctx.SafeLookAt(segMid, segDir)
+				local segSize = Vector3.new(if isFinalStep then 9.2 else 7.2, 7.8, segLen)
+				ctx.HitboxDebugger.EmitBox(vfxRemote, segCF, segSize, Color3.fromRGB(245, 35, 55), 0.14)
+				local cands = ctx.CombatUtils.SortAndFilterDefenseBarriers(
+					toPos,
+					ctx.CollectModelsInOrientedBox(character, segCF, segSize)
+				)
+				for _, cand in cands do
+					if not isFinalStep and cand == homingTarget and totalDist >= 16 and (toPos - liveGoal).Magnitude > 11 then
+						continue
+					end
+					local cHum = cand:FindFirstChildOfClass("Humanoid")
+					local cRoot = getRoot(cand)
+					if cHum and cHum.Health > 0 and cRoot and not cand:GetAttribute("GrabLocked") then
+						if ctx.CombatUtils.TryTriggerSuperSpeedDodge(latestRoot, cand, vfxRemote, false) then
+							continue
+						end
+						hitTarget = cand
+						break
+					end
+				end
+
+				if hitTarget or isFinalStep then
+					break
+				end
+				task.wait(hopPause)
 			end
-			if hitTarget then
-				break
+		else
+			local flySpeed = 122
+			local flyBV = Instance.new("BodyVelocity")
+			flyBV.Name = "KaiokenAssaultBV"
+			flyBV.MaxForce = Vector3.new(1e5, 1e5, 1e5)
+			flyBV.Velocity = aimDir * flySpeed
+			flyBV.Parent = curRoot
+			Debris:AddItem(flyBV, maxFlightTime + 0.14)
+
+			-- BodyGyro mantém o corpo paralelo ao horizonte como Superman enquanto traça a curva em "S"
+			local flyGyro = Instance.new("BodyGyro")
+			flyGyro.Name = "KaiokenAssaultGyro"
+			flyGyro.MaxTorque = Vector3.new(1e6, 1e6, 1e6)
+			flyGyro.P = 4.2e4
+			flyGyro.D = 850
+			flyGyro.CFrame = ctx.SafeLookAt(curRoot.Position, safeFlatDir(aimDir))
+			flyGyro.Parent = curRoot
+			Debris:AddItem(flyGyro, maxFlightTime + 0.14)
+
+			-- Hitbox ampliada e fixa diretamente nos braços estendidos à frente do Goku
+			local armHBSize = Vector3.new(8.2, 7.8, 9.4)
+			local armHitbox = ctx.CreateAttachedHitbox(character, curRoot, CFrame.new(0, 0.15, -4.6), armHBSize, "Block", Color3.fromRGB(245, 35, 55), maxFlightTime, "KaiokenAssault", vfxRemote)
+
+			vfxRemote:FireAllClients("Dash", {
+				Character = character,
+				Direction = "Forward",
+			})
+
+			local flyStart = os.clock()
+			local excludeParams = ctx.ExcludeAttacker(character)
+
+			while (os.clock() - flyStart) < maxFlightTime do
+				if not ctx.IsCastAlive(player, character, cast) then
+					break
+				end
+				local latestRoot = getRoot(character)
+				if not latestRoot then
+					break
+				end
+
+				local steerDir = aimDir
+				local distToTarget = 999
+				if homingTarget and homingTarget.Parent then
+					local hHum = homingTarget:FindFirstChildOfClass("Humanoid")
+					local hRoot = getRoot(homingTarget)
+					if hHum and hHum.Health > 0 and hRoot and not homingTarget:GetAttribute("GrabLocked") then
+						local toTarget = (hRoot.Position + Vector3.new(0, 0.35, 0)) - latestRoot.Position
+						distToTarget = toTarget.Magnitude
+						if distToTarget > 0.2 then
+							steerDir = toTarget.Unit
+						end
+					end
+				else
+					local reacquired = findNearestAimEnemy(character, latestRoot.Position, steerDir, 95)
+					if reacquired then
+						homingTarget = reacquired
+					end
+				end
+
+				-- Trajetória curva em "S" mantendo o tronco nivelado horizontalmente estilo Superman
+				local flyElapsed = os.clock() - flyStart
+				local flatSteer = safeFlatDir(steerDir)
+				local sideAxis = flatSteer:Cross(Vector3.yAxis)
+				sideAxis = if sideAxis.Magnitude > 0.05 then sideAxis.Unit else Vector3.xAxis
+				local sWeight = if distToTarget < 18 then math.clamp((distToTarget - 7.5) / 10.5, 0, 1) else 1
+				local sWave = math.sin((flyElapsed / 0.56) * math.pi * 2.0)
+				local initialLift = if flyElapsed < 0.12 then 0.14 else 0
+				local curvedDir = (steerDir + sideAxis * (sWave * 0.62 * sWeight) + Vector3.yAxis * initialLift).Unit
+				local gyroDir = Vector3.new(curvedDir.X, math.clamp(curvedDir.Y, -0.14, 0.14), curvedDir.Z)
+				gyroDir = if gyroDir.Magnitude > 0.05 then gyroDir.Unit else flatSteer
+
+				aimDir = steerDir
+				flyBV.Velocity = curvedDir * flySpeed
+				flyGyro.CFrame = ctx.SafeLookAt(latestRoot.Position, gyroDir) * CFrame.Angles(0, 0, math.rad(-sWave * 24 * sWeight))
+
+				local parts = Workspace:GetPartsInPart(armHitbox, excludeParams)
+				local found = ctx.FindValidEnemyFromParts(parts, character)
+				local cands = if found then { found } else ctx.CombatUtils.SortAndFilterDefenseBarriers(latestRoot.Position, ctx.CollectModelsInOrientedBox(character, armHitbox.CFrame, armHBSize))
+				for _, cand in cands do
+					local cHum = cand:FindFirstChildOfClass("Humanoid")
+					local cRoot = getRoot(cand)
+					if cHum and cHum.Health > 0 and cRoot and not cand:GetAttribute("GrabLocked") then
+						if ctx.CombatUtils.TryTriggerSuperSpeedDodge(latestRoot, cand, vfxRemote, false) then
+							continue
+						end
+						hitTarget = cand
+						break
+					end
+				end
+				if hitTarget then
+					break
+				end
+				RunService.Heartbeat:Wait()
 			end
-			RunService.Heartbeat:Wait()
+
+			if armHitbox.Parent then
+				armHitbox:Destroy()
+			end
+			if curRoot.Parent then
+				ctx.ClearAttachedHitbox(vfxRemote, curRoot, "KaiokenAssault")
+			end
+			if flyBV.Parent then
+				flyBV:Destroy()
+			end
+			if flyGyro.Parent then
+				flyGyro:Destroy()
+			end
 		end
 
+		if flightHum and flightHum.Parent then
+			flightHum.AutoRotate = prevFlightAutoRotate
+		end
 		character:SetAttribute("SuperArmorHits", nil)
-		if armHitbox.Parent then
-			armHitbox:Destroy()
-		end
-		if curRoot.Parent then
-			ctx.ClearAttachedHitbox(vfxRemote, curRoot, "KaiokenAssault")
-		end
-		if flyBV.Parent then
-			flyBV:Destroy()
-		end
-		if flyGyro.Parent then
-			flyGyro:Destroy()
-		end
 
 		local latestRoot = getRoot(character)
 		if latestRoot then
@@ -427,11 +682,17 @@ function GokuSkills.ExecuteKaiokenAssault(
 		end
 
 		if not ctx.IsCastAlive(player, character, cast) then
+			if latestRoot and latestRoot.Parent then
+				latestRoot.Anchored = false
+			end
 			ctx.CleanupCast(player, character, cast)
 			return
 		end
 
 		if not hitTarget or not latestRoot then
+			if latestRoot and latestRoot.Parent then
+				latestRoot.Anchored = false
+			end
 			vfxRemote:FireAllClients("SkillStop", {
 				Character = character,
 				SkillId = "KaiokenAssault",
@@ -450,11 +711,17 @@ function GokuSkills.ExecuteKaiokenAssault(
 		local targetHumanoid = hitTarget:FindFirstChildOfClass("Humanoid")
 		local targetRoot = getRoot(hitTarget)
 		if not targetHumanoid or targetHumanoid.Health <= 0 or not targetRoot then
+			if latestRoot.Parent then
+				latestRoot.Anchored = false
+			end
 			ctx.CleanupCast(player, character, cast)
 			return
 		end
 
 		if ctx.CombatUtils.IsBlockingAttack(latestRoot, hitTarget, targetRoot) then
+			if latestRoot.Parent then
+				latestRoot.Anchored = false
+			end
 			local mult = ctx.CombatUtils.GetDamageMultiplier(character)
 			local bDmg = ctx.CombatUtils.ApplyBlockedDamage(targetHumanoid, skill.Damage * mult, false)
 			ctx.ApplyPush(targetRoot, safeFlatDir(aimDir), 22, 0, 0.12)
@@ -474,7 +741,8 @@ function GokuSkills.ExecuteKaiokenAssault(
 			return
 		end
 
-		-- GRAB KAIOKEN: soco duplo para cima -> desliza por baixo e segura com uma mão -> arremessa
+		-- GRAB KAIOKEN (Goku vs Nappa): contorno em arco fechado -> palma aberta nas costas congelando o alvo ->
+		-- desativa aura vermelha, pousa firme no chão segurando o inimigo arqueado acima da cabeça/ombros -> descarte final
 		character:SetAttribute("SkillFreeAim", false)
 		character:SetAttribute("RotationLocked", true)
 		character:SetAttribute("GrabLocked", true)
@@ -485,6 +753,7 @@ function GokuSkills.ExecuteKaiokenAssault(
 		local victimStartCF = targetRoot.CFrame
 		local finisherTime = ctx.GrabPaths.KaiokenAssaultFinisherTime
 		local totalDur = ctx.GrabPaths.KaiokenAssaultTotalDuration
+		local spineImpactTime = totalDur * ctx.GrabPaths.KaiokenAssaultFractions.OrbitEnd
 
 		local attHum = character:FindFirstChildOfClass("Humanoid")
 		local prevAttAutoRotate = if attHum then attHum.AutoRotate else true
@@ -493,6 +762,26 @@ function GokuSkills.ExecuteKaiokenAssault(
 			attHum.AutoRotate = false
 		end
 		targetHumanoid.AutoRotate = false
+
+		-- Raycast até o chão onde o Goku vai pousar segurando o oponente
+		local floorExclude: { Instance } = { character, hitTarget }
+		for _, child in Workspace:GetChildren() do
+			if child:IsA("Model") and child:FindFirstChildOfClass("Humanoid") then
+				table.insert(floorExclude, child)
+			elseif child.Name == "AnimeVFX" or child.Name == "AnimeVFXFolder" or child.Name == "AnimeVFXPool" or child.Name == "HitboxDebug" then
+				table.insert(floorExclude, child)
+			end
+		end
+		local floorRp = RaycastParams.new()
+		floorRp.FilterType = Enum.RaycastFilterType.Exclude
+		floorRp.FilterDescendantsInstances = floorExclude
+		floorRp.RespectCanCollide = true
+		local landProbe = (originCF * CFrame.new(0, 4, -4.0)).Position
+		local floorHit = Workspace:Raycast(landProbe, Vector3.new(0, -64, 0), floorRp)
+		local attStandOff = if attHum then (latestRoot.Size.Y * 0.5 + attHum.HipHeight) else 3.0
+		local groundDropY = if floorHit
+			then math.clamp((floorHit.Position.Y + attStandOff) - originCF.Position.Y, -46, 0)
+			else 0
 
 		latestRoot.AssemblyLinearVelocity = Vector3.zero
 		targetRoot.AssemblyLinearVelocity = Vector3.zero
@@ -511,12 +800,14 @@ function GokuSkills.ExecuteKaiokenAssault(
 			VictimStartCF = victimStartCF,
 			ExplosionTime = finisherTime,
 			Duration = totalDur,
+			GroundDropY = groundDropY,
 		})
 
 		local function unlockAttacker()
 			if character.Parent then
 				character:SetAttribute("GrabLocked", nil)
 				character:SetAttribute("RotationLocked", false)
+				ctx.CombatUtils.RestoreUprightRoot(character)
 			end
 			if attHum and attHum.Parent then
 				attHum.AutoRotate = prevAttAutoRotate
@@ -543,7 +834,7 @@ function GokuSkills.ExecuteKaiokenAssault(
 		end
 
 		local grabStart = os.clock()
-		local popHitDone = false
+		local spineHitDone = false
 		local hurlDone = false
 		local finished = false
 		local hbConn: RBXScriptConnection? = nil
@@ -565,12 +856,12 @@ function GokuSkills.ExecuteKaiokenAssault(
 			end
 
 			if latestRoot.Parent then
-				latestRoot.CFrame = originCF
+				latestRoot.CFrame = ctx.GrabPaths.GetKaiokenAssaultAttackerCFrame(originCF, elapsed, totalDur, groundDropY)
 				latestRoot.AssemblyLinearVelocity = Vector3.zero
 			end
 
-			if not popHitDone and elapsed >= 0.22 then
-				popHitDone = true
+			if not spineHitDone and elapsed >= spineImpactTime then
+				spineHitDone = true
 				local dmg1 = 8 * ctx.CombatUtils.GetDamageMultiplier(character)
 				if targetHumanoid.Parent and targetHumanoid.Health > 1 then
 					targetHumanoid:TakeDamage(math.min(dmg1, targetHumanoid.Health - 1))
@@ -581,14 +872,14 @@ function GokuSkills.ExecuteKaiokenAssault(
 					Target = hitTarget,
 					SkillId = "KaiokenAssault",
 					Damage = dmg1,
-					Heavy = false,
+					Heavy = true,
 				})
 			end
 
 			if not hurlDone then
 				if elapsed >= finisherTime then
 					hurlDone = true
-					local releaseCF = ctx.GrabPaths.GetKaiokenAssaultVictimCFrame(originCF, finisherTime, victimStartCF)
+					local releaseCF = ctx.GrabPaths.GetKaiokenAssaultVictimCFrame(originCF, finisherTime, victimStartCF, totalDur, groundDropY)
 					if targetRoot.Parent then
 						targetRoot.CFrame = releaseCF
 						targetRoot.AssemblyLinearVelocity = Vector3.zero
@@ -601,9 +892,9 @@ function GokuSkills.ExecuteKaiokenAssault(
 						ctx.ProgressionService.RegisterSkillHit(character, hitTarget, "KaiokenAssault", cast.ActivationId)
 						ctx.StateManager.SetState(hitTarget, ctx.Constants.States.Stunned, 1.25)
 						if targetRoot.Parent then
-							-- Joga para BAIXO à frente como quem larga uma carga pesada
-							local slamDir = (flatFwd * 0.56 + Vector3.new(0, -0.82, 0)).Unit
-							ctx.ApplyPush(targetRoot, slamDir, 46, -26, 0.24)
+							-- Descarta o oponente paralisado para frente e para baixo na arena
+							local slamDir = (flatFwd * 0.62 + Vector3.new(0, -0.78, 0)).Unit
+							ctx.ApplyPush(targetRoot, slamDir, 44, -22, 0.24)
 						end
 						vfxRemote:FireAllClients("SkillHit", {
 							Attacker = character,
@@ -614,7 +905,7 @@ function GokuSkills.ExecuteKaiokenAssault(
 						})
 					end
 				elseif targetRoot.Parent then
-					targetRoot.CFrame = ctx.GrabPaths.GetKaiokenAssaultVictimCFrame(originCF, elapsed, victimStartCF)
+					targetRoot.CFrame = ctx.GrabPaths.GetKaiokenAssaultVictimCFrame(originCF, elapsed, victimStartCF, totalDur, groundDropY)
 					targetRoot.AssemblyLinearVelocity = Vector3.zero
 				end
 			elseif elapsed >= totalDur then
@@ -733,7 +1024,7 @@ function GokuSkills.ExecuteKamehameha(
 		Character = character,
 		SkillId = "Kamehameha",
 		Duration = maxTotal,
-		Windup = maxCharge,
+		Windup = 0.18,
 	})
 	vfxRemote:FireAllClients("KamehamehaCharge", {
 		Attacker = character,
@@ -749,20 +1040,21 @@ function GokuSkills.ExecuteKamehameha(
 				break
 			end
 			if not ctx.IsCastAlive(player, character, cast) then
-				vfxRemote:FireAllClients("KamehamehaChargeEnd", { Attacker = character })
+				vfxRemote:FireAllClients("KamehamehaChargeEnd", { Attacker = character, Aborted = true })
 				ctx.CleanupCast(player, character, cast)
 				return
 			end
 			RunService.Heartbeat:Wait()
 		end
 
-		vfxRemote:FireAllClients("KamehamehaChargeEnd", { Attacker = character })
-
 		local curRoot = getRoot(character)
 		if not curRoot or not ctx.IsCastAlive(player, character, cast) then
+			vfxRemote:FireAllClients("KamehamehaChargeEnd", { Attacker = character, Aborted = true })
 			ctx.CleanupCast(player, character, cast)
 			return
 		end
+
+		vfxRemote:FireAllClients("KamehamehaChargeEnd", { Attacker = character, Aborted = false })
 
 		local heldSec = math.clamp(os.clock() - pressStart, minTapTime, maxCharge)
 		local chargeFrac = math.clamp((heldSec - minTapTime) / (maxCharge - minTapTime), 0, 1)

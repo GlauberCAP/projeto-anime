@@ -31,8 +31,7 @@ local function makeVFXFolder(): Folder
 end
 
 local function isBankaiSkin(character: Model): boolean
-	local skin = character:GetAttribute("SkinId")
-	return skin == "Bankai" or skin == "HollowMask"
+	return character:GetAttribute("Awakened") == true
 end
 
 function IchigoVFX.AttachSwordTrail(character: Model, duration: number, heavy: boolean?)

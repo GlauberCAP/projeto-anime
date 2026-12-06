@@ -29,7 +29,12 @@ CombatUtils.DamageCategories = {
 	Physical = "Physical",
 }
 
-local lastSuperDodgeVfxAt: { [Model]: number } = {}
+type SuperWeaveState = {
+	Step: number,
+	LastAt: number,
+}
+local superSpeedWeaveState: { [Model]: SuperWeaveState } = {}
+local lastKuramaCloakRepelAt: { [Model]: number } = {}
 local airSuspendTokens: { [Model]: number } = {}
 local surfaceImpactTokens: { [Model]: number } = {}
 local cachedVfxRemote: RemoteEvent? = nil
@@ -629,7 +634,7 @@ function CombatUtils.GetDamageMultiplier(attacker: Model?): number
 	if typeof(mult) == "number" and mult > 0 then
 		baseMult = mult
 	end
-	if attacker:GetAttribute("Awakened") == true then
+	if attacker:GetAttribute("Awakened") == true and attacker:GetAttribute("GokuKaioken") ~= true then
 		baseMult *= Constants.Awakening.DamageMultiplier
 	end
 	return baseMult
@@ -701,18 +706,123 @@ function CombatUtils.TriggerPerfectBlock(
 	})
 end
 
--- Tenta acionar a esquiva automática de Velocidade Máxima do Goku (Skill 4).
--- Ataques em área (isAreaAttack = true) AINDA atingem o Goku normalmente.
+local SUPER_WEAVE_STYLES = {
+	"LeanBack",
+	"RapidPivot",
+	"FlankSlip",
+	"DuckSlide",
+	"FluidExit",
+}
+
+local SUPER_WEAVE_DURATIONS: { [string]: number } = {
+	LeanBack = 0.24,
+	RapidPivot = 0.28,
+	FlankSlip = 0.26,
+	DuckSlide = 0.28,
+	FluidExit = 0.28,
+}
+
+local function tryApplyCloseWeaveGlide(
+	character: Model,
+	root: BasePart,
+	flatToAttacker: Vector3,
+	sideSign: number,
+	dodgeStyle: string
+)
+	if root.Anchored or character:GetAttribute("GrabLocked") == true then
+		return
+	end
+	if StateManager.GetState(character) ~= Constants.States.Idle then
+		return
+	end
+
+	local fwd = if flatToAttacker.Magnitude > 0.05 then flatToAttacker.Unit else root.CFrame.LookVector
+	local rightVec = Vector3.new(-fwd.Z, 0, fwd.X)
+
+	local function buildSlipDir(sSign: number): Vector3
+		if dodgeStyle == "FlankSlip" then
+			return (rightVec * (sSign * 0.78) + fwd * 0.62).Unit
+		elseif dodgeStyle == "DuckSlide" then
+			return (rightVec * (sSign * 0.64) + fwd * 0.77).Unit
+		end
+		return (rightVec * (sSign * 0.88) - fwd * 0.48).Unit
+	end
+
+	local dir: Vector3
+	local speed: number
+	local dur: number
+	if dodgeStyle == "FlankSlip" then
+		dir = buildSlipDir(sideSign)
+		speed = 23
+		dur = 0.13
+	elseif dodgeStyle == "DuckSlide" then
+		dir = buildSlipDir(sideSign)
+		speed = 25
+		dur = 0.14
+	elseif dodgeStyle == "FluidExit" then
+		dir = buildSlipDir(sideSign)
+		speed = 27
+		dur = 0.16
+	else
+		return
+	end
+
+	local exclude: { Instance } = { character }
+	for _, child in Workspace:GetChildren() do
+		if child:IsA("Model") and child:FindFirstChildOfClass("Humanoid") then
+			table.insert(exclude, child)
+		end
+	end
+	local rp = RaycastParams.new()
+	rp.FilterType = Enum.RaycastFilterType.Exclude
+	rp.FilterDescendantsInstances = exclude
+	rp.RespectCanCollide = true
+	if Workspace:Raycast(root.Position, dir * 4.8, rp) then
+		local altDir = buildSlipDir(-sideSign)
+		if not Workspace:Raycast(root.Position, altDir * 4.8, rp) then
+			dir = altDir
+		else
+			return
+		end
+	end
+
+	local prevBV = root:FindFirstChild("SuperSpeedWeaveBV")
+	if prevBV then
+		prevBV:Destroy()
+	end
+	local bv = Instance.new("BodyVelocity")
+	bv.Name = "SuperSpeedWeaveBV"
+	bv.MaxForce = Vector3.new(9e4, 0, 9e4)
+	bv.Velocity = dir * speed
+	bv.Parent = root
+	Debris:AddItem(bv, dur)
+end
+
+function CombatUtils.ResetDodgeWeaveState(character: Model)
+	superSpeedWeaveState[character] = nil
+end
+
+-- Tenta acionar a esquiva automática em curtíssima distância (Goku Velocidade Máxima ou Sasuke Sharingan).
+-- Ataques em área (isAreaAttack = true) e agarrões contra Sharingan (isGrab = true) AINDA atingem normalmente.
 function CombatUtils.TryTriggerSuperSpeedDodge(
 	originRef: BasePart | CFrame | Vector3,
 	targetCharacter: Model,
 	vfxRemote: RemoteEvent,
-	isAreaAttack: boolean?
+	isAreaAttack: boolean?,
+	isGrab: boolean?
 ): boolean
 	if isAreaAttack then
 		return false
 	end
-	if targetCharacter:GetAttribute("GokuSuperSpeed") ~= true or targetCharacter:GetAttribute("GrabLocked") == true then
+	local isGokuDodge = targetCharacter:GetAttribute("GokuSuperSpeed") == true
+	local shLeft = targetCharacter:GetAttribute("SharinganDodgesLeft")
+	local isSharinganDodge = (targetCharacter:GetAttribute("SharinganActive") == true)
+		and typeof(shLeft) == "number"
+		and (shLeft :: number) > 0
+	if isGrab and not isGokuDodge then
+		return false
+	end
+	if (not isGokuDodge and not isSharinganDodge) or targetCharacter:GetAttribute("GrabLocked") == true then
 		return false
 	end
 	local hum = targetCharacter:FindFirstChildOfClass("Humanoid")
@@ -728,18 +838,45 @@ function CombatUtils.TryTriggerSuperSpeedDodge(
 	local originPos = if typeof(originRef) == "Vector3" then originRef else originRef.Position
 	local toOrigin = originPos - tRoot.Position
 	local flatToOrigin = Vector3.new(toOrigin.X, 0, toOrigin.Z)
-	local rightDot = if flatToOrigin.Magnitude > 0.01 then flatToOrigin.Unit:Dot(tRoot.CFrame.RightVector) else 1
+	local distToOrigin = flatToOrigin.Magnitude
+	local rightDot = if distToOrigin > 0.01 then flatToOrigin.Unit:Dot(tRoot.CFrame.RightVector) else 1
 	-- Se o ataque vem da direita (>= 0), o corpo desvia indo para a esquerda ("Left"), e vice-versa
-	local dodgeSide = if rightDot >= 0 then "Left" else "Right"
+	local sideSign = if rightDot >= 0 then -1 else 1
+	local dodgeSide = if sideSign < 0 then "Left" else "Right"
 
+	local sharinganOnly = isSharinganDodge and not isGokuDodge
+	local weaveWindow = if sharinganOnly then 0.22 else 0.14
 	local now = os.clock()
-	local prevAt = lastSuperDodgeVfxAt[targetCharacter] or 0
-	if (now - prevAt) >= 0.14 then
-		lastSuperDodgeVfxAt[targetCharacter] = now
+	local rec = superSpeedWeaveState[targetCharacter]
+	local lastAt = if rec then rec.LastAt else 0
+	if (now - lastAt) >= weaveWindow then
+		local nextStep: number
+		if distToOrigin > 11 then
+			-- À distância contra projéteis, alterna apenas inclinação para trás e pivô lateral sem deslizar
+			nextStep = if rec and rec.Step == 1 and (now - lastAt) <= 1.35 then 2 else 1
+		else
+			-- Em curtíssima distância, encadeia: 1 Inclinação atrás -> 2 Pivô rápido -> 3 Deslize flanco -> 4 Abaixamento/Duck -> 5 Saída fluida
+			nextStep = if rec and (now - lastAt) <= 1.35 then ((rec.Step % 5) + 1) else 1
+		end
+		superSpeedWeaveState[targetCharacter] = {
+			Step = nextStep,
+			LastAt = now,
+		}
+		if sharinganOnly and typeof(shLeft) == "number" then
+			local nextLeft = math.max(0, (shLeft :: number) - 1)
+			targetCharacter:SetAttribute("SharinganDodgesLeft", nextLeft)
+		end
+
+		local dodgeStyle = SUPER_WEAVE_STYLES[nextStep] or "LeanBack"
+		local dodgeDur = SUPER_WEAVE_DURATIONS[dodgeStyle] or 0.24
+
+		tryApplyCloseWeaveGlide(targetCharacter, tRoot, flatToOrigin, sideSign, dodgeStyle)
 		vfxRemote:FireAllClients("GokuSpeedDodge", {
 			Target = targetCharacter,
 			Side = dodgeSide,
-			Duration = 0.22,
+			Style = dodgeStyle,
+			Duration = dodgeDur,
+			SuppressVFX = sharinganOnly,
 		})
 	end
 	return true
@@ -832,6 +969,64 @@ function CombatUtils.ApplyBlockedDamage(targetHumanoid: Humanoid, baseDamage: nu
 		targetHumanoid:TakeDamage(finalDamage)
 	end
 	return finalDamage
+end
+
+-- Manto Vivo da Kurama (Naruto 1 Cauda): absorve parte do dano e repele atacantes próximos com pulso de chakra vermelho
+function CombatUtils.TryKuramaCloakAbsorb(
+	attacker: Model?,
+	targetCharacter: Model,
+	rawDamage: number,
+	allowRepel: boolean,
+	vfxRemote: RemoteEvent?
+): (number, boolean)
+	if targetCharacter:GetAttribute("CharacterId") ~= "Naruto" or targetCharacter:GetAttribute("Awakened") ~= true then
+		return rawDamage, false
+	end
+	if targetCharacter:GetAttribute("GrabLocked") == true then
+		return rawDamage, false
+	end
+	local state = StateManager.GetState(targetCharacter)
+	if state == Constants.States.Stunned or state == Constants.States.Ragdolled then
+		return rawDamage, false
+	end
+
+	local effectiveDamage = rawDamage * 0.65
+	local tRoot = targetCharacter:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if not tRoot then
+		return effectiveDamage, true
+	end
+
+	local now = os.clock()
+	local prevAt = lastKuramaCloakRepelAt[targetCharacter] or 0
+	if (now - prevAt) >= 0.45 and vfxRemote then
+		local originPos = tRoot.Position
+		local pushDir = tRoot.CFrame.LookVector
+		local attRoot = if attacker and attacker.Parent then attacker:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
+		local didRepel = false
+		if allowRepel and attacker and attacker.Parent and attRoot and (now - prevAt) >= 0.72 then
+			local delta = attRoot.Position - originPos
+			if delta.Magnitude <= 9.5 then
+				local flat = Vector3.new(delta.X, 0, delta.Z)
+				pushDir = if flat.Magnitude > 0.05 then flat.Unit else tRoot.CFrame.LookVector
+				didRepel = true
+				local attHum = attacker:FindFirstChildOfClass("Humanoid")
+				if attHum and attHum.Health > 2 then
+					attHum:TakeDamage(2)
+				end
+				CombatUtils.ApplyKnockback(attRoot, pushDir, 22, 6, 0.14, { Ragdoll = false })
+			end
+		end
+		lastKuramaCloakRepelAt[targetCharacter] = now
+		vfxRemote:FireAllClients("KuramaCloakRepel", {
+			Target = targetCharacter,
+			Attacker = attacker,
+			OriginPos = originPos,
+			Direction = pushDir,
+			Repelled = didRepel,
+		})
+	end
+
+	return effectiveDamage, true
 end
 
 -- Retorna o invocador caso o modelo seja um Clone de Defesa ativo

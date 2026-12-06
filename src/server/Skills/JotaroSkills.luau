@@ -201,7 +201,34 @@ function JotaroSkills.ExecuteStarBreaker(
 	end)
 end
 
--- 3: Ora Ora Ora (barrage frenético do Star Platinum + uppercut final)
+-- 3: Ora Ora Ora (segure até 5s para rajada contínua de socos multiplicados do Star Platinum — mesma mecânica do Gatling Gun)
+local function triggerSkillDestruction(
+	ctx: any,
+	character: Model,
+	vfxRemote: RemoteEvent,
+	pos: Vector3,
+	dir: Vector3,
+	radius: number,
+	power: number,
+	tier: string,
+	cause: string,
+	ignoreCooldown: boolean?
+)
+	if ctx.DestructionService then
+		ctx.DestructionService.TriggerImpact({
+			Position = pos,
+			Direction = dir,
+			Radius = radius,
+			Power = power,
+			Tier = tier,
+			Cause = cause,
+			Attacker = character,
+			VfxRemote = vfxRemote,
+			IgnoreCooldown = ignoreCooldown,
+		})
+	end
+end
+
 function JotaroSkills.ExecuteOraBarrage(
 	ctx: any,
 	player: Player,
@@ -217,22 +244,33 @@ function JotaroSkills.ExecuteOraBarrage(
 	end
 
 	local windupTime = 0.14
-	local tickCount = 13
-	local tickInterval = 0.08
-	local barrageTime = (tickCount - 1) * tickInterval
-	local recoveryTime = 0.22
-	local totalDur = windupTime + barrageTime + recoveryTime
-	local baseTickDmg = 2
-	local finalTickDmg = math.max(baseTickDmg, (skill.Damage or 30) - baseTickDmg * (tickCount - 1))
+	local maxChannelTime = (skill.MaxHoldDuration :: number?) or 5.0
+	local recoveryTime = 0.20
+	local maxTotalDuration = windupTime + maxChannelTime + recoveryTime
+	local maxTicks = 30
+	local tickInterval = maxChannelTime / maxTicks -- ~0.167s -> 30 ticks em 5.0s
 
-	local cast = ctx.BeginCast(player, character, "OraBarrage", slotIndex, skill.Cooldown, totalDur, initialAimDir)
-	ctx.StartCooldown(player, skill.Id, slotIndex, skill.Cooldown, vfxRemote)
+	local totalDmg = skill.Damage or 35
+	local finisherDmg = math.max(2, math.round(totalDmg * 0.15))
+	local perTickDmg = math.max(0.25, (totalDmg - finisherDmg) / maxTicks) -- 30 * 1.0 + 5 = 35 no total
+
+	local boxSize = Vector3.new(10.0, 6.8, 15.5)
+	local forwardOffset = 8.75 -- cobre Z = 1.0 .. 16.5 studs à frente
+
+	local cast = ctx.BeginCast(player, character, "OraBarrage", slotIndex, skill.Cooldown, maxTotalDuration + 0.65, initialAimDir)
+
+	local initHum = character:FindFirstChildOfClass("Humanoid")
+	if initHum then
+		initHum.WalkSpeed = 2
+		initHum.JumpPower = 0
+	end
 
 	vfxRemote:FireAllClients("SkillCast", {
 		Character = character,
 		SkillId = "OraBarrage",
-		Duration = totalDur,
+		Duration = maxTotalDuration,
 		Windup = windupTime,
+		MaxChannel = maxChannelTime,
 	})
 
 	task.spawn(function()
@@ -249,71 +287,137 @@ function JotaroSkills.ExecuteOraBarrage(
 		end
 
 		local startAim = ctx.GetSkillAimDirection(character, cast)
-		local startHoriz = flatUnit(startAim, latestRoot.CFrame.LookVector)
-		latestRoot.CFrame = ctx.SafeLookAt(latestRoot.Position, startHoriz)
+		if not cast.IsAirborne then
+			local startHoriz = flatUnit(startAim, latestRoot.CFrame.LookVector)
+			latestRoot.CFrame = ctx.SafeLookAt(latestRoot.Position, startHoriz)
+		end
 
+		character:SetAttribute("OraBarrageChanneling", true)
 		vfxRemote:FireAllClients("OraBarrage", {
 			Character = character,
 			AimDir = startAim,
-			Duration = barrageTime + 0.14,
+			Duration = maxChannelTime + 0.15,
 		})
 
-		local boxSize = Vector3.new(9.5, 7.6, 14)
-		local hitboxPart = ctx.CreateAttachedHitbox(
-			character,
-			latestRoot,
-			CFrame.new(0, 0.3, -7),
-			boxSize,
-			"Block",
-			Color3.fromRGB(165, 85, 255),
-			barrageTime + 0.08,
-			"OraBarrage",
-			vfxRemote
-		)
+		local channelStart = os.clock()
+		local minBurstTime = 0.28
+		local tickCount = 0
 
-		for tickIdx = 1, tickCount do
-			if not ctx.IsCastAlive(player, character, cast) then
+		while ctx.IsCastAlive(player, character, cast) do
+			local channelElapsed = os.clock() - channelStart
+			if tickCount >= maxTicks or channelElapsed >= (maxChannelTime + 0.35) then
 				break
 			end
+			if cast.Released and channelElapsed >= minBurstTime then
+				break
+			end
+
+			local curRoot = getRoot(character)
+			if not curRoot then
+				break
+			end
+			tickCount += 1
+
+			local aimDir = ctx.GetSkillAimDirection(character, cast)
+			local boxCF = ctx.SafeLookAt(curRoot.Position, aimDir) * CFrame.new(0, 0.3, -forwardOffset)
+			ctx.HitboxDebugger.EmitBox(vfxRemote, boxCF, boxSize, Color3.fromRGB(165, 85, 255), tickInterval)
+
+			local probeDist = if (tickCount % 2 == 1) then 6.0 else 12.0
+			triggerSkillDestruction(
+				ctx,
+				character,
+				vfxRemote,
+				curRoot.Position + Vector3.new(0, 0.3, 0) + aimDir * probeDist,
+				aimDir,
+				6.8,
+				74,
+				"Heavy",
+				"OraBarrage"
+			)
+
+			local rawHits = ctx.CollectModelsInOrientedBox(character, boxCF, boxSize)
+			local hits = ctx.CombatUtils.SortAndFilterDefenseBarriers(curRoot.Position, rawHits)
+			local holdSec = tickInterval + 0.14
+
+			for _, target in hits do
+				ctx.CombatUtils.ApplySkillStrike(ctx.ApplyPush, character, target, curRoot, vfxRemote, {
+					SkillId = "OraBarrage",
+					Damage = perTickDmg,
+					GuardBreak = false,
+					StunDuration = 0.26,
+					PushDir = aimDir,
+					PushHoriz = 4,
+					PushUp = 0,
+					PushDur = 0.08,
+					BlockPushHoriz = 0,
+					Heavy = false,
+					ComboHoldSec = holdSec,
+				})
+			end
+
+			local nextStepTarget = tickCount * tickInterval
+			local sleepSec = math.clamp(nextStepTarget - (os.clock() - channelStart), 0.01, tickInterval)
+			task.wait(sleepSec)
+		end
+
+		character:SetAttribute("OraBarrageChanneling", nil)
+
+		local stillAttacking = ctx.IsCastAlive(player, character, cast)
+		if stillAttacking then
 			local curRoot = getRoot(character)
 			if curRoot then
 				local aimDir = ctx.GetSkillAimDirection(character, cast)
-				local horizDir = flatUnit(aimDir, curRoot.CFrame.LookVector)
-				curRoot.CFrame = ctx.SafeLookAt(curRoot.Position, horizDir)
+				local boxCF = ctx.SafeLookAt(curRoot.Position, aimDir) * CFrame.new(0, 0.3, -forwardOffset)
+				ctx.HitboxDebugger.EmitBox(vfxRemote, boxCF, boxSize, Color3.fromRGB(165, 85, 255), 0.18)
 
-				local boxCF = CFrame.lookAt(curRoot.Position, curRoot.Position + aimDir) * CFrame.new(0, 0.3, -7)
+				triggerSkillDestruction(
+					ctx,
+					character,
+					vfxRemote,
+					curRoot.Position + Vector3.new(0, 0.3, 0) + aimDir * forwardOffset,
+					aimDir,
+					8.8,
+					86,
+					"Heavy",
+					"OraBarrageFinisher",
+					true
+				)
+
 				local rawHits = ctx.CollectModelsInOrientedBox(character, boxCF, boxSize)
 				local hits = ctx.CombatUtils.SortAndFilterDefenseBarriers(curRoot.Position, rawHits)
-				local isLast = (tickIdx == tickCount)
-				local holdTime = (tickCount - tickIdx) * tickInterval + 0.16
-
 				for _, target in hits do
 					ctx.CombatUtils.ApplySkillStrike(ctx.ApplyPush, character, target, curRoot, vfxRemote, {
 						SkillId = "OraBarrage",
-						Damage = if isLast then finalTickDmg else baseTickDmg,
+						Damage = finisherDmg,
 						GuardBreak = false,
-						StunDuration = if isLast then 0.95 else 0.44,
-						PushDir = if isLast then (horizDir * 0.78 + Vector3.new(0, 0.62, 0)).Unit else horizDir,
-						PushHoriz = if isLast then 72 else 6,
-						PushUp = if isLast then 28 else 0,
-						PushDur = if isLast then 0.24 else 0.08,
-						BlockPushHoriz = if isLast then 22 else 0,
-						Heavy = isLast,
-						ComboHoldSec = holdTime,
+						StunDuration = 0.85,
+						PushDir = aimDir,
+						PushHoriz = 60,
+						PushUp = 20,
+						PushDur = 0.22,
+						BlockPushHoriz = 18,
+						Heavy = true,
 					})
 				end
 			end
+		end
 
-			if tickIdx < tickCount then
-				task.wait(tickInterval)
+		vfxRemote:FireAllClients("SkillStop", {
+			Character = character,
+			SkillId = "OraBarrage",
+			Recovery = recoveryTime,
+			Interrupted = not stillAttacking,
+		})
+
+		ctx.StartCooldown(player, skill.Id, slotIndex, skill.Cooldown, vfxRemote)
+
+		if character.Parent and stillAttacking then
+			ctx.StateManager.SetState(character, ctx.Constants.States.Attacking, recoveryTime)
+			local postHum = character:FindFirstChildOfClass("Humanoid")
+			if postHum then
+				postHum.WalkSpeed = 2
+				postHum.JumpPower = 0
 			end
-		end
-
-		if hitboxPart.Parent then
-			hitboxPart:Destroy()
-		end
-		if latestRoot.Parent then
-			ctx.ClearAttachedHitbox(vfxRemote, latestRoot, "OraBarrage")
 		end
 
 		task.delay(recoveryTime, function()

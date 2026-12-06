@@ -1,8 +1,12 @@
 --!strict
 
 local Debris = game:GetService("Debris")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Localization = require(Shared:WaitForChild("Localization"))
 
 local SasukeSkills = {}
 
@@ -968,6 +972,10 @@ function SasukeSkills.ExecuteChidori(
 			return
 		end
 
+		if ctx.CombatUtils.TryTriggerSuperSpeedDodge(curRoot, hitTarget, vfxRemote, false) then
+			return
+		end
+
 		local isDefClone = ctx.CombatUtils.GetDefenseCloneOwner(hitTarget) ~= nil
 		if isDefClone then
 			ctx.CombatUtils.NotifyDefenseCloneHit(hitTarget, 0.20)
@@ -1185,7 +1193,7 @@ function SasukeSkills.ExecuteShishiRendan(
 						table.insert(rayExclude, child)
 					end
 				end
-				local slamProbe = (originCF * CFrame.new(0, 4, -8.8)).Position
+				local slamProbe = (originCF * CFrame.new(0, 4, -8.5)).Position
 				local floorOp = RaycastParams.new()
 				floorOp.FilterType = Enum.RaycastFilterType.Exclude
 				floorOp.FilterDescendantsInstances = rayExclude
@@ -1253,15 +1261,14 @@ function SasukeSkills.ExecuteShishiRendan(
 				end
 
 				local grabStart = os.clock()
-				local hitMask = { false, false, false, false, false }
+				local hitMask = { false, false, false, false }
 				local beats = {
-					totalDur * F.Upkick,
-					totalDur * F.AirStrike1,
-					totalDur * F.AirStrike2,
-					totalDur * F.AirStrike3,
+					totalDur * F.Launcher,
+					totalDur * F.AirPunch1,
+					totalDur * F.AirPunch2,
 					finisherTime,
 				}
-				local beatDamages = { 5, 4, 4, 5, 14 }
+				local beatDamages = { 7, 5, 6, 14 }
 				local victimReleased = false
 				local cutsceneEnded = false
 				local hbConn: RBXScriptConnection? = nil
@@ -1308,7 +1315,7 @@ function SasukeSkills.ExecuteShishiRendan(
 								})
 							end
 							if isLast and ctx.DestructionService then
-								local slamPos = (originCF * CFrame.new(0, groundDropY - 2.6, -8.8)).Position
+								local slamPos = (originCF * CFrame.new(0, groundDropY - 2.6, -8.5)).Position
 								ctx.DestructionService.TriggerImpact({
 									Position = slamPos,
 									Direction = -Vector3.yAxis,
@@ -1361,6 +1368,274 @@ function SasukeSkills.ExecuteShishiRendan(
 				end)
 			end,
 		})
+	end)
+end
+
+-- =========================================================================
+-- [R] SHARINGAN (SASUKE): 30s ativo, 5 esquivas auto, visão de fumaça e cópia!
+-- =========================================================================
+
+type CopiedSharinganSkill = {
+	SkillId: string,
+	SkillName: string,
+	SourceCharId: string,
+	SourceSlot: number,
+	SourceWasAwakened: boolean,
+	Eval: any,
+}
+
+local sharinganTokens: { [Model]: number } = {}
+local copiedSkillByCharacter: { [Model]: CopiedSharinganSkill } = {}
+
+local function findSharinganCopyTarget(
+	ctx: any,
+	attacker: Model,
+	originPos: Vector3,
+	aimDir: Vector3,
+	targetHint: Model?,
+	maxDist: number
+): Model?
+	if
+		targetHint
+		and targetHint.Parent
+		and targetHint ~= attacker
+		and ctx.CombatUtils.IsHostileTarget(attacker, targetHint)
+		and not targetHint:GetAttribute("IsShadowClone")
+	then
+		local hHum = targetHint:FindFirstChildOfClass("Humanoid")
+		local hRoot = getRoot(targetHint)
+		if hHum and hHum.Health > 0 and hRoot and (hRoot.Position - originPos).Magnitude <= maxDist then
+			return targetHint
+		end
+	end
+
+	local dir = if aimDir.Magnitude > 0.01 then aimDir.Unit else Vector3.new(0, 0, -1)
+	local best: Model? = nil
+	local bestScore = math.huge
+	for _, child in Workspace:GetChildren() do
+		if
+			child:IsA("Model")
+			and child ~= attacker
+			and ctx.CombatUtils.IsHostileTarget(attacker, child)
+			and not child:GetAttribute("IsShadowClone")
+		then
+			local hum = child:FindFirstChildOfClass("Humanoid")
+			local tRoot = getRoot(child)
+			if hum and hum.Health > 0 and tRoot then
+				local delta = tRoot.Position - originPos
+				if delta.Magnitude <= maxDist then
+					local along = delta:Dot(dir)
+					if along >= -4 then
+						local perp = (delta - dir * math.max(0, along)).Magnitude
+						if perp <= 24 then
+							local score = perp * 2.2 + delta.Magnitude * 0.25
+							if score < bestScore then
+								bestScore = score
+								best = child
+							end
+						end
+					end
+				end
+			end
+		end
+	end
+	return best
+end
+
+function SasukeSkills.DeactivateSharingan(
+	ctx: any,
+	actor: any,
+	character: Model?,
+	vfxRemote: RemoteEvent,
+	startCooldownOnDeactivate: boolean?
+)
+	if character then
+		sharinganTokens[character] = (sharinganTokens[character] or 0) + 1
+		copiedSkillByCharacter[character] = nil
+		if character.Parent then
+			character:SetAttribute("SharinganActive", nil)
+			character:SetAttribute("SharinganDodgesLeft", nil)
+			character:SetAttribute("SharinganState", nil)
+			character:SetAttribute("SharinganCopiedSkillId", nil)
+			character:SetAttribute("SharinganCopiedSkillName", nil)
+			character:SetAttribute("SharinganCopyReadyAt", nil)
+			character:SetAttribute("SharinganCopyNoCursed", nil)
+			character:SetAttribute("SharinganCopyNoSpecialVFX", nil)
+			character:SetAttribute("SharinganExecutingCopy", nil)
+			ctx.CombatUtils.ResetDodgeWeaveState(character)
+			vfxRemote:FireAllClients("SharinganEnd", { Character = character })
+		end
+	end
+	if startCooldownOnDeactivate and actor then
+		ctx.StartCooldown(actor, "Sharingan", 5, 30, vfxRemote)
+	end
+end
+
+function SasukeSkills.ExecuteSharingan(
+	ctx: any,
+	player: any,
+	character: Model,
+	skill: any,
+	slotIndex: number,
+	initialAimDir: Vector3?,
+	targetHint: Model?,
+	vfxRemote: RemoteEvent
+)
+	local root = getRoot(character)
+	local hum = character:FindFirstChildOfClass("Humanoid")
+	if not root or not hum or hum.Health <= 0 then
+		return
+	end
+
+	local lang = Localization.GetPlayerLanguage(player)
+
+	local function notifyToast(title: string, subtitle: string)
+		if typeof(player) == "Instance" and player:IsA("Player") and player.Parent then
+			vfxRemote:FireClient(player, "ProgressionToast", {
+				Kind = "Sharingan",
+				Title = title,
+				Subtitle = subtitle,
+			})
+		end
+	end
+
+	if character:GetAttribute("SharinganActive") == true then
+		local copyReadyAt = character:GetAttribute("SharinganCopyReadyAt")
+		if typeof(copyReadyAt) == "number" and os.clock() < copyReadyAt then
+			return
+		end
+
+		local shState = (character:GetAttribute("SharinganState") :: string?) or "ReadyToCopy"
+		local aimDir = if initialAimDir and initialAimDir.Magnitude > 0.05 then initialAimDir.Unit else root.CFrame.LookVector
+
+		-- Step 3: already has a copied skill -> press/hold [R] to cast it ONCE
+		if shState == "CopiedStored" then
+			local stored = copiedSkillByCharacter[character]
+			copiedSkillByCharacter[character] = nil
+			character:SetAttribute("SharinganCopiedSkillId", nil)
+			character:SetAttribute("SharinganCopiedSkillName", nil)
+			character:SetAttribute("SharinganState", "Used")
+			if not stored then
+				notifyToast(Localization.T("Sharingan_Title", lang), Localization.T("Sharingan_NoStored", lang))
+				return
+			end
+
+			local resolvedTarget = targetHint or findSharinganCopyTarget(ctx, character, root.Position, aimDir, targetHint, 120)
+			vfxRemote:FireAllClients("SharinganCopiedUse", {
+				Character = character,
+				SkillId = stored.SkillId,
+				SkillName = stored.SkillName,
+			})
+
+			ctx.ExecuteCopiedSkill(
+				player,
+				character,
+				stored.SkillId,
+				stored.SourceCharId,
+				stored.SourceSlot,
+				stored.SourceWasAwakened,
+				aimDir,
+				resolvedTarget,
+				vfxRemote,
+				stored.Eval
+			)
+			return
+		end
+
+		-- Limit: only 1 copied skill and 1 cast per Sharingan activation
+		if shState == "Used" then
+			notifyToast(Localization.T("Sharingan_Title", lang), Localization.T("Sharingan_LimitReached", lang))
+			return
+		end
+
+		-- Step 2: Sharingan active -> press [R] aiming at an enemy to COPY (without casting yet)
+		local target = findSharinganCopyTarget(ctx, character, root.Position, aimDir, targetHint, 120)
+		if not target then
+			notifyToast(Localization.T("Sharingan_Title", lang), Localization.T("Sharingan_NoTarget", lang))
+			return
+		end
+
+		local lastSkillId = target:GetAttribute("LastSkillUsed") :: string?
+		local lastCharId = target:GetAttribute("LastSkillCharId") :: string?
+		local lastWasAwk = target:GetAttribute("LastSkillWasAwakened") == true
+		local lastSlot = target:GetAttribute("LastSkillSlot") :: number?
+		local lastSkillName = (target:GetAttribute("LastSkillName") :: string?) or (lastSkillId or "")
+
+		local eval = ctx.SharinganCopyConfig.Evaluate(lastSkillId, lastCharId, lastWasAwk)
+		if not eval.CanCopy or not lastSkillId then
+			local localizedFallbackName = if lastSkillId and lastSkillId ~= ""
+				then Localization.GetSkillName(lastSkillId, lastWasAwk, lastSkillName, lang)
+				else lastSkillName
+			local reasonMsg = if eval.ReasonKey
+				then Localization.T(eval.ReasonKey, lang)
+				else Localization.Format("Sharingan_CannotCopyGeneric", lang, localizedFallbackName)
+			notifyToast(Localization.T("Sharingan_Title", lang), reasonMsg)
+			return
+		end
+
+		local localizedSkillName = Localization.GetSkillName(lastSkillId, lastWasAwk, lastSkillName, lang)
+		copiedSkillByCharacter[character] = {
+			SkillId = lastSkillId,
+			SkillName = localizedSkillName,
+			SourceCharId = lastCharId or "Sasuke",
+			SourceSlot = lastSlot or 1,
+			SourceWasAwakened = lastWasAwk,
+			Eval = eval,
+		}
+		character:SetAttribute("SharinganState", "CopiedStored")
+		character:SetAttribute("SharinganCopiedSkillId", lastSkillId)
+		character:SetAttribute("SharinganCopiedSkillName", localizedSkillName)
+		character:SetAttribute("SharinganCopyReadyAt", os.clock() + 0.18)
+
+		notifyToast(
+			Localization.T("Sharingan_CopiedTitle", lang),
+			Localization.Format("Sharingan_CopiedSub", lang, localizedSkillName)
+		)
+		vfxRemote:FireAllClients("SharinganCopy", {
+			Character = character,
+			Target = target,
+			SkillId = lastSkillId,
+			SkillName = localizedSkillName,
+			WasAwakened = lastWasAwk,
+		})
+		return
+	end
+
+	-- Step 1: Activate Sharingan for 30s (30s cooldown starts ONLY when deactivated)
+	local duration = 30.0
+	local token = (sharinganTokens[character] or 0) + 1
+	sharinganTokens[character] = token
+	copiedSkillByCharacter[character] = nil
+
+	character:SetAttribute("SharinganActive", true)
+	character:SetAttribute("SharinganDodgesLeft", 5)
+	character:SetAttribute("SharinganState", "ReadyToCopy")
+	character:SetAttribute("SharinganCopiedSkillId", nil)
+	character:SetAttribute("SharinganCopiedSkillName", nil)
+	character:SetAttribute("SharinganCopyReadyAt", os.clock() + 0.22)
+	ctx.CombatUtils.ResetDodgeWeaveState(character)
+
+	vfxRemote:FireAllClients("SharinganStart", {
+		Character = character,
+		Duration = duration,
+	})
+	notifyToast(Localization.T("Sharingan_ActivatedTitle", lang), Localization.T("Sharingan_ActivatedSub", lang))
+
+	task.spawn(function()
+		local started = os.clock()
+		while character.Parent and hum.Parent and hum.Health > 0 and sharinganTokens[character] == token do
+			if character:GetAttribute("SharinganActive") ~= true then
+				return
+			end
+			if (os.clock() - started) >= duration then
+				break
+			end
+			task.wait(0.2)
+		end
+
+		if sharinganTokens[character] == token then
+			SasukeSkills.DeactivateSharingan(ctx, player, character, vfxRemote, true)
+		end
 	end)
 end
 

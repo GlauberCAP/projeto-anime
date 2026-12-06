@@ -100,10 +100,16 @@ function JotaroStyle.GetSkillKeyframes(_j: any, skillId: string, now: number): (
 	return idle, idle, idle
 end
 
-function JotaroStyle.GetOraBarragePose(_j: any, elapsed: number, windup: number?, totalDur: number?): PoseMap
+function JotaroStyle.GetOraBarragePose(
+	_j: any,
+	elapsed: number,
+	windup: number?,
+	totalDur: number?,
+	stopped: boolean?
+): PoseMap
 	local w = math.max(0.08, windup or 0.14)
-	local dur = math.max(w + 0.30, totalDur or 1.32)
-	local finStart = math.max(w + 0.18, dur - 0.28)
+	local dur = math.max(w + 0.30, totalDur or 5.34)
+	local finStart = math.max(w + 0.16, dur - 0.24)
 
 	-- Fase 1: Pose JoJo puxando a aba do boné ("Yare Yare...") e engatilhando o braço direito
 	if elapsed < w then
@@ -124,10 +130,11 @@ function JotaroStyle.GetOraBarragePose(_j: any, elapsed: number, windup: number?
 		}
 	end
 
-	-- Fase 3: Comando ascendente de finalização acompanhando o Uppercut do Star Platinum + retorno suave
-	if elapsed >= finStart then
-		local finSpan = math.max(0.12, dur - finStart)
-		local u = math.clamp((elapsed - finStart) / finSpan, 0, 1)
+	-- Fase 3 (disparo final ao soltar o botão ou atingir 5s): Comando finalizador + retorno suave para Idle
+	if stopped or elapsed >= finStart then
+		local finSpan = if stopped then math.max(0.08, totalDur or 0.20) else math.max(0.12, dur - finStart)
+		local finElapsed = if stopped then elapsed else (elapsed - finStart)
+		local u = math.clamp(finElapsed / finSpan, 0, 1)
 		local slashPose: PoseMap = {
 			Root = CFrame.new(0, -0.10, -0.10) * JotaroStyle.AnglesDeg(-8, -20, 5),
 			Waist = JotaroStyle.AnglesDeg(-12, 30, -5),

@@ -10,10 +10,13 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Constants = require(Shared:WaitForChild("Constants"))
 local CombatData = require(Shared:WaitForChild("CombatData"))
 local GrabPaths = require(Shared:WaitForChild("GrabPaths"))
+local CharacterRegistry = require(Shared:WaitForChild("Characters"))
+local Localization = require(Shared:WaitForChild("Localization"))
 local StateManager = require(script.Parent:WaitForChild("StateManager"))
 local CombatUtils = require(script.Parent:WaitForChild("CombatUtils"))
 local ProjectileService = require(script.Parent:WaitForChild("ProjectileService"))
 local RigBuilder = require(script.Parent:WaitForChild("RigBuilder"))
+local AnimeAppearance = require(script.Parent:WaitForChild("AnimeAppearance"))
 local HitboxDebugger = require(script.Parent:WaitForChild("HitboxDebugger"))
 local DestructionService = require(script.Parent:WaitForChild("DestructionService"))
 local ProgressionService = require(script.Parent:WaitForChild("ProgressionService"))
@@ -629,8 +632,8 @@ local function tryResolveM1Clash(
 		CombatUtils.ApplyKnockback(targetRoot, sepDir, 3.2, 0, 0.06, { Ragdoll = false })
 	end
 
-	ProgressionService.AddAwakening(attacker, 5)
-	ProgressionService.AddAwakening(target, 5)
+	ProgressionService.AddAwakening(attacker, Constants.Awakening.GainOnClash)
+	ProgressionService.AddAwakening(target, Constants.Awakening.GainOnClash)
 	ProgressionService.RecordQuestAction(attacker, "Finishers", 1)
 	ProgressionService.RecordQuestAction(target, "Finishers", 1)
 
@@ -792,7 +795,10 @@ function CombatService.ExecuteM1(character: Model, vfxRemote: RemoteEvent, isNpc
 
 	-- Assistência sutil de alinhamento + avanço do M1 para encaixar combos corpo a corpo com precisão
 	if not isNpc then
-		local assistTarget = getNearestAssistTarget(character, root, 7.2)
+		local assistRange = if character:GetAttribute("CharacterId") == "Naruto" and character:GetAttribute("Awakened") == true
+			then 15.0
+			else 7.2
+		local assistTarget = getNearestAssistTarget(character, root, assistRange)
 		local assistDist = math.huge
 		if assistTarget then
 			local tRoot = getRoot(assistTarget)
@@ -872,12 +878,17 @@ function CombatService.ExecuteM1(character: Model, vfxRemote: RemoteEvent, isNpc
 			local flatFwdRaw = Vector3.new(currentRoot.CFrame.LookVector.X, 0, currentRoot.CFrame.LookVector.Z)
 			local fwdUnit = if flatFwdRaw.Magnitude > 0.05 then flatFwdRaw.Unit else Vector3.new(0, 0, -1)
 
+			local isKuramaCloak = (character:GetAttribute("CharacterId") == "Naruto" and character:GetAttribute("Awakened") == true)
 			local m1BoxSize = if inUptiltRoute or isAttackerAirborne
-				then Vector3.new(6.2, 7.4, 6.8)
+				then (if isKuramaCloak then Vector3.new(7.4, 7.8, 12.8) else Vector3.new(6.2, 7.4, 6.8))
+				elseif isKuramaCloak then (if isFinisher then Vector3.new(8.6, 7.4, 16.0) else Vector3.new(6.8, 6.6, 13.6))
 				else Constants.Combat.M1HitboxSize
+			local m1BoxOffset = if isKuramaCloak
+				then (if isFinisher then Vector3.new(0, 0, -8.8) else Vector3.new(0, 0, -7.4))
+				else Constants.Combat.M1HitboxOffset
 
 			-- 1) Hitbox dedicada de Clash (+10% maior que a hitbox comum de M1) avaliada antes do dano
-			local clashBoxSize = m1BoxSize * Constants.Combat.ClashHitboxScale
+			local clashBoxSize = (if isKuramaCloak then Constants.Combat.M1HitboxSize else m1BoxSize) * Constants.Combat.ClashHitboxScale
 			local clashBoxOffset = Constants.Combat.M1HitboxOffset * 1.05
 			local clashCandidates = queryHitbox(character, clashBoxSize, clashBoxOffset, vfxRemote, isFinisher, false)
 			local clashedNow = false
@@ -897,7 +908,7 @@ function CombatService.ExecuteM1(character: Model, vfxRemote: RemoteEvent, isNpc
 
 			local hits = CombatUtils.SortAndFilterDefenseBarriers(
 				currentRoot.Position,
-				queryHitbox(character, m1BoxSize, Constants.Combat.M1HitboxOffset, vfxRemote, isFinisher, not debugEmitted),
+				queryHitbox(character, m1BoxSize, m1BoxOffset, vfxRemote, isFinisher, not debugEmitted),
 				alreadyProcessed
 			)
 			debugEmitted = true
@@ -936,7 +947,7 @@ function CombatService.ExecuteM1(character: Model, vfxRemote: RemoteEvent, isNpc
 				end
 
 				CombatUtils.NotifyDefenseCloneHit(target, if isFinisher then 0.25 else nil)
-				ProgressionService.TagHit(character, target, if isFinisher then "5º M1" else "M1")
+				ProgressionService.TagHit(character, target, if isFinisher then "5th M1" else "M1")
 				if CombatUtils.TryTriggerSuperSpeedDodge(currentRoot, target, vfxRemote, false) then
 					continue
 				end
@@ -1001,6 +1012,8 @@ function CombatService.ExecuteM1(character: Model, vfxRemote: RemoteEvent, isNpc
 					end
 				end
 
+				local cloakAbsorbed = false
+				damage, cloakAbsorbed = CombatUtils.TryKuramaCloakAbsorb(character, target, damage, not isFinisher, vfxRemote)
 				targetHumanoid:TakeDamage(damage)
 				if isNpc and character:GetAttribute("IsShadowClone") == true then
 					local cloneActId = character:GetAttribute("SkillActivationId")
@@ -1033,7 +1046,7 @@ function CombatService.ExecuteM1(character: Model, vfxRemote: RemoteEvent, isNpc
 				-- o alvo fica temporariamente imune APENAS aos stuns causados pelos hits de M1 (o dano continua contando).
 				ensureM1TargetCleanup(target)
 				local hitNow = os.clock()
-				local isM1StunImmune = (m1StunImmuneUntil[target] or 0) > hitNow
+				local isM1StunImmune = (m1StunImmuneUntil[target] or 0) > hitNow or (cloakAbsorbed and not isFinisher)
 				if not isFinisher then
 					if not isM1StunImmune then
 						m1LightHitAt[target] = hitNow
@@ -1606,7 +1619,7 @@ end
 
 function CombatService.SpawnTrainingDummy(position: Vector3, mode: string?, vfxRemote: RemoteEvent?)
 	local dummyMode = mode or "Idle"
-	local dummy = RigBuilder.CreateCharacterRig(nil, "Dummy", "Default")
+	local dummy = RigBuilder.CreateCharacterRig(nil, "Dummy")
 	dummy.Name = if dummyMode == "Attacking"
 		then "AttackingDummy"
 		elseif dummyMode == "Blocking" then "BlockingDummy"
@@ -1626,12 +1639,12 @@ function CombatService.SpawnTrainingDummy(position: Vector3, mode: string?, vfxR
 	local humanoid = dummy:FindFirstChildOfClass("Humanoid")
 	if humanoid then
 		humanoid.DisplayName = if dummyMode == "Attacking"
-			then "Dummy Atacante (M1)"
-			elseif dummyMode == "Blocking" then "Dummy Defendendo"
-			elseif dummyMode == "Walking" then "Dummy Andando"
-			elseif dummyMode == "Projectile" then "Dummy Projétil"
-			elseif dummyMode == "Combo" then "Dummy Combo (Grab)"
-			else "Dummy de Treino"
+			then "Attacking Dummy (M1)"
+			elseif dummyMode == "Blocking" then "Blocking Dummy"
+			elseif dummyMode == "Walking" then "Walking Dummy"
+			elseif dummyMode == "Projectile" then "Projectile Dummy"
+			elseif dummyMode == "Combo" then "Combo Dummy (Grab)"
+			else "Training Dummy"
 		humanoid.MaxHealth = Constants.DefaultMaxHealth
 		humanoid.Health = Constants.DefaultMaxHealth
 
@@ -2053,6 +2066,238 @@ function CombatService.SpawnTrainingDummy(position: Vector3, mode: string?, vfxR
 			end
 		end)
 	end
+end
+
+local testNpcsByOwner: { [Player]: { Model } } = {}
+local testNpcTokens: { [Model]: number } = {}
+local testNpcTokenCounter = 0
+
+local function destroyTestNpcInstance(npc: Model, cleanupNpcFn: ((Model, RemoteEvent?) -> ())?, vfxRemote: RemoteEvent?)
+	testNpcTokens[npc] = (testNpcTokens[npc] or 0) + 1
+	if cleanupNpcFn then
+		pcall(cleanupNpcFn, npc, vfxRemote)
+	end
+	if npc.Parent then
+		npc:Destroy()
+	end
+end
+
+function CombatService.ClearTestNpcs(
+	player: Player,
+	cleanupNpcFn: ((Model, RemoteEvent?) -> ())?,
+	vfxRemote: RemoteEvent?
+)
+	local destroyed: { [Model]: boolean } = {}
+	local list = testNpcsByOwner[player]
+	testNpcsByOwner[player] = nil
+	if list then
+		for _, npc in list do
+			destroyed[npc] = true
+			destroyTestNpcInstance(npc, cleanupNpcFn, vfxRemote)
+		end
+	end
+
+	for _, child in Workspace:GetChildren() do
+		if child:IsA("Model") and not destroyed[child] and child:GetAttribute("IsTestNpc") == true then
+			local ownerId = child:GetAttribute("TestNpcOwnerId")
+			if ownerId == nil or ownerId == player.UserId then
+				destroyTestNpcInstance(child, cleanupNpcFn, vfxRemote)
+			end
+		end
+	end
+end
+
+function CombatService.SpawnTestCharacterNpc(
+	player: Player,
+	charId: string,
+	slotIndex: number,
+	useAwakened: boolean,
+	vfxRemote: RemoteEvent,
+	executeSkillFn: (Model, number, boolean, Vector3?, Model?, RemoteEvent, boolean?) -> (),
+	cleanupNpcFn: ((Model, RemoteEvent?) -> ())?
+)
+	local cfg = CharacterRegistry.ById[charId]
+	if not cfg then
+		return
+	end
+
+	local chosenSkill: any = if slotIndex == 0
+		then CharacterRegistry.ResolveUtility(cfg, useAwakened)
+		else CharacterRegistry.ResolveSkill(cfg, slotIndex, useAwakened)
+	if not chosenSkill or chosenSkill.Id == "Sharingan" then
+		chosenSkill = CharacterRegistry.ResolveSkill(cfg, 1, false)
+		slotIndex = 1
+		useAwakened = false
+	end
+	if not chosenSkill then
+		return
+	end
+
+	local list = testNpcsByOwner[player]
+	if not list then
+		list = {}
+		testNpcsByOwner[player] = list
+	end
+	while #list >= 3 do
+		local oldest = table.remove(list, 1)
+		if oldest then
+			destroyTestNpcInstance(oldest, cleanupNpcFn, vfxRemote)
+		end
+	end
+
+	local playerChar = player.Character
+	local playerRoot = if playerChar then getRoot(playerChar) else nil
+	local spawnPos = Vector3.new(0, 4, -12)
+	local lookAtPos = Vector3.new(0, 4, 0)
+	if playerRoot then
+		local fwd = Vector3.new(playerRoot.CFrame.LookVector.X, 0, playerRoot.CFrame.LookVector.Z)
+		fwd = if fwd.Magnitude > 0.05 then fwd.Unit else Vector3.new(0, 0, -1)
+		local rawPos = playerRoot.Position + fwd * 16 + Vector3.new(0, 4, 0)
+		local rayParams = RaycastParams.new()
+		rayParams.FilterType = Enum.RaycastFilterType.Exclude
+		rayParams.FilterDescendantsInstances = if playerChar then { playerChar } else {}
+		local groundHit = Workspace:Raycast(rawPos + Vector3.new(0, 8, 0), Vector3.new(0, -40, 0), rayParams)
+		local groundY = if groundHit then groundHit.Position.Y else (playerRoot.Position.Y - 3)
+		spawnPos = Vector3.new(rawPos.X, groundY + 3.2, rawPos.Z)
+		lookAtPos = Vector3.new(playerRoot.Position.X, spawnPos.Y, playerRoot.Position.Z)
+	end
+
+	local npc = RigBuilder.CreateCharacterRig(nil, charId)
+	npc.Name = ("TestNPC_%s_%d"):format(charId, (testNpcTokenCounter + 1) % 1000)
+	npc:SetAttribute("IsTestNpc", true)
+	npc:SetAttribute("TestNpcOwnerId", player.UserId)
+	local spawnCF = CFrame.lookAt(spawnPos, lookAtPos)
+	npc:PivotTo(spawnCF)
+	npc.Parent = Workspace
+
+	testNpcTokenCounter += 1
+	local myToken = testNpcTokenCounter
+	testNpcTokens[npc] = myToken
+	table.insert(list, npc)
+
+	StateManager.InitCharacter(npc, charId)
+	if useAwakened then
+		AnimeAppearance.SetAwakened(npc, charId, true)
+	end
+
+	local hum = npc:FindFirstChildOfClass("Humanoid")
+	if hum then
+		local ownerLang = Localization.GetPlayerLanguage(player)
+		local displaySkillName = Localization.GetSkillName(chosenSkill.Id, useAwakened, chosenSkill.Name, ownerLang)
+		hum.DisplayName = ("%s [%s]"):format(cfg.DisplayName, displaySkillName)
+		hum.MaxHealth = Constants.DefaultMaxHealth
+		hum.Health = Constants.DefaultMaxHealth
+
+		local lastDamaged = 0
+		hum.HealthChanged:Connect(function(newHp)
+			if testNpcTokens[npc] ~= myToken or not npc.Parent then
+				return
+			end
+			if newHp <= 0 then
+				task.delay(2.2, function()
+					if testNpcTokens[npc] ~= myToken then
+						return
+					end
+					if npc.Parent then
+						hum.Health = hum.MaxHealth
+						npc:PivotTo(spawnCF)
+						StateManager.SetState(npc, Constants.States.Idle)
+					end
+				end)
+				return
+			end
+			lastDamaged = os.clock()
+			local snap = lastDamaged
+			task.delay(3.5, function()
+				if testNpcTokens[npc] == myToken and npc.Parent and snap == lastDamaged and hum.Health > 0 then
+					hum.Health = hum.MaxHealth
+				end
+			end)
+		end)
+	end
+
+	local isHoldable = (chosenSkill.Holdable == true)
+		or chosenSkill.Id == "Roar"
+		or chosenSkill.Id == "Kamehameha"
+		or chosenSkill.Id == "FuumaShuriken"
+		or chosenSkill.Id == "SasukeShuriken"
+		or chosenSkill.Id == "KiBlast"
+
+	task.spawn(function()
+		task.wait(0.65)
+		while npc.Parent and testNpcTokens[npc] == myToken do
+			local nHum = npc:FindFirstChildOfClass("Humanoid")
+			local nRoot = getRoot(npc)
+			if not nHum or nHum.Health <= 0 or not nRoot then
+				task.wait(0.3)
+				continue
+			end
+
+			if nRoot.Position.Y < -25 or (nRoot.Position - spawnCF.Position).Magnitude > 65 then
+				if StateManager.GetState(npc) == Constants.States.Idle then
+					nRoot.AssemblyLinearVelocity = Vector3.zero
+					npc:PivotTo(spawnCF)
+				end
+			end
+
+			local targetModel: Model? = nil
+			local targetRoot: BasePart? = nil
+			local bestDist = 95
+			local ownerChar = player.Character
+			if ownerChar and ownerChar.Parent then
+				local oHum = ownerChar:FindFirstChildOfClass("Humanoid")
+				local oRoot = getRoot(ownerChar)
+				if oHum and oHum.Health > 0 and oRoot then
+					local d = (oRoot.Position - nRoot.Position).Magnitude
+					if d <= bestDist then
+						targetModel = ownerChar
+						targetRoot = oRoot
+						bestDist = d
+					end
+				end
+			end
+			if not targetRoot then
+				for _, child in Workspace:GetChildren() do
+					if child:IsA("Model") and child ~= npc and not child:GetAttribute("IsTestNpc") then
+						local tHum = child:FindFirstChildOfClass("Humanoid")
+						local tR = getRoot(child)
+						if tHum and tHum.Health > 0 and tR then
+							local d = (tR.Position - nRoot.Position).Magnitude
+							if d < bestDist then
+								bestDist = d
+								targetModel = child
+								targetRoot = tR
+							end
+						end
+					end
+				end
+			end
+
+			if targetModel and targetRoot and StateManager.CanAct(npc) and not npc:GetAttribute("GrabLocked") then
+				local flatLook = Vector3.new(targetRoot.Position.X, nRoot.Position.Y, targetRoot.Position.Z)
+				if (flatLook - nRoot.Position).Magnitude > 0.05 then
+					nRoot.CFrame = CFrame.lookAt(nRoot.Position, flatLook)
+				end
+				local aimVec = (targetRoot.Position - nRoot.Position)
+				local aimDir = if aimVec.Magnitude > 0.05 then aimVec.Unit else nRoot.CFrame.LookVector
+
+				executeSkillFn(npc, slotIndex, true, aimDir, targetModel, vfxRemote, useAwakened)
+				if isHoldable then
+					task.wait(1.1)
+					if npc.Parent and testNpcTokens[npc] == myToken then
+						local curRoot = getRoot(npc)
+						local relDir = if curRoot and targetRoot and targetRoot.Parent
+							then (targetRoot.Position - curRoot.Position).Unit
+							else aimDir
+						executeSkillFn(npc, slotIndex, false, relDir, targetModel, vfxRemote, useAwakened)
+					end
+				end
+				task.wait(2.2)
+			else
+				task.wait(0.25)
+			end
+		end
+	end)
 end
 
 return CombatService

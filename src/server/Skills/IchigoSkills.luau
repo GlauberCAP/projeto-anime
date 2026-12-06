@@ -182,8 +182,7 @@ function IchigoSkills.ExecuteGetsugaTensho(
 		local travelDistance = 56
 		local travelDuration = 0.48
 		local boxSize = Vector3.new(13.6, 11.2, 7.6)
-		local skin = character:GetAttribute("SkinId")
-		local bankaiColors = (skin == "Bankai" or skin == "HollowMask")
+		local bankaiColors = character:GetAttribute("Awakened") == true
 
 		local function spawnGetsuga(ownerChar: Model, origLauncher: Model?, origPos: Vector3, dirVec: Vector3, reflectCount: number)
 			local projId = ctx.ProjectileService.NextId("GetsugaTensho")

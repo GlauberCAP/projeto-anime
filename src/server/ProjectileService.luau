@@ -256,17 +256,21 @@ local function applyDefaultTargetHit(proj: ActiveProjectile, target: Model, hitP
 		return
 	end
 
+	local cloakAbsorbed = false
+	finalDmg, cloakAbsorbed = CombatUtils.TryKuramaCloakAbsorb(proj.Owner, target, finalDmg, false, proj.VfxRemote)
 	tHum:TakeDamage(finalDmg)
 	ProgressionService.RegisterSkillHit(proj.Owner, target, proj.SkillId, proj.ActivationId)
 	if proj.StatusEffect then
 		local statusOpts = proj.StatusEffectOpts or { SourceSkillId = proj.SkillId }
 		StatusEffectService.Apply(target, proj.Owner, proj.StatusEffect, statusOpts)
 	end
-	StateManager.SetState(target, Constants.States.Stunned, proj.StunDuration, proj.GuardBreak)
-	if proj.PushHoriz > 0 or proj.PushUp ~= 0 then
-		proj.ApplyPushFn(tRoot, proj.Dir, proj.PushHoriz, proj.PushUp, proj.PushDur)
-	else
-		CombatUtils.SuspendInAirIfAirborne(target, 0.90, true)
+	if not (cloakAbsorbed and not proj.GuardBreak and proj.Damage <= 8) then
+		StateManager.SetState(target, Constants.States.Stunned, proj.StunDuration, proj.GuardBreak)
+		if proj.PushHoriz > 0 or proj.PushUp ~= 0 then
+			proj.ApplyPushFn(tRoot, proj.Dir, proj.PushHoriz, proj.PushUp, proj.PushDur)
+		else
+			CombatUtils.SuspendInAirIfAirborne(target, 0.90, true)
+		end
 	end
 	proj.VfxRemote:FireAllClients("SkillHit", {
 		Attacker = proj.Owner,
