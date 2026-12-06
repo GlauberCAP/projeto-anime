@@ -20,6 +20,7 @@ local AnimeAppearance = require(script.Parent:WaitForChild("AnimeAppearance"))
 local HitboxDebugger = require(script.Parent:WaitForChild("HitboxDebugger"))
 local DestructionService = require(script.Parent:WaitForChild("DestructionService"))
 local ProgressionService = require(script.Parent:WaitForChild("ProgressionService"))
+local StatusEffectService = require(script.Parent:WaitForChild("StatusEffectService"))
 local WorldCache = require(script.Parent:WaitForChild("WorldCache"))
 
 type ActiveSwingState = {
@@ -47,6 +48,9 @@ local m1StunImmuneUntil: { [Model]: number } = {}
 local m1ClashProtectedUntil: { [Model]: number } = {}
 local m1ClashChainCount: { [Model]: number } = {}
 local m1ClashLastAt: { [Model]: number } = {}
+local m1ClashWindowUntil: { [Model]: number } = {}
+local m1ClashPartner: { [Model]: Model } = {}
+local jotaroM1StreakByChar: { [Model]: number } = {}
 local m1TargetHooked: { [Model]: boolean } = {}
 local cooldownShaveHandler: ((Player, number) -> ())? = nil
 
@@ -62,6 +66,8 @@ local function ensureM1TargetCleanup(target: Model)
 		m1ClashProtectedUntil[target] = nil
 		m1ClashChainCount[target] = nil
 		m1ClashLastAt[target] = nil
+		m1ClashWindowUntil[target] = nil
+		m1ClashPartner[target] = nil
 	end)
 end
 
@@ -559,28 +565,67 @@ local function tryResolveM1Clash(
 	local flatAxis = Vector3.new(between.X, 0, between.Z)
 	local sepDir = if flatAxis.Magnitude > 0.05 then flatAxis.Unit else fwdUnit
 
-	-- Encadeia clashes de M1 sem travar no 1º choque: ambos ficam livres para continuar trocando M1
-	-- e ganham imunidade mútua ao stun e ao dano de M1 durante a janela da troca.
-	local prevChainA = if (now - (m1ClashLastAt[attacker] or 0)) <= 1.05 then (m1ClashChainCount[attacker] or 0) else 0
-	local prevChainB = if (now - (m1ClashLastAt[target] or 0)) <= 1.05 then (m1ClashChainCount[target] or 0) else 0
-	local chainCount = math.max(prevChainA, prevChainB) + 1
-	local immuneUntil = now + Constants.Combat.ClashExchangeImmunity
+	-- Encadeia até 3 clashes seguidos (ClashWindowUntil = now + 0.38) mantendo ambos livres nos choques 1..2;
+	-- no 3º choque consecutivo dispara empurrão deslizante ~14 studs para ambos e encerra a cadeia.
+	local prevChainA = if m1ClashPartner[attacker] == target
+		and (swingRecord.StartedAt <= (m1ClashWindowUntil[attacker] or 0) or (now - (m1ClashLastAt[attacker] or 0)) <= 0.55)
+		then (m1ClashChainCount[attacker] or 0)
+		else 0
+	local prevChainB = if m1ClashPartner[target] == attacker
+		and (otherSwing.StartedAt <= (m1ClashWindowUntil[target] or 0) or (now - (m1ClashLastAt[target] or 0)) <= 0.55)
+		then (m1ClashChainCount[target] or 0)
+		else 0
+	local chainCount = if prevChainA > 0 and prevChainB > 0
+		then math.min(3, math.max(prevChainA, prevChainB) + 1)
+		else 1
+	local isChainBreak = chainCount >= 3
+	local windowUntil = now + 0.38
 
-	m1ClashChainCount[attacker] = chainCount
-	m1ClashChainCount[target] = chainCount
-	m1ClashLastAt[attacker] = now
-	m1ClashLastAt[target] = now
-	m1ClashProtectedUntil[attacker] = immuneUntil
-	m1ClashProtectedUntil[target] = immuneUntil
-	attacker:SetAttribute("ClashImmuneUntil", immuneUntil)
-	target:SetAttribute("ClashImmuneUntil", immuneUntil)
+	if isChainBreak then
+		m1ClashChainCount[attacker] = nil
+		m1ClashChainCount[target] = nil
+		m1ClashLastAt[attacker] = nil
+		m1ClashLastAt[target] = nil
+		m1ClashWindowUntil[attacker] = nil
+		m1ClashWindowUntil[target] = nil
+		m1ClashPartner[attacker] = nil
+		m1ClashPartner[target] = nil
+		m1ClashProtectedUntil[attacker] = nil
+		m1ClashProtectedUntil[target] = nil
+		attacker:SetAttribute("ClashImmuneUntil", nil)
+		target:SetAttribute("ClashImmuneUntil", nil)
+		attacker:SetAttribute("ClashWindowUntil", nil)
+		target:SetAttribute("ClashWindowUntil", nil)
+		attacker:SetAttribute("ClashCount", nil)
+		target:SetAttribute("ClashCount", nil)
+		lastM1Clock[attacker] = now
+		lastM1Clock[target] = now
+	else
+		local immuneUntil = now + Constants.Combat.ClashExchangeImmunity
+		m1ClashChainCount[attacker] = chainCount
+		m1ClashChainCount[target] = chainCount
+		m1ClashLastAt[attacker] = now
+		m1ClashLastAt[target] = now
+		m1ClashWindowUntil[attacker] = windowUntil
+		m1ClashWindowUntil[target] = windowUntil
+		m1ClashPartner[attacker] = target
+		m1ClashPartner[target] = attacker
+		m1ClashProtectedUntil[attacker] = immuneUntil
+		m1ClashProtectedUntil[target] = immuneUntil
+		attacker:SetAttribute("ClashImmuneUntil", immuneUntil)
+		target:SetAttribute("ClashImmuneUntil", immuneUntil)
+		attacker:SetAttribute("ClashWindowUntil", windowUntil)
+		target:SetAttribute("ClashWindowUntil", windowUntil)
+		attacker:SetAttribute("ClashCount", chainCount)
+		target:SetAttribute("ClashCount", chainCount)
+		-- Libera ambos do estado Attacking (sem stun!) e reduz o intervalo do próximo M1 para encadear clashes rápidos
+		local nextSwingFloor = now - math.max(0, Constants.Combat.M1Cooldown - 0.14)
+		lastM1Clock[attacker] = nextSwingFloor
+		lastM1Clock[target] = nextSwingFloor
+	end
 	attacker:SetAttribute("M1LockUntil", nil)
 	target:SetAttribute("M1LockUntil", nil)
 
-	-- Libera ambos do estado Attacking (sem stun!) e reduz o intervalo do próximo M1 para encadear clashes rápidos
-	local nextSwingFloor = now - math.max(0, Constants.Combat.M1Cooldown - 0.14)
-	lastM1Clock[attacker] = nextSwingFloor
-	lastM1Clock[target] = nextSwingFloor
 	StateManager.SetState(attacker, Constants.States.Idle)
 	StateManager.SetState(target, Constants.States.Idle)
 
@@ -593,43 +638,66 @@ local function tryResolveM1Clash(
 		end
 	end
 
-	-- Reajuste suave de distância para a zona perfeita de Clash (sem teleporte brusco e respeitando paredes atrás)
-	local idealDist = Constants.Combat.ClashIdealDistance
-	local curDist = flatAxis.Magnitude
-	local adjustDur = 0.11
-	if curDist < idealDist then
-		local totalNeed = idealDist - curDist
+	if isChainBreak then
+		-- 3º Clash consecutivo: empurra AMBOS ~14 studs deslizando no chão (sem ragdoll, retorno rápido ao neutro)
+		local slideDist = 14.0
+		local slideDur = 0.22
 		local rp = buildWorldRayParams({ attacker, target })
-		local maxBackA = math.max(0, totalNeed * 0.5 + 0.35)
-		local maxBackB = math.max(0, totalNeed * 0.5 + 0.35)
-		local wallA = Workspace:Raycast(attackerRoot.Position, -sepDir * (maxBackA + 1.6), rp)
-		local wallB = Workspace:Raycast(targetRoot.Position, sepDir * (maxBackB + 1.6), rp)
-		local roomA = if wallA then math.max(0, wallA.Distance - 1.5) else maxBackA
-		local roomB = if wallB then math.max(0, wallB.Distance - 1.5) else maxBackB
+		local wallA = Workspace:Raycast(attackerRoot.Position, -sepDir * (slideDist + 1.6), rp)
+		local wallB = Workspace:Raycast(targetRoot.Position, sepDir * (slideDist + 1.6), rp)
+		local moveA = if wallA then math.max(0, wallA.Distance - 1.5) else slideDist
+		local moveB = if wallB then math.max(0, wallB.Distance - 1.5) else slideDist
+		if moveA > 0.2 then
+			CombatUtils.ApplyKnockback(attackerRoot, -sepDir, math.clamp(moveA / slideDur, 8, 64), 0, slideDur, {
+				Ragdoll = false,
+				PreserveAirOnLight = false,
+			})
+		end
+		if moveB > 0.2 then
+			CombatUtils.ApplyKnockback(targetRoot, sepDir, math.clamp(moveB / slideDur, 8, 64), 0, slideDur, {
+				Ragdoll = false,
+				PreserveAirOnLight = false,
+			})
+		end
+	else
+		-- Reajuste suave de distância para a zona perfeita de Clash (sem teleporte brusco e respeitando paredes atrás)
+		local idealDist = Constants.Combat.ClashIdealDistance
+		local curDist = flatAxis.Magnitude
+		local adjustDur = 0.11
+		if curDist < idealDist then
+			local totalNeed = idealDist - curDist
+			local rp = buildWorldRayParams({ attacker, target })
+			local maxBackA = math.max(0, totalNeed * 0.5 + 0.35)
+			local maxBackB = math.max(0, totalNeed * 0.5 + 0.35)
+			local wallA = Workspace:Raycast(attackerRoot.Position, -sepDir * (maxBackA + 1.6), rp)
+			local wallB = Workspace:Raycast(targetRoot.Position, sepDir * (maxBackB + 1.6), rp)
+			local roomA = if wallA then math.max(0, wallA.Distance - 1.5) else maxBackA
+			local roomB = if wallB then math.max(0, wallB.Distance - 1.5) else maxBackB
 
-		local moveA = math.min(roomA, totalNeed * 0.5)
-		local moveB = math.min(roomB, totalNeed * 0.5)
-		local rem = totalNeed - (moveA + moveB)
-		if rem > 0.05 then
-			if roomA > moveA then
-				moveA = math.min(roomA, moveA + rem)
-			elseif roomB > moveB then
-				moveB = math.min(roomB, moveB + rem)
+			local moveA = math.min(roomA, totalNeed * 0.5)
+			local moveB = math.min(roomB, totalNeed * 0.5)
+			local rem = totalNeed - (moveA + moveB)
+			if rem > 0.05 then
+				if roomA > moveA then
+					moveA = math.min(roomA, moveA + rem)
+				elseif roomB > moveB then
+					moveB = math.min(roomB, moveB + rem)
+				end
 			end
-		end
 
-		local spdA = math.clamp((moveA / adjustDur) + 2.5, 4.5, 22)
-		local spdB = math.clamp((moveB / adjustDur) + 2.5, 4.5, 22)
-		if roomA > 0.1 then
-			CombatUtils.ApplyKnockback(attackerRoot, -sepDir, spdA, 0, adjustDur, { Ragdoll = false })
+			local spdA = math.clamp((moveA / adjustDur) + 2.5, 4.5, 22)
+			local spdB = math.clamp((moveB / adjustDur) + 2.5, 4.5, 22)
+			if roomA > 0.1 then
+				CombatUtils.ApplyKnockback(attackerRoot, -sepDir, spdA, 0, adjustDur, { Ragdoll = false })
+			end
+			if roomB > 0.1 then
+				CombatUtils.ApplyKnockback(targetRoot, sepDir, spdB, 0, adjustDur, { Ragdoll = false })
+			end
+		elseif curDist <= (idealDist + 0.85) then
+			-- Já na distância ideal: micro-pulso mínimo apenas para sensação de impacto sem afastar do alcance
+			CombatUtils.ApplyKnockback(attackerRoot, -sepDir, 3.2, 0, 0.06, { Ragdoll = false })
+			CombatUtils.ApplyKnockback(targetRoot, sepDir, 3.2, 0, 0.06, { Ragdoll = false })
 		end
-		if roomB > 0.1 then
-			CombatUtils.ApplyKnockback(targetRoot, sepDir, spdB, 0, adjustDur, { Ragdoll = false })
-		end
-	elseif curDist <= (idealDist + 0.85) then
-		-- Já na distância ideal: micro-pulso mínimo apenas para sensação de impacto sem afastar do alcance
-		CombatUtils.ApplyKnockback(attackerRoot, -sepDir, 3.2, 0, 0.06, { Ragdoll = false })
-		CombatUtils.ApplyKnockback(targetRoot, sepDir, 3.2, 0, 0.06, { Ragdoll = false })
 	end
 
 	ProgressionService.AddAwakening(attacker, Constants.Awakening.GainOnClash)
@@ -644,6 +712,9 @@ local function tryResolveM1Clash(
 		ClashedStepA = swingRecord.ComboStep,
 		ClashedStepB = otherSwing.ComboStep,
 		ChainCount = chainCount,
+		ClashWindowUntil = if isChainBreak then nil else windowUntil,
+		ChainBreak = isChainBreak,
+		Hitstop = 0.07,
 	})
 	return true
 end
@@ -692,15 +763,22 @@ function CombatService.ExecuteM1(character: Model, vfxRemote: RemoteEvent, isNpc
 	end
 
 	local now = os.clock()
+	local parryCounterUntil = character:GetAttribute("ParryCounterUntil")
+	local isParryCounter = not isNpc and typeof(parryCounterUntil) == "number" and now <= parryCounterUntil
 	local prevM1 = lastM1Clock[character] or 0
-	if now - prevM1 < (Constants.Combat.M1Cooldown - 0.03) then
+	local requiredCd = if isParryCounter then (Constants.Combat.M1Cooldown * 0.75 - 0.03) else (Constants.Combat.M1Cooldown - 0.03)
+	if now - prevM1 < requiredCd then
 		return
+	end
+	if isParryCounter then
+		character:SetAttribute("ParryCounterUntil", nil)
 	end
 
 	local combo = (character:GetAttribute("Combo") :: number?) or 0
 	if now - prevM1 > Constants.Combat.ComboResetTime then
 		combo = 0
 		airComboRouteByCharacter[character] = nil
+		jotaroM1StreakByChar[character] = nil
 	end
 	if character:GetAttribute("AirComboCleanupHook") ~= true then
 		character:SetAttribute("AirComboCleanupHook", true)
@@ -713,12 +791,15 @@ function CombatService.ExecuteM1(character: Model, vfxRemote: RemoteEvent, isNpc
 		character.Destroying:Connect(function()
 			spaceHeldByCharacter[character] = nil
 			airComboRouteByCharacter[character] = nil
+			jotaroM1StreakByChar[character] = nil
 			lastM1Clock[character] = nil
 			lastDashClock[character] = nil
 			lastEvasiveClock[character] = nil
 			lastWallHopClock[character] = nil
 			hitPullTokens[character] = nil
 			activeSwingByCharacter[character] = nil
+			m1ClashWindowUntil[character] = nil
+			m1ClashPartner[character] = nil
 		end)
 	end
 
@@ -737,6 +818,7 @@ function CombatService.ExecuteM1(character: Model, vfxRemote: RemoteEvent, isNpc
 			if character.Parent and lastM1Clock[character] == now then
 				character:SetAttribute("Combo", 0)
 				airComboRouteByCharacter[character] = nil
+				jotaroM1StreakByChar[character] = nil
 			end
 		end)
 	end
@@ -763,23 +845,51 @@ function CombatService.ExecuteM1(character: Model, vfxRemote: RemoteEvent, isNpc
 	end
 
 	local spec = CombatData.GetM1Spec(comboStep, swingVariant, wasYujiSprinting or canDashStrike)
-	local attackDuration = spec.Endlag
-	local lockDuration = if isFinisher then attackDuration else (attackDuration + 0.34)
+	local attCharId = character:GetAttribute("CharacterId") :: string?
+	local timeScale = if isParryCounter then 0.75 else 1.0
+	local speedScale = if isParryCounter then 1.25 else 1.0
+	-- Passiva Ichigo: M1 1-4 têm cadência 5% mais ágil logo após um Dash
+	if attCharId == "Ichigo" and not isFinisher and (now - (lastDashClock[character] or 0)) <= 1.4 then
+		timeScale *= 0.95
+		speedScale /= 0.95
+	end
+	local m1Startup = spec.Startup * timeScale
+	-- Passiva Jotaro: acertar os 4 primeiros M1s seguidos reduz o startup do 5º M1 em 15%
+	if attCharId == "Jotaro" and isFinisher and (jotaroM1StreakByChar[character] or 0) >= 4 then
+		m1Startup *= 0.85
+		jotaroM1StreakByChar[character] = nil
+	end
+	local m1ActiveDur = spec.ActiveDuration * timeScale
+	local attackDuration = spec.Endlag * timeScale
+	local lockDuration = if isFinisher then attackDuration else (attackDuration + 0.34 * timeScale)
 	character:SetAttribute("M1LockUntil", now + lockDuration)
 	StateManager.SetState(character, Constants.States.Attacking, attackDuration)
 	character:SetAttribute("M1Attacking", true)
-	character:SetAttribute("M1DashCancelAt", now + spec.DashCancelAt)
+	character:SetAttribute("M1ComboStep", comboStep)
+	if comboStep == 3 or comboStep == 4 then
+		character:SetAttribute("M1DashCancelAt", now + spec.DashCancelAt * timeScale)
+	else
+		character:SetAttribute("M1DashCancelAt", nil)
+	end
 
 	local swingRecord: ActiveSwingState = {
 		StartedAt = now,
-		ActiveStart = now + spec.Startup,
-		ActiveEnd = now + spec.Startup + spec.ActiveDuration,
+		ActiveStart = now + m1Startup,
+		ActiveEnd = now + m1Startup + m1ActiveDur,
 		Direction = Vector3.new(root.CFrame.LookVector.X, 0, root.CFrame.LookVector.Z),
 		ComboStep = comboStep,
 		Variant = swingVariant,
 		Clashed = false,
 	}
 	activeSwingByCharacter[character] = swingRecord
+
+	task.delay(attackDuration, function()
+		if character.Parent and lastM1Clock[character] == now then
+			character:SetAttribute("M1Attacking", false)
+			character:SetAttribute("M1ComboStep", nil)
+			character:SetAttribute("M1DashCancelAt", nil)
+		end
+	end)
 
 	task.delay(lockDuration + 0.02, function()
 		if character.Parent and lastM1Clock[character] == now then
@@ -793,7 +903,7 @@ function CombatService.ExecuteM1(character: Model, vfxRemote: RemoteEvent, isNpc
 		end
 	end)
 
-	-- Assistência sutil de alinhamento + avanço do M1 para encaixar combos corpo a corpo com precisão
+	-- Assistência sutil de alinhamento + Forward Lunge (~0.07s apenas se não houver alvo a menos de 2.6 studs à frente)
 	if not isNpc then
 		local assistRange = if character:GetAttribute("CharacterId") == "Naruto" and character:GetAttribute("Awakened") == true
 			then 15.0
@@ -812,18 +922,19 @@ function CombatService.ExecuteM1(character: Model, vfxRemote: RemoteEvent, isNpc
 		end
 
 		local inActiveClash = (m1ClashProtectedUntil[character] or 0) > now
-		local suppressCloseLunge = inActiveClash and assistDist <= (Constants.Combat.ClashIdealDistance + 0.35)
+		local suppressCloseLunge = (not wasYujiSprinting and not canDashStrike and assistDist < 2.6)
+			or (inActiveClash and assistDist <= (Constants.Combat.ClashIdealDistance + 0.35))
 		local flatLook = Vector3.new(root.CFrame.LookVector.X, 0, root.CFrame.LookVector.Z)
 		if flatLook.Magnitude > 0.05 and not suppressCloseLunge then
 			local lunge = Instance.new("BodyVelocity")
 			lunge.MaxForce = Vector3.new(5.5e4, 0, 5.5e4)
-			local spd = if wasYujiSprinting then 64 elseif canDashStrike then 44 elseif isFinisher then 22 else 11
+			local spd = if wasYujiSprinting then 64 elseif canDashStrike then 44 elseif isFinisher then 20 else 15
 			if inActiveClash and assistDist < 6.8 then
 				spd = math.min(spd, 6)
 			end
 			lunge.Velocity = flatLook.Unit * spd
 			lunge.Parent = root
-			Debris:AddItem(lunge, if wasYujiSprinting or canDashStrike then 0.16 else 0.10)
+			Debris:AddItem(lunge, if wasYujiSprinting or canDashStrike then 0.16 else 0.07)
 		end
 	end
 
@@ -834,6 +945,8 @@ function CombatService.ExecuteM1(character: Model, vfxRemote: RemoteEvent, isNpc
 		Variant = swingVariant,
 		DashStrike = canDashStrike,
 		Duration = attackDuration,
+		ParryCounter = isParryCounter,
+		SpeedScale = speedScale,
 	})
 	if wasYujiSprinting then
 		local dashLook = Vector3.new(root.CFrame.LookVector.X, 0, root.CFrame.LookVector.Z)
@@ -845,13 +958,16 @@ function CombatService.ExecuteM1(character: Model, vfxRemote: RemoteEvent, isNpc
 	end
 
 	-- Varredura multi-frame na janela ativa (previne whiffs em movimento + detecta Clash entre M1s)
-	task.delay(spec.Startup, function()
+	task.delay(m1Startup, function()
 		if not character.Parent or lastM1Clock[character] ~= now or StateManager.GetState(character) ~= Constants.States.Attacking then
 			return
 		end
 
 		local isYuji = character:GetAttribute("CharacterId") == "Yuji"
-		local damageMult = CombatUtils.GetDamageMultiplier(character)
+		local damageMult = CombatUtils.GetDamageMultiplier(character) * (if isParryCounter then 1.25 else 1.0)
+		local grantedParryAwk = false
+		local grantedGokuDashShave = false
+		local gokuDashCdRemaining: number? = nil
 		local pressingSpace = (isSpaceHeld == true)
 			or (spaceHeldByCharacter[character] == true)
 			or swingVariant == "Uptilt"
@@ -950,20 +1066,32 @@ function CombatService.ExecuteM1(character: Model, vfxRemote: RemoteEvent, isNpc
 
 				CombatUtils.NotifyDefenseCloneHit(target, if isFinisher then 0.25 else nil)
 				ProgressionService.TagHit(character, target, if isFinisher then "5th M1" else "M1")
+				if CombatUtils.TryTriggerPerfectDash(currentRoot, target, vfxRemote, false) then
+					continue
+				end
 				if CombatUtils.TryTriggerSuperSpeedDodge(currentRoot, target, vfxRemote, false) then
 					continue
 				end
 
 				local baseDamage = if isFinisher then Constants.Combat.M1FinisherDamage else Constants.Combat.M1Damage
+				local attCharIdHit = character:GetAttribute("CharacterId") :: string?
 				local damage = baseDamage * damageMult
+				-- Passiva Asta: cortes causam +15% de dano contra alvos em modo Awakened
+				if attCharIdHit == "Asta" and target:GetAttribute("Awakened") == true then
+					damage *= 1.15
+				end
 				local knockDir = currentRoot.CFrame.LookVector
 
 				if CombatUtils.IsBlockingAttack(currentRoot, target, targetRoot) then
 					if isFinisher then
-						local blockedDmg = CombatUtils.ApplyBlockedDamage(targetHumanoid, damage, true)
+						-- Passiva Gon: 5º M1 causa +20% de dano na guarda e +0.3s de stun no Guard Break
+						local isGon = attCharIdHit == "Gon"
+						local guardDmg = damage * (if isGon then 1.20 else 1.0)
+						local gbDur = if isGon then 1.8 else 1.5
+						local blockedDmg = CombatUtils.ApplyBlockedDamage(targetHumanoid, guardDmg, true)
 						targetRoot.AssemblyLinearVelocity = Vector3.zero
-						target:SetAttribute("GuardBrokenUntil", os.clock() + 1.5)
-						StateManager.SetState(target, Constants.States.Stunned, 1.5, true)
+						target:SetAttribute("GuardBrokenUntil", os.clock() + gbDur)
+						StateManager.SetState(target, Constants.States.Stunned, gbDur, true)
 						ProgressionService.RecordQuestAction(character, "ParryOrBreak", 1)
 						DestructionService.TriggerImpact({
 							Position = targetRoot.Position,
@@ -979,7 +1107,7 @@ function CombatService.ExecuteM1(character: Model, vfxRemote: RemoteEvent, isNpc
 							Attacker = character,
 							Target = target,
 							Damage = blockedDmg,
-							Duration = 1.5,
+							Duration = gbDur,
 						})
 					elseif CombatUtils.IsPerfectBlock(target, "M1") then
 						swingRecord.Clashed = true
@@ -1005,22 +1133,54 @@ function CombatService.ExecuteM1(character: Model, vfxRemote: RemoteEvent, isNpc
 
 				local isAwakened = character:GetAttribute("Awakened") == true
 				local charId = character:GetAttribute("CharacterId") :: string?
+				if isParryCounter and not grantedParryAwk then
+					grantedParryAwk = true
+					ProgressionService.AddAwakening(character, 4)
+				end
+				-- Passiva Jotaro: rastreia acertos consecutivos M1 1..4
+				if charId == "Jotaro" and not isFinisher then
+					local prevJ = jotaroM1StreakByChar[character] or 0
+					jotaroM1StreakByChar[character] = if comboStep == 1 then 1 elseif prevJ == comboStep - 1 then comboStep else 0
+				end
+				-- Passiva Naruto: M1 4 ou M1 5 concede +25% de carga extra de Awakening
+				if charId == "Naruto" and (comboStep == 4 or comboStep == 5) then
+					ProgressionService.AddAwakening(character, damage * Constants.Awakening.GainPerDamageDealt * 0.25)
+				end
+				-- Passiva Son Goku: acertar o 5º M1 reduz 0.35s do cooldown do Dash
+				if charId == "Goku" and isFinisher and not grantedGokuDashShave then
+					grantedGokuDashShave = true
+					local gNow = os.clock()
+					local cdEnd = character:GetAttribute("DashCooldownEnd")
+					if typeof(cdEnd) == "number" and cdEnd > gNow then
+						local nextCdEnd = math.max(gNow, cdEnd - 0.35)
+						character:SetAttribute("DashCooldownEnd", nextCdEnd)
+						gokuDashCdRemaining = math.max(0, nextCdEnd - gNow)
+					end
+				end
 				local bfTriggered = false
-				if isYuji then
+				if isYuji and isFinisher then
 					local bfChance = if isAwakened
-						then Constants.Combat.YujiBlackFlashAwakenedChance
-						elseif isFinisher then Constants.Combat.YujiBlackFlashFinisherChance
-						elseif wasYujiSprinting then 0.15
-						else Constants.Combat.YujiBlackFlashChance
+						then math.max(Constants.Combat.YujiBlackFlashFinisherChance, Constants.Combat.YujiBlackFlashAwakenedChance)
+						else Constants.Combat.YujiBlackFlashFinisherChance
 					if math.random() < bfChance then
 						bfTriggered = true
 						damage *= Constants.Combat.YujiBlackFlashMultiplier
+						ProgressionService.AddAwakening(character, Constants.Combat.YujiBlackFlashAwakeningBonus)
 					end
 				end
 
 				local cloakAbsorbed = false
 				damage, cloakAbsorbed = CombatUtils.TryKuramaCloakAbsorb(character, target, damage, not isFinisher, vfxRemote)
 				targetHumanoid:TakeDamage(damage)
+				-- Passiva Natsu: 5º M1 aplica Fire curto (1.5s) via StatusEffectService
+				if charId == "Natsu" and isFinisher and targetHumanoid.Health > 0 then
+					StatusEffectService.Apply(target, character, "Fire", {
+						Duration = 1.5,
+						TotalDamage = 4.5,
+						TickInterval = 0.5,
+						SourceSkillId = "NatsuPassive",
+					})
+				end
 				if isNpc and character:GetAttribute("IsShadowClone") == true then
 					local cloneActId = character:GetAttribute("SkillActivationId")
 					if typeof(cloneActId) == "number" then
@@ -1079,6 +1239,8 @@ function CombatService.ExecuteM1(character: Model, vfxRemote: RemoteEvent, isNpc
 							Target = target,
 							Damage = damage,
 							Critical = true,
+							Finisher = isFinisher,
+							PassiveBlackFlash = isFinisher,
 							Hitstop = Constants.Combat.YujiBlackFlashHitstop,
 							NoStun = true,
 						})
@@ -1092,6 +1254,7 @@ function CombatService.ExecuteM1(character: Model, vfxRemote: RemoteEvent, isNpc
 							HitReaction = spec.HitReaction,
 							Hitstop = spec.Hitstop,
 							AttackerPos = currentRoot.Position,
+							ParryCounter = isParryCounter,
 							NoStun = true,
 						})
 					end
@@ -1122,6 +1285,8 @@ function CombatService.ExecuteM1(character: Model, vfxRemote: RemoteEvent, isNpc
 							Target = target,
 							Damage = damage,
 							Critical = true,
+							Finisher = isFinisher,
+							PassiveBlackFlash = isFinisher,
 							Hitstop = Constants.Combat.YujiBlackFlashHitstop,
 						})
 					end
@@ -1165,6 +1330,8 @@ function CombatService.ExecuteM1(character: Model, vfxRemote: RemoteEvent, isNpc
 							Target = target,
 							Damage = damage,
 							Critical = true,
+							Finisher = isFinisher,
+							PassiveBlackFlash = isFinisher,
 							Hitstop = Constants.Combat.YujiBlackFlashHitstop,
 						})
 					else
@@ -1178,6 +1345,8 @@ function CombatService.ExecuteM1(character: Model, vfxRemote: RemoteEvent, isNpc
 							HitReaction = "HitDown",
 							Hitstop = spec.Hitstop,
 							AttackerPos = currentRoot.Position,
+							ParryCounter = isParryCounter,
+							AttackerDashCooldownRemaining = gokuDashCdRemaining,
 						})
 					end
 					vfxRemote:FireAllClients("AirSlamStart", {
@@ -1206,6 +1375,8 @@ function CombatService.ExecuteM1(character: Model, vfxRemote: RemoteEvent, isNpc
 							Target = target,
 							Damage = damage,
 							Critical = true,
+							Finisher = isFinisher,
+							PassiveBlackFlash = isFinisher,
 							Hitstop = Constants.Combat.YujiBlackFlashHitstop,
 						})
 					else
@@ -1219,28 +1390,34 @@ function CombatService.ExecuteM1(character: Model, vfxRemote: RemoteEvent, isNpc
 							HitReaction = "HitUppercut",
 							Hitstop = spec.Hitstop,
 							AttackerPos = currentRoot.Position,
+							ParryCounter = isParryCounter,
+							AttackerDashCooldownRemaining = gokuDashCdRemaining,
 						})
 					end
 					vfxRemote:FireAllClients("AirLauncher", {
 						Attacker = character,
 						Target = target,
 					})
-				-- 4) Finisher normal no chão (5º M1 comum -> repulsão forte ~150% mais distante sem ragdoll físico; se bater na parede crava e prende na superfície)
+				-- 4) Finisher normal no chão (5º M1 comum -> repulsão horizontal forte sem jogar pro alto nem prender no chão; se bater em parede crava na superfície)
 				elseif isFinisher then
 					airComboRouteByCharacter[character] = nil
+					-- Passiva Luffy: 5º M1 aplica +15% de knockback horizontal (facilita Wall Bounce)
+					local finisherHorizPower = (if bfTriggered then 64 else 54) * (if charId == "Luffy" then 1.15 else 1.0)
 					applyKnockback(
 						targetRoot,
 						fwdUnit,
-						if bfTriggered then 64 else 54,
-						if bfTriggered then 22 else 18,
+						finisherHorizPower,
+						if bfTriggered then 10 else 8,
 						if bfTriggered then 0.24 else 0.22,
 						{
 							Ragdoll = true,
 							RagdollDuration = 2.25,
 							ForceBreak = true,
-							AllowGroundImpact = true,
+							AllowGroundImpact = false,
 							AllowWallImpact = true,
-							WaitForDescent = true,
+							WaitForDescent = false,
+							MonitorSurfaceImpact = true,
+							WallBounce = true,
 							PinDuration = 1.60,
 							PeelDuration = 0.45,
 							BonusImpactDamage = 4,
@@ -1267,6 +1444,8 @@ function CombatService.ExecuteM1(character: Model, vfxRemote: RemoteEvent, isNpc
 							Target = target,
 							Damage = damage,
 							Critical = true,
+							Finisher = isFinisher,
+							PassiveBlackFlash = isFinisher,
 							Hitstop = Constants.Combat.YujiBlackFlashHitstop,
 						})
 					else
@@ -1279,6 +1458,8 @@ function CombatService.ExecuteM1(character: Model, vfxRemote: RemoteEvent, isNpc
 							HitReaction = spec.HitReaction,
 							Hitstop = spec.Hitstop,
 							AttackerPos = currentRoot.Position,
+							ParryCounter = isParryCounter,
+							AttackerDashCooldownRemaining = gokuDashCdRemaining,
 						})
 					end
 				-- 5) M1 normal #1..#4 (no chão ou estendendo combo no ar): Stun firme + gravidade 0 se no ar
@@ -1320,6 +1501,8 @@ function CombatService.ExecuteM1(character: Model, vfxRemote: RemoteEvent, isNpc
 							Target = target,
 							Damage = damage,
 							Critical = true,
+							Finisher = isFinisher,
+							PassiveBlackFlash = isFinisher,
 							Hitstop = Constants.Combat.YujiBlackFlashHitstop,
 						})
 					else
@@ -1332,6 +1515,7 @@ function CombatService.ExecuteM1(character: Model, vfxRemote: RemoteEvent, isNpc
 							HitReaction = spec.HitReaction,
 							Hitstop = spec.Hitstop,
 							AttackerPos = currentRoot.Position,
+							ParryCounter = isParryCounter,
 						})
 					end
 				end
@@ -1435,10 +1619,23 @@ function CombatService.HandleDash(player: Player, moveDirection: Vector3, vfxRem
 
 	local now = os.clock()
 	local state = StateManager.GetState(character)
+	local gbUntil = character:GetAttribute("GuardBrokenUntil")
+	if
+		state == Constants.States.Stunned
+		or state == Constants.States.Ragdolled
+		or character:GetAttribute("SurfacePinned") == true
+		or (typeof(gbUntil) == "number" and now < gbUntil)
+	then
+		return
+	end
+
+	local m1Step = character:GetAttribute("M1ComboStep")
+	local cancelAt = character:GetAttribute("M1DashCancelAt")
 	local canM1Cancel = state == Constants.States.Attacking
 		and character:GetAttribute("M1Attacking") == true
-		and typeof(character:GetAttribute("M1DashCancelAt")) == "number"
-		and now >= (character:GetAttribute("M1DashCancelAt") :: number)
+		and (m1Step == 3 or m1Step == 4)
+		and typeof(cancelAt) == "number"
+		and now >= cancelAt
 	if state ~= Constants.States.Idle and state ~= Constants.States.Blocking and not canM1Cancel then
 		return
 	end
@@ -1448,12 +1645,13 @@ function CombatService.HandleDash(player: Player, moveDirection: Vector3, vfxRem
 		return
 	end
 
-	local prevDash = lastDashClock[character] or 0
-	if now - prevDash < Constants.Movement.DashCooldown then
+	local cdEnd = character:GetAttribute("DashCooldownEnd")
+	if typeof(cdEnd) == "number" and now < cdEnd then
 		return
 	end
 	lastDashClock[character] = now
 	character:SetAttribute("DashCooldownEnd", now + Constants.Movement.DashCooldown)
+	character:SetAttribute("PerfectDashUntil", now + 0.14)
 
 	if canM1Cancel then
 		local prevSwing = activeSwingByCharacter[character]
@@ -1461,6 +1659,9 @@ function CombatService.HandleDash(player: Player, moveDirection: Vector3, vfxRem
 			prevSwing.Clashed = true
 			activeSwingByCharacter[character] = nil
 		end
+		character:SetAttribute("M1Attacking", false)
+		character:SetAttribute("M1ComboStep", nil)
+		character:SetAttribute("M1DashCancelAt", nil)
 		character:SetAttribute("M1LockUntil", nil)
 	end
 

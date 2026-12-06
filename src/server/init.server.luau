@@ -195,6 +195,16 @@ combatActionRemote.OnServerEvent:Connect(function(player: Player, action: string
 		ProgressionService.RequestSync(player)
 	elseif action == "SaveSettings" and typeof(payload) == "table" then
 		ProgressionService.UpdateSettings(player, payload)
+	elseif action == "SetMasteryVariant" then
+		local enableVariant = payload == true
+		local mEntry = ProgressionService.GetCharacterMastery(player)
+		if enableVariant and (not mEntry or mEntry.Level < 10) then
+			enableVariant = false
+		end
+		player:SetAttribute("MasteryVariantEnabled", enableVariant)
+		if player.Character then
+			player.Character:SetAttribute("MasteryVariantEnabled", enableVariant)
+		end
 	elseif action == "DoubleJump" and player.Character then
 		local flipDir = if payload == "Back" then "Back" else "Forward"
 		combatVfxRemote:FireAllClients("DoubleJump", { Character = player.Character, Direction = flipDir })

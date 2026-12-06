@@ -19,6 +19,7 @@ export type ApplyOpts = {
 	TickInterval: number?,
 	SourceSkillId: string?,
 	CanKill: boolean?,
+	SkipElementalTrigger: boolean?,
 }
 
 type ActiveStatusInstance = {
@@ -41,6 +42,8 @@ local StatusEffectService = {}
 
 local activeByTarget: { [Model]: { [string]: ActiveStatusInstance } } = {}
 local destroyingConns: { [Model]: RBXScriptConnection } = {}
+local lastOverloadAt: { [Model]: number } = {}
+local lastWaterConductAt: { [Model]: number } = {}
 local heartbeatConn: RBXScriptConnection? = nil
 local tokenCounter = 0
 
@@ -82,13 +85,6 @@ local function cleanupTargetBucketIfEmpty(target: Model)
 	local bucket = activeByTarget[target]
 	if bucket and next(bucket) == nil then
 		activeByTarget[target] = nil
-		local conn = destroyingConns[target]
-		if conn then
-			destroyingConns[target] = nil
-			if conn.Connected then
-				conn:Disconnect()
-			end
-		end
 	end
 	if next(activeByTarget) == nil and heartbeatConn then
 		heartbeatConn:Disconnect()
@@ -220,6 +216,8 @@ local function ensureTargetCleanupHook(target: Model)
 		local bucket = activeByTarget[target]
 		activeByTarget[target] = nil
 		destroyingConns[target] = nil
+		lastOverloadAt[target] = nil
+		lastWaterConductAt[target] = nil
 		if bucket then
 			table.clear(bucket)
 		end
@@ -234,6 +232,85 @@ function StatusEffectService.Init()
 	-- Mantido para simetria com os demais serviços em init.server.luau
 end
 
+function StatusEffectService.TriggerElementalHit(
+	target: Model?,
+	attacker: Model?,
+	element: string,
+	vfxRemoteOverride: RemoteEvent?
+): boolean
+	if not target or not target.Parent or isNonCombatModel(target) then
+		return false
+	end
+	local hum = target:FindFirstChildOfClass("Humanoid")
+	local root = target:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if not hum or hum.Health <= 0 or not root then
+		return false
+	end
+
+	ensureTargetCleanupHook(target)
+	local now = os.clock()
+	local vfxRemote = vfxRemoteOverride or getVfxRemote()
+	local triggered = false
+
+	-- 1) Condutividade na Água: golpe Lightning com alvo pisando em Enum.Material.Water
+	if element == "Lightning" and hum.FloorMaterial == Enum.Material.Water then
+		local lastWater = lastWaterConductAt[target]
+		if not lastWater or (now - lastWater) >= 6.0 then
+			lastWaterConductAt[target] = now
+			triggered = true
+			if (not StatusEffectService.Has(target, "Paralyze")) or StatusEffectService.GetRemaining(target, "Paralyze") < 0.6 then
+				StatusEffectService.Apply(target, attacker, "Paralyze", {
+					Duration = 0.6,
+					SourceSkillId = "WaterConductivity",
+					SkipElementalTrigger = true,
+				})
+			end
+			if vfxRemote then
+				vfxRemote:FireAllClients("ElementalReaction", {
+					Reaction = "WaterConductivity",
+					Attacker = attacker,
+					Target = target,
+					Position = Vector3.new(root.Position.X, root.Position.Y - 2.6, root.Position.Z),
+				})
+			end
+		end
+	end
+
+	-- 2) Sobrecarga (Fire + Paralyze): consome status anterior +8 de dano + estouro elemental (cooldown 4s/alvo)
+	local hasParalyze = target:GetAttribute(StatusEffects.GetFlagAttribute("Paralyze")) == true
+		or StatusEffectService.Has(target, "Paralyze")
+	local hasFire = target:GetAttribute(StatusEffects.GetFlagAttribute("Fire")) == true
+		or StatusEffectService.Has(target, "Fire")
+	local shouldOverload = (element == "Fire" and hasParalyze) or (element == "Lightning" and hasFire)
+	if shouldOverload then
+		local lastOverload = lastOverloadAt[target]
+		if not lastOverload or (now - lastOverload) >= 4.0 then
+			lastOverloadAt[target] = now
+			triggered = true
+			if element == "Fire" then
+				StatusEffectService.Remove(target, "Paralyze")
+			else
+				StatusEffectService.Remove(target, "Fire")
+			end
+			if hum.Health > 0 then
+				ProgressionService.TagHit(attacker, target, "Overload")
+				hum:TakeDamage(8)
+			end
+			if vfxRemote then
+				vfxRemote:FireAllClients("ElementalReaction", {
+					Reaction = "Overload",
+					Attacker = attacker,
+					Target = target,
+					Position = root.Position,
+					BonusDamage = 8,
+				})
+			end
+		end
+	end
+
+	return triggered
+end
+
 function StatusEffectService.Apply(target: Model?, attacker: Model?, statusId: string, opts: ApplyOpts?): boolean
 	if not target or not target.Parent or isNonCombatModel(target) then
 		return false
@@ -245,6 +322,20 @@ function StatusEffectService.Apply(target: Model?, attacker: Model?, statusId: s
 	local hum = target:FindFirstChildOfClass("Humanoid")
 	if not hum or hum.Health <= 0 then
 		return false
+	end
+
+	if not (opts and opts.SkipElementalTrigger) then
+		if statusId == "Fire" then
+			StatusEffectService.TriggerElementalHit(target, attacker, "Fire", nil)
+			if hum.Health <= 0 then
+				return false
+			end
+		elseif statusId == "Paralyze" and opts and (opts.SourceSkillId == "Chidori" or opts.SourceSkillId == "Lightning") then
+			StatusEffectService.TriggerElementalHit(target, attacker, "Lightning", nil)
+			if hum.Health <= 0 then
+				return false
+			end
+		end
 	end
 
 	local duration = math.max(0.1, if opts and opts.Duration ~= nil then opts.Duration else def.Duration)

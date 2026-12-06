@@ -28,37 +28,7 @@ function NatsuVFX.SpawnM1Fire(character: Model, comboStep: number)
 		elseif comboStep == 2 then (if character:FindFirstChild("LeftHand") then "LeftHand" else "LeftLowerArm")
 		else (if character:FindFirstChild("RightHand") then "RightHand" else "RightLowerArm")
 
-	AnimeVFX.AttachLimbTrail(character, limbName, FIRE_CORE, FIRE_OUTER, if isFinisher then 0.36 else 0.24, if isFinisher then 1.05 else 0.72)
-
-	local limb = character:FindFirstChild(limbName) :: BasePart?
-	if limb then
-		AnimeVFX.SpawnFlameTongues(limb.Position, if isFinisher then 5 else 2, FIRE_CORE, FIRE_MID, if isFinisher then 0.55 else 0.36, 4.5, 0.5)
-		AnimeVFX.SpawnSparkShards(limb.Position, if isFinisher then 7 else 4, FIRE_CORE, FIRE_OUTER, if isFinisher then 22 else 14, if isFinisher then 0.55 else 0.38, 0.08)
-	end
-end
-
-function NatsuVFX.SpawnM1Slash(character: Model, comboStep: number)
-	local root = character:FindFirstChild("HumanoidRootPart") :: BasePart?
-	if not root then
-		return
-	end
-
-	local isFinisher = comboStep >= Constants.Combat.MaxCombo
-	local tilt = if comboStep == 1
-		then CFrame.Angles(0, 0, math.rad(-14))
-		elseif comboStep == 2 then CFrame.Angles(0, 0, math.rad(14))
-		elseif comboStep == 3 then CFrame.Angles(0, 0, math.rad(-75))
-		elseif comboStep == 4 then CFrame.Angles(0, 0, math.rad(20))
-		else CFrame.identity
-
-	local cf = root.CFrame * CFrame.new(0, if comboStep == 4 then -0.35 else 0.25, -2.4) * tilt
-	if isFinisher then
-		AnimeVFX.SpawnShockwaveRing(cf * CFrame.Angles(math.rad(90), 0, 0), 0.9, 5.2, 0.75, FIRE_OUTER, 0.26)
-		AnimeVFX.SpawnSparkShards(cf.Position, 10, FIRE_CORE, FIRE_MID, 26, 0.75, 0.1)
-	else
-		AnimeVFX.SpawnCrescentSlash(cf, 1.3, 3.6, 155, 0.52, FIRE_CORE, FIRE_MID, 0.20, if comboStep == 2 then -30 else 30)
-		AnimeVFX.SpawnSparkShards(cf.Position, 4, FIRE_CORE, FIRE_OUTER, 18, 0.45, 0.1)
-	end
+	AnimeVFX.AttachLimbTrail(character, limbName, FIRE_CORE, FIRE_OUTER, if isFinisher then 0.24 else 0.16, if isFinisher then 0.85 else 0.58)
 end
 
 function NatsuVFX.AttachHandFire(character: Model, limbName: string, duration: number)

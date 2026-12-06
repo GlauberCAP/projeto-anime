@@ -264,16 +264,34 @@ end
 type ActiveM1Stand = {
 	Stand: StandRig,
 	Conn: RBXScriptConnection,
-	AuraEmitter: ParticleEmitter?,
+	AuraShell: Part?,
 	ComboStep: number,
 	ActionStart: number,
 	ActionDuration: number,
 	LastM1At: number,
 	BurstIdx: number,
 	RingFired: boolean,
+	WindFired: boolean,
 }
 
 local activeM1Stands: { [Model]: ActiveM1Stand } = {}
+
+function JotaroVFX.DismissM1Stand(character: Model)
+	local existing = activeM1Stands[character]
+	if not existing then
+		return
+	end
+	activeM1Stands[character] = nil
+	if existing.Conn.Connected then
+		existing.Conn:Disconnect()
+	end
+	if existing.AuraShell and existing.AuraShell.Parent then
+		existing.AuraShell:Destroy()
+	end
+	if existing.Stand.Model.Parent then
+		existing.Stand.Model:Destroy()
+	end
+end
 
 local function spawnStandPunchGhost(originPos: Vector3, dir: Vector3, isLeft: boolean)
 	local folder = makeVFXFolder()
@@ -494,8 +512,9 @@ function JotaroVFX.SpawnM1Stand(character: Model, comboStep: number)
 		existing.LastM1At = now
 		existing.BurstIdx = 0
 		existing.RingFired = false
-		if existing.AuraEmitter and existing.AuraEmitter.Parent then
-			existing.AuraEmitter.Enabled = true
+		existing.WindFired = false
+		if existing.AuraShell and existing.AuraShell.Parent then
+			existing.AuraShell.Transparency = 0.84
 		end
 		setStandFadeAlpha(existing.Stand, 0)
 		return
@@ -504,57 +523,53 @@ function JotaroVFX.SpawnM1Stand(character: Model, comboStep: number)
 	local startCF = root.CFrame * CFrame.new(1.85, 0.75, 1.35)
 	local stand = spawnStarPlatinumStand(startCF)
 
-	-- Aura translúcida roxo/ciano leve no torso do Star Platinum
-	local auraHost = stand.Model:FindFirstChild("UpperTorso") or stand.Root
-	local auraEmitter: ParticleEmitter? = nil
-	if auraHost and auraHost:IsA("BasePart") then
-		local pe = Instance.new("ParticleEmitter")
-		pe.Name = "StarPlatinumAura"
-		pe.Rate = if AnimeVFX.IsPerformanceMode() then 8 else 14
-		pe.Lifetime = NumberRange.new(0.35, 0.55)
-		pe.Speed = NumberRange.new(1.5, 3.8)
-		pe.SpreadAngle = Vector2.new(35, 35)
-		pe.LightEmission = 0.85
-		pe.Color = ColorSequence.new({
-			ColorSequenceKeypoint.new(0, STAND_AURA),
-			ColorSequenceKeypoint.new(1, WIND_CYAN),
-		})
-		pe.Size = NumberSequence.new({
-			NumberSequenceKeypoint.new(0, 0.45),
-			NumberSequenceKeypoint.new(1, 0),
-		})
-		pe.Transparency = NumberSequence.new({
-			NumberSequenceKeypoint.new(0, 0.42),
-			NumberSequenceKeypoint.new(1, 1),
-		})
-		pe.Parent = auraHost
-		auraEmitter = pe
+	-- Brilho leve em geometria 3D + Highlight (100% sem ParticleEmitter, respeitando PerformanceMode)
+	local auraShell: Part? = nil
+	if not AnimeVFX.IsPerformanceMode() then
+		local auraHost = stand.Model:FindFirstChild("UpperTorso") or stand.Root
+		if auraHost and auraHost:IsA("BasePart") then
+			local shell = Instance.new("Part")
+			shell.Name = "StarPlatinumAura3D"
+			shell.Shape = Enum.PartType.Ball
+			shell.Size = Vector3.new(2.8, 3.2, 2.6)
+			shell.Color = STAND_AURA
+			shell.Material = Enum.Material.Neon
+			shell.Transparency = 0.84
+			shell.CanCollide = false
+			shell.CanQuery = false
+			shell.CanTouch = false
+			shell.Massless = true
+			shell.CastShadow = false
+			shell.CFrame = auraHost.CFrame
+			shell.Parent = stand.Model
+
+			local weld = Instance.new("WeldConstraint")
+			weld.Part0 = auraHost
+			weld.Part1 = shell
+			weld.Parent = shell
+			auraShell = shell
+		end
 	end
 
 	local state: ActiveM1Stand
 	state = {
 		Stand = stand,
 		Conn = nil :: any,
-		AuraEmitter = auraEmitter,
+		AuraShell = auraShell,
 		ComboStep = comboStep,
 		ActionStart = now,
 		ActionDuration = if isFinisher then 0.52 else 0.32,
 		LastM1At = now,
 		BurstIdx = 0,
 		RingFired = false,
+		WindFired = false,
 	}
 	activeM1Stands[character] = state
 
 	state.Conn = RunService.PreSimulation:Connect(function(dt: number)
 		local st = character:GetAttribute("State")
 		if not character.Parent or not root.Parent or not state.Stand.Model.Parent then
-			state.Conn:Disconnect()
-			if activeM1Stands[character] == state then
-				activeM1Stands[character] = nil
-			end
-			if state.Stand.Model.Parent then
-				state.Stand.Model:Destroy()
-			end
+			JotaroVFX.DismissM1Stand(character)
 			return
 		end
 
@@ -565,17 +580,12 @@ function JotaroVFX.SpawnM1Stand(character: Model, comboStep: number)
 		end
 
 		local fadeOut = if sinceLast > 1.0 then math.clamp((sinceLast - 1.0) / 0.25, 0, 1) else 0
-		if state.AuraEmitter and state.AuraEmitter.Parent then
-			state.AuraEmitter.Enabled = (fadeOut <= 0.05)
+		if state.AuraShell and state.AuraShell.Parent then
+			local pulse = math.sin(curNow * 10) * 0.03
+			state.AuraShell.Transparency = math.clamp(0.84 + pulse + 0.16 * fadeOut, 0, 1)
 		end
 		if fadeOut >= 1 then
-			state.Conn:Disconnect()
-			if activeM1Stands[character] == state then
-				activeM1Stands[character] = nil
-			end
-			if state.Stand.Model.Parent then
-				state.Stand.Model:Destroy()
-			end
+			JotaroVFX.DismissM1Stand(character)
 			return
 		end
 
@@ -585,6 +595,7 @@ function JotaroVFX.SpawnM1Stand(character: Model, comboStep: number)
 		local liveCF = root.CFrame * CFrame.new(relOff)
 		applyStandPose(state.Stand, liveCF, pose, math.clamp(dt * 34, 0, 1))
 
+		local fwd = root.CFrame.LookVector
 		if state.ComboStep == 4 and actionElapsed <= state.ActionDuration and newBurstIdx > state.BurstIdx then
 			state.BurstIdx = newBurstIdx
 			local isLeftPunch = (newBurstIdx % 2 == 0)
@@ -592,12 +603,29 @@ function JotaroVFX.SpawnM1Stand(character: Model, comboStep: number)
 				then state.Stand.LeftHand.Position
 				elseif state.Stand.RightHand then state.Stand.RightHand.Position
 				else liveCF.Position
-			spawnStandPunchGhost(fistOrigin, root.CFrame.LookVector, isLeftPunch)
+			spawnStandPunchGhost(fistOrigin, fwd, isLeftPunch)
+			local clampedFist = root.Position + fwd * math.min(5.2, math.max(1.8, (fistOrigin - root.Position):Dot(fwd) + 0.8)) + Vector3.new(0, 0.25, 0)
+			AnimeVFX.SpawnPunchWindArc(CFrame.lookAt(clampedFist, clampedFist + fwd), newBurstIdx, if isLeftPunch then WIND_CYAN else STAND_AURA, false)
+		elseif state.ComboStep ~= 4 and not state.WindFired and actionElapsed >= (if state.ComboStep >= 5 then 0.13 else 0.06) then
+			state.WindFired = true
+			local isLeftPunch = (state.ComboStep == 2)
+			local fistOrigin = if isLeftPunch and state.Stand.LeftHand
+				then state.Stand.LeftHand.Position
+				elseif state.Stand.RightHand then state.Stand.RightHand.Position
+				else liveCF.Position
+			local punchHeavy = state.ComboStep >= 5
+			local reachOffset = math.clamp((fistOrigin - root.Position):Dot(fwd) + 1.1, 2.0, 5.8)
+			local arcOrigin = root.Position + fwd * reachOffset + Vector3.new(0, 0.25, 0)
+			AnimeVFX.SpawnPunchWindArc(
+				CFrame.lookAt(arcOrigin, arcOrigin + fwd),
+				state.ComboStep,
+				if punchHeavy then WIND_CYAN elseif isLeftPunch then STAND_AURA else Color3.fromRGB(162, 112, 255),
+				punchHeavy
+			)
 		end
 
 		if fireHeavyRing and not state.RingFired then
 			state.RingFired = true
-			local fwd = root.CFrame.LookVector
 			local rPos = (root.CFrame * CFrame.new(0.9, 0.6, -4.0)).Position
 			AnimeVFX.SpawnShockwaveRing(
 				CFrame.lookAt(rPos, rPos + fwd) * CFrame.Angles(math.rad(90), 0, 0),
@@ -613,6 +641,7 @@ end
 
 -- 1: Star Finger — Star Platinum surge estendendo os dedos luminosos roxos até 30 studs
 function JotaroVFX.SpawnStarFinger(character: Model, aimDir: Vector3, range: number, duration: number)
+	JotaroVFX.DismissM1Stand(character)
 	local root = character:FindFirstChild("HumanoidRootPart") :: BasePart?
 	if not root then
 		return
@@ -707,6 +736,7 @@ end
 
 -- 2: Star Breaker — Star Platinum puxa o punho com relâmpagos e esmaga quebrando guarda e solo
 function JotaroVFX.SpawnStarBreaker(character: Model, aimDir: Vector3, windup: number, totalDuration: number)
+	JotaroVFX.DismissM1Stand(character)
 	local root = character:FindFirstChild("HumanoidRootPart") :: BasePart?
 	if not root then
 		return
@@ -836,6 +866,7 @@ type OraArmSlot = {
 }
 
 function JotaroVFX.SpawnOraBarrageWindup(character: Model, windup: number, _isStoppedFn: (() -> boolean)?)
+	JotaroVFX.DismissM1Stand(character)
 	local root = character:FindFirstChild("HumanoidRootPart") :: BasePart?
 	if not root then
 		return
@@ -853,6 +884,7 @@ end
 
 -- 3: Ora Ora Ora — Star Platinum emerge e libera rajada contínua de socos multiplicados preenchida na hitbox (10.0 x 6.8 x 15.5, Z = 1.0..16.5), finalizando com impacto pesado ao soltar ou completar 5s
 function JotaroVFX.SpawnOraBarrage(character: Model, aimDir: Vector3, duration: number, isStoppedFn: (() -> boolean)?)
+	JotaroVFX.DismissM1Stand(character)
 	local root = character:FindFirstChild("HumanoidRootPart") :: BasePart?
 	if not root then
 		return
@@ -1205,6 +1237,7 @@ end
 
 -- 4: Inalar — Star Platinum suga o ar à frente em vórtice puxando vento e inimigos para perto
 function JotaroVFX.SpawnStarInhale(character: Model, aimDir: Vector3, range: number, duration: number)
+	JotaroVFX.DismissM1Stand(character)
 	local root = character:FindFirstChild("HumanoidRootPart") :: BasePart?
 	if not root then
 		return

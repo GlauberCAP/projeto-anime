@@ -7,8 +7,8 @@ export type CharacterConfig = Natsu.CharacterConfig
 
 local Naruto: CharacterConfig = {
 	Id = "Naruto",
-	DisplayName = "Naruto Uzumaki",
-	Anime = "Classic Naruto",
+	DisplayName = "Fox",
+	Anime = "Ninja World",
 	Classifications = {
 		Anime = "Naruto",
 		FightingStyle = "Fists",

@@ -1,11 +1,13 @@
 --!strict
 
--- Motor de VFX customizado estilo anime/mangá com Pool de Objetos e Scheduler único em RenderStepped.
--- Zero Instance.new / TweenService / Debris dentro de rajadas de combate e CastShadow = false em todos os VFX.
+-- Motor de VFX híbrido estilo Battlegrounds / Anime:
+--   • Combate básico usa templates de ReplicatedStorage.VFXTemplates via AnimeVFX.EmitTemplate (com fallback em ParticleEmitter + Beam curvo fino).
+--   • Habilidades complexas seguem utilizando Pool de Objetos + Scheduler único em RenderStepped.
 
 local Debris = game:GetService("Debris")
 local Lighting = game:GetService("Lighting")
 local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
@@ -694,7 +696,7 @@ function AnimeVFX.AttachLimbTrail(
 		return
 	end
 
-	local halfW = (width or 0.75) * 0.5
+	local halfW = math.min(1.1, width or 0.68) * 0.5
 	local att0 = Instance.new("Attachment")
 	att0.Position = Vector3.new(0, halfW, 0)
 	att0.Parent = limb
@@ -706,7 +708,7 @@ function AnimeVFX.AttachLimbTrail(
 	local trail = Instance.new("Trail")
 	trail.Attachment0 = att0
 	trail.Attachment1 = att1
-	trail.Lifetime = 0.18
+	trail.Lifetime = 0.12
 	trail.MinLength = 0.05
 	trail.FaceCamera = false
 	trail.LightEmission = 1
@@ -716,13 +718,13 @@ function AnimeVFX.AttachLimbTrail(
 		ColorSequenceKeypoint.new(1, colorEdge),
 	})
 	trail.WidthScale = NumberSequence.new({
-		NumberSequenceKeypoint.new(0, 1),
-		NumberSequenceKeypoint.new(0.5, 0.7),
+		NumberSequenceKeypoint.new(0, 0.9),
+		NumberSequenceKeypoint.new(0.5, 0.4),
 		NumberSequenceKeypoint.new(1, 0),
 	})
 	trail.Transparency = NumberSequence.new({
-		NumberSequenceKeypoint.new(0, 0.05),
-		NumberSequenceKeypoint.new(0.6, 0.45),
+		NumberSequenceKeypoint.new(0, 0.10),
+		NumberSequenceKeypoint.new(0.6, 0.50),
 		NumberSequenceKeypoint.new(1, 1),
 	})
 	trail.Parent = limb
@@ -731,9 +733,9 @@ function AnimeVFX.AttachLimbTrail(
 		if trail.Parent then
 			trail.Enabled = false
 		end
-		Debris:AddItem(trail, 0.22)
-		Debris:AddItem(att0, 0.22)
-		Debris:AddItem(att1, 0.22)
+		Debris:AddItem(trail, 0.16)
+		Debris:AddItem(att0, 0.16)
+		Debris:AddItem(att1, 0.16)
 	end)
 end
 
@@ -1348,16 +1350,104 @@ function AnimeVFX.SpawnAfterimage(character: Model, tintColor: Color3, duration:
 	})
 end
 
--- Fagulhas e ondas de choque ao colidir dois golpes M1 (M1 Clash)
-function AnimeVFX.SpawnClashSparks(pos: Vector3, accentColor: Color3?)
+local ANIME_BLACK_INK = Color3.fromRGB(10, 10, 14)
+
+local function createVfxFolderObj(name: string, life: number): Folder
+	local holder = Instance.new("Folder")
+	holder.Name = name
+	holder.Parent = makeVFXFolder()
+	Debris:AddItem(holder, life)
+	return holder
+end
+
+local function makeExpoPart(
+	parent: Instance,
+	name: string,
+	size: Vector3,
+	cf: CFrame,
+	color: Color3,
+	material: Enum.Material,
+	transparency: number,
+	shape: Enum.PartType?
+): Part
+	local p = Instance.new("Part")
+	p.Name = name
+	p.Size = size
+	p.Color = color
+	p.Material = material
+	p.Transparency = transparency
+	if shape then
+		p.Shape = shape
+	end
+	p.TopSurface = Enum.SurfaceType.Smooth
+	p.BottomSurface = Enum.SurfaceType.Smooth
+	p.Anchored = true
+	p.CanCollide = false
+	p.CanQuery = false
+	p.CanTouch = false
+	p.CastShadow = false
+	p.CFrame = cf
+	p.Parent = parent
+	return p
+end
+
+local function makeExpoWedge(
+	parent: Instance,
+	name: string,
+	size: Vector3,
+	cf: CFrame,
+	color: Color3,
+	material: Enum.Material,
+	transparency: number
+): WedgePart
+	local w = Instance.new("WedgePart")
+	w.Name = name
+	w.Size = size
+	w.Color = color
+	w.Material = material
+	w.Transparency = transparency
+	w.Anchored = true
+	w.CanCollide = false
+	w.CanQuery = false
+	w.CanTouch = false
+	w.CastShadow = false
+	w.CFrame = cf
+	w.Parent = parent
+	return w
+end
+
+local function tweenExpo(inst: Instance, duration: number, props: { [string]: any })
+	TweenService:Create(inst, TweenInfo.new(duration, Enum.EasingStyle.Expo, Enum.EasingDirection.Out), props):Play()
+end
+
+-- Fagulhas, feixe em X de contraste e anel vertical ao colidir dois golpes M1 (M1 Clash Chain)
+function AnimeVFX.SpawnClashSparks(pos: Vector3, accentColor: Color3?, scale: number?)
 	startScheduler()
+	local s = math.max(0.65, scale or 1.0)
 	local edge = accentColor or Color3.fromRGB(255, 215, 110)
 	local core = Color3.fromRGB(255, 252, 240)
-	local baseCF = CFrame.new(pos)
-	AnimeVFX.SpawnShockwaveRing(baseCF * CFrame.Angles(math.rad(90), 0, 0), 0.7, 6.2, 0.85, edge, 0.24)
-	AnimeVFX.SpawnShockwaveRing(baseCF * CFrame.Angles(0, math.rad(45), math.rad(35)), 0.6, 5.4, 0.6, core, 0.20)
-	AnimeVFX.SpawnSparkShards(pos, 12, core, edge, 30, 0.72, 0.25)
-	AnimeVFX.SpawnDustBurst(pos - Vector3.new(0, 1.8, 0), Color3.fromRGB(220, 224, 232), 6)
+	local cam = Workspace.CurrentCamera
+	local basisCF = if cam then CFrame.lookAt(pos, cam.CFrame.Position) else CFrame.new(pos)
+
+	-- Anel de choque vertical (estilo CriticalImpact) + anel inclinado
+	AnimeVFX.SpawnShockwaveRing(basisCF * CFrame.Angles(math.rad(90), 0, 0), 0.75 * s, 6.2 * s, 0.74 * s, edge, 0.24)
+	AnimeVFX.SpawnShockwaveRing(basisCF * CFrame.Angles(math.rad(68), math.rad(28), 0), 0.62 * s, 5.2 * s, 0.54 * s, core, 0.20)
+
+	-- Feixe cruzado em X brilhante (branco neon + contorno preto nanquim)
+	local holder = createVfxFolderObj("AnimeClashCross", 0.30)
+	local flash = makeExpoPart(holder, "ClashFlash", Vector3.new(1.0 * s, 1.0 * s, 1.0 * s), CFrame.new(pos), core, Enum.Material.Neon, 0.05, Enum.PartType.Ball)
+	tweenExpo(flash, 0.14, { Size = Vector3.new(4.2 * s, 4.2 * s, 4.2 * s), Transparency = 1 })
+	for _, angDeg in { 42, -42 } do
+		local bladeCF = basisCF * CFrame.Angles(0, 0, math.rad(angDeg))
+		local inkBlade = makeExpoPart(holder, "ClashXInk", Vector3.new(0.42 * s, 2.4 * s, 0.26 * s), bladeCF * CFrame.new(0, 0, 0.06), ANIME_BLACK_INK, Enum.Material.SmoothPlastic, 0.12)
+		local coreBlade = makeExpoPart(holder, "ClashXCore", Vector3.new(0.24 * s, 2.2 * s, 0.20 * s), bladeCF, core, Enum.Material.Neon, 0.04)
+		tweenExpo(inkBlade, 0.22, { Size = Vector3.new(0.08, 8.2 * s, 0.10), Transparency = 1 })
+		tweenExpo(coreBlade, 0.20, { Size = Vector3.new(0.05, 7.6 * s, 0.07), Transparency = 1 })
+	end
+
+	-- 10-14 faíscas 3D voando em 360° + poeira nos pés
+	AnimeVFX.SpawnSparkShards(pos, 12, core, edge, 34 * s, 0.78 * s, -0.12)
+	AnimeVFX.SpawnDustBurst(pos - Vector3.new(0, 1.8, 0), Color3.fromRGB(220, 224, 232), math.round(6 * math.min(s, 1.5)))
 end
 
 -- Explosão nítida de evasiva (Ragdoll Cancel / Escape)
@@ -1790,6 +1880,1449 @@ function AnimeVFX.SpawnMetalClash(pos: Vector3)
 				releasePart("Block", p)
 			end,
 		})
+	end
+end
+
+local SMOKE_TEXTURE = "rbxasset://textures/particles/smoke_main.dds"
+local SPARKLES_TEXTURE = "rbxasset://textures/particles/sparkles_main.dds"
+
+local function scaleEmitCount(count: number): number
+	if performanceMode then
+		return math.max(1, math.round(count * 0.6))
+	end
+	return count
+end
+
+local function makeSlashAttachment(parent: BasePart, localPos: Vector3, tangentDir: Vector3, planeNormal: Vector3): Attachment
+	local att = Instance.new("Attachment")
+	local t = if tangentDir.Magnitude > 1e-4 then tangentDir.Unit else Vector3.xAxis
+	local n = if planeNormal.Magnitude > 1e-4 then planeNormal.Unit else Vector3.yAxis
+	local zAxis = t:Cross(n)
+	if zAxis.Magnitude < 1e-4 then
+		zAxis = Vector3.zAxis
+	else
+		zAxis = zAxis.Unit
+	end
+	local orthoN = zAxis:Cross(t).Unit
+	att.CFrame = CFrame.fromMatrix(localPos, t, orthoN, zAxis)
+	att.Parent = parent
+	return att
+end
+
+local function fadeBeamSequence(transSeq: NumberSequence, alpha: number): NumberSequence
+	local kps = table.create(#transSeq.Keypoints)
+	for _, kp in transSeq.Keypoints do
+		table.insert(kps, NumberSequenceKeypoint.new(kp.Time, kp.Value + (1 - kp.Value) * alpha))
+	end
+	return NumberSequence.new(kps)
+end
+
+local function spawnCurvedArcBeam(
+	host: BasePart,
+	name: string,
+	radius: number,
+	arcDegrees: number,
+	widthPeak: number,
+	widthTip: number,
+	colorStart: Color3,
+	colorEnd: Color3,
+	lightEmission: number,
+	brightness: number,
+	transSeq: NumberSequence,
+	zOffset: number,
+	duration: number
+)
+	startScheduler()
+	local halfRad = math.rad(arcDegrees * 0.5)
+	local attLeft = makeSlashAttachment(
+		host,
+		Vector3.new(math.sin(-halfRad) * radius, 0, -math.cos(-halfRad) * radius),
+		Vector3.new(math.cos(-halfRad), 0, math.sin(-halfRad)),
+		Vector3.yAxis
+	)
+	local attMid = makeSlashAttachment(
+		host,
+		Vector3.new(0, 0, -radius),
+		Vector3.new(1, 0, 0),
+		Vector3.yAxis
+	)
+	local attRight = makeSlashAttachment(
+		host,
+		Vector3.new(math.sin(halfRad) * radius, 0, -math.cos(halfRad) * radius),
+		Vector3.new(math.cos(halfRad), 0, math.sin(halfRad)),
+		Vector3.yAxis
+	)
+
+	local segCurve = radius * math.tan(halfRad * 0.5) * 0.66
+	local colSeq = ColorSequence.new(colorStart, colorEnd)
+
+	local function buildHalf(tag: string, a0: Attachment, a1: Attachment, w0: number, w1: number)
+		local b = Instance.new("Beam")
+		b.Name = name .. "_" .. tag
+		b.Attachment0 = a0
+		b.Attachment1 = a1
+		b.Color = colSeq
+		b.Transparency = transSeq
+		b.LightEmission = lightEmission
+		b.LightInfluence = if lightEmission > 0 then 0 else 1
+		b.Brightness = brightness
+		b.Segments = if performanceMode then 10 else 16
+		b.FaceCamera = false
+		b.ZOffset = zOffset
+		b.CurveSize0 = segCurve
+		b.CurveSize1 = segCurve
+		b.Width0 = math.max(0.05, w0 * 0.45)
+		b.Width1 = math.max(0.05, w1 * 0.45)
+		b.Parent = host
+
+		local dur = math.max(0.08, duration)
+		local expandEnd = 0.22
+		table.insert(activeTasks, {
+			Start = os.clock(),
+			Duration = dur,
+			Update = function(_elapsed: number, p: number)
+				if not b.Parent then
+					return false
+				end
+				if p <= expandEnd then
+					local q = p / expandEnd
+					local ease = 1 - ((1 - q) ^ 4)
+					b.Width0 = w0 * (0.45 + 0.55 * ease)
+					b.Width1 = w1 * (0.45 + 0.55 * ease)
+					b.Transparency = transSeq
+				else
+					local q = (p - expandEnd) / (1 - expandEnd)
+					local fade = 1 - ((1 - q) ^ 3)
+					b.Width0 = math.max(0.01, w0 * (1 - 0.92 * fade))
+					b.Width1 = math.max(0.01, w1 * (1 - 0.92 * fade))
+					b.Transparency = fadeBeamSequence(transSeq, fade)
+				end
+				return true
+			end,
+			Cleanup = function()
+				if b.Parent then
+					b.Enabled = false
+				end
+			end,
+		})
+	end
+
+	buildHalf("L", attLeft, attMid, widthTip, widthPeak)
+	buildHalf("R", attMid, attRight, widthPeak, widthTip)
+end
+
+local function makeVfxAnchor(name: string, cf: CFrame, life: number): Part
+	local p = makeExpoPart(makeVFXFolder(), name, Vector3.new(0.2, 0.2, 0.2), cf, ANIME_BLACK_INK, Enum.Material.SmoothPlastic, 1)
+	Debris:AddItem(p, life)
+	return p
+end
+
+local function spawnThinShockRing(
+	centerCF: CFrame,
+	startR: number,
+	endR: number,
+	startWidth: number,
+	colStart: Color3,
+	colEnd: Color3,
+	lightEmission: number,
+	brightness: number,
+	zOffset: number,
+	duration: number,
+	startTrans: number?
+)
+	startScheduler()
+	local dur = math.max(0.08, duration)
+	local host = makeVfxAnchor("ThinShockRing", centerCF, dur + 0.14)
+	local aTop = makeSlashAttachment(host, Vector3.new(0, startR, 0), Vector3.new(1, 0, 0), Vector3.new(0, 0, -1))
+	local aBot = makeSlashAttachment(host, Vector3.new(0, -startR, 0), Vector3.new(-1, 0, 0), Vector3.new(0, 0, -1))
+	local baseTrans = startTrans or 0.10
+	local colSeq = ColorSequence.new(colStart, colEnd)
+
+	local beams: { Beam } = {}
+	for idx, pair in { { aTop, aBot }, { aBot, aTop } } do
+		local b = Instance.new("Beam")
+		b.Name = "ShockRing_" .. tostring(idx)
+		b.Attachment0 = pair[1]
+		b.Attachment1 = pair[2]
+		b.Color = colSeq
+		b.Transparency = NumberSequence.new(baseTrans)
+		b.LightEmission = lightEmission
+		b.LightInfluence = if lightEmission > 0 then 0 else 1
+		b.Brightness = brightness
+		b.ZOffset = zOffset
+		b.Width0 = startWidth
+		b.Width1 = startWidth
+		b.CurveSize0 = startR * 1.32
+		b.CurveSize1 = startR * 1.32
+		b.Segments = if performanceMode then 10 else 16
+		b.FaceCamera = false
+		b.Parent = host
+		table.insert(beams, b)
+	end
+
+	table.insert(activeTasks, {
+		Start = os.clock(),
+		Duration = dur,
+		Update = function(_elapsed: number, p: number)
+			if not host.Parent then
+				return false
+			end
+			local ease = 1 - ((1 - p) ^ 4)
+			local r = startR + (endR - startR) * ease
+			aTop.Position = Vector3.new(0, r, 0)
+			aBot.Position = Vector3.new(0, -r, 0)
+			local trans = baseTrans + (1 - baseTrans) * ease
+			local w = math.max(0.02, startWidth * (1 - 0.80 * ease))
+			for _, b in beams do
+				if b.Parent then
+					b.CurveSize0 = r * 1.32
+					b.CurveSize1 = r * 1.32
+					b.Width0 = w
+					b.Width1 = w
+					b.Transparency = NumberSequence.new(trans)
+				end
+			end
+			return true
+		end,
+		Cleanup = function()
+			for _, b in beams do
+				if b.Parent then
+					b.Enabled = false
+				end
+			end
+		end,
+	})
+end
+
+function AnimeVFX.SpawnThinSlashArc(
+	cf: CFrame,
+	radius: number,
+	arcDegrees: number,
+	widthPeak: number,
+	coreColor: Color3,
+	edgeColor: Color3,
+	duration: number,
+	spinDegrees: number?
+)
+	local host = makeVfxAnchor("ThinSlashArc", cf, duration + 0.14)
+	local brightTrans = NumberSequence.new({
+		NumberSequenceKeypoint.new(0.0, 1.0),
+		NumberSequenceKeypoint.new(0.18, 0.05),
+		NumberSequenceKeypoint.new(0.82, 0.05),
+		NumberSequenceKeypoint.new(1.0, 1.0),
+	})
+	local inkTrans = NumberSequence.new({
+		NumberSequenceKeypoint.new(0.0, 1.0),
+		NumberSequenceKeypoint.new(0.20, 0.20),
+		NumberSequenceKeypoint.new(0.80, 0.20),
+		NumberSequenceKeypoint.new(1.0, 1.0),
+	})
+	spawnCurvedArcBeam(host, "ThinArcNeon", radius, arcDegrees, widthPeak, 0.05, coreColor, edgeColor, 1, 4, brightTrans, 0.25, duration)
+	spawnCurvedArcBeam(host, "ThinArcInk", radius * 0.91, arcDegrees - 6, widthPeak * 1.35, 0.05, ANIME_BLACK_INK, ANIME_BLACK_INK, 0, 1, inkTrans, -0.25, duration + 0.03)
+	if spinDegrees and math.abs(spinDegrees) > 1 then
+		TweenService:Create(host, TweenInfo.new(duration, Enum.EasingStyle.Expo, Enum.EasingDirection.Out), {
+			CFrame = cf * CFrame.Angles(0, math.rad(spinDegrees), 0),
+		}):Play()
+	end
+end
+
+local function scaleNumberSeq(seq: NumberSequence, mult: number): NumberSequence
+	if math.abs(mult - 1) < 0.01 then
+		return seq
+	end
+	local kps = table.create(#seq.Keypoints)
+	for _, kp in seq.Keypoints do
+		table.insert(kps, NumberSequenceKeypoint.new(kp.Time, kp.Value * mult, kp.Envelope * mult))
+	end
+	return NumberSequence.new(kps)
+end
+
+local function shouldKeepDarkInk(inst: Instance, colSeq: ColorSequence): boolean
+	if inst:GetAttribute("KeepBlack") == true then
+		return true
+	end
+	local maxV = 0
+	for _, kp in colSeq.Keypoints do
+		local _, _, v = kp.Value:ToHSV()
+		if v > maxV then
+			maxV = v
+		end
+	end
+	return maxV < 0.15
+end
+
+local function fadeBeamOutViaScheduler(beam: Beam, duration: number)
+	local baseTrans = beam.Transparency
+	local baseW0 = beam.Width0
+	local baseW1 = beam.Width1
+	table.insert(activeTasks, {
+		Start = os.clock(),
+		Duration = math.max(0.08, duration),
+		Update = function(_elapsed: number, p: number)
+			if not beam.Parent then
+				return false
+			end
+			local ease = 1 - ((1 - p) ^ 3)
+			beam.Width0 = math.max(0.005, baseW0 * (1 - 0.85 * ease))
+			beam.Width1 = math.max(0.005, baseW1 * (1 - 0.85 * ease))
+			local faded = table.create(#baseTrans.Keypoints)
+			for _, kp in baseTrans.Keypoints do
+				table.insert(faded, NumberSequenceKeypoint.new(kp.Time, kp.Value + (1 - kp.Value) * ease))
+			end
+			beam.Transparency = NumberSequence.new(faded)
+			return true
+		end,
+		Cleanup = function()
+			if beam.Parent then
+				beam.Enabled = false
+			end
+		end,
+	})
+end
+
+local function makeVfxAnchor(name: string, cf: CFrame, life: number): Part
+	local p = makeExpoPart(makeVFXFolder(), name, Vector3.new(0.2, 0.2, 0.2), cf, ANIME_BLACK_INK, Enum.Material.SmoothPlastic, 1)
+	Debris:AddItem(p, life)
+	return p
+end
+
+local function emitFallbackSlash(cf: CFrame, primaryCol: Color3, secondaryCol: Color3, s: number, isHeavy: boolean)
+	startScheduler()
+	local spinDir = if math.random() > 0.5 then 1 else -1
+	local radius = (if isHeavy then 6.8 else 4.5) * s
+	local arcDeg = if isHeavy then 216 else 172
+	local dur = if isHeavy then 0.22 else 0.16
+	local inkDur = if isHeavy then 0.24 else 0.20
+	local startSweep = cf * CFrame.new(0, 0, radius * 0.58) * CFrame.Angles(0, math.rad(-26 * spinDir), 0)
+	local endSweep = cf * CFrame.new(0, 0, radius * 0.58) * CFrame.Angles(0, math.rad(28 * spinDir), 0)
+
+	local host = makeVfxAnchor(if isHeavy then "FallbackBetterSlash" else "FallbackRegularSlash", startSweep, inkDur + 0.24)
+
+	local brightTrans = NumberSequence.new({
+		NumberSequenceKeypoint.new(0.0, 1.0),
+		NumberSequenceKeypoint.new(0.18, 0.05),
+		NumberSequenceKeypoint.new(0.82, 0.05),
+		NumberSequenceKeypoint.new(1.0, 1.0),
+	})
+	local inkTrans = NumberSequence.new({
+		NumberSequenceKeypoint.new(0.0, 1.0),
+		NumberSequenceKeypoint.new(0.20, 0.20),
+		NumberSequenceKeypoint.new(0.80, 0.20),
+		NumberSequenceKeypoint.new(1.0, 1.0),
+	})
+
+	if isHeavy then
+		-- 3 Beams curvos sobrepostos (núcleo branco Brightness = 5 + cor do personagem + faixa preta mais larga)
+		spawnCurvedArcBeam(host, "SlashCore", radius, arcDeg, 0.58 * s, 0.05, Color3.new(1, 1, 1), Color3.new(1, 1, 1), 1, 5, brightTrans, 0.30, dur)
+		spawnCurvedArcBeam(host, "SlashNeon", radius * 0.98, arcDeg, 1.15 * s, 0.05, Color3.new(1, 1, 1), primaryCol, 1, 4, brightTrans, 0.25, dur)
+		spawnCurvedArcBeam(host, "SlashInk", radius * 0.89, arcDeg - 6, 1.65 * s, 0.05, ANIME_BLACK_INK, ANIME_BLACK_INK, 0, 1, inkTrans, -0.25, inkDur)
+		-- 1 anel fino de choque expandindo rápido em 0.22s
+		spawnThinShockRing(cf, 1.4 * s, radius, 0.34 * s, Color3.new(1, 1, 1), secondaryCol, 1, 4, 0.25, 0.22, 0.12)
+		spawnThinShockRing(cf * CFrame.new(0, 0, 0.06), 1.5 * s, radius * 1.04, 0.44 * s, ANIME_BLACK_INK, ANIME_BLACK_INK, 0, 1, -0.25, 0.22, 0.24)
+	else
+		-- Beam 1 (brilho) + Beam 2 (tinta preta)
+		spawnCurvedArcBeam(host, "SlashBright", radius, arcDeg, 0.68 * s, 0.05, Color3.new(1, 1, 1), primaryCol, 1, 4, brightTrans, 0.25, dur)
+		spawnCurvedArcBeam(host, "SlashInk", radius * 0.90, arcDeg - 6, 0.98 * s, 0.05, ANIME_BLACK_INK, ANIME_BLACK_INK, 0, 1, inkTrans, -0.25, inkDur)
+	end
+
+	TweenService:Create(host, TweenInfo.new(dur, Enum.EasingStyle.Expo, Enum.EasingDirection.Out), {
+		CFrame = endSweep,
+	}):Play()
+
+	-- Partículas rápidas de faísca com textura padrão nativa do ParticleEmitter
+	local sparks = Instance.new("ParticleEmitter")
+	sparks.Name = "SlashSparks"
+	sparks.Orientation = Enum.ParticleOrientation.VelocityParallel
+	sparks.Color = ColorSequence.new(Color3.new(1, 1, 1), secondaryCol)
+	sparks.LightEmission = 1
+	sparks.Brightness = 4
+	sparks.ZOffset = 0.25
+	sparks.Squash = NumberSequence.new(1.8)
+	sparks.Size = NumberSequence.new({
+		NumberSequenceKeypoint.new(0.0, 0.28 * s),
+		NumberSequenceKeypoint.new(1.0, 0.04 * s),
+	})
+	sparks.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0.0, 0.05),
+		NumberSequenceKeypoint.new(1.0, 1.0),
+	})
+	sparks.Speed = NumberRange.new((if isHeavy then 30 else 26) * s, (if isHeavy then 46 else 42) * s)
+	sparks.Drag = 7
+	sparks.Lifetime = NumberRange.new(0.18, if isHeavy then 0.24 else 0.18)
+	sparks.SpreadAngle = Vector2.new(62, 24)
+	sparks.EmissionDirection = Enum.NormalId.Front
+	sparks.Enabled = false
+	sparks.Parent = host
+	sparks:Emit(scaleEmitCount(if isHeavy then 14 else 8))
+end
+
+local function emitFallbackPunchWind(cf: CFrame, primaryCol: Color3, secondaryCol: Color3, s: number)
+	startScheduler()
+	local isHeavy = s >= 1.20
+	local dur = 0.14
+	local radius = if isHeavy then 4.4 else 2.8
+	local arcCF = cf * CFrame.new(0, 0, radius * 0.45)
+	local host = makeVfxAnchor("FallbackPunchWind", arcCF, dur + 0.18)
+
+	local windTrans = NumberSequence.new({
+		NumberSequenceKeypoint.new(0.0, 1.0),
+		NumberSequenceKeypoint.new(0.22, 0.25),
+		NumberSequenceKeypoint.new(0.78, 0.25),
+		NumberSequenceKeypoint.new(1.0, 1.0),
+	})
+	local inkTrans = NumberSequence.new({
+		NumberSequenceKeypoint.new(0.0, 1.0),
+		NumberSequenceKeypoint.new(0.25, 0.42),
+		NumberSequenceKeypoint.new(0.75, 0.42),
+		NumberSequenceKeypoint.new(1.0, 1.0),
+	})
+	local windWhite = Color3.fromRGB(235, 245, 255)
+	spawnCurvedArcBeam(host, "WindArc", radius, 146, if isHeavy then 0.56 else 0.40, 0.05, windWhite, primaryCol, 1, 4, windTrans, 0.25, dur)
+	spawnCurvedArcBeam(host, "WindInk", radius * 0.90, 138, if isHeavy then 0.72 else 0.52, 0.05, ANIME_BLACK_INK, ANIME_BLACK_INK, 0, 1, inkTrans, -0.25, dur + 0.03)
+
+	TweenService:Create(host, TweenInfo.new(dur, Enum.EasingStyle.Expo, Enum.EasingDirection.Out), {
+		CFrame = arcCF * CFrame.new(0, 0, -0.65 * s),
+	}):Play()
+
+	-- 5 partículas finas de risco de vento (VelocityParallel, Squash = 2.0, Speed = 20..34, Drag = 8, Lifetime = 0.14)
+	local streaks = Instance.new("ParticleEmitter")
+	streaks.Name = "WindStreaks"
+	streaks.Orientation = Enum.ParticleOrientation.VelocityParallel
+	streaks.Color = ColorSequence.new(windWhite, secondaryCol)
+	streaks.LightEmission = 1
+	streaks.Brightness = 4
+	streaks.ZOffset = 0.25
+	streaks.Squash = NumberSequence.new(2.0)
+	streaks.Size = NumberSequence.new({
+		NumberSequenceKeypoint.new(0.0, 0.16 * s),
+		NumberSequenceKeypoint.new(1.0, 0.02 * s),
+	})
+	streaks.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0.0, 0.12),
+		NumberSequenceKeypoint.new(1.0, 1.0),
+	})
+	streaks.Speed = NumberRange.new(20 * s, 34 * s)
+	streaks.Drag = 8
+	streaks.Lifetime = NumberRange.new(0.14, 0.14)
+	streaks.SpreadAngle = Vector2.new(26, 20)
+	streaks.EmissionDirection = Enum.NormalId.Front
+	streaks.Enabled = false
+	streaks.Parent = host
+	streaks:Emit(scaleEmitCount(5))
+end
+
+local function emitFallbackPunch(cf: CFrame, primaryCol: Color3, secondaryCol: Color3, s: number)
+	local isHeavy = s >= 1.25
+	local m = if isHeavy then 1.5 else s
+	local host = makeVfxAnchor("FallbackPunch", cf, 0.45)
+
+	-- 1) Flash central brilhante (LightEmission = 1, Brightness = 5, Lifetime = 0.08, Size = 0.6 -> 3.6, Emit(1))
+	local flash = Instance.new("ParticleEmitter")
+	flash.Name = "CenterFlash"
+	flash.Color = ColorSequence.new(Color3.new(1, 1, 1), primaryCol)
+	flash.LightEmission = 1
+	flash.Brightness = 5
+	flash.ZOffset = 0.25
+	flash.Lifetime = NumberRange.new(0.08, 0.08)
+	flash.Speed = NumberRange.new(0, 0)
+	flash.Size = NumberSequence.new({
+		NumberSequenceKeypoint.new(0.0, 0.6 * m),
+		NumberSequenceKeypoint.new(1.0, 3.6 * m),
+	})
+	flash.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0.0, 0.02),
+		NumberSequenceKeypoint.new(1.0, 1.0),
+	})
+	flash.Enabled = false
+	flash.Parent = host
+	flash:Emit(1)
+
+	-- Brilho sutil de estrela no ponto do soco
+	local starGlint = Instance.new("ParticleEmitter")
+	starGlint.Name = "PunchSparkle"
+	starGlint.Texture = SPARKLES_TEXTURE
+	starGlint.Color = ColorSequence.new(Color3.new(1, 1, 1), secondaryCol)
+	starGlint.LightEmission = 1
+	starGlint.Brightness = 4
+	starGlint.ZOffset = 0.25
+	starGlint.Lifetime = NumberRange.new(0.10, 0.10)
+	starGlint.Speed = NumberRange.new(0, 0)
+	starGlint.RotSpeed = NumberRange.new(-180, 180)
+	starGlint.Size = NumberSequence.new({
+		NumberSequenceKeypoint.new(0.0, 0.9 * m),
+		NumberSequenceKeypoint.new(1.0, 2.8 * m),
+	})
+	starGlint.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0.0, 0.15),
+		NumberSequenceKeypoint.new(1.0, 1.0),
+	})
+	starGlint.Enabled = false
+	starGlint.Parent = host
+	starGlint:Emit(1)
+
+	-- 2) Linhas radiais de impacto anime em 360° (2 ParticleEmitters: Tinta Preta ZOffset=-0.25 + Neon ZOffset=0.25)
+	local inkRays = Instance.new("ParticleEmitter")
+	inkRays.Name = "PunchInkRays"
+	inkRays.Orientation = Enum.ParticleOrientation.VelocityParallel
+	inkRays.Color = ColorSequence.new(ANIME_BLACK_INK)
+	inkRays.LightEmission = 0
+	inkRays.ZOffset = -0.25
+	inkRays.Squash = NumberSequence.new(2.2)
+	inkRays.Drag = 9
+	inkRays.Lifetime = NumberRange.new(0.15, 0.15)
+	inkRays.Speed = NumberRange.new(22 * m, 38 * m)
+	inkRays.SpreadAngle = Vector2.new(180, 180)
+	inkRays.Size = NumberSequence.new({
+		NumberSequenceKeypoint.new(0.0, 0.28 * m),
+		NumberSequenceKeypoint.new(1.0, 0.04 * m),
+	})
+	inkRays.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0.0, 0.05),
+		NumberSequenceKeypoint.new(1.0, 1.0),
+	})
+	inkRays.Enabled = false
+	inkRays.Parent = host
+	inkRays:Emit(scaleEmitCount(if isHeavy then 12 else 6))
+
+	local neonRays = Instance.new("ParticleEmitter")
+	neonRays.Name = "PunchNeonRays"
+	neonRays.Orientation = Enum.ParticleOrientation.VelocityParallel
+	neonRays.Color = ColorSequence.new(Color3.new(1, 1, 1), primaryCol)
+	neonRays.LightEmission = 1
+	neonRays.Brightness = 4
+	neonRays.ZOffset = 0.25
+	neonRays.Squash = NumberSequence.new(2.2)
+	neonRays.Drag = 9
+	neonRays.Lifetime = NumberRange.new(0.15, 0.15)
+	neonRays.Speed = NumberRange.new(22 * m, 38 * m)
+	neonRays.SpreadAngle = Vector2.new(180, 180)
+	neonRays.Size = NumberSequence.new({
+		NumberSequenceKeypoint.new(0.0, 0.22 * m),
+		NumberSequenceKeypoint.new(1.0, 0.03 * m),
+	})
+	neonRays.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0.0, 0.04),
+		NumberSequenceKeypoint.new(1.0, 1.0),
+	})
+	neonRays.Enabled = false
+	neonRays.Parent = host
+	neonRays:Emit(scaleEmitCount(if isHeavy then 12 else 6))
+
+	-- 3) 1 anel fino de pressão perpendicular à direção do soco expandindo rápido em 0.18s
+	spawnThinShockRing(cf, 0.7 * m, 3.8 * m, 0.26 * m, Color3.new(1, 1, 1), primaryCol, 1, 4, 0.25, 0.18, 0.10)
+	spawnThinShockRing(cf * CFrame.new(0, 0, 0.05), 0.75 * m, 4.0 * m, 0.34 * m, ANIME_BLACK_INK, ANIME_BLACK_INK, 0, 1, -0.25, 0.18, 0.22)
+
+	-- No 5º M1 (isHeavy): segundo anel concêntrico + leve puff de fumaça (smoke_main.dds, Emit(4))
+	if isHeavy then
+		spawnThinShockRing(cf * CFrame.new(0, 0, -0.2), 1.1 * m, 5.2 * m, 0.30 * m, secondaryCol, Color3.new(1, 1, 1), 1, 4, 0.25, 0.18, 0.16)
+		local puff = Instance.new("ParticleEmitter")
+		puff.Name = "HeavyPunchSmoke"
+		puff.Texture = SMOKE_TEXTURE
+		puff.Color = ColorSequence.new(ANIME_BLACK_INK, Color3.fromRGB(168, 172, 184))
+		puff.LightEmission = 0
+		puff.ZOffset = -0.25
+		puff.Drag = 6
+		puff.Lifetime = NumberRange.new(0.24, 0.34)
+		puff.Speed = NumberRange.new(8 * m, 15 * m)
+		puff.SpreadAngle = Vector2.new(140, 140)
+		puff.RotSpeed = NumberRange.new(-140, 140)
+		puff.Size = NumberSequence.new({
+			NumberSequenceKeypoint.new(0.0, 1.1 * m),
+			NumberSequenceKeypoint.new(1.0, 2.7 * m),
+		})
+		puff.Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0.0, 0.26),
+			NumberSequenceKeypoint.new(1.0, 1.0),
+		})
+		puff.Enabled = false
+		puff.Parent = host
+		puff:Emit(scaleEmitCount(4))
+	end
+end
+
+local function emitFallbackGroundImpact(
+	cf: CFrame,
+	primaryCol: Color3,
+	secondaryCol: Color3,
+	s: number,
+	surfOpts: { SurfaceColor: Color3?, SurfaceMaterial: Enum.Material? }?
+)
+	startScheduler()
+	local n = if cf.UpVector.Magnitude > 0.05 then cf.UpVector.Unit else Vector3.new(0, 1, 0)
+	local _, tangU, tangV = makeSurfaceBasis(n)
+	local surfCol = (surfOpts and surfOpts.SurfaceColor) or secondaryCol or Color3.fromRGB(132, 136, 144)
+	local surfMat = (surfOpts and surfOpts.SurfaceMaterial) or Enum.Material.Concrete
+	local pos = cf.Position
+	local alignedCF = CFrame.lookAt(pos + n * 0.08, pos + n * 0.08 + tangU, n)
+	local ringSurfaceCF = CFrame.lookAt(pos + n * 0.12, pos + n * 1.12, tangU)
+	local host = makeVfxAnchor("FallbackGroundImpact", alignedCF, 4.75)
+
+	-- 1) Flash central + 2 anéis finos de onda de choque expandindo rente à parede/chão em 0.24s (Expo)
+	local flash = Instance.new("ParticleEmitter")
+	flash.Name = "SurfaceFlash"
+	flash.Color = ColorSequence.new(Color3.new(1, 1, 1), primaryCol)
+	flash.LightEmission = 1
+	flash.Brightness = 4
+	flash.ZOffset = 0.25
+	flash.Lifetime = NumberRange.new(0.10, 0.10)
+	flash.Speed = NumberRange.new(0, 0)
+	flash.Size = NumberSequence.new({
+		NumberSequenceKeypoint.new(0.0, 1.2 * s),
+		NumberSequenceKeypoint.new(1.0, 4.8 * s),
+	})
+	flash.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0.0, 0.08),
+		NumberSequenceKeypoint.new(1.0, 1.0),
+	})
+	flash.Enabled = false
+	flash.Parent = host
+	flash:Emit(1)
+
+	spawnThinShockRing(ringSurfaceCF, 0.9 * s, 6.2 * s, 0.42 * s, Color3.new(1, 1, 1), primaryCol, 1, 4, 0.25, 0.24, 0.08)
+	spawnThinShockRing(ringSurfaceCF * CFrame.new(0, 0, -0.06), 1.05 * s, 6.8 * s, 0.55 * s, ANIME_BLACK_INK, ANIME_BLACK_INK, 0, 1, -0.25, 0.24, 0.20)
+
+	-- 2) Nuvem radial de poeira saindo em cone na direção da normal (smoke_main.dds, Emit(12))
+	local dust = Instance.new("ParticleEmitter")
+	dust.Name = "SurfaceDustCloud"
+	dust.Texture = SMOKE_TEXTURE
+	dust.LightEmission = 0
+	dust.ZOffset = -0.25
+	dust.Color = ColorSequence.new(surfCol:Lerp(Color3.fromRGB(205, 208, 214), 0.48), surfCol)
+	dust.Drag = 5.5
+	dust.Lifetime = NumberRange.new(0.45, 0.65)
+	dust.Speed = NumberRange.new(14 * s, 26 * s)
+	dust.EmissionDirection = Enum.NormalId.Top
+	dust.SpreadAngle = Vector2.new(68, 68)
+	dust.RotSpeed = NumberRange.new(-140, 140)
+	dust.Size = NumberSequence.new({
+		NumberSequenceKeypoint.new(0.0, 1.4 * s),
+		NumberSequenceKeypoint.new(1.0, 4.2 * s),
+	})
+	dust.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0.0, 0.22),
+		NumberSequenceKeypoint.new(1.0, 1.0),
+	})
+	dust.Enabled = false
+	dust.Parent = host
+	dust:Emit(scaleEmitCount(12))
+
+	-- 3) 12 riscos radiais de impacto (VelocityParallel, preto + branco neon)
+	local inkSparks = Instance.new("ParticleEmitter")
+	inkSparks.Name = "SurfaceInkSparks"
+	inkSparks.Orientation = Enum.ParticleOrientation.VelocityParallel
+	inkSparks.EmissionDirection = Enum.NormalId.Top
+	inkSparks.SpreadAngle = Vector2.new(74, 74)
+	inkSparks.LightEmission = 0
+	inkSparks.ZOffset = -0.25
+	inkSparks.Squash = NumberSequence.new(2.1)
+	inkSparks.Drag = 6
+	inkSparks.Lifetime = NumberRange.new(0.18, 0.26)
+	inkSparks.Speed = NumberRange.new(22 * s, 36 * s)
+	inkSparks.Color = ColorSequence.new(ANIME_BLACK_INK)
+	inkSparks.Size = NumberSequence.new({
+		NumberSequenceKeypoint.new(0.0, 0.28 * s),
+		NumberSequenceKeypoint.new(1.0, 0.04 * s),
+	})
+	inkSparks.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0.0, 0.08),
+		NumberSequenceKeypoint.new(1.0, 1.0),
+	})
+	inkSparks.Enabled = false
+	inkSparks.Parent = host
+	inkSparks:Emit(scaleEmitCount(6))
+
+	local neonSparks = Instance.new("ParticleEmitter")
+	neonSparks.Name = "SurfaceNeonSparks"
+	neonSparks.Orientation = Enum.ParticleOrientation.VelocityParallel
+	neonSparks.EmissionDirection = Enum.NormalId.Top
+	neonSparks.SpreadAngle = Vector2.new(74, 74)
+	neonSparks.LightEmission = 1
+	neonSparks.Brightness = 4
+	neonSparks.ZOffset = 0.25
+	neonSparks.Squash = NumberSequence.new(2.1)
+	neonSparks.Drag = 6
+	neonSparks.Lifetime = NumberRange.new(0.18, 0.26)
+	neonSparks.Speed = NumberRange.new(22 * s, 36 * s)
+	neonSparks.Color = ColorSequence.new(Color3.new(1, 1, 1), primaryCol)
+	neonSparks.Size = NumberSequence.new({
+		NumberSequenceKeypoint.new(0.0, 0.24 * s),
+		NumberSequenceKeypoint.new(1.0, 0.03 * s),
+	})
+	neonSparks.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0.0, 0.05),
+		NumberSequenceKeypoint.new(1.0, 1.0),
+	})
+	neonSparks.Enabled = false
+	neonSparks.Parent = host
+	neonSparks:Emit(scaleEmitCount(6))
+
+	-- 4) 6 a 8 linhas finas e escuras de rachadura rentes à superfície com fade-out após 4s
+	local crackCount = if performanceMode then 6 else 8
+	local crackLines: { Part } = {}
+	for i = 1, crackCount do
+		local ang = ((i - 1) / crackCount) * math.pi * 2 + (math.random() - 0.5) * 0.35
+		local tanDir = (tangU * math.cos(ang) + tangV * math.sin(ang)).Unit
+		local cLen = (2.6 + math.random() * 2.2) * s
+		local cPos = pos + n * 0.035 + tanDir * (cLen * 0.52 + 0.35 * s)
+		local cCF = CFrame.lookAt(cPos, cPos + tanDir, n)
+		local crack = makeExpoPart(
+			host,
+			"SurfaceCrackLine_" .. tostring(i),
+			Vector3.new(0.11 * s, 0.04, cLen),
+			cCF,
+			ANIME_BLACK_INK,
+			Enum.Material.SmoothPlastic,
+			0.12
+		)
+		table.insert(crackLines, crack)
+	end
+	task.delay(4.0, function()
+		for _, crack in crackLines do
+			if crack.Parent then
+				TweenService:Create(crack, TweenInfo.new(0.45, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+					Transparency = 1,
+				}):Play()
+			end
+		end
+	end)
+
+	-- 5) 8 a 10 pedrinhas 3D pequenas com surfaceColor e surfaceMaterial reais voando na direção da normal
+	local fragTotal = if performanceMode then 8 else 10
+	local fragFolder = makeVfxAnchor("SurfaceFragments", alignedCF, 0.90)
+	local fragStates: { { Part: Part, Pos: Vector3, Vel: Vector3, Rot: CFrame, Spin: CFrame } } = {}
+	for i = 1, fragTotal do
+		local ang = ((i - 1) / fragTotal) * math.pi * 2 + (math.random() - 0.5) * 0.45
+		local tanDir = (tangU * math.cos(ang) + tangV * math.sin(ang)).Unit
+		local fPos = pos + tanDir * (0.75 * s) + n * 0.35
+		local launchVel = (n * (14 + math.random() * 14) + tanDir * (11 + math.random() * 13)) * math.sqrt(s)
+		local sz = Vector3.new(0.36 + math.random() * 0.38, 0.32 + math.random() * 0.34, 0.42 + math.random() * 0.42) * s
+		local rCF = CFrame.new(fPos) * CFrame.Angles(math.random() * 6, math.random() * 6, math.random() * 6)
+		local frag = makeExpoPart(fragFolder, "SurfFrag_" .. tostring(i), sz, rCF, surfCol, surfMat, 0.04)
+		table.insert(fragStates, {
+			Part = frag,
+			Pos = fPos,
+			Vel = launchVel,
+			Rot = rCF.Rotation,
+			Spin = CFrame.Angles((math.random() - 0.5) * 0.26, (math.random() - 0.5) * 0.26, (math.random() - 0.5) * 0.26),
+		})
+	end
+
+	local t0 = os.clock()
+	local floorRefY = pos.Y - 2.6
+	local fragConn: RBXScriptConnection
+	fragConn = RunService.RenderStepped:Connect(function(dt: number)
+		local elapsed = os.clock() - t0
+		if elapsed >= 0.78 or not fragFolder.Parent then
+			fragConn:Disconnect()
+			return
+		end
+		local fadeAlpha = math.clamp((elapsed - 0.46) / 0.32, 0, 1)
+		for _, st in fragStates do
+			if st.Part.Parent then
+				st.Vel += Vector3.new(0, -64 * dt, 0)
+				st.Pos += st.Vel * dt
+				if st.Pos.Y < floorRefY and st.Vel.Y < 0 then
+					st.Pos = Vector3.new(st.Pos.X, floorRefY, st.Pos.Z)
+					st.Vel = Vector3.new(st.Vel.X * 0.65, -st.Vel.Y * 0.42, st.Vel.Z * 0.65)
+				end
+				st.Rot *= st.Spin
+				st.Part.CFrame = CFrame.new(st.Pos) * st.Rot
+				st.Part.Transparency = 0.04 + fadeAlpha * 0.96
+			end
+		end
+	end)
+end
+
+local function emitFallbackDash(cf: CFrame, primaryCol: Color3, secondaryCol: Color3, s: number)
+	startScheduler()
+	local dur = 0.16
+	local host = makeVfxAnchor("FallbackDash", cf, dur + 0.28)
+	local startR = 1.2 * s
+	local endR = 5.5 * s
+
+	-- Anel duplo fino de vento perpendicular à direção do dash (1.2 -> 5.5 studs em 0.16s)
+	spawnThinShockRing(cf, startR, endR, 0.28 * s, Color3.new(1, 1, 1), secondaryCol, 1, 4, 0.25, dur, 0.12)
+	spawnThinShockRing(cf * CFrame.new(0, 0, 0.06), startR * 1.05, endR * 1.04, 0.36 * s, ANIME_BLACK_INK, ANIME_BLACK_INK, 0, 1, -0.25, dur, 0.24)
+
+	-- 10 linhas finas de velocidade (VelocityParallel, Squash = 2.2, Speed = 26..40 oposta ao dash, Drag = 7, Lifetime = 0.18)
+	local streaks = Instance.new("ParticleEmitter")
+	streaks.Name = "DashWindLines"
+	streaks.Orientation = Enum.ParticleOrientation.VelocityParallel
+	streaks.Color = ColorSequence.new(Color3.new(1, 1, 1), primaryCol)
+	streaks.LightEmission = 1
+	streaks.Brightness = 4
+	streaks.ZOffset = 0.25
+	streaks.Squash = NumberSequence.new(2.2)
+	streaks.Drag = 7
+	streaks.Lifetime = NumberRange.new(0.18, 0.18)
+	streaks.Speed = NumberRange.new(26, 40)
+	streaks.SpreadAngle = Vector2.new(22, 22)
+	streaks.EmissionDirection = Enum.NormalId.Front
+	streaks.Size = NumberSequence.new({
+		NumberSequenceKeypoint.new(0.0, 0.18 * s),
+		NumberSequenceKeypoint.new(1.0, 0.02 * s),
+	})
+	streaks.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0.0, 0.12),
+		NumberSequenceKeypoint.new(1.0, 1.0),
+	})
+	streaks.Enabled = false
+	streaks.Parent = host
+	streaks:Emit(scaleEmitCount(10))
+
+	-- 3 puffs leves de poeira nos pés (smoke_main.dds) apenas se estiver no chão
+	local groundRay = Workspace:Raycast(cf.Position, Vector3.new(0, -4.6, 0), cachedRayParams)
+	if groundRay and groundRay.Instance and groundRay.Instance.CanCollide then
+		local footHost = makeVfxAnchor("DashFootDustHost", CFrame.new(groundRay.Position + Vector3.new(0, 0.25, 0)), 0.42)
+		local footDust = Instance.new("ParticleEmitter")
+		footDust.Name = "DashFootDust"
+		footDust.Texture = SMOKE_TEXTURE
+		footDust.LightEmission = 0
+		footDust.ZOffset = -0.25
+		footDust.Color = ColorSequence.new(groundRay.Instance.Color:Lerp(Color3.fromRGB(220, 224, 232), 0.55), groundRay.Instance.Color)
+		footDust.Drag = 6
+		footDust.Lifetime = NumberRange.new(0.26, 0.36)
+		footDust.Speed = NumberRange.new(7, 13)
+		footDust.EmissionDirection = Enum.NormalId.Top
+		footDust.SpreadAngle = Vector2.new(72, 72)
+		footDust.RotSpeed = NumberRange.new(-140, 140)
+		footDust.Size = NumberSequence.new({
+			NumberSequenceKeypoint.new(0.0, 0.9),
+			NumberSequenceKeypoint.new(1.0, 2.2),
+		})
+		footDust.Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0.0, 0.30),
+			NumberSequenceKeypoint.new(1.0, 1.0),
+		})
+		footDust.Enabled = false
+		footDust.Parent = footHost
+		footDust:Emit(scaleEmitCount(3))
+	end
+end
+
+local function emitFallbackCritical(cf: CFrame, primaryCol: Color3, secondaryCol: Color3, s: number)
+	local host = makeVfxAnchor("FallbackCritical", cf, 0.45)
+
+	-- Flash intenso (Brightness = 5)
+	local flash = Instance.new("ParticleEmitter")
+	flash.Name = "CritFlash"
+	flash.Color = ColorSequence.new(Color3.new(1, 1, 1), primaryCol)
+	flash.LightEmission = 1
+	flash.Brightness = 5
+	flash.ZOffset = 0.25
+	flash.Lifetime = NumberRange.new(0.10, 0.10)
+	flash.Speed = NumberRange.new(0, 0)
+	flash.Size = NumberSequence.new({
+		NumberSequenceKeypoint.new(0.0, 0.9 * s),
+		NumberSequenceKeypoint.new(1.0, 4.6 * s),
+	})
+	flash.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0.0, 0.02),
+		NumberSequenceKeypoint.new(1.0, 1.0),
+	})
+	flash.Enabled = false
+	flash.Parent = host
+	flash:Emit(1)
+
+	-- 2 anéis de choque em sequência (0.04s de diferença) com contraste preto + neon
+	spawnThinShockRing(cf * CFrame.Angles(math.rad(16), 0, 0), 0.9 * s, 5.4 * s, 0.34 * s, Color3.new(1, 1, 1), primaryCol, 1, 4, 0.25, 0.20, 0.08)
+	spawnThinShockRing(cf * CFrame.Angles(math.rad(16), 0, 0) * CFrame.new(0, 0, -0.05), 1.0 * s, 5.7 * s, 0.42 * s, ANIME_BLACK_INK, ANIME_BLACK_INK, 0, 1, -0.25, 0.20, 0.22)
+	task.delay(0.04, function()
+		spawnThinShockRing(cf * CFrame.Angles(math.rad(-22), math.rad(18), 0), 1.1 * s, 6.6 * s, 0.30 * s, secondaryCol, primaryCol, 1, 4, 0.25, 0.22, 0.12)
+	end)
+
+	-- 14 linhas radiais brilhantes + contraste preto
+	local brightRays = Instance.new("ParticleEmitter")
+	brightRays.Name = "CritBrightRays"
+	brightRays.Orientation = Enum.ParticleOrientation.VelocityParallel
+	brightRays.Color = ColorSequence.new(Color3.new(1, 1, 1), primaryCol)
+	brightRays.LightEmission = 1
+	brightRays.Brightness = 4
+	brightRays.ZOffset = 0.25
+	brightRays.Squash = NumberSequence.new(2.2)
+	brightRays.Drag = 8
+	brightRays.Lifetime = NumberRange.new(0.18, 0.22)
+	brightRays.Speed = NumberRange.new(26 * s, 44 * s)
+	brightRays.SpreadAngle = Vector2.new(180, 180)
+	brightRays.Size = NumberSequence.new({
+		NumberSequenceKeypoint.new(0.0, 0.28 * s),
+		NumberSequenceKeypoint.new(1.0, 0.03 * s),
+	})
+	brightRays.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0.0, 0.04),
+		NumberSequenceKeypoint.new(1.0, 1.0),
+	})
+	brightRays.Enabled = false
+	brightRays.Parent = host
+	brightRays:Emit(scaleEmitCount(14))
+
+	local darkRays = Instance.new("ParticleEmitter")
+	darkRays.Name = "CritDarkRays"
+	darkRays.Orientation = Enum.ParticleOrientation.VelocityParallel
+	darkRays.Color = ColorSequence.new(ANIME_BLACK_INK)
+	darkRays.LightEmission = 0
+	darkRays.ZOffset = -0.25
+	darkRays.Squash = NumberSequence.new(2.2)
+	darkRays.Drag = 8
+	darkRays.Lifetime = NumberRange.new(0.18, 0.22)
+	darkRays.Speed = NumberRange.new(24 * s, 40 * s)
+	darkRays.SpreadAngle = Vector2.new(180, 180)
+	darkRays.Size = NumberSequence.new({
+		NumberSequenceKeypoint.new(0.0, 0.32 * s),
+		NumberSequenceKeypoint.new(1.0, 0.04 * s),
+	})
+	darkRays.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0.0, 0.10),
+		NumberSequenceKeypoint.new(1.0, 1.0),
+	})
+	darkRays.Enabled = false
+	darkRays.Parent = host
+	darkRays:Emit(scaleEmitCount(6))
+end
+
+local function emitFallbackBlackFlash(cf: CFrame, primaryCol: Color3, secondaryCol: Color3, s: number)
+	local bfCrimson = Color3.fromRGB(255, 22, 52)
+	local bfRimCol = primaryCol or bfCrimson
+	local host = makeVfxAnchor("FallbackBlackFlash", cf, 0.50)
+
+	-- Núcleo preto absoluto (LightEmission = 0, ZOffset = 0.5)
+	local voidCore = Instance.new("ParticleEmitter")
+	voidCore.Name = "BlackFlashVoidCore"
+	voidCore.Color = ColorSequence.new(ANIME_BLACK_INK, Color3.fromRGB(6, 4, 8))
+	voidCore.LightEmission = 0
+	voidCore.ZOffset = 0.5
+	voidCore.Lifetime = NumberRange.new(0.18, 0.18)
+	voidCore.Speed = NumberRange.new(0, 0.2)
+	voidCore.Size = NumberSequence.new({
+		NumberSequenceKeypoint.new(0.0, 1.4 * s),
+		NumberSequenceKeypoint.new(0.35, 3.8 * s),
+		NumberSequenceKeypoint.new(1.0, 5.2 * s),
+	})
+	voidCore.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0.0, 0.0),
+		NumberSequenceKeypoint.new(1.0, 1.0),
+	})
+	voidCore.Enabled = false
+	voidCore.Parent = host
+	voidCore:Emit(2)
+
+	-- Halo carmesim neon (Brightness = 5, LightEmission = 1, ZOffset = 0.25)
+	local crimHalo = Instance.new("ParticleEmitter")
+	crimHalo.Name = "BlackFlashCrimsonHalo"
+	crimHalo.Color = ColorSequence.new(bfRimCol, secondaryCol)
+	crimHalo.LightEmission = 1
+	crimHalo.Brightness = 5
+	crimHalo.ZOffset = 0.25
+	crimHalo.Lifetime = NumberRange.new(0.16, 0.16)
+	crimHalo.Speed = NumberRange.new(0, 0.2)
+	crimHalo.Size = NumberSequence.new({
+		NumberSequenceKeypoint.new(0.0, 1.9 * s),
+		NumberSequenceKeypoint.new(0.45, 5.0 * s),
+		NumberSequenceKeypoint.new(1.0, 6.4 * s),
+	})
+	crimHalo.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0.0, 0.08),
+		NumberSequenceKeypoint.new(1.0, 1.0),
+	})
+	crimHalo.Enabled = false
+	crimHalo.Parent = host
+	crimHalo:Emit(2)
+
+	spawnThinShockRing(cf * CFrame.Angles(math.rad(14), 0, 0), 1.1 * s, 6.8 * s, 0.42 * s, bfRimCol, Color3.new(1, 1, 1), 1, 5, 0.25, 0.22, 0.08)
+	spawnThinShockRing(cf * CFrame.Angles(math.rad(-22), math.rad(18), 0), 1.2 * s, 7.2 * s, 0.48 * s, ANIME_BLACK_INK, ANIME_BLACK_INK, 0, 1, -0.25, 0.22, 0.16)
+
+	local sparksRed = Instance.new("ParticleEmitter")
+	sparksRed.Name = "BlackFlashRedSparks"
+	sparksRed.Orientation = Enum.ParticleOrientation.VelocityParallel
+	sparksRed.Color = ColorSequence.new(bfRimCol, Color3.new(1, 1, 1))
+	sparksRed.LightEmission = 1
+	sparksRed.Brightness = 5
+	sparksRed.ZOffset = 0.25
+	sparksRed.Squash = NumberSequence.new(2.2)
+	sparksRed.Drag = 6
+	sparksRed.Lifetime = NumberRange.new(0.20, 0.28)
+	sparksRed.Speed = NumberRange.new(28 * s, 46 * s)
+	sparksRed.SpreadAngle = Vector2.new(180, 180)
+	sparksRed.Size = NumberSequence.new({
+		NumberSequenceKeypoint.new(0.0, 0.32 * s),
+		NumberSequenceKeypoint.new(1.0, 0.04 * s),
+	})
+	sparksRed.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0.0, 0.04),
+		NumberSequenceKeypoint.new(1.0, 1.0),
+	})
+	sparksRed.Enabled = false
+	sparksRed.Parent = host
+	sparksRed:Emit(scaleEmitCount(14))
+
+	local sparksBlack = Instance.new("ParticleEmitter")
+	sparksBlack.Name = "BlackFlashInkSparks"
+	sparksBlack.Orientation = Enum.ParticleOrientation.VelocityParallel
+	sparksBlack.Color = ColorSequence.new(ANIME_BLACK_INK)
+	sparksBlack.LightEmission = 0
+	sparksBlack.ZOffset = -0.25
+	sparksBlack.Squash = NumberSequence.new(2.2)
+	sparksBlack.Drag = 6
+	sparksBlack.Lifetime = NumberRange.new(0.20, 0.28)
+	sparksBlack.Speed = NumberRange.new(26 * s, 44 * s)
+	sparksBlack.SpreadAngle = Vector2.new(180, 180)
+	sparksBlack.Size = NumberSequence.new({
+		NumberSequenceKeypoint.new(0.0, 0.38 * s),
+		NumberSequenceKeypoint.new(1.0, 0.05 * s),
+	})
+	sparksBlack.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0.0, 0.06),
+		NumberSequenceKeypoint.new(1.0, 1.0),
+	})
+	sparksBlack.Enabled = false
+	sparksBlack.Parent = host
+	sparksBlack:Emit(scaleEmitCount(10))
+
+	-- Arcos elétricos irregulares vermelhos e pretos
+	AnimeVFX.SpawnLightningArcs(cf.Position, scaleEmitCount(7), bfCrimson, ANIME_BLACK_INK, 4.8 * s, 0.22 * s, 0.24)
+end
+
+-- Sistema híbrido: busca template pronto em ReplicatedStorage.VFXTemplates ou dispara fallback procedural em ParticleEmitter/Beam
+function AnimeVFX.EmitTemplate(
+	templateName: string,
+	targetCFrame: CFrame,
+	primaryColor: Color3?,
+	secondaryColor: Color3?,
+	scale: number?,
+	surfaceOpts: { SurfaceColor: Color3?, SurfaceMaterial: Enum.Material? }?
+): boolean
+	local s = math.max(0.25, scale or 1.0)
+	local pCol = primaryColor or Color3.fromRGB(255, 224, 128)
+	local sCol = secondaryColor or pCol
+
+	local templatesFolder = ReplicatedStorage:FindFirstChild("VFXTemplates")
+	local template = if templatesFolder then templatesFolder:FindFirstChild(templateName) else nil
+	if template then
+		startScheduler()
+		local vfxFolder = makeVFXFolder()
+		local clone = template:Clone()
+		local cleanupRoot: Instance = clone
+		local placedCF = targetCFrame
+
+		if clone:IsA("Attachment") then
+			local host = makeExpoPart(vfxFolder, "VFXTemplateHost_" .. templateName, Vector3.new(0.2, 0.2, 0.2), placedCF, ANIME_BLACK_INK, Enum.Material.SmoothPlastic, 1)
+			clone.Position *= s
+			clone.Parent = host
+			cleanupRoot = host
+		elseif clone:IsA("BasePart") then
+			clone.Anchored = true
+			clone.CanCollide = false
+			clone.CanQuery = false
+			clone.CanTouch = false
+			clone.CastShadow = false
+			clone.Size *= s
+			for _, desc in clone:GetDescendants() do
+				if desc:IsA("Attachment") then
+					desc.Position *= s
+				end
+			end
+			clone.CFrame = placedCF
+			clone.Parent = vfxFolder
+		elseif clone:IsA("Model") then
+			local originCF = clone:GetPivot()
+			for _, desc in clone:GetDescendants() do
+				if desc:IsA("BasePart") then
+					desc.Anchored = true
+					desc.CanCollide = false
+					desc.CanQuery = false
+					desc.CanTouch = false
+					desc.CastShadow = false
+					local rel = originCF:ToObjectSpace(desc.CFrame)
+					desc.Size *= s
+					desc.CFrame = placedCF * CFrame.new(rel.Position * s) * rel.Rotation
+				elseif desc:IsA("Attachment") then
+					desc.Position *= s
+				end
+			end
+			clone.Parent = vfxFolder
+		else
+			local modelWrap = Instance.new("Model")
+			modelWrap.Name = "VFXTemplate_" .. templateName
+			for _, ch in clone:GetChildren() do
+				ch.Parent = modelWrap
+			end
+			clone:Destroy()
+			for _, desc in modelWrap:GetDescendants() do
+				if desc:IsA("BasePart") then
+					desc.Anchored = true
+					desc.CanCollide = false
+					desc.CanQuery = false
+					desc.CanTouch = false
+					desc.CastShadow = false
+					desc.Size *= s
+					desc.CFrame = placedCF
+				elseif desc:IsA("Attachment") then
+					desc.Position *= s
+				end
+			end
+			modelWrap.Parent = vfxFolder
+			cleanupRoot = modelWrap
+		end
+
+		local maxLife = 0.30
+		local targets = cleanupRoot:GetDescendants()
+		table.insert(targets, cleanupRoot)
+		for _, desc in targets do
+			if desc:IsA("ParticleEmitter") then
+				desc.Enabled = false
+				if shouldKeepDarkInk(desc, desc.Color) then
+					desc.Color = ColorSequence.new(ANIME_BLACK_INK)
+				else
+					desc.Color = ColorSequence.new(pCol, sCol)
+				end
+				desc.Size = scaleNumberSeq(desc.Size, s)
+				desc.Speed = NumberRange.new(desc.Speed.Min * s, desc.Speed.Max * s)
+				if desc.Acceleration.Magnitude > 0.001 then
+					desc.Acceleration *= s
+				end
+				local rawCount = desc:GetAttribute("EmitCount")
+				local count = if typeof(rawCount) == "number" and rawCount > 0 then math.round(rawCount) else 1
+				if performanceMode then
+					count = math.max(1, math.round(count * 0.6))
+				end
+				maxLife = math.max(maxLife, desc.Lifetime.Max)
+				desc:Emit(count)
+			elseif desc:IsA("Beam") then
+				if shouldKeepDarkInk(desc, desc.Color) then
+					desc.Color = ColorSequence.new(ANIME_BLACK_INK)
+				else
+					desc.Color = ColorSequence.new(pCol, sCol)
+				end
+				desc.Width0 *= s
+				desc.Width1 *= s
+				desc.CurveSize0 *= s
+				desc.CurveSize1 *= s
+				desc.Enabled = true
+				fadeBeamOutViaScheduler(desc, 0.22)
+				maxLife = math.max(maxLife, 0.32)
+			end
+		end
+
+		Debris:AddItem(cleanupRoot, maxLife + 0.25)
+		return true
+	end
+
+	if templateName == "RegularSlash" then
+		emitFallbackSlash(targetCFrame, pCol, sCol, s, false)
+	elseif templateName == "BetterSlash" then
+		emitFallbackSlash(targetCFrame, pCol, sCol, s, true)
+	elseif templateName == "PunchWind" then
+		emitFallbackPunchWind(targetCFrame, pCol, sCol, s)
+	elseif templateName == "Punch" then
+		emitFallbackPunch(targetCFrame, pCol, sCol, s)
+	elseif templateName == "GroundImpact" then
+		emitFallbackGroundImpact(targetCFrame, pCol, sCol, s, surfaceOpts)
+	elseif templateName == "Dash" then
+		emitFallbackDash(targetCFrame, pCol, sCol, s)
+	elseif templateName == "BlackFlash" then
+		emitFallbackBlackFlash(targetCFrame, pCol, sCol, s)
+	else
+		emitFallbackCritical(targetCFrame, pCol, sCol, s)
+	end
+	return false
+end
+
+-- 1. RegularSlash (M1 1..4 de Espadas - Asta e Ichigo)
+function AnimeVFX.SpawnRegularSlash(
+	cf: CFrame,
+	coreColor: Color3,
+	accentColor: Color3,
+	scale: number?,
+	_spinDir: number?
+)
+	AnimeVFX.EmitTemplate("RegularSlash", cf, coreColor, accentColor, scale or 1.0)
+end
+
+-- 2. BetterSlash (5º M1 e golpes pesados de Espada)
+function AnimeVFX.SpawnBetterSlash(
+	cf: CFrame,
+	coreColor: Color3,
+	accentColor: Color3,
+	scale: number?
+)
+	AnimeVFX.EmitTemplate("BetterSlash", cf, coreColor, accentColor, scale or 1.0)
+end
+
+-- 3. PunchWindArc (Vento obrigatório no swing de socos/chutes Fists)
+function AnimeVFX.SpawnPunchWindArc(
+	originCF: CFrame,
+	comboStep: number,
+	accentColor: Color3,
+	isHeavy: boolean?
+)
+	local heavy = isHeavy == true or comboStep >= 5
+	local tiltAngles = { -16, 164, 78, -42, 4 }
+	local rollDeg = tiltAngles[((comboStep - 1) % #tiltAngles) + 1] or 0
+	local cf = originCF * CFrame.Angles(0, 0, math.rad(rollDeg))
+	AnimeVFX.EmitTemplate("PunchWind", cf, accentColor, Color3.fromRGB(240, 248, 255), if heavy then 1.32 else 1.0)
+end
+
+-- 4. PunchImpact (Impacto no acerto de socos e chutes Fists)
+function AnimeVFX.SpawnPunchImpact(
+	hitPos: Vector3,
+	attackDir: Vector3,
+	coreColor: Color3,
+	accentColor: Color3,
+	isHeavy: boolean?
+)
+	local dir = if attackDir.Magnitude > 0.05 then attackDir.Unit else Vector3.new(0, 0, -1)
+	local cf = safeLookAt(hitPos, hitPos + dir)
+	AnimeVFX.EmitTemplate("Punch", cf, accentColor, coreColor, if isHeavy then 1.38 else 1.0)
+end
+
+-- 5. SurfaceImpact / GroundImpact (Impacto visual em paredes e slams alinhado à normal)
+function AnimeVFX.SpawnSurfaceImpact(
+	position: Vector3,
+	normal: Vector3,
+	surfaceColor: Color3?,
+	surfaceMaterial: Enum.Material?,
+	accentColor: Color3?,
+	intensity: number?
+)
+	local n, tangU, _ = makeSurfaceBasis(normal)
+	local alignedCF = CFrame.lookAt(position, position + tangU, n)
+	local acc = accentColor or Color3.fromRGB(255, 210, 110)
+	local surf = surfaceColor or Color3.fromRGB(132, 136, 144)
+	AnimeVFX.EmitTemplate("GroundImpact", alignedCF, acc, surf, math.clamp(intensity or 1.0, 0.65, 2.2), {
+		SurfaceColor = surfaceColor,
+		SurfaceMaterial = surfaceMaterial,
+	})
+end
+
+-- 6. Dash (Anel fino de vento + linhas finas saindo para trás)
+function AnimeVFX.SpawnDashWind(rootPart: BasePart, moveDir: Vector3, accentColor: Color3?)
+	local dir = if moveDir.Magnitude > 0.05 then moveDir.Unit else rootPart.CFrame.LookVector
+	local backPos = rootPart.Position - dir * 1.15
+	local cf = safeLookAt(backPos, backPos - dir)
+	AnimeVFX.EmitTemplate("Dash", cf, accentColor or Color3.fromRGB(215, 238, 255), Color3.fromRGB(242, 248, 255), 1.0)
+end
+
+-- 7. CriticalImpact ("Default" ou "BlackFlash" com ImpactFrame restrito a atacante/alvo)
+function AnimeVFX.SpawnCriticalImpact(
+	hitPos: Vector3,
+	accentColor: Color3?,
+	variant: string?,
+	attacker: Model?,
+	target: Model?
+)
+	if variant == "BlackFlash" then
+		local bfCrimson = Color3.fromRGB(255, 22, 52)
+		AnimeVFX.EmitTemplate("BlackFlash", CFrame.new(hitPos), bfCrimson, Color3.fromRGB(255, 110, 130), 1.15)
+		local localChar = Players.LocalPlayer and Players.LocalPlayer.Character
+		if localChar and (localChar == attacker or localChar == target) then
+			AnimeVFX.PlayImpactFrame(bfCrimson, 0.06, true)
+		end
+		return
+	end
+	local accCol = accentColor or Color3.fromRGB(255, 214, 96)
+	AnimeVFX.EmitTemplate("Critical", CFrame.new(hitPos), accCol, Color3.new(1, 1, 1), 1.0)
+end
+
+-- Paleta alternativa "Mastery Variant" (Mst. 10+) para M1 e Dash
+local MASTERY_VARIANT_COLORS: { [string]: { Color3 } } = {
+	Natsu = { Color3.fromRGB(255, 224, 112), Color3.fromRGB(255, 250, 225) },
+	Yuji = { Color3.fromRGB(220, 48, 255), Color3.fromRGB(255, 42, 84) },
+	Goku = { Color3.fromRGB(210, 240, 255), Color3.fromRGB(145, 215, 255) },
+	Naruto = { Color3.fromRGB(64, 245, 198), Color3.fromRGB(255, 224, 102) },
+	Sasuke = { Color3.fromRGB(232, 82, 255), Color3.fromRGB(110, 175, 255) },
+	Luffy = { Color3.fromRGB(246, 244, 255), Color3.fromRGB(192, 138, 255) },
+	Jotaro = { Color3.fromRGB(255, 208, 74), Color3.fromRGB(185, 115, 255) },
+	Gon = { Color3.fromRGB(84, 255, 152), Color3.fromRGB(255, 224, 96) },
+	Asta = { Color3.fromRGB(248, 248, 255), Color3.fromRGB(235, 32, 62) },
+	Ichigo = { Color3.fromRGB(255, 214, 92), Color3.fromRGB(245, 248, 255) },
+}
+
+function AnimeVFX.GetMasteryVariantPalette(charId: string?, fallbackAccent: Color3): (Color3, Color3)
+	if typeof(charId) == "string" then
+		local entry = MASTERY_VARIANT_COLORS[charId]
+		if entry then
+			return entry[1], entry[2]
+		end
+	end
+	return fallbackAccent:Lerp(Color3.fromRGB(255, 235, 145), 0.55), Color3.new(1, 1, 1)
+end
+
+-- Mst. 3+: anel de contorno luminoso extra no 5º M1 (desativado em PerformanceMode)
+function AnimeVFX.SpawnMasteryFinisherRing(pos: Vector3, accentColor: Color3)
+	if performanceMode then
+		return
+	end
+	local cf = CFrame.new(pos) * CFrame.Angles(math.rad(18), math.rad(12), 0)
+	AnimeVFX.SpawnShockwaveRing(cf, 1.15, 6.4, 0.55, accentColor, 0.24)
+	AnimeVFX.SpawnShockwaveRing(cf * CFrame.new(0, 0.08, 0), 1.0, 5.4, 0.34, ANIME_BLACK_INK, 0.20)
+end
+
+-- Mst. 5+: brilho sutil nos pulsos ou na lâmina em Idle na cor temática (desativado em PerformanceMode)
+function AnimeVFX.RefreshMasteryAura(character: Model, themeColor: Color3?)
+	if not character or not character.Parent then
+		return
+	end
+	for _, desc in character:GetDescendants() do
+		if desc.Name == "MasteryWristGlowL" or desc.Name == "MasteryWristGlowR" or desc.Name == "MasteryBladeGlow" then
+			desc:Destroy()
+		end
+	end
+
+	if performanceMode then
+		return
+	end
+	local hum = character:FindFirstChildOfClass("Humanoid")
+	if not hum or hum.Health <= 0 then
+		return
+	end
+	local mLvl = character:GetAttribute("MasteryLevel")
+	if typeof(mLvl) ~= "number" or mLvl < 5 then
+		return
+	end
+
+	local col = themeColor or Color3.fromRGB(255, 214, 96)
+	local charId = character:GetAttribute("CharacterId") :: string?
+	local isSword = (charId == "Asta" or charId == "Ichigo")
+	if isSword then
+		local swordModel = character:FindFirstChild("DanmaSword") or character:FindFirstChild("ZangetsuSword")
+		local blade = if swordModel then swordModel:FindFirstChild("BladeBody") else nil
+		if blade and blade:IsA("BasePart") then
+			local rail = Instance.new("Part")
+			rail.Name = "MasteryBladeGlow"
+			rail.Size = blade.Size + Vector3.new(0.08, 0.08, 0.08)
+			rail.Color = col
+			rail.Material = Enum.Material.Neon
+			rail.Transparency = 0.72
+			rail.CanCollide = false
+			rail.CanQuery = false
+			rail.CanTouch = false
+			rail.Massless = true
+			rail.CastShadow = false
+			rail.CFrame = blade.CFrame
+			rail.Parent = blade
+			local weld = Instance.new("WeldConstraint")
+			weld.Part0 = blade
+			weld.Part1 = rail
+			weld.Parent = rail
+			return
+		end
+	end
+
+	for _, pair in { { "LeftHand", "LeftLowerArm", "MasteryWristGlowL" }, { "RightHand", "RightLowerArm", "MasteryWristGlowR" } } do
+		local wrist = (character:FindFirstChild(pair[1]) or character:FindFirstChild(pair[2])) :: BasePart?
+		if wrist and wrist:IsA("BasePart") then
+			local ring = Instance.new("Part")
+			ring.Name = pair[3]
+			ring.Shape = Enum.PartType.Cylinder
+			ring.Size = Vector3.new(0.14, 0.56, 0.56)
+			ring.Color = col
+			ring.Material = Enum.Material.Neon
+			ring.Transparency = 0.54
+			ring.CanCollide = false
+			ring.CanQuery = false
+			ring.CanTouch = false
+			ring.Massless = true
+			ring.CastShadow = false
+			ring.CFrame = wrist.CFrame * CFrame.Angles(0, 0, math.rad(90))
+			ring.Parent = wrist
+			local weld = Instance.new("WeldConstraint")
+			weld.Part0 = wrist
+			weld.Part1 = ring
+			weld.Parent = ring
+		end
+	end
+end
+
+-- Rastro extra de faíscas + poeira no corpo arremessado durante Kill Finisher
+function AnimeVFX.SpawnKillFinisherTrail(targetModel: Model?, originPos: Vector3, accentColor: Color3)
+	AnimeVFX.SpawnSparkShards(originPos, if performanceMode then 8 else 14, Color3.new(1, 1, 1), accentColor, 38, 0.92, 0.25)
+	AnimeVFX.SpawnDustBurst(originPos - Vector3.new(0, 1.8, 0), Color3.fromRGB(220, 224, 232), if performanceMode then 4 else 8)
+	if not targetModel or not targetModel.Parent then
+		return
+	end
+	local trackPart = (targetModel:FindFirstChild("HumanoidRootPart") or targetModel:FindFirstChild("UpperTorso")) :: BasePart?
+	if not trackPart then
+		return
+	end
+	for step = 1, 4 do
+		task.delay(step * 0.08, function()
+			if trackPart.Parent then
+				AnimeVFX.SpawnSparkShards(trackPart.Position, if performanceMode then 3 else 5, Color3.new(1, 1, 1), accentColor, 22, 0.65, 0.15)
+				if step % 2 == 0 then
+					AnimeVFX.SpawnDustBurst(trackPart.Position, Color3.fromRGB(215, 218, 226), 3)
+				end
+			end
+		end)
+	end
+end
+
+-- Bounty de Killstreak (5+ abates em servidor público): contorno dourado-avermelhado sutil + ícone discreto acima da cabeça
+function AnimeVFX.RefreshBountyVisual(character: Model, bountyLabelText: string?)
+	if not character or not character.Parent then
+		return
+	end
+	local existingHL = character:FindFirstChild("BountyHighlight")
+	local existingBB = character:FindFirstChild("BountyOverhead")
+	local hum = character:FindFirstChildOfClass("Humanoid")
+	local isPublic = Workspace:GetAttribute("ServerMode") ~= "Training"
+	local active = isPublic and character:GetAttribute("BountyActive") == true and hum ~= nil and hum.Health > 0
+
+	if not active then
+		if existingHL then
+			existingHL:Destroy()
+		end
+		if existingBB then
+			existingBB:Destroy()
+		end
+		return
+	end
+
+	if not existingHL then
+		local hl = Instance.new("Highlight")
+		hl.Name = "BountyHighlight"
+		hl.DepthMode = Enum.HighlightDepthMode.Occluded
+		hl.FillColor = Color3.fromRGB(255, 86, 36)
+		hl.FillTransparency = 0.84
+		hl.OutlineColor = Color3.fromRGB(255, 214, 68)
+		hl.OutlineTransparency = 0.16
+		hl.Adornee = character
+		hl.Parent = character
+	end
+
+	local head = (character:FindFirstChild("Head") or character:FindFirstChild("UpperTorso")) :: BasePart?
+	if head and head:IsA("BasePart") then
+		if not existingBB then
+			local bb = Instance.new("BillboardGui")
+			bb.Name = "BountyOverhead"
+			bb.Size = UDim2.fromOffset(118, 22)
+			bb.StudsOffsetWorldSpace = Vector3.new(0, 2.75, 0)
+			bb.AlwaysOnTop = false
+			bb.MaxDistance = 95
+			bb.Adornee = head
+			bb.Parent = character
+
+			local lbl = Instance.new("TextLabel")
+			lbl.Name = "Label"
+			lbl.Size = UDim2.fromScale(1, 1)
+			lbl.BackgroundColor3 = Color3.fromRGB(24, 14, 16)
+			lbl.BackgroundTransparency = 0.25
+			lbl.Text = bountyLabelText or "★ BOUNTY"
+			lbl.TextColor3 = Color3.fromRGB(255, 216, 78)
+			lbl.TextStrokeColor3 = Color3.fromRGB(10, 8, 12)
+			lbl.TextStrokeTransparency = 0.15
+			lbl.Font = Enum.Font.GothamBlack
+			lbl.TextSize = 11
+			lbl.Parent = bb
+
+			local c = Instance.new("UICorner")
+			c.CornerRadius = UDim.new(0, 4)
+			c.Parent = lbl
+		else
+			local lbl = existingBB:FindFirstChild("Label")
+			if lbl and lbl:IsA("TextLabel") and bountyLabelText then
+				lbl.Text = bountyLabelText
+			end
+		end
 	end
 end
 

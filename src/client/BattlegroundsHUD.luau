@@ -9,11 +9,14 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local StarterGui = game:GetService("StarterGui")
 local TextChatService = game:GetService("TextChatService")
 local TweenService = game:GetService("TweenService")
+local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local CharacterRegistry = require(Shared:WaitForChild("Characters"))
+local CombatData = require(Shared:WaitForChild("CombatData"))
 local Localization = require(Shared:WaitForChild("Localization"))
 local MasteryConfig = require(Shared:WaitForChild("MasteryConfig"))
+local ServerModeConfig = require(Shared:WaitForChild("ServerModeConfig"))
 local StatusEffects = require(Shared:WaitForChild("StatusEffects"))
 
 local BattlegroundsHUD = {}
@@ -32,6 +35,7 @@ export type Callbacks = {
 	ToggleDamageNumbers: () -> boolean,
 	ToggleHitboxes: () -> boolean,
 	TogglePerformanceMode: () -> boolean,
+	ToggleMasteryVariant: (() -> boolean)?,
 	SpawnTestNpc: ((charId: string, slotIndex: number, awakened: boolean) -> ())?,
 	ClearTestNpcs: (() -> ())?,
 	SwitchServerMode: (() -> ())?,
@@ -43,6 +47,7 @@ export type Callbacks = {
 		DamageNumbers: boolean,
 		ShowHitboxes: boolean,
 		PerformanceMode: boolean,
+		MasteryVariant: boolean?,
 	},
 }
 
@@ -248,6 +253,8 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 	local comboCount = 0
 	local comboDamage = 0
 	local comboToken = 0
+	local comboStartClock = 0
+	local sessionBestCombo = 0
 
 	-- =========================================================================
 	-- MIRA SHIFTLOCK
@@ -851,7 +858,7 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 	comboFrame.Name = "ComboCounter"
 	comboFrame.AnchorPoint = Vector2.new(0, 0.5)
 	comboFrame.Position = UDim2.new(0, 22, 0.45, 0)
-	comboFrame.Size = UDim2.fromOffset(180, 48)
+	comboFrame.Size = UDim2.fromOffset(224, 66)
 	comboFrame.BackgroundTransparency = 1
 	comboFrame.Rotation = -4
 	comboFrame.Visible = false
@@ -886,6 +893,20 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 	comboDmgLabel.TextSize = 11
 	comboDmgLabel.TextXAlignment = Enum.TextXAlignment.Left
 	comboDmgLabel.Parent = comboFrame
+
+	local comboTrainingLabel = Instance.new("TextLabel")
+	comboTrainingLabel.Position = UDim2.fromOffset(2, 44)
+	comboTrainingLabel.Size = UDim2.new(1, 0, 0, 15)
+	comboTrainingLabel.BackgroundTransparency = 1
+	comboTrainingLabel.Text = ""
+	comboTrainingLabel.TextColor3 = Color3.fromRGB(165, 228, 255)
+	comboTrainingLabel.TextStrokeColor3 = PALETTE.InkBorder
+	comboTrainingLabel.TextStrokeTransparency = 0.25
+	comboTrainingLabel.Font = Enum.Font.GothamBold
+	comboTrainingLabel.TextSize = 10
+	comboTrainingLabel.TextXAlignment = Enum.TextXAlignment.Left
+	comboTrainingLabel.Visible = false
+	comboTrainingLabel.Parent = comboFrame
 
 	-- =========================================================================
 	-- LINHA DISCRETA DE CONTROLES (Base central — deixa canto inferior esquerdo livre pro Chat)
@@ -2051,6 +2072,105 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 		activeMeta.TextTruncate = Enum.TextTruncate.AtEnd
 		activeMeta.TextXAlignment = Enum.TextXAlignment.Left
 		activeMeta.Parent = charMenu
+
+		local passiveLbl = Instance.new("TextLabel")
+		passiveLbl.LayoutOrder = 8
+		passiveLbl.Size = UDim2.new(1, 0, 0, 15)
+		passiveLbl.BackgroundTransparency = 1
+		passiveLbl.Text = Localization.Format("CharMenu_PassivePrefix", nil, CombatData.GetPassiveSummary(activeCharId, Localization.GetLanguage()))
+		passiveLbl.TextColor3 = PALETTE.TextDim
+		passiveLbl.Font = Enum.Font.GothamMedium
+		passiveLbl.TextSize = 9
+		passiveLbl.TextTruncate = Enum.TextTruncate.AtEnd
+		passiveLbl.TextXAlignment = Enum.TextXAlignment.Left
+		passiveLbl.Parent = charMenu
+
+		for _, childBtn in tabsRow:GetChildren() do
+			if childBtn:IsA("TextButton") then
+				local cardIdx = childBtn.LayoutOrder
+				local previewId = filteredIds[cardIdx]
+				if previewId then
+					childBtn.MouseEnter:Connect(function()
+						local pCfg = CharacterRegistry.Get(previewId)
+						local pAnime = CharacterRegistry.GetAnimeInfo(previewId)
+						local pStyle = CharacterRegistry.GetFightingStyleInfo(previewId)
+						local pMst = getMasterySnapshot(previewId)
+						activeMeta.Text = string.format(
+							"%s  •  %s  •  %s  •  %s",
+							pCfg.DisplayName,
+							pAnime.ShortLabel,
+							Localization.GetFightingStyleName(pStyle.Id),
+							Localization.Format("CharMenu_MasteryShort", nil, pMst.Level)
+						)
+						activeMeta.TextColor3 = pCfg.AccentColor
+						passiveLbl.Text = Localization.Format("CharMenu_PassivePrefix", nil, CombatData.GetPassiveSummary(previewId, Localization.GetLanguage()))
+					end)
+					childBtn.MouseLeave:Connect(function()
+						activeMeta.Text = string.format(
+							"%s  •  %s  •  %s  •  %s",
+							activeCfg.DisplayName,
+							activeAnimeInfo.ShortLabel,
+							Localization.GetFightingStyleName(activeStyleInfo.Id),
+							Localization.Format("CharMenu_MasteryShort", nil, activeMastery.Level)
+						)
+						activeMeta.TextColor3 = activeCfg.AccentColor
+						passiveLbl.Text = Localization.Format("CharMenu_PassivePrefix", nil, CombatData.GetPassiveSummary(activeCharId, Localization.GetLanguage()))
+					end)
+				end
+			end
+		end
+
+		local variantRow = Instance.new("Frame")
+		variantRow.LayoutOrder = 9
+		variantRow.Size = UDim2.new(1, 0, 0, 24)
+		variantRow.BackgroundColor3 = PALETTE.RowBg
+		variantRow.BorderSizePixel = 0
+		variantRow.Parent = charMenu
+		addCorner(variantRow, 3)
+
+		local variantLbl = Instance.new("TextLabel")
+		variantLbl.Position = UDim2.fromOffset(8, 0)
+		variantLbl.Size = UDim2.new(1, -82, 1, 0)
+		variantLbl.BackgroundTransparency = 1
+		variantLbl.Text = if activeMastery.Level >= 10
+			then Localization.T("CharMenu_MasteryVariantBtn")
+			else Localization.T("CharMenu_MasteryVariantLocked")
+		variantLbl.TextColor3 = if activeMastery.Level >= 10 then PALETTE.AlertGold else PALETTE.TextDim
+		variantLbl.Font = Enum.Font.GothamBold
+		variantLbl.TextSize = 10
+		variantLbl.TextXAlignment = Enum.TextXAlignment.Left
+		variantLbl.Parent = variantRow
+
+		local variantBtn = Instance.new("TextButton")
+		variantBtn.AnchorPoint = Vector2.new(1, 0.5)
+		variantBtn.Position = UDim2.new(1, -5, 0.5, 0)
+		variantBtn.Size = UDim2.fromOffset(64, 18)
+		local unlockedVar = activeMastery.Level >= 10
+		local isVarOn = unlockedVar and (callbacks.GetStates().MasteryVariant == true)
+		variantBtn.BackgroundColor3 = if not unlockedVar
+			then PALETTE.SlotBg
+			elseif isVarOn then PALETTE.ToggleOn
+			else PALETTE.ToggleOff
+		variantBtn.Text = if not unlockedVar
+			then "Mst. 10"
+			elseif isVarOn then Localization.T("Settings_On")
+			else Localization.T("Settings_Off")
+		variantBtn.TextColor3 = if unlockedVar then PALETTE.TextMain else PALETTE.TextDim
+		variantBtn.Font = Enum.Font.GothamBold
+		variantBtn.TextSize = 9
+		variantBtn.AutoButtonColor = false
+		variantBtn.Selectable = false
+		variantBtn.Parent = variantRow
+		addCorner(variantBtn, 3)
+
+		variantBtn.MouseButton1Click:Connect(function()
+			if activeMastery.Level < 10 or not callbacks.ToggleMasteryVariant then
+				return
+			end
+			local nextOn = callbacks.ToggleMasteryVariant()
+			variantBtn.BackgroundColor3 = if nextOn then PALETTE.ToggleOn else PALETTE.ToggleOff
+			variantBtn.Text = if nextOn then Localization.T("Settings_On") else Localization.T("Settings_Off")
+		end)
 	end
 
 	-- Eventos dos botões do canto superior esquerdo
@@ -2126,7 +2246,7 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 	rankSummaryTitle.Position = UDim2.fromOffset(8, 5)
 	rankSummaryTitle.Size = UDim2.new(1, -110, 0, 16)
 	rankSummaryTitle.BackgroundTransparency = 1
-	rankSummaryTitle.Text = Localization.Format("QuestMenu_SummaryTitle", nil, "Natsu Dragneel", 1)
+	rankSummaryTitle.Text = Localization.Format("QuestMenu_SummaryTitle", nil, CharacterRegistry.Get("Natsu").DisplayName, 1)
 	rankSummaryTitle.TextColor3 = PALETTE.AlertGold
 	rankSummaryTitle.Font = Enum.Font.GothamBlack
 	rankSummaryTitle.TextSize = 12
@@ -2780,27 +2900,72 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 		end)
 	end
 
-	local function registerComboHit(damage: number, accentOverride: Color3?)
+	local function resolveComboTierVisuals(hits: number): (Color3, Color3)
+		if hits >= 15 then
+			return Color3.fromRGB(224, 132, 255), Color3.fromRGB(255, 206, 68)
+		elseif hits >= 10 then
+			return Color3.fromRGB(255, 68, 72), PALETTE.InkBorder
+		elseif hits >= 5 then
+			return Color3.fromRGB(255, 162, 52), PALETTE.InkBorder
+		end
+		return Color3.fromRGB(244, 246, 252), PALETTE.InkBorder
+	end
+
+	local function registerComboHit(damage: number, _accentOverride: Color3?)
 		comboToken += 1
 		local myToken = comboToken
+		if comboCount == 0 then
+			comboStartClock = os.clock()
+		end
 		comboCount += 1
 		comboDamage += math.max(0, damage)
+		if comboCount > sessionBestCombo then
+			sessionBestCombo = comboCount
+		end
 
-		local accent = accentOverride or callbacks.GetConfig().AccentColor
-		comboFrame.Visible = true
-		comboCountLabel.Text = if comboCount == 1
-			then Localization.T("Combo_OneHit")
-			else Localization.Format("Combo_MultiHits", nil, comboCount)
-		comboCountLabel.TextColor3 = accent
-		comboDmgLabel.Text = Localization.Format("Combo_Damage", nil, math.round(comboDamage))
+		if comboCount >= 2 then
+			local mainCol, strokeCol = resolveComboTierVisuals(comboCount)
+			comboFrame.Visible = true
+			comboCountLabel.TextTransparency = 0
+			comboCountLabel.TextStrokeTransparency = 0.16
+			comboCountLabel.TextColor3 = mainCol
+			comboCountLabel.TextStrokeColor3 = strokeCol
+			comboCountLabel.Text = Localization.Format("Combo_MultiHits", nil, comboCount)
 
-		comboScale.Scale = 1.15
-		tweenProp(comboScale, 0.14, { Scale = 1 }, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+			comboDmgLabel.TextTransparency = 0
+			comboDmgLabel.TextStrokeTransparency = 0.24
+			comboDmgLabel.Text = Localization.Format("Combo_Damage", nil, math.round(comboDamage))
 
-		task.delay(2.6, function()
+			if ServerModeConfig.IsTrainingMode(Workspace) then
+				local elapsed = math.max(0.25, os.clock() - comboStartClock)
+				local dps = comboDamage / elapsed
+				comboTrainingLabel.Visible = true
+				comboTrainingLabel.TextTransparency = 0
+				comboTrainingLabel.TextStrokeTransparency = 0.24
+				comboTrainingLabel.Text = Localization.Format("Combo_TrainingDPS", nil, dps, sessionBestCombo)
+			else
+				comboTrainingLabel.Visible = false
+			end
+
+			comboScale.Scale = 1.18
+			tweenProp(comboScale, 0.14, { Scale = 1 }, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+
+			task.delay(2.25, function()
+				if comboToken == myToken and comboFrame.Visible then
+					tweenProp(comboCountLabel, 0.25, { TextTransparency = 1, TextStrokeTransparency = 1 }, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+					tweenProp(comboDmgLabel, 0.25, { TextTransparency = 1, TextStrokeTransparency = 1 }, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+					tweenProp(comboTrainingLabel, 0.25, { TextTransparency = 1, TextStrokeTransparency = 1 }, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+				end
+			end)
+		else
+			comboFrame.Visible = false
+		end
+
+		task.delay(2.50, function()
 			if comboToken == myToken then
 				comboCount = 0
 				comboDamage = 0
+				comboStartClock = 0
 				comboFrame.Visible = false
 			end
 		end)

@@ -22,6 +22,162 @@ local KYUUBI_CORE = Color3.fromRGB(255, 145, 70)
 local KYUUBI_ORANGE = Color3.fromRGB(255, 68, 22)
 local KURAMA_SLIT_DARK = Color3.fromRGB(14, 12, 18)
 local SMOKE_WHITE = Color3.fromRGB(236, 240, 248)
+local SMOKE_TEXTURE = "rbxasset://textures/particles/smoke_main.dds"
+
+local function scaleNarutoCount(rawCount: number): number
+	if AnimeVFX.IsPerformanceMode() then
+		return math.max(1, math.round(rawCount * 0.6))
+	end
+	return rawCount
+end
+
+local function makeRasenganAtt(parent: BasePart, localPos: Vector3, tangentDir: Vector3, normalDir: Vector3): Attachment
+	local att = Instance.new("Attachment")
+	local t = if tangentDir.Magnitude > 1e-4 then tangentDir.Unit else Vector3.xAxis
+	local n = if normalDir.Magnitude > 1e-4 then normalDir.Unit else Vector3.yAxis
+	local zAxis = t:Cross(n)
+	if zAxis.Magnitude < 1e-4 then
+		zAxis = Vector3.zAxis
+	else
+		zAxis = zAxis.Unit
+	end
+	local orthoN = zAxis:Cross(t).Unit
+	att.CFrame = CFrame.fromMatrix(localPos, t, orthoN, zAxis)
+	att.Parent = parent
+	return att
+end
+
+local function spawnRasenganBeamRing(
+	centerCF: CFrame,
+	startR: number,
+	endR: number,
+	startW: number,
+	endW: number,
+	coreCol: Color3,
+	edgeCol: Color3,
+	startTrans: number,
+	duration: number,
+	spinSpeedRad: number?,
+	slideDelta: Vector3?
+)
+	local host = Instance.new("Part")
+	host.Name = "NarutoSmoothVortexRing"
+	host.Size = Vector3.new(0.2, 0.2, 0.2)
+	host.Transparency = 1
+	host.Anchored = true
+	host.CanCollide = false
+	host.CanQuery = false
+	host.CanTouch = false
+	host.CastShadow = false
+	host.CFrame = centerCF
+	host.Parent = Workspace:FindFirstChild("AnimeVFXFolder") or Workspace
+
+	local aTop = makeRasenganAtt(host, Vector3.new(0, startR, 0), Vector3.new(1, 0, 0), Vector3.new(0, 0, -1))
+	local aBot = makeRasenganAtt(host, Vector3.new(0, -startR, 0), Vector3.new(-1, 0, 0), Vector3.new(0, 0, -1))
+	local segs = if AnimeVFX.IsPerformanceMode() then 16 else 22
+	local colSeq = ColorSequence.new(coreCol, edgeCol)
+	local beams: { Beam } = {}
+	for i, pair in { { aTop, aBot }, { aBot, aTop } } do
+		local b = Instance.new("Beam")
+		b.Name = "VortexRingHalf_" .. tostring(i)
+		b.Attachment0 = pair[1]
+		b.Attachment1 = pair[2]
+		b.Color = colSeq
+		b.Transparency = NumberSequence.new(startTrans)
+		b.LightEmission = 1
+		b.LightInfluence = 0
+		b.Brightness = 4.0
+		b.Width0 = startW
+		b.Width1 = startW
+		b.CurveSize0 = startR * 1.32
+		b.CurveSize1 = startR * 1.32
+		b.Segments = segs
+		b.FaceCamera = false
+		b.ZOffset = 0.20
+		b.Parent = host
+		table.insert(beams, b)
+	end
+
+	local spinRate = spinSpeedRad or 0
+	local dur = math.max(0.06, duration)
+	local t0 = os.clock()
+	local conn: RBXScriptConnection
+	conn = RunService.RenderStepped:Connect(function()
+		local elapsed = os.clock() - t0
+		local p = math.clamp(elapsed / dur, 0, 1)
+		if p >= 1 or not host.Parent then
+			conn:Disconnect()
+			if host.Parent then
+				host:Destroy()
+			end
+			return
+		end
+		local ease = 1 - ((1 - p) ^ 3.5)
+		local r = math.max(0.05, startR + (endR - startR) * ease)
+		local w = math.max(0.02, startW + (endW - startW) * ease)
+		local trans = startTrans + (1 - startTrans) * (p ^ 1.25)
+		aTop.Position = Vector3.new(0, r, 0)
+		aBot.Position = Vector3.new(0, -r, 0)
+		local nextCF = centerCF
+		if spinRate ~= 0 then
+			nextCF = nextCF * CFrame.Angles(0, 0, spinRate * elapsed)
+		end
+		if slideDelta then
+			nextCF = nextCF + slideDelta * ease
+		end
+		host.CFrame = nextCF
+		for _, b in beams do
+			b.CurveSize0 = r * 1.32
+			b.CurveSize1 = r * 1.32
+			b.Width0 = w
+			b.Width1 = w
+			b.Transparency = NumberSequence.new(trans)
+		end
+	end)
+end
+
+local function attachRasenganWindRibbons(orbPart: Part, radius: number, coreCol: Color3, mainCol: Color3): { { A0: Attachment, A1: Attachment, Tilt: CFrame, Speed: number } }
+	local loops: { { A0: Attachment, A1: Attachment, Tilt: CFrame, Speed: number } } = {}
+	local segs = if AnimeVFX.IsPerformanceMode() then 14 else 20
+	local tilts = {
+		{ Tilt = CFrame.Angles(math.rad(28), 0, math.rad(18)), Speed = 24, RMult = 1.04 },
+		{ Tilt = CFrame.Angles(math.rad(-32), math.rad(65), math.rad(-22)), Speed = -28, RMult = 1.14 },
+	}
+	for idx, cfg in tilts do
+		local r = radius * cfg.RMult
+		local p0 = cfg.Tilt:PointToWorldSpace(Vector3.new(0, r, 0))
+		local t0 = cfg.Tilt:VectorToWorldSpace(Vector3.new(1, 0, 0))
+		local n0 = cfg.Tilt:VectorToWorldSpace(Vector3.new(0, 0, -1))
+		local p1 = cfg.Tilt:PointToWorldSpace(Vector3.new(0, -r, 0))
+		local t1 = cfg.Tilt:VectorToWorldSpace(Vector3.new(-1, 0, 0))
+		local a0 = makeRasenganAtt(orbPart, p0, t0, n0)
+		local a1 = makeRasenganAtt(orbPart, p1, t1, n0)
+		for side = 1, 2 do
+			local b = Instance.new("Beam")
+			b.Name = "RasenganWindRibbon_" .. tostring(idx) .. "_" .. tostring(side)
+			b.Attachment0 = if side == 1 then a0 else a1
+			b.Attachment1 = if side == 1 then a1 else a0
+			b.Color = ColorSequence.new(coreCol, mainCol)
+			b.Transparency = NumberSequence.new({
+				NumberSequenceKeypoint.new(0.0, 0.55),
+				NumberSequenceKeypoint.new(0.5, 0.14),
+				NumberSequenceKeypoint.new(1.0, 0.55),
+			})
+			b.LightEmission = 1
+			b.LightInfluence = 0
+			b.Brightness = 3.8
+			b.Width0 = 0.14
+			b.Width1 = 0.14
+			b.CurveSize0 = r * 1.32
+			b.CurveSize1 = r * 1.32
+			b.Segments = segs
+			b.FaceCamera = true
+			b.Parent = orbPart
+		end
+		table.insert(loops, { A0 = a0, A1 = a1, Tilt = cfg.Tilt, Speed = cfg.Speed })
+	end
+	return loops
+end
 
 local function makeVFXFolder(): Folder
 	local existing = Workspace:FindFirstChild("AnimeVFXFolder")
@@ -913,18 +1069,17 @@ function NarutoVFX.SpawnKuramaThreeClawSlash(character: Model, comboStep: number
 	local radius = if comboStep >= 5 then 5.6 else 4.2
 	local spinDir = if comboStep % 2 == 0 then 38 else -38
 
-	-- 3 linhas de corte vermelhas paralelas lembrando garras
+	-- 3 linhas de corte vermelhas curvas em Beam lembrando garras
 	for _, offset in { -0.58, 0, 0.58 } do
-		local lineCF = planeCF * CFrame.new(0, offset, 0)
-		AnimeVFX.SpawnCrescentSlash(
+		local lineCF = planeCF * CFrame.new(0, offset, radius * 0.48)
+		AnimeVFX.SpawnThinSlashArc(
 			lineCF,
-			radius * 0.48,
 			radius,
 			142,
-			if offset == 0 then 0.28 else 0.22,
+			if offset == 0 then 0.34 else 0.24,
 			KYUUBI_CORE,
 			KYUUBI_RED,
-			0.18,
+			0.16,
 			spinDir
 		)
 	end
@@ -946,9 +1101,41 @@ end
 
 function NarutoVFX.SpawnSmokePoof(origin: Vector3, scale: number?)
 	local sc = scale or 1.0
-	AnimeVFX.SpawnDustBurst(origin - Vector3.new(0, 0.5, 0), SMOKE_WHITE, math.clamp(math.round(8 * sc), 6, 12))
-	AnimeVFX.SpawnDustBurst(origin + Vector3.new(0, 1.15, 0), Color3.fromRGB(224, 228, 238), math.clamp(math.round(7 * sc), 5, 10))
-	AnimeVFX.SpawnShockwaveRing(CFrame.new(origin), 0.7 * sc, 5.2 * sc, 0.55 * sc, SMOKE_WHITE, 0.24)
+	local host = Instance.new("Part")
+	host.Name = "CloneSmokePoofHost"
+	host.Size = Vector3.new(0.8 * sc, 1.4 * sc, 0.8 * sc)
+	host.Transparency = 1
+	host.Anchored = true
+	host.CanCollide = false
+	host.CanQuery = false
+	host.CanTouch = false
+	host.CastShadow = false
+	host.CFrame = CFrame.new(origin + Vector3.new(0, 0.5, 0))
+	host.Parent = makeVFXFolder()
+	Debris:AddItem(host, 0.85)
+
+	local puff = Instance.new("ParticleEmitter")
+	puff.Name = "ClassicClonePoof"
+	puff.Texture = SMOKE_TEXTURE
+	puff.Color = ColorSequence.new(Color3.fromRGB(242, 244, 248), Color3.fromRGB(185, 190, 200))
+	puff.LightEmission = 0
+	puff.Drag = 6
+	puff.Lifetime = NumberRange.new(0.35, 0.55)
+	puff.Speed = NumberRange.new(6 * sc, 14 * sc)
+	puff.SpreadAngle = Vector2.new(145, 145)
+	puff.RotSpeed = NumberRange.new(-160, 160)
+	puff.Size = NumberSequence.new({
+		NumberSequenceKeypoint.new(0.0, 1.6 * sc),
+		NumberSequenceKeypoint.new(1.0, 4.5 * sc),
+	})
+	puff.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0.0, 0.14),
+		NumberSequenceKeypoint.new(0.55, 0.44),
+		NumberSequenceKeypoint.new(1.0, 1.0),
+	})
+	puff.Enabled = false
+	puff.Parent = host
+	puff:Emit(scaleNarutoCount(14))
 end
 
 function NarutoVFX.SpawnCloneRush(character: Model, startPos: Vector3, aimDir: Vector3, range: number, duration: number)
@@ -998,10 +1185,10 @@ local function makeRasenganOrbParts(hand: BasePart, isRedKyuubi: boolean?, scale
 	local orbCore = Instance.new("Part")
 	orbCore.Name = "RasenganCore"
 	orbCore.Shape = Enum.PartType.Ball
-	orbCore.Size = Vector3.new(1.18, 1.18, 1.18) * sc
-	orbCore.Color = coreCol
+	orbCore.Size = Vector3.new(1.12, 1.12, 1.12) * sc
+	orbCore.Color = Color3.new(1, 1, 1)
 	orbCore.Material = Enum.Material.Neon
-	orbCore.Transparency = 0.08
+	orbCore.Transparency = 0.02
 	orbCore.CanCollide = false
 	orbCore.CanQuery = false
 	orbCore.CanTouch = false
@@ -1013,10 +1200,10 @@ local function makeRasenganOrbParts(hand: BasePart, isRedKyuubi: boolean?, scale
 	local orbShell = Instance.new("Part")
 	orbShell.Name = "RasenganShell"
 	orbShell.Shape = Enum.PartType.Ball
-	orbShell.Size = Vector3.new(1.80, 1.80, 1.80) * sc
+	orbShell.Size = Vector3.new(1.78, 1.78, 1.78) * sc
 	orbShell.Color = mainCol
 	orbShell.Material = Enum.Material.Neon
-	orbShell.Transparency = if isRedKyuubi then 0.34 else 0.38
+	orbShell.Transparency = if isRedKyuubi then 0.42 else 0.48
 	orbShell.CanCollide = false
 	orbShell.CanQuery = false
 	orbShell.CanTouch = false
@@ -1166,13 +1353,13 @@ function NarutoVFX.SpawnRasenganCharge(character: Model, formDuration: number, i
 		UnlockAt: number,
 	}
 	local ribbons: { WindRibbon } = {}
-	local maxRibbons = 26
+	local maxRibbons = scaleNarutoCount(24)
 	for i = 1, maxRibbons do
 		local ribbon = Instance.new("Part")
 		ribbon.Name = "RasenganWindParticle"
-		ribbon.Shape = Enum.PartType.Block
-		ribbon.Size = Vector3.new(0.06, 0.06, 0.5)
-		ribbon.Color = if isRed and (i % 2 == 0) then KYUUBI_RED elseif (i % 3 == 0) then coreCol else mainCol
+		ribbon.Shape = Enum.PartType.Cylinder
+		ribbon.Size = Vector3.new(0.45, 0.05, 0.05)
+		ribbon.Color = if isRed and (i % 2 == 0) then KYUUBI_RED elseif (i % 3 == 0) then Color3.new(1, 1, 1) else mainCol
 		ribbon.Material = Enum.Material.Neon
 		ribbon.Transparency = 1
 		ribbon.Anchored = true
@@ -1337,22 +1524,22 @@ function NarutoVFX.SpawnRasenganCharge(character: Model, formDuration: number, i
 			local worldPos = palmPos + r.Tilt:VectorToWorldSpace(localPos)
 			local worldTang = r.Tilt:VectorToWorldSpace(tangent)
 			local segLen = r.BaseLen * lenScale * (0.75 + 0.35 * p)
-			r.Part.Size = Vector3.new(thickness, thickness * 0.72, segLen)
-			r.Part.CFrame = CFrame.lookAt(worldPos, worldPos + worldTang)
+			r.Part.Size = Vector3.new(segLen, thickness * 0.72, thickness * 0.72)
+			r.Part.CFrame = CFrame.lookAt(worldPos, worldPos + worldTang) * CFrame.Angles(0, math.rad(90), 0)
 			r.Part.Transparency = 0.78 - 0.66 * localAppear * (0.4 + 0.6 * p)
 		end
 
 		-- Núcleo esférico condensando a partir da metade da carga até formar a esfera completa
 		if p >= 0.42 then
 			local sphereT = easeOutCubic(math.clamp((p - 0.42) / 0.58, 0, 1))
-			local coreSz = 1.18 * sphereT
-			local shellSz = 1.80 * sphereT
+			local coreSz = 1.12 * sphereT
+			local shellSz = 1.78 * sphereT
 			previewCore.Size = Vector3.new(coreSz, coreSz, coreSz)
 			previewShell.Size = Vector3.new(shellSz, shellSz, shellSz)
 			previewCore.CFrame = CFrame.new(palmPos)
 			previewShell.CFrame = CFrame.new(palmPos)
-			previewCore.Transparency = 0.85 - 0.77 * sphereT
-			previewShell.Transparency = 0.92 - 0.54 * sphereT
+			previewCore.Transparency = 0.85 - 0.82 * sphereT
+			previewShell.Transparency = 0.92 - 0.44 * sphereT
 			if previewMantle then
 				local mantleSz = 2.38 * sphereT
 				previewMantle.Size = Vector3.new(mantleSz, mantleSz, mantleSz)
@@ -1362,8 +1549,8 @@ function NarutoVFX.SpawnRasenganCharge(character: Model, formDuration: number, i
 		end
 
 		if p >= 1 then
-			AnimeVFX.SpawnShockwaveRing(CFrame.new(palmPos) * CFrame.Angles(math.rad(90), 0, 0), 0.7, 3.6, 0.45, if isRed then KYUUBI_RED else mainCol, 0.22)
-			AnimeVFX.SpawnSparkShards(palmPos, 8, coreCol, mainCol, 18, 0.38, 0)
+			spawnRasenganBeamRing(CFrame.new(palmPos) * CFrame.Angles(math.rad(90), 0, 0), 0.7, 3.6, 0.36, 0.04, Color3.new(1, 1, 1), if isRed then KYUUBI_RED else mainCol, 0.16, 0.22, 6.0, nil)
+			AnimeVFX.SpawnSparkShards(palmPos, scaleNarutoCount(8), coreCol, mainCol, 18, 0.32, 0)
 			if isRed then
 				emitKuramaBubble(palmPos, 2.2, 0.8)
 			end
@@ -1384,6 +1571,27 @@ function NarutoVFX.AttachRasenganOrb(character: Model, holdDuration: number, isR
 	local mainCol = if red then RASENGAN_KURAMA_PURPLE else CHAKRA_BLUE
 	local coreCol = if red then RASENGAN_KURAMA_CORE else CHAKRA_CORE
 	local orbCore, orbShell, orbMantle = makeRasenganOrbParts(hand, red, 1.0)
+	local windLoops = attachRasenganWindRibbons(orbCore, 0.92, Color3.new(1, 1, 1), mainCol)
+	local orbSwirl = Instance.new("ParticleEmitter")
+	orbSwirl.Name = "RasenganFastWindMotes"
+	orbSwirl.Orientation = Enum.ParticleOrientation.VelocityParallel
+	orbSwirl.Color = ColorSequence.new(Color3.new(1, 1, 1), mainCol)
+	orbSwirl.LightEmission = 1
+	orbSwirl.Brightness = 4
+	orbSwirl.Squash = NumberSequence.new(2.0)
+	orbSwirl.Size = NumberSequence.new({
+		NumberSequenceKeypoint.new(0.0, 0.14),
+		NumberSequenceKeypoint.new(1.0, 0.02),
+	})
+	orbSwirl.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0.0, 0.15),
+		NumberSequenceKeypoint.new(1.0, 1.0),
+	})
+	orbSwirl.Speed = NumberRange.new(10, 18)
+	orbSwirl.SpreadAngle = Vector2.new(180, 180)
+	orbSwirl.Lifetime = NumberRange.new(0.10, 0.16)
+	orbSwirl.Rate = if AnimeVFX.IsPerformanceMode() then 16 else 28
+	orbSwirl.Parent = orbCore
 	AnimeVFX.AttachLimbTrail(character, hand.Name, mainCol, if red then KYUUBI_RED else mainCol, holdDuration, 0.95)
 
 	local state: ActiveOrbState = {
@@ -1407,16 +1615,28 @@ function NarutoVFX.AttachRasenganOrb(character: Model, holdDuration: number, isR
 		local elapsed = now - startClock
 		local pulse = 1 + math.sin(elapsed * 24) * 0.06
 		if orbShell.Parent then
-			orbShell.Size = Vector3.new(1.80, 1.80, 1.80) * pulse
+			orbShell.Size = Vector3.new(1.78, 1.78, 1.78) * pulse
 		end
 		if orbMantle and orbMantle.Parent then
 			local mPulse = 1 + math.cos(elapsed * 19) * 0.08
 			orbMantle.Size = Vector3.new(2.38, 2.38, 2.38) * mPulse
 		end
-		if (now - lastBurst) >= 0.055 and orbCore.Parent then
+		for loopIdx, lp in windLoops do
+			if lp.A0.Parent and lp.A1.Parent then
+				local ang = elapsed * lp.Speed + loopIdx
+				local r = 0.92 * (1.02 + loopIdx * 0.09)
+				local dirVec = lp.Tilt:VectorToWorldSpace(Vector3.new(math.cos(ang), 0, math.sin(ang)))
+				local tangVec = lp.Tilt:VectorToWorldSpace(Vector3.new(-math.sin(ang), 0, math.cos(ang)))
+				local normVec = lp.Tilt:VectorToWorldSpace(Vector3.new(0, 1, 0))
+				local z0 = tangVec:Cross(normVec).Unit
+				local y0 = z0:Cross(tangVec).Unit
+				lp.A0.CFrame = CFrame.fromMatrix(dirVec * r, tangVec, y0, z0)
+				lp.A1.CFrame = CFrame.fromMatrix(-dirVec * r, -tangVec, y0, -z0)
+			end
+		end
+		if (now - lastBurst) >= 0.085 and orbCore.Parent then
 			lastBurst = now
-			AnimeVFX.SpawnLightningArcs(orbCore.Position, 2, coreCol, mainCol, 2.0, 0.08, 0.11)
-			AnimeVFX.SpawnShockwaveRing(CFrame.new(orbCore.Position) * CFrame.Angles(math.random() * 6, math.random() * 6, 0), 0.72, 2.15, 0.25, if red then KYUUBI_RED else mainCol, 0.14)
+			AnimeVFX.SpawnLightningArcs(orbCore.Position, scaleNarutoCount(2), coreCol, mainCol, 1.75, 0.05, 0.10)
 			if red then
 				emitKuramaBubble(orbCore.Position, 1.6, 0.65)
 			end
@@ -1452,9 +1672,9 @@ function NarutoVFX.SpawnRasenganSpinTarget(target: Model, totalDuration: number,
 			local spinClock = (os.clock() * 19) % (math.pi * 2)
 			local depthOffset = centerPart.CFrame.LookVector * (((tickIdx % 2) * 2 - 1) * 0.45)
 			local planeCF = CFrame.new(pos + depthOffset) * rootRot * CFrame.Angles(math.rad(90), spinClock, 0)
-			AnimeVFX.SpawnCrescentSlash(planeCF, 1.5, 4.3, 240, 0.54, coreCol, mainCol, 0.16, 48)
+			AnimeVFX.SpawnThinSlashArc(planeCF, 3.8, 230, 0.56, coreCol, mainCol, 0.16, 48)
 			if tickIdx % 2 == 0 then
-				AnimeVFX.SpawnSparkShards(pos, 4, coreCol, mainCol, 20, 0.38, 0)
+				AnimeVFX.SpawnSparkShards(pos, scaleNarutoCount(4), coreCol, mainCol, 20, 0.34, 0)
 			end
 			task.wait(0.045)
 		end
@@ -1503,12 +1723,93 @@ function NarutoVFX.SpawnRasenganImpact(target: Model, isRedKyuubi: boolean?)
 	local pos = torso.Position
 	local mainCol = if isRedKyuubi then RASENGAN_KURAMA_PURPLE else CHAKRA_BLUE
 	local coreCol = if isRedKyuubi then RASENGAN_KURAMA_CORE else CHAKRA_CORE
+	local ringCol = if isRedKyuubi then KYUUBI_RED else mainCol
+
+	local hVel = torso.AssemblyLinearVelocity
+	local flatVel = Vector3.new(hVel.X, 0, hVel.Z)
+	local knockDir = if flatVel.Magnitude > 1.5 then flatVel.Unit else -torso.CFrame.LookVector
 
 	AnimeVFX.PlayImpactFrame(if isRedKyuubi then KYUUBI_RED else mainCol, 0.065, isRedKyuubi == true)
 	AnimeVFX.FlashCharacterRim(target, mainCol, 0.38)
-	AnimeVFX.SpawnCelBurst(pos, 2.4, 13.5, coreCol, mainCol, 0.36, 18)
-	AnimeVFX.SpawnShockwaveRing(CFrame.new(pos), 1.6, 13.5, 1.1, if isRedKyuubi then KYUUBI_RED else mainCol, 0.34)
-	AnimeVFX.SpawnShockwaveRing(CFrame.new(pos) * CFrame.Angles(math.rad(65), math.rad(25), 0), 1.2, 10.5, 0.85, coreCol, 0.30)
+
+	-- Vórtice espiralado de vento com anéis lisos (16+ segmentos) + riscos VelocityParallel + poeira arrastada
+	spawnRasenganBeamRing(CFrame.lookAt(pos, pos + Vector3.new(0, 1, 0)), 1.2, 12.8, 0.72, 0.06, Color3.new(1, 1, 1), ringCol, 0.10, 0.34, 9.5, knockDir * 1.8)
+	spawnRasenganBeamRing(CFrame.lookAt(pos, pos + knockDir) * CFrame.Angles(math.rad(18), 0, 0), 1.0, 9.6, 0.54, 0.05, coreCol, ringCol, 0.16, 0.28, -11.0, knockDir * 2.4)
+
+	local vortexHost = Instance.new("Part")
+	vortexHost.Name = "RasenganImpactVortexHost"
+	vortexHost.Size = Vector3.new(0.2, 0.2, 0.2)
+	vortexHost.Transparency = 1
+	vortexHost.Anchored = true
+	vortexHost.CanCollide = false
+	vortexHost.CanQuery = false
+	vortexHost.CanTouch = false
+	vortexHost.CastShadow = false
+	vortexHost.CFrame = CFrame.lookAt(pos, pos + knockDir)
+	vortexHost.Parent = makeVFXFolder()
+	Debris:AddItem(vortexHost, 0.90)
+
+	local flash = Instance.new("ParticleEmitter")
+	flash.Color = ColorSequence.new(Color3.new(1, 1, 1), ringCol)
+	flash.LightEmission = 1
+	flash.Brightness = 5
+	flash.Speed = NumberRange.new(0, 0)
+	flash.Lifetime = NumberRange.new(0.10, 0.10)
+	flash.Size = NumberSequence.new({
+		NumberSequenceKeypoint.new(0.0, 1.2),
+		NumberSequenceKeypoint.new(1.0, 5.2),
+	})
+	flash.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0.0, 0.05),
+		NumberSequenceKeypoint.new(1.0, 1.0),
+	})
+	flash.Enabled = false
+	flash.Parent = vortexHost
+	flash:Emit(1)
+
+	local vortexStreaks = Instance.new("ParticleEmitter")
+	vortexStreaks.Orientation = Enum.ParticleOrientation.VelocityParallel
+	vortexStreaks.Color = ColorSequence.new(Color3.new(1, 1, 1), ringCol)
+	vortexStreaks.LightEmission = 1
+	vortexStreaks.Brightness = 4.2
+	vortexStreaks.Squash = NumberSequence.new(2.2)
+	vortexStreaks.Drag = 7
+	vortexStreaks.SpreadAngle = Vector2.new(120, 120)
+	vortexStreaks.Speed = NumberRange.new(24, 42)
+	vortexStreaks.Lifetime = NumberRange.new(0.18, 0.26)
+	vortexStreaks.Size = NumberSequence.new({
+		NumberSequenceKeypoint.new(0.0, 0.28),
+		NumberSequenceKeypoint.new(1.0, 0.03),
+	})
+	vortexStreaks.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0.0, 0.05),
+		NumberSequenceKeypoint.new(1.0, 1.0),
+	})
+	vortexStreaks.Enabled = false
+	vortexStreaks.Parent = vortexHost
+	vortexStreaks:Emit(scaleNarutoCount(18))
+
+	local trailDust = Instance.new("ParticleEmitter")
+	trailDust.Texture = SMOKE_TEXTURE
+	trailDust.LightEmission = 0
+	trailDust.Color = ColorSequence.new(SMOKE_WHITE, Color3.fromRGB(168, 174, 186))
+	trailDust.EmissionDirection = Enum.NormalId.Front
+	trailDust.SpreadAngle = Vector2.new(38, 28)
+	trailDust.Speed = NumberRange.new(18, 34)
+	trailDust.Drag = 5
+	trailDust.RotSpeed = NumberRange.new(-150, 150)
+	trailDust.Lifetime = NumberRange.new(0.38, 0.58)
+	trailDust.Size = NumberSequence.new({
+		NumberSequenceKeypoint.new(0.0, 1.6),
+		NumberSequenceKeypoint.new(1.0, 4.4),
+	})
+	trailDust.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0.0, 0.30),
+		NumberSequenceKeypoint.new(1.0, 1.0),
+	})
+	trailDust.Enabled = false
+	trailDust.Parent = vortexHost
+	trailDust:Emit(scaleNarutoCount(12))
 end
 
 -- VFX da entrada da Skill 1: arrancada inicial estilo Q seguida de passos da corrida ninja padrão

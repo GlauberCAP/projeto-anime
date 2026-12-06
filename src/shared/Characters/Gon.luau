@@ -7,8 +7,8 @@ export type CharacterConfig = Natsu.CharacterConfig
 
 local Gon: CharacterConfig = {
 	Id = "Gon",
-	DisplayName = "Gon Freecss",
-	Anime = "Hunter x Hunter",
+	DisplayName = "Goal",
+	Anime = "H vs H",
 	Classifications = {
 		Anime = "HunterXHunter",
 		FightingStyle = "Fists",

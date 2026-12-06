@@ -128,6 +128,7 @@ local UI_STRINGS: { [string]: LangPair } = {
 	Combo_OneHit = { en = "1 HIT", pt = "1 HIT" },
 	Combo_MultiHits = { en = "%d HITS", pt = "%d HITS" },
 	Combo_Damage = { en = "%d damage", pt = "%d de dano" },
+	Combo_TrainingDPS = { en = "DPS %.1f  •  Best: %d HITS", pt = "DPS %.1f  •  Recorde: %d HITS" },
 
 	-- Floating combat popups
 	Popup_Crit = { en = "CRIT!", pt = "CRÍTICO!" },
@@ -144,6 +145,9 @@ local UI_STRINGS: { [string]: LangPair } = {
 	CharMenu_Empty = { en = "No characters match this filter.", pt = "Nenhum personagem nessa combinação." },
 	CharMenu_ClearFilters = { en = "Clear filters", pt = "Limpar filtros" },
 	CharMenu_MasteryShort = { en = "Mst. %d", pt = "Mst. %d" },
+	CharMenu_PassivePrefix = { en = "Passive: %s", pt = "Passiva: %s" },
+	CharMenu_MasteryVariantBtn = { en = "Mastery Variant (Mst. 10)", pt = "Variante Maestria (Mst. 10)" },
+	CharMenu_MasteryVariantLocked = { en = "Mastery Variant • Unlock Mst. 10", pt = "Variante Maestria • Nv. 10" },
 
 	-- Mastery & Quests Menu
 	QuestMenu_Title = { en = "Mastery & Quests", pt = "Maestria & Missões" },
@@ -170,6 +174,12 @@ local UI_STRINGS: { [string]: LangPair } = {
 	Toast_MasteryXPGain = { en = "+%d Mastery XP (%s)", pt = "+%d Maestria XP (%s)" },
 	Toast_QuestDone = { en = "QUEST COMPLETE: %s", pt = "MISSÃO CONCLUÍDA: %s" },
 	Toast_DailyBonus = { en = "DAILY BONUS (%d DAY STREAK!)", pt = "BÔNUS DIÁRIO (%d DIAS SEGUIDOS!)" },
+	Toast_BountyClaimedTitle = { en = "BOUNTY CLAIMED!", pt = "RECOMPENSA COLETADA!" },
+	Toast_BountyClaimedSub = {
+		en = "%s (%dx) • 2x Mst. XP (+%d) • +25 Awakening",
+		pt = "%s (%dx) • 2x XP Maestria (+%d) • +25 Despertar",
+	},
+	Bounty_HeadLabel = { en = "★ BOUNTY %dx", pt = "★ PROCURADO %dx" },
 	KillFeed_Eliminated = { en = "ELIMINATED!", pt = "ELIMINADO!" },
 	KillFeed_Streak = { en = "  •  %dx Streak!", pt = "  •  Sequência %dx!" },
 	KillFeed_DefaultMove = { en = "Hit", pt = "Golpe" },
@@ -265,16 +275,16 @@ local QUEST_TITLES: { [string]: LangPair } = {
 }
 
 local CHARACTER_ANIMES: { [string]: LangPair } = {
-	Natsu = { en = "Fairy Tail", pt = "Fairy Tail" },
-	Yuji = { en = "Jujutsu Kaisen", pt = "Jujutsu Kaisen" },
-	Asta = { en = "Black Clover", pt = "Black Clover" },
-	Goku = { en = "Dragon Ball Z", pt = "Dragon Ball Z" },
-	Naruto = { en = "Classic Naruto", pt = "Naruto Clássico" },
-	Sasuke = { en = "Classic Naruto", pt = "Naruto Clássico" },
-	Ichigo = { en = "Bleach", pt = "Bleach" },
-	Luffy = { en = "One Piece (Pre-Timeskip)", pt = "One Piece (Pré-Timeskip)" },
-	Jotaro = { en = "JoJo Part 3", pt = "JoJo Parte 3" },
-	Gon = { en = "Hunter x Hunter", pt = "Hunter x Hunter" },
+	Natsu = { en = "Fairy Magic", pt = "Magia de Fada" },
+	Yuji = { en = "Jutsu", pt = "Jutsu" },
+	Asta = { en = "White Flower", pt = "White Flower" },
+	Goku = { en = "Dragon Cubes", pt = "Cubos do Dragão" },
+	Naruto = { en = "Ninja World", pt = "Mundo Ninja" },
+	Sasuke = { en = "Ninja World", pt = "Mundo Ninja" },
+	Ichigo = { en = "Soul World", pt = "Mundo das Almas" },
+	Luffy = { en = "Two Pieces", pt = "Duas Partes" },
+	Jotaro = { en = "Very Bizarre", pt = "Muito Bizarro" },
+	Gon = { en = "H vs H", pt = "H vs H" },
 }
 
 local AWAKENING_NAMES: { [string]: LangPair } = {
@@ -437,7 +447,7 @@ local SKILL_TEXTS: { [string]: SkillLangPair } = {
 		Name = { en = "Multi Shadow Clone Jutsu", pt = "Multi Clones das Sombras" },
 		Description = {
 			en = "Aiming at a target summons 3 clones in smoke to chase and strike them. Holding Block [F] summons 3 clones ahead as a defensive barrier.",
-			pt = "Mirando em um alvo, invoca 3 clones em fumaça que o perseguem e atacam. Segurando defesa (F), invoca os 3 clones à frente em barreira defensiva protegendo o Naruto.",
+			pt = "Mirando em um alvo, invoca 3 clones em fumaça que o perseguem e atacam. Segurando defesa (F), invoca os 3 clones à frente em barreira defensiva protegendo você.",
 		},
 	},
 	Rasengan = {
@@ -647,8 +657,8 @@ local SKILL_TEXTS: { [string]: SkillLangPair } = {
 	StarInhale = {
 		Name = { en = "Inhale", pt = "Inalar" },
 		Description = {
-			en = "Star Platinum inhales with tremendous force, pulling every enemy inside the vacuum cone toward Jotaro.",
-			pt = "Star Platinum suga o ar com força descomunal, puxando todos os inimigos dentro do cone de vácuo para perto de Jotaro.",
+			en = "Star Platinum inhales with tremendous force, pulling every enemy inside the vacuum cone toward The Possessed.",
+			pt = "Star Platinum suga o ar com força descomunal, puxando todos os inimigos dentro do cone de vácuo para perto de O Possuído.",
 		},
 	},
 

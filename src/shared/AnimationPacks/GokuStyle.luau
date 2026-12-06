@@ -274,47 +274,47 @@ end
 
 function GokuStyle.GetSkillKeyframes(_j: any, skillId: string, _now: number): (PoseMap, PoseMap, PoseMap)
 	if skillId == "Kamehameha" then
-		-- Concha lateral esquerda na cintura -> empurrão duplo dos braços disparando o feixe azul
+		-- Concha firme na cintura direita com joelhos dobrados -> empurrão duplo dos braços -> recuperação relaxada
 		local prep: PoseMap = {
-			Root = CFrame.new(0, -0.26, 0.12) * GokuStyle.AnglesDeg(-12, 34, 0),
-			Waist = GokuStyle.AnglesDeg(-14, 24, 0),
-			Neck = GokuStyle.AnglesDeg(18, -44, 0),
-			RightShoulder = GokuStyle.AnglesDeg(14, 48, -32),
-			RightElbow = GokuStyle.ElbowBend(78),
-			RightWrist = GokuStyle.AnglesDeg(22, 0, 0),
-			LeftShoulder = GokuStyle.AnglesDeg(12, -26, -24),
-			LeftElbow = GokuStyle.ElbowBend(92),
-			LeftWrist = GokuStyle.AnglesDeg(22, 0, 0),
+			Root = CFrame.new(0, -0.34, 0.14) * GokuStyle.AnglesDeg(-14, -36, -6),
+			Waist = GokuStyle.AnglesDeg(-16, -24, -8),
+			Neck = GokuStyle.AnglesDeg(18, 52, 6),
+			RightShoulder = GokuStyle.AnglesDeg(-22, 26, -12),
+			RightElbow = GokuStyle.ElbowBend(104),
+			RightWrist = GokuStyle.AnglesDeg(16, 20, -14),
+			LeftShoulder = GokuStyle.AnglesDeg(54, -55, 45),
+			LeftElbow = GokuStyle.ElbowBend(64),
+			LeftWrist = GokuStyle.AnglesDeg(14, -22, 16),
 			RightHip = GokuStyle.AnglesDeg(28, 0, 10),
-			RightKnee = GokuStyle.KneeBend(38),
+			RightKnee = GokuStyle.KneeBend(52),
 			LeftHip = GokuStyle.AnglesDeg(-20, 0, -10),
-			LeftKnee = GokuStyle.KneeBend(32),
+			LeftKnee = GokuStyle.KneeBend(46),
 		}
 		local fire: PoseMap = {
-			Root = CFrame.new(0, -0.22, -0.26) * GokuStyle.AnglesDeg(-14, 0, 0),
+			Root = CFrame.new(0, -0.24, -0.26) * GokuStyle.AnglesDeg(-14, 0, 0),
 			Waist = GokuStyle.AnglesDeg(-14, 0, 0),
-			Neck = GokuStyle.AnglesDeg(22, 0, 0),
-			RightShoulder = GokuStyle.AnglesDeg(92, -16, -6),
-			RightElbow = GokuStyle.ElbowBend(8),
-			RightWrist = GokuStyle.AnglesDeg(-24, 0, 0),
-			LeftShoulder = GokuStyle.AnglesDeg(92, 16, 6),
-			LeftElbow = GokuStyle.ElbowBend(8),
-			LeftWrist = GokuStyle.AnglesDeg(-24, 0, 0),
+			Neck = GokuStyle.AnglesDeg(20, 0, 0),
+			RightShoulder = GokuStyle.AnglesDeg(90, -6, -30),
+			RightElbow = GokuStyle.ElbowBend(10),
+			RightWrist = GokuStyle.AnglesDeg(-24, 14, -8),
+			LeftShoulder = GokuStyle.AnglesDeg(90, 6, 30),
+			LeftElbow = GokuStyle.ElbowBend(10),
+			LeftWrist = GokuStyle.AnglesDeg(-24, -14, 8),
 			RightHip = GokuStyle.AnglesDeg(34, 0, 8),
-			RightKnee = GokuStyle.KneeBend(38),
+			RightKnee = GokuStyle.KneeBend(42),
 			LeftHip = GokuStyle.AnglesDeg(-28, 0, -8),
-			LeftKnee = GokuStyle.KneeBend(22),
+			LeftKnee = GokuStyle.KneeBend(28),
 		}
 		local rec: PoseMap = {
-			Root = CFrame.new(0, -0.14, -0.10) * GokuStyle.AnglesDeg(-8, 12, 0),
-			Waist = GokuStyle.AnglesDeg(-8, -8, 0),
-			Neck = GokuStyle.AnglesDeg(12, 0, 0),
-			RightShoulder = GokuStyle.AnglesDeg(56, -8, 6),
-			RightElbow = GokuStyle.ElbowBend(34),
-			LeftShoulder = GokuStyle.AnglesDeg(56, 8, -6),
-			LeftElbow = GokuStyle.ElbowBend(34),
+			Root = CFrame.new(0, -0.14, -0.08) * GokuStyle.AnglesDeg(-6, 10, 0),
+			Waist = GokuStyle.AnglesDeg(-6, -8, 0),
+			Neck = GokuStyle.AnglesDeg(10, 0, 0),
+			RightShoulder = GokuStyle.AnglesDeg(42, 4, -8),
+			RightElbow = GokuStyle.ElbowBend(42),
+			LeftShoulder = GokuStyle.AnglesDeg(42, -4, 8),
+			LeftElbow = GokuStyle.ElbowBend(42),
 			RightHip = GokuStyle.AnglesDeg(16, 0, 6),
-			RightKnee = GokuStyle.KneeBend(22),
+			RightKnee = GokuStyle.KneeBend(24),
 			LeftHip = GokuStyle.AnglesDeg(-14, 0, -6),
 			LeftKnee = GokuStyle.KneeBend(20),
 		}
@@ -824,40 +824,45 @@ end
 
 function GokuStyle.GetKamehamehaChargePose(_j: any, elapsed: number): PoseMap
 	local chargeFrac = math.clamp(elapsed / 3.0, 0, 1)
-	local tremble = math.sin(elapsed * 28) * (0.6 + 1.8 * chargeFrac)
+	local amp = 0.35 + 2.15 * chargeFrac
+	local trembleA = math.sin(elapsed * 32) * amp
+	local trembleB = math.cos(elapsed * 41) * (amp * 0.72)
 	return {
-		Root = CFrame.new(0, -0.26, 0.12) * GokuStyle.AnglesDeg(-12 + tremble * 0.4, 34, 0),
-		Waist = GokuStyle.AnglesDeg(-14 + tremble * 0.5, 24, 0),
-		Neck = GokuStyle.AnglesDeg(18, -44, 0),
-		RightShoulder = GokuStyle.AnglesDeg(14 + tremble, 48, -32),
-		RightElbow = GokuStyle.ElbowBend(78 + tremble * 0.8),
-		RightWrist = GokuStyle.AnglesDeg(22, 0, 0),
-		LeftShoulder = GokuStyle.AnglesDeg(12 + tremble, -26, -24),
-		LeftElbow = GokuStyle.ElbowBend(92 + tremble * 0.8),
-		LeftWrist = GokuStyle.AnglesDeg(22, 0, 0),
+		Root = CFrame.new(0, -0.34, 0.14) * GokuStyle.AnglesDeg(-14 + trembleB * 0.45, -36 + trembleA * 0.25, -6),
+		Waist = GokuStyle.AnglesDeg(-16 + trembleA * 0.55, -24 + trembleB * 0.30, -8),
+		Neck = GokuStyle.AnglesDeg(18, 52, 6),
+		RightShoulder = GokuStyle.AnglesDeg(-22 + trembleA, 26 + trembleB * 0.5, -12),
+		RightElbow = GokuStyle.ElbowBend(104 + trembleB * 0.9),
+		RightWrist = GokuStyle.AnglesDeg(16, 20, -14),
+		LeftShoulder = GokuStyle.AnglesDeg(54 + trembleA * 0.9, -55 - trembleB * 0.5, 45),
+		LeftElbow = GokuStyle.ElbowBend(64 - trembleB * 0.9),
+		LeftWrist = GokuStyle.AnglesDeg(14, -22, 16),
 		RightHip = GokuStyle.AnglesDeg(28, 0, 10),
-		RightKnee = GokuStyle.KneeBend(38),
+		RightKnee = GokuStyle.KneeBend(52),
 		LeftHip = GokuStyle.AnglesDeg(-20, 0, -10),
-		LeftKnee = GokuStyle.KneeBend(32),
+		LeftKnee = GokuStyle.KneeBend(46),
 	}
 end
 
-function GokuStyle.GetKamehamehaFirePose(_j: any, elapsed: number): PoseMap
-	local beamTremble = math.sin(elapsed * 34) * 1.15
+function GokuStyle.GetKamehamehaFirePose(_j: any, elapsed: number, isAirborne: boolean?): PoseMap
+	local beamTremble = math.sin(elapsed * 36) * 1.15
+	local shoulderRecoil = math.cos(elapsed * 44) * 1.4
+	local air = isAirborne == true
 	return {
-		Root = CFrame.new(0, -0.22, -0.26) * GokuStyle.AnglesDeg(-14 + beamTremble * 0.4, 0, 0),
-		Waist = GokuStyle.AnglesDeg(-14 + beamTremble * 0.5, 0, 0),
-		Neck = GokuStyle.AnglesDeg(22, 0, 0),
-		RightShoulder = GokuStyle.AnglesDeg(92 + beamTremble, -16, -6),
-		RightElbow = GokuStyle.ElbowBend(8),
-		RightWrist = GokuStyle.AnglesDeg(-24, 0, 0),
-		LeftShoulder = GokuStyle.AnglesDeg(92 + beamTremble, 16, 6),
-		LeftElbow = GokuStyle.ElbowBend(8),
-		LeftWrist = GokuStyle.AnglesDeg(-24, 0, 0),
-		RightHip = GokuStyle.AnglesDeg(34, 0, 8),
-		RightKnee = GokuStyle.KneeBend(38),
-		LeftHip = GokuStyle.AnglesDeg(-28, 0, -8),
-		LeftKnee = GokuStyle.KneeBend(22),
+		Root = CFrame.new(0, if air then -0.18 else -0.24, if air then -0.14 else -0.26)
+			* GokuStyle.AnglesDeg((if air then -10 else -14) + beamTremble * 0.45, 0, 0),
+		Waist = GokuStyle.AnglesDeg((if air then -10 else -14) + beamTremble * 0.55, 0, 0),
+		Neck = GokuStyle.AnglesDeg(if air then 16 else 20, 0, 0),
+		RightShoulder = GokuStyle.AnglesDeg(90 + shoulderRecoil, -6 + beamTremble * 0.55, -30),
+		RightElbow = GokuStyle.ElbowBend(10 + beamTremble * 0.8),
+		RightWrist = GokuStyle.AnglesDeg(-24, 14, -8),
+		LeftShoulder = GokuStyle.AnglesDeg(90 + shoulderRecoil, 6 - beamTremble * 0.55, 30),
+		LeftElbow = GokuStyle.ElbowBend(10 - beamTremble * 0.8),
+		LeftWrist = GokuStyle.AnglesDeg(-24, -14, 8),
+		RightHip = GokuStyle.AnglesDeg(if air then 46 else 34, 0, 8),
+		RightKnee = GokuStyle.KneeBend(if air then 52 else 42),
+		LeftHip = GokuStyle.AnglesDeg(if air then -32 else -28, 0, -8),
+		LeftKnee = GokuStyle.KneeBend(if air then 44 else 28),
 	}
 end
 

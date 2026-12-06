@@ -102,8 +102,9 @@ function AstaSkills.ExecuteBlackHurricane(
 
 						local pushDir = if away.Magnitude > 0.05 then away.Unit else latestRoot.CFrame.LookVector
 
+						local pulseDmg = perPulseDmg * (if model:GetAttribute("Awakened") == true then 1.15 else 1.0)
 						if blocked then
-							local blockedDmg = ctx.CombatUtils.ApplyBlockedDamage(hum, perPulseDmg, false)
+							local blockedDmg = ctx.CombatUtils.ApplyBlockedDamage(hum, pulseDmg, false)
 							if isFinalPulse then
 								ctx.ApplyPush(tRoot, pushDir, 18, 0, 0.12)
 							end
@@ -113,7 +114,7 @@ function AstaSkills.ExecuteBlackHurricane(
 								Damage = blockedDmg,
 							})
 						else
-							hum:TakeDamage(perPulseDmg)
+							hum:TakeDamage(pulseDmg)
 							ctx.ProgressionService.RegisterSkillHit(character, model, "BlackHurricane", cast.ActivationId)
 							ctx.StateManager.SetState(model, ctx.Constants.States.Stunned, if isFinalPulse then 0.85 else 0.45)
 							if isFinalPulse then
@@ -127,7 +128,7 @@ function AstaSkills.ExecuteBlackHurricane(
 								Attacker = character,
 								Target = model,
 								SkillId = "BlackHurricane",
-								Damage = perPulseDmg,
+								Damage = pulseDmg,
 								Heavy = isFinalPulse,
 							})
 						end
@@ -352,8 +353,9 @@ function AstaSkills.ExecuteBlackMeteorite(
 							then Vector3.new(dashDir.X, math.max(0.08, dashDir.Y), dashDir.Z).Unit
 							else Vector3.new(dashDir.X, 0, dashDir.Z).Unit
 
+						local meteoriteDmg = skill.Damage * (if hitTarget:GetAttribute("Awakened") == true then 1.15 else 1.0)
 						if blocked then
-							local blockedDmg = ctx.CombatUtils.ApplyBlockedDamage(targetHumanoid, skill.Damage, false)
+							local blockedDmg = ctx.CombatUtils.ApplyBlockedDamage(targetHumanoid, meteoriteDmg, false)
 							ctx.ApplyPush(targetRoot, knockDir, 18, 0, 0.12)
 							vfxRemote:FireAllClients("BlockedHit", {
 								Attacker = character,
@@ -362,7 +364,7 @@ function AstaSkills.ExecuteBlackMeteorite(
 								Style = "Slash",
 							})
 						else
-							targetHumanoid:TakeDamage(skill.Damage)
+							targetHumanoid:TakeDamage(meteoriteDmg)
 							ctx.ProgressionService.RegisterSkillHit(character, hitTarget, "BlackMeteorite", cast.ActivationId)
 							ctx.StateManager.SetState(hitTarget, ctx.Constants.States.Stunned, 1.05)
 							ctx.ApplyPush(targetRoot, knockDir, 50, 16, 0.2)
@@ -370,7 +372,7 @@ function AstaSkills.ExecuteBlackMeteorite(
 								Attacker = character,
 								Target = hitTarget,
 								SkillId = "BlackMeteorite",
-								Damage = skill.Damage,
+								Damage = meteoriteDmg,
 								Heavy = true,
 							})
 						end

@@ -7,8 +7,8 @@ export type CharacterConfig = Natsu.CharacterConfig
 
 local Luffy: CharacterConfig = {
 	Id = "Luffy",
-	DisplayName = "Monkey D. Luffy",
-	Anime = "One Piece (Pre-Timeskip)",
+	DisplayName = "Rubber Kid",
+	Anime = "Two Pieces",
 	Classifications = {
 		Anime = "OnePiece",
 		FightingStyle = "Fists",

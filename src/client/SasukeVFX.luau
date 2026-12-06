@@ -27,6 +27,185 @@ local SasukeVFX = {}
 local CHIDORI_WHITE = Color3.fromRGB(235, 250, 255)
 local CHIDORI_BLUE = Color3.fromRGB(78, 165, 255)
 local UCHIHA_INK = Color3.fromRGB(16, 18, 28)
+local SMOKE_TEXTURE = "rbxasset://textures/particles/smoke_main.dds"
+local SPARKLES_TEXTURE = "rbxasset://textures/particles/sparkles_main.dds"
+
+local function scaleSasukeCount(rawCount: number): number
+	if AnimeVFX.IsPerformanceMode() then
+		return math.max(1, math.round(rawCount * 0.6))
+	end
+	return rawCount
+end
+
+local sasukeRayCache: RaycastParams? = nil
+
+local function getSasukeGroundRayParams(character: Model?): RaycastParams
+	local rp = sasukeRayCache
+	if not rp then
+		rp = RaycastParams.new()
+		rp.FilterType = Enum.RaycastFilterType.Exclude
+		rp.RespectCanCollide = true
+		sasukeRayCache = rp
+	end
+	local excl: { Instance } = {}
+	if character then
+		table.insert(excl, character)
+	end
+	for _, n in { "AnimeVFXFolder", "CombatVFXFolder", "AnimeVFXPool", "HitboxDebug" } do
+		local f = Workspace:FindFirstChild(n)
+		if f then
+			table.insert(excl, f)
+		end
+	end
+	for _, c in Workspace:GetChildren() do
+		if c:IsA("Model") and c:FindFirstChildOfClass("Humanoid") then
+			table.insert(excl, c)
+		end
+	end
+	rp.FilterDescendantsInstances = excl
+	return rp
+end
+
+local function makeChidoriAtt(parent: BasePart, localPos: Vector3, tangentDir: Vector3, normalDir: Vector3): Attachment
+	local att = Instance.new("Attachment")
+	local t = if tangentDir.Magnitude > 1e-4 then tangentDir.Unit else Vector3.xAxis
+	local n = if normalDir.Magnitude > 1e-4 then normalDir.Unit else Vector3.yAxis
+	local zAxis = t:Cross(n)
+	if zAxis.Magnitude < 1e-4 then
+		zAxis = Vector3.zAxis
+	else
+		zAxis = zAxis.Unit
+	end
+	local orthoN = zAxis:Cross(t).Unit
+	att.CFrame = CFrame.fromMatrix(localPos, t, orthoN, zAxis)
+	att.Parent = parent
+	return att
+end
+
+local function spawnChidoriBeamRing(
+	centerCF: CFrame,
+	startR: number,
+	endR: number,
+	startW: number,
+	endW: number,
+	coreCol: Color3,
+	edgeCol: Color3,
+	startTrans: number,
+	duration: number
+)
+	local host = Instance.new("Part")
+	host.Name = "ChidoriSmoothRing"
+	host.Size = Vector3.new(0.2, 0.2, 0.2)
+	host.Transparency = 1
+	host.Anchored = true
+	host.CanCollide = false
+	host.CanQuery = false
+	host.CanTouch = false
+	host.CastShadow = false
+	host.CFrame = centerCF
+	host.Parent = Workspace:FindFirstChild("AnimeVFXFolder") or Workspace
+
+	local aTop = makeChidoriAtt(host, Vector3.new(0, startR, 0), Vector3.new(1, 0, 0), Vector3.new(0, 0, -1))
+	local aBot = makeChidoriAtt(host, Vector3.new(0, -startR, 0), Vector3.new(-1, 0, 0), Vector3.new(0, 0, -1))
+	local segs = if AnimeVFX.IsPerformanceMode() then 16 else 22
+	local colSeq = ColorSequence.new(coreCol, edgeCol)
+	local beams: { Beam } = {}
+	for i, pair in { { aTop, aBot }, { aBot, aTop } } do
+		local b = Instance.new("Beam")
+		b.Name = "ChidoriRingHalf_" .. tostring(i)
+		b.Attachment0 = pair[1]
+		b.Attachment1 = pair[2]
+		b.Color = colSeq
+		b.Transparency = NumberSequence.new(startTrans)
+		b.LightEmission = 1
+		b.LightInfluence = 0
+		b.Brightness = 4.5
+		b.Width0 = startW
+		b.Width1 = startW
+		b.CurveSize0 = startR * 1.32
+		b.CurveSize1 = startR * 1.32
+		b.Segments = segs
+		b.FaceCamera = false
+		b.ZOffset = 0.25
+		b.Parent = host
+		table.insert(beams, b)
+	end
+
+	local dur = math.max(0.06, duration)
+	local t0 = os.clock()
+	local conn: RBXScriptConnection
+	conn = RunService.RenderStepped:Connect(function()
+		local p = math.clamp((os.clock() - t0) / dur, 0, 1)
+		if p >= 1 or not host.Parent then
+			conn:Disconnect()
+			if host.Parent then
+				host:Destroy()
+			end
+			return
+		end
+		local ease = 1 - ((1 - p) ^ 4)
+		local r = math.max(0.05, startR + (endR - startR) * ease)
+		local w = math.max(0.02, startW + (endW - startW) * ease)
+		local trans = startTrans + (1 - startTrans) * (p ^ 1.2)
+		aTop.Position = Vector3.new(0, r, 0)
+		aBot.Position = Vector3.new(0, -r, 0)
+		for _, b in beams do
+			b.CurveSize0 = r * 1.32
+			b.CurveSize1 = r * 1.32
+			b.Width0 = w
+			b.Width1 = w
+			b.Transparency = NumberSequence.new(trans)
+		end
+	end)
+end
+
+local function attachChidoriArmSparks(part: BasePart, intense: boolean): (ParticleEmitter, ParticleEmitter)
+	local perf = AnimeVFX.IsPerformanceMode()
+	local glints = Instance.new("ParticleEmitter")
+	glints.Name = "ChidoriSparkles"
+	glints.Texture = SPARKLES_TEXTURE
+	glints.Color = ColorSequence.new(Color3.new(1, 1, 1), CHIDORI_BLUE)
+	glints.LightEmission = 1
+	glints.Brightness = 4.6
+	glints.Speed = NumberRange.new(4, 12)
+	glints.SpreadAngle = Vector2.new(180, 180)
+	glints.Lifetime = NumberRange.new(0.08, 0.14)
+	glints.Size = NumberSequence.new({
+		NumberSequenceKeypoint.new(0.0, if intense then 0.55 else 0.35),
+		NumberSequenceKeypoint.new(1.0, 0.04),
+	})
+	glints.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0.0, 0.05),
+		NumberSequenceKeypoint.new(1.0, 1.0),
+	})
+	glints.Rate = if perf then (if intense then 14 else 6) else (if intense then 26 else 12)
+	glints.Enabled = true
+	glints.Parent = part
+
+	local needles = Instance.new("ParticleEmitter")
+	needles.Name = "ChidoriNeedles"
+	needles.Orientation = Enum.ParticleOrientation.VelocityParallel
+	needles.Color = ColorSequence.new(Color3.new(1, 1, 1), CHIDORI_BLUE)
+	needles.LightEmission = 1
+	needles.Brightness = 4.8
+	needles.Squash = NumberSequence.new(2.2)
+	needles.Drag = 8
+	needles.Speed = NumberRange.new(14, 28)
+	needles.SpreadAngle = Vector2.new(180, 180)
+	needles.Lifetime = NumberRange.new(0.10, 0.18)
+	needles.Size = NumberSequence.new({
+		NumberSequenceKeypoint.new(0.0, if intense then 0.22 else 0.14),
+		NumberSequenceKeypoint.new(1.0, 0.02),
+	})
+	needles.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0.0, 0.05),
+		NumberSequenceKeypoint.new(1.0, 1.0),
+	})
+	needles.Rate = if perf then (if intense then 16 else 8) else (if intense then 30 else 14)
+	needles.Enabled = true
+	needles.Parent = part
+	return glints, needles
+end
 
 local FIRE_WHITE = Color3.fromRGB(255, 250, 220)
 local FIRE_CORE = Color3.fromRGB(255, 240, 155)
@@ -55,28 +234,7 @@ function SasukeVFX.SpawnM1Taijutsu(character: Model, comboStep: number)
 		then (if character:FindFirstChild("RightFoot") then "RightFoot" else "RightLowerLeg")
 		elseif comboStep == 4 then (if character:FindFirstChild("LeftHand") then "LeftHand" else "LeftLowerArm")
 		else (if character:FindFirstChild("RightHand") then "RightHand" else "RightLowerArm")
-	AnimeVFX.AttachLimbTrail(character, limbName, CHIDORI_WHITE, CHIDORI_BLUE, if isFinisher then 0.34 else 0.22, if isFinisher then 0.96 else 0.68)
-end
-
-function SasukeVFX.SpawnM1Slash(character: Model, comboStep: number)
-	local root = character:FindFirstChild("HumanoidRootPart") :: BasePart?
-	if not root then
-		return
-	end
-	local isFinisher = comboStep >= Constants.Combat.MaxCombo
-	local tilt = if comboStep == 1
-		then CFrame.Angles(0, 0, math.rad(-16))
-		elseif comboStep == 2 then CFrame.Angles(0, 0, math.rad(16))
-		elseif comboStep == 3 then CFrame.Angles(0, 0, math.rad(-68))
-		elseif comboStep == 4 then CFrame.Angles(0, 0, math.rad(22))
-		else CFrame.identity
-	local cf = root.CFrame * CFrame.new(0, 0.25, -2.5) * tilt
-	if isFinisher then
-		AnimeVFX.SpawnShockwaveRing(cf * CFrame.Angles(math.rad(90), 0, 0), 0.9, 5.2, 0.72, CHIDORI_BLUE, 0.24)
-		AnimeVFX.SpawnSparkShards(cf.Position, 8, CHIDORI_WHITE, CHIDORI_BLUE, 24, 0.65, 0.1)
-	else
-		AnimeVFX.SpawnCrescentSlash(cf, 1.3, 3.6, 155, 0.50, CHIDORI_WHITE, CHIDORI_BLUE, 0.18, if comboStep == 2 then -30 else 30)
-	end
+	AnimeVFX.AttachLimbTrail(character, limbName, CHIDORI_WHITE, CHIDORI_BLUE, if isFinisher then 0.26 else 0.18, if isFinisher then 0.85 else 0.58)
 end
 
 -- ============================================================================
@@ -642,6 +800,8 @@ type ActiveChidoriState = {
 	Core: Part,
 	Shell: Part,
 	Hand: BasePart,
+	GroundHost: Part?,
+	ArmEmitters: { ParticleEmitter }?,
 	Conn: RBXScriptConnection?,
 	Closed: boolean,
 }
@@ -658,6 +818,17 @@ function SasukeVFX.DismissChidoriHand(character: Model, shrink: boolean)
 	if state.Conn then
 		state.Conn:Disconnect()
 		state.Conn = nil
+	end
+	if state.ArmEmitters then
+		for _, em in state.ArmEmitters do
+			if em.Parent then
+				em.Enabled = false
+				Debris:AddItem(em, 0.25)
+			end
+		end
+	end
+	if state.GroundHost and state.GroundHost.Parent then
+		Debris:AddItem(state.GroundHost, 0.45)
 	end
 
 	local core = state.Core
@@ -703,6 +874,7 @@ end
 function SasukeVFX.SpawnChidoriCharge(character: Model, formDuration: number, isStoppedFn: (() -> boolean)?)
 	SasukeVFX.DismissChidoriHand(character, false)
 	local hand = (character:FindFirstChild("LeftHand") or character:FindFirstChild("LeftLowerArm")) :: BasePart?
+	local forearm = character:FindFirstChild("LeftLowerArm") :: BasePart?
 	local root = character:FindFirstChild("HumanoidRootPart") :: BasePart?
 	if not hand then
 		return
@@ -713,7 +885,7 @@ function SasukeVFX.SpawnChidoriCharge(character: Model, formDuration: number, is
 	previewCore.Name = "ChidoriChargeCore"
 	previewCore.Shape = Enum.PartType.Ball
 	previewCore.Size = Vector3.new(0.12, 0.12, 0.12)
-	previewCore.Color = CHIDORI_WHITE
+	previewCore.Color = Color3.new(1, 1, 1)
 	previewCore.Material = Enum.Material.Neon
 	previewCore.Transparency = 1
 	previewCore.Anchored = true
@@ -743,8 +915,13 @@ function SasukeVFX.SpawnChidoriCharge(character: Model, formDuration: number, is
 	light.Brightness = 0
 	light.Parent = previewCore
 
+	local sparkGlints, sparkNeedles = attachChidoriArmSparks(previewCore, false)
+	sparkGlints.Enabled = false
+	sparkNeedles.Enabled = false
+
 	local t0 = os.clock()
 	local lastArcAt = 0
+	local lastArmArcAt = 0
 	local lastGroundSparkAt = 0
 	local didFlash = false
 	local conn: RBXScriptConnection
@@ -773,9 +950,8 @@ function SasukeVFX.SpawnChidoriCharge(character: Model, formDuration: number, is
 		if not character.Parent or not hand.Parent or (isStoppedFn and isStoppedFn()) or p >= 1 then
 			if p >= 1 and hand.Parent then
 				local palm = (hand.CFrame * CFrame.new(0, -0.44, -0.06)).Position
-				AnimeVFX.SpawnShockwaveRing(CFrame.new(palm), 0.85, 5.4, 0.55, CHIDORI_BLUE, 0.22)
-				AnimeVFX.SpawnLightningArcs(palm, 8, CHIDORI_WHITE, CHIDORI_BLUE, 3.6, 0.10, 0.18)
-				AnimeVFX.SpawnSparkShards(palm, 12, CHIDORI_WHITE, CHIDORI_BLUE, 26, 0.42, 0.05)
+				spawnChidoriBeamRing(CFrame.new(palm), 0.85, 5.2, 0.36, 0.04, Color3.new(1, 1, 1), CHIDORI_BLUE, 0.14, 0.20)
+				AnimeVFX.SpawnLightningArcs(palm, scaleSasukeCount(8), Color3.new(1, 1, 1), CHIDORI_BLUE, 3.4, 0.068, 0.16)
 			end
 			cleanup()
 			return
@@ -785,17 +961,22 @@ function SasukeVFX.SpawnChidoriCharge(character: Model, formDuration: number, is
 		previewCore.CFrame = CFrame.new(palmPos)
 		previewShell.CFrame = CFrame.new(palmPos)
 
+		-- Arcos elétricos finos e nervosos subindo pelo braço/antebraço esquerdo durante a carga
+		if forearm and forearm.Parent and (now - lastArmArcAt) >= 0.045 then
+			lastArmArcAt = now
+			AnimeVFX.SpawnLightningArcs(forearm.Position, scaleSasukeCount(2), Color3.new(1, 1, 1), CHIDORI_BLUE, 1.35 + p * 0.65, 0.045, 0.08)
+		end
+
 		if p < 0.36 then
 			-- Fase 1: pequenas faíscas surgindo discretamente na mão apontada para o chão
 			previewCore.Transparency = 1
 			previewShell.Transparency = 1
+			sparkGlints.Enabled = true
+			sparkNeedles.Enabled = false
 			light.Brightness = 0.6 + p * 2.5
-			if (now - lastArcAt) >= 0.11 then
+			if (now - lastArcAt) >= 0.095 then
 				lastArcAt = now
-				AnimeVFX.SpawnLightningArcs(palmPos, 2, CHIDORI_WHITE, CHIDORI_BLUE, 0.95 + p * 0.9, 0.036, 0.09)
-				if math.random() < 0.65 then
-					AnimeVFX.SpawnSparkShards(palmPos, 2, CHIDORI_WHITE, CHIDORI_BLUE, 10, 0.20, 0)
-				end
+				AnimeVFX.SpawnLightningArcs(palmPos, scaleSasukeCount(3), Color3.new(1, 1, 1), CHIDORI_BLUE, 0.95 + p * 0.9, 0.036, 0.085)
 			end
 		elseif p < 0.75 then
 			-- Fase 2: faíscas intensificando cada vez mais rápido + pequeno ponto de luz concentrado
@@ -805,29 +986,32 @@ function SasukeVFX.SpawnChidoriCharge(character: Model, formDuration: number, is
 			previewShell.Size = Vector3.new(tinySz * 1.65, tinySz * 1.65, tinySz * 1.65)
 			previewCore.Transparency = 0.68 - 0.42 * sub
 			previewShell.Transparency = 0.84 - 0.34 * sub
+			sparkGlints.Enabled = true
+			sparkNeedles.Enabled = true
 			light.Range = 16 + 4 * sub
 			light.Brightness = 1.6 + 2.4 * sub
 
-			local interval = 0.072 - 0.042 * sub
+			local interval = 0.065 - 0.038 * sub
 			if (now - lastArcAt) >= interval then
 				lastArcAt = now
-				AnimeVFX.SpawnLightningArcs(palmPos, if sub > 0.5 then 4 else 3, CHIDORI_WHITE, CHIDORI_BLUE, 1.55 + sub * 1.35, 0.055 + 0.025 * sub, 0.11)
-				AnimeVFX.SpawnSparkShards(palmPos, 3, CHIDORI_WHITE, CHIDORI_BLUE, 15, 0.24, 0)
+				AnimeVFX.SpawnLightningArcs(palmPos, scaleSasukeCount(if sub > 0.5 then 5 else 3), Color3.new(1, 1, 1), CHIDORI_BLUE, 1.65 + sub * 1.35, 0.048 + 0.018 * sub, 0.095)
 			end
-			if root and root.Parent and (now - lastGroundSparkAt) >= 0.16 then
+			if root and root.Parent and (now - lastGroundSparkAt) >= 0.14 then
 				lastGroundSparkAt = now
 				local gPos = Vector3.new(palmPos.X, root.Position.Y - 2.6, palmPos.Z)
-				AnimeVFX.SpawnLightningArcs(gPos, 2, CHIDORI_WHITE, CHIDORI_BLUE, 1.8, 0.045, 0.10)
+				AnimeVFX.SpawnLightningArcs(gPos, scaleSasukeCount(2), Color3.new(1, 1, 1), CHIDORI_BLUE, 1.8, 0.042, 0.09)
 			end
 		else
 			-- Fase 3: CLARÃO repentino surgindo na mão (Chidori completo condensado)
 			local sub = math.clamp((p - 0.75) / 0.25, 0, 1)
+			sparkGlints.Enabled = true
+			sparkNeedles.Enabled = true
+			sparkNeedles.Rate = if AnimeVFX.IsPerformanceMode() then 16 else 28
 			if not didFlash then
 				didFlash = true
 				AnimeVFX.FlashCharacterRim(character, CHIDORI_WHITE, 0.32)
-				AnimeVFX.SpawnCelBurst(palmPos, 1.0, 6.2, CHIDORI_WHITE, CHIDORI_BLUE, 0.24, 14)
-				AnimeVFX.SpawnShockwaveRing(CFrame.new(palmPos) * CFrame.Angles(math.rad(90), 0, 0), 0.5, 4.8, 0.45, CHIDORI_WHITE, 0.20)
-				AnimeVFX.SpawnLightningArcs(palmPos, 7, CHIDORI_WHITE, CHIDORI_BLUE, 3.1, 0.085, 0.16)
+				spawnChidoriBeamRing(CFrame.new(palmPos) * CFrame.Angles(math.rad(90), 0, 0), 0.5, 4.8, 0.32, 0.04, Color3.new(1, 1, 1), CHIDORI_BLUE, 0.12, 0.20)
+				AnimeVFX.SpawnLightningArcs(palmPos, scaleSasukeCount(8), Color3.new(1, 1, 1), CHIDORI_BLUE, 3.2, 0.062, 0.14)
 			end
 
 			local popEase = easeOutCubic(math.clamp(sub / 0.28, 0, 1))
@@ -841,20 +1025,9 @@ function SasukeVFX.SpawnChidoriCharge(character: Model, formDuration: number, is
 			light.Range = 24
 			light.Brightness = 6.2 - 1.2 * sub
 
-			if (now - lastArcAt) >= 0.032 then
+			if (now - lastArcAt) >= 0.028 then
 				lastArcAt = now
-				AnimeVFX.SpawnLightningArcs(palmPos, 5, CHIDORI_WHITE, CHIDORI_BLUE, 3.0 + sub * 0.6, 0.082, 0.12)
-				AnimeVFX.SpawnCrescentSlash(
-					CFrame.new(palmPos) * CFrame.Angles(math.random() * 6.28, math.random() * 6.28, math.random() * 6.28),
-					0.85,
-					2.1,
-					130,
-					0.24,
-					CHIDORI_WHITE,
-					CHIDORI_BLUE,
-					0.10,
-					42
-				)
+				AnimeVFX.SpawnLightningArcs(palmPos, scaleSasukeCount(6), Color3.new(1, 1, 1), CHIDORI_BLUE, 3.0 + sub * 0.6, 0.058, 0.10)
 			end
 		end
 	end)
@@ -863,6 +1036,8 @@ end
 function SasukeVFX.AttachChidoriHand(character: Model, holdDuration: number)
 	SasukeVFX.DismissChidoriHand(character, false)
 	local hand = (character:FindFirstChild("LeftHand") or character:FindFirstChild("LeftLowerArm")) :: BasePart?
+	local forearm = character:FindFirstChild("LeftLowerArm") :: BasePart?
+	local root = character:FindFirstChild("HumanoidRootPart") :: BasePart?
 	if not hand then
 		return
 	end
@@ -872,7 +1047,7 @@ function SasukeVFX.AttachChidoriHand(character: Model, holdDuration: number)
 	orbCore.Name = "ChidoriCore"
 	orbCore.Shape = Enum.PartType.Ball
 	orbCore.Size = Vector3.new(1.18, 1.18, 1.18)
-	orbCore.Color = CHIDORI_WHITE
+	orbCore.Color = Color3.new(1, 1, 1)
 	orbCore.Material = Enum.Material.Neon
 	orbCore.Transparency = 0.04
 	orbCore.CanCollide = false
@@ -889,7 +1064,7 @@ function SasukeVFX.AttachChidoriHand(character: Model, holdDuration: number)
 	orbShell.Size = Vector3.new(1.88, 1.88, 1.88)
 	orbShell.Color = CHIDORI_BLUE
 	orbShell.Material = Enum.Material.Neon
-	orbShell.Transparency = 0.30
+	orbShell.Transparency = 0.34
 	orbShell.CanCollide = false
 	orbShell.CanQuery = false
 	orbShell.CanTouch = false
@@ -914,22 +1089,71 @@ function SasukeVFX.AttachChidoriHand(character: Model, holdDuration: number)
 	w2.Part1 = orbShell
 	w2.Parent = orbShell
 
-	AnimeVFX.AttachLimbTrail(character, hand.Name, CHIDORI_WHITE, CHIDORI_BLUE, holdDuration, 1.15)
+	attachChidoriArmSparks(orbCore, true)
+	local armEmitters: { ParticleEmitter } = {}
+	if forearm and forearm ~= hand then
+		local armGlint, armNeedle = attachChidoriArmSparks(forearm, false)
+		Debris:AddItem(armGlint, holdDuration + 0.5)
+		Debris:AddItem(armNeedle, holdDuration + 0.5)
+		table.insert(armEmitters, armGlint)
+		table.insert(armEmitters, armNeedle)
+	end
+
+	AnimeVFX.AttachLimbTrail(character, hand.Name, Color3.new(1, 1, 1), CHIDORI_BLUE, holdDuration, 1.05)
+
+	local groundHost = Instance.new("Part")
+	groundHost.Name = "ChidoriGroundDragHost"
+	groundHost.Size = Vector3.new(0.2, 0.2, 0.2)
+	groundHost.Transparency = 1
+	groundHost.Anchored = true
+	groundHost.CanCollide = false
+	groundHost.CanQuery = false
+	groundHost.CanTouch = false
+	groundHost.CastShadow = false
+	groundHost.Parent = folder
+	Debris:AddItem(groundHost, holdDuration + 0.65)
+
+	local groundDust = Instance.new("ParticleEmitter")
+	groundDust.Texture = SMOKE_TEXTURE
+	groundDust.LightEmission = 0
+	groundDust.Color = ColorSequence.new(Color3.fromRGB(205, 215, 228), Color3.fromRGB(145, 152, 166))
+	groundDust.EmissionDirection = Enum.NormalId.Top
+	groundDust.SpreadAngle = Vector2.new(65, 65)
+	groundDust.Speed = NumberRange.new(6, 13)
+	groundDust.Drag = 6
+	groundDust.RotSpeed = NumberRange.new(-150, 150)
+	groundDust.Lifetime = NumberRange.new(0.28, 0.42)
+	groundDust.Size = NumberSequence.new({
+		NumberSequenceKeypoint.new(0.0, 0.9),
+		NumberSequenceKeypoint.new(1.0, 2.3),
+	})
+	groundDust.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0.0, 0.36),
+		NumberSequenceKeypoint.new(1.0, 1.0),
+	})
+	groundDust.Enabled = false
+	groundDust.Parent = groundHost
 
 	local st: ActiveChidoriState = {
 		Core = orbCore,
 		Shell = orbShell,
 		Hand = hand,
+		GroundHost = groundHost,
+		ArmEmitters = armEmitters,
 		Conn = nil,
 		Closed = false,
 	}
 	activeChidoris[character] = st
 
+	local rp = getSasukeGroundRayParams(character)
 	local t0 = os.clock()
 	local lastBurst = 0
-	local lastSparks = 0
+	local lastGroundDrag = 0
 	st.Conn = RunService.RenderStepped:Connect(function()
 		if st.Closed or not character.Parent or not hand.Parent then
+			if groundHost.Parent then
+				groundHost:Destroy()
+			end
 			SasukeVFX.DismissChidoriHand(character, false)
 			return
 		end
@@ -942,16 +1166,33 @@ function SasukeVFX.AttachChidoriHand(character: Model, holdDuration: number)
 		if orbShell.Parent then
 			orbShell.Size = Vector3.new(1.88, 1.88, 1.88) * pulse
 		end
-		if (now - lastBurst) >= 0.036 and orbCore.Parent then
+
+		-- Arcos elétricos nervosos e finos na mão + antebraço esquerdo
+		if (now - lastBurst) >= 0.032 and orbCore.Parent then
 			lastBurst = now
-			AnimeVFX.SpawnLightningArcs(orbCore.Position, 5, CHIDORI_WHITE, CHIDORI_BLUE, 3.25, 0.09, 0.11)
-			AnimeVFX.SpawnShockwaveRing(CFrame.new(orbCore.Position) * CFrame.Angles(math.random() * 6, math.random() * 6, 0), 0.72, 2.45, 0.24, CHIDORI_BLUE, 0.12)
+			AnimeVFX.SpawnLightningArcs(orbCore.Position, scaleSasukeCount(5), Color3.new(1, 1, 1), CHIDORI_BLUE, 3.05, 0.056, 0.095)
+			if forearm and forearm.Parent then
+				AnimeVFX.SpawnLightningArcs(forearm.Position, scaleSasukeCount(2), Color3.new(1, 1, 1), CHIDORI_BLUE, 1.55, 0.044, 0.085)
+			end
 		end
-		if (now - lastSparks) >= 0.085 and orbCore.Parent then
-			lastSparks = now
-			AnimeVFX.SpawnSparkShards(orbCore.Position, 3, CHIDORI_WHITE, CHIDORI_BLUE, 20, 0.22, 0.02)
+
+		-- Arrasto elétrico no chão durante a corrida (~0.08s) quando próximo ao solo
+		if (now - lastGroundDrag) >= 0.08 and root and root.Parent then
+			lastGroundDrag = now
+			local probeOrigin = Vector3.new(orbCore.Position.X, math.max(orbCore.Position.Y, root.Position.Y), orbCore.Position.Z)
+			local gRay = Workspace:Raycast(probeOrigin, Vector3.new(0, -5.4, 0), rp)
+			if gRay and gRay.Instance and gRay.Instance.CanCollide and root.AssemblyLinearVelocity.Magnitude > 4 then
+				groundHost.CFrame = CFrame.new(gRay.Position + Vector3.new(0, 0.16, 0))
+				groundDust.Color = ColorSequence.new(gRay.Instance.Color:Lerp(Color3.fromRGB(220, 230, 244), 0.50), gRay.Instance.Color)
+				groundDust:Emit(scaleSasukeCount(4))
+				AnimeVFX.SpawnLightningArcs(gRay.Position + Vector3.new(0, 0.18, 0), scaleSasukeCount(3), Color3.new(1, 1, 1), CHIDORI_BLUE, 2.4, 0.048, 0.10)
+			end
 		end
+
 		if elapsed >= holdDuration + 0.5 then
+			if groundHost.Parent then
+				groundHost:Destroy()
+			end
 			SasukeVFX.DismissChidoriHand(character, true)
 		end
 	end)
@@ -960,17 +1201,79 @@ end
 function SasukeVFX.SpawnChidoriImpact(target: Model, pos: Vector3, aimDir: Vector3)
 	local fwd = if aimDir.Magnitude > 0.05 then aimDir.Unit else Vector3.new(0, 0, -1)
 	local pierceCF = CFrame.lookAt(pos, pos + fwd)
+	local tgtTorso = (target:FindFirstChild("UpperTorso") or target:FindFirstChild("HumanoidRootPart")) :: BasePart?
+	local bodyPos = if tgtTorso then tgtTorso.Position else pos
+
 	AnimeVFX.PlayImpactFrame(CHIDORI_BLUE, 0.075, true)
 	AnimeVFX.FlashSpeedLines(CHIDORI_BLUE, 0.34, 0.86)
 	AnimeVFX.FlashCharacterRim(target, CHIDORI_WHITE, 0.48)
-	AnimeVFX.SpawnCelBurst(pos, 2.4, 14.0, CHIDORI_WHITE, CHIDORI_BLUE, 0.38, 22)
-	AnimeVFX.SpawnLightningArcs(pos, 14, CHIDORI_WHITE, CHIDORI_BLUE, 7.6, 0.13, 0.28)
-	AnimeVFX.SpawnShockwaveRing(pierceCF, 1.5, 14.5, 1.15, CHIDORI_BLUE, 0.30)
-	AnimeVFX.SpawnShockwaveRing(pierceCF * CFrame.Angles(math.rad(68), math.random() * 3.14, 0), 1.2, 11.0, 0.85, CHIDORI_WHITE, 0.26)
-	AnimeVFX.SpawnCrescentSlash(pierceCF * CFrame.Angles(0, 0, math.rad(28)), 2.0, 7.4, 175, 0.85, CHIDORI_WHITE, CHIDORI_BLUE, 0.22, 42)
-	AnimeVFX.SpawnSparkShards(pos, 14, CHIDORI_WHITE, CHIDORI_BLUE, 34, 0.45, 0.08)
-	AnimeVFX.SpawnGroundCrater(pos - Vector3.new(0, 1.8, 0), 6.2, 10)
-	AnimeVFX.SpawnGroundCrack(pos - Vector3.new(0, 1.8, 0), fwd, 13.5, CHIDORI_BLUE)
+
+	local impactHost = Instance.new("Part")
+	impactHost.Name = "ChidoriImpactHost"
+	impactHost.Size = Vector3.new(0.2, 0.2, 0.2)
+	impactHost.Transparency = 1
+	impactHost.Anchored = true
+	impactHost.CanCollide = false
+	impactHost.CanQuery = false
+	impactHost.CanTouch = false
+	impactHost.CastShadow = false
+	impactHost.CFrame = pierceCF
+	impactHost.Parent = makeVFXFolder()
+	Debris:AddItem(impactHost, 0.85)
+
+	-- Clarão central branco-ciano curto (0.08s)
+	local pierceFlash = Instance.new("ParticleEmitter")
+	pierceFlash.Color = ColorSequence.new(Color3.new(1, 1, 1), CHIDORI_BLUE)
+	pierceFlash.LightEmission = 1
+	pierceFlash.Brightness = 5
+	pierceFlash.Speed = NumberRange.new(0, 0)
+	pierceFlash.Lifetime = NumberRange.new(0.08, 0.08)
+	pierceFlash.Size = NumberSequence.new({
+		NumberSequenceKeypoint.new(0.0, 1.4),
+		NumberSequenceKeypoint.new(1.0, 6.2),
+	})
+	pierceFlash.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0.0, 0.0),
+		NumberSequenceKeypoint.new(1.0, 1.0),
+	})
+	pierceFlash.Enabled = false
+	pierceFlash.Parent = impactHost
+	pierceFlash:Emit(1)
+
+	-- Faíscas perfurantes VelocityParallel
+	local pierceSparks = Instance.new("ParticleEmitter")
+	pierceSparks.Orientation = Enum.ParticleOrientation.VelocityParallel
+	pierceSparks.Color = ColorSequence.new(Color3.new(1, 1, 1), CHIDORI_BLUE)
+	pierceSparks.LightEmission = 1
+	pierceSparks.Brightness = 4.6
+	pierceSparks.Squash = NumberSequence.new(2.4)
+	pierceSparks.Drag = 6.5
+	pierceSparks.SpreadAngle = Vector2.new(165, 165)
+	pierceSparks.Speed = NumberRange.new(28, 52)
+	pierceSparks.Lifetime = NumberRange.new(0.16, 0.26)
+	pierceSparks.Size = NumberSequence.new({
+		NumberSequenceKeypoint.new(0.0, 0.30),
+		NumberSequenceKeypoint.new(1.0, 0.03),
+	})
+	pierceSparks.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0.0, 0.04),
+		NumberSequenceKeypoint.new(1.0, 1.0),
+	})
+	pierceSparks.Enabled = false
+	pierceSparks.Parent = impactHost
+	pierceSparks:Emit(scaleSasukeCount(18))
+
+	-- 1 anel liso fino de pressão saindo perpendicularmente à direção da estocada
+	spawnChidoriBeamRing(pierceCF, 0.9, 10.5, 0.42, 0.04, Color3.new(1, 1, 1), CHIDORI_BLUE, 0.10, 0.22)
+
+	-- 8 a 10 arcos de relâmpago irregulares envolvendo o corpo atingido e se espalhando brevemente pelo chão
+	AnimeVFX.SpawnLightningArcs(bodyPos, scaleSasukeCount(10), Color3.new(1, 1, 1), CHIDORI_BLUE, 5.4, 0.085, 0.24)
+	local rp = getSasukeGroundRayParams(target)
+	local gRay = Workspace:Raycast(pos + Vector3.new(0, 2.0, 0), Vector3.new(0, -10.0, 0), rp)
+	if gRay then
+		AnimeVFX.SpawnLightningArcs(gRay.Position + Vector3.new(0, 0.20, 0), scaleSasukeCount(6), Color3.new(1, 1, 1), CHIDORI_BLUE, 6.2, 0.068, 0.22)
+		AnimeVFX.SpawnGroundCrack(gRay.Position + Vector3.new(0, 0.08, 0), fwd, 11.5, CHIDORI_BLUE)
+	end
 end
 
 -- ============================================================================

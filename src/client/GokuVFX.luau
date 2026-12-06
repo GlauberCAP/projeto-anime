@@ -344,10 +344,9 @@ function GokuVFX.SpawnM1Burst(character: Model, comboStep: number)
 	local col = if isKaioken then KAI_RED else KI_GOLD
 	local cf = root.CFrame * CFrame.new(0, 0.25, -2.5)
 	if comboStep >= 5 then
-		AnimeVFX.SpawnShockwaveRing(cf * CFrame.Angles(math.rad(90), 0, 0), 0.9, 5.8, 0.75, col, 0.26)
-		AnimeVFX.SpawnSparkShards(cf.Position, 10, KI_CORE, col, 26, 0.65, 0.1)
+		AnimeVFX.EmitTemplate("Punch", cf, col, KI_CORE, 1.30)
 	else
-		AnimeVFX.SpawnCrescentSlash(cf * CFrame.Angles(0, 0, math.rad(if comboStep % 2 == 0 then 20 else -20)), 1.2, 3.6, 150, 0.48, KI_CORE, col, 0.18, 28)
+		AnimeVFX.EmitTemplate("PunchWind", cf * CFrame.Angles(0, 0, math.rad(if comboStep % 2 == 0 then 20 else -20)), col, KI_CORE, 1.0)
 	end
 end
 
@@ -682,6 +681,162 @@ function GokuVFX.SpawnKaiokenDash(character: Model, duration: number, stillDashi
 	end)
 end
 
+local KI_ELECTRIC = Color3.fromRGB(32, 132, 255)
+local SMOKE_TEXTURE = "rbxasset://textures/particles/smoke_main.dds"
+local SPARKLES_TEXTURE = "rbxasset://textures/particles/sparkles_main.dds"
+
+local kameRayParamsCache: RaycastParams? = nil
+
+local function getKameEnvRayParams(character: Model?): RaycastParams
+	local rp = kameRayParamsCache
+	if not rp then
+		rp = RaycastParams.new()
+		rp.FilterType = Enum.RaycastFilterType.Exclude
+		rp.RespectCanCollide = true
+		kameRayParamsCache = rp
+	end
+	local exclude: { Instance } = {}
+	if character then
+		table.insert(exclude, character)
+	end
+	local vfxFolder = Workspace:FindFirstChild("AnimeVFXFolder")
+	if vfxFolder then
+		table.insert(exclude, vfxFolder)
+	end
+	local combatVfx = Workspace:FindFirstChild("CombatVFXFolder")
+	if combatVfx then
+		table.insert(exclude, combatVfx)
+	end
+	for _, child in Workspace:GetChildren() do
+		if child:IsA("Model") and child:FindFirstChildOfClass("Humanoid") then
+			table.insert(exclude, child)
+		elseif child.Name == "AnimeVFXPool" or child.Name == "HitboxDebug" then
+			table.insert(exclude, child)
+		end
+	end
+	rp.FilterDescendantsInstances = exclude
+	return rp
+end
+
+local function makeSurfaceBasis(axis: Vector3): (Vector3, Vector3, Vector3)
+	local fwd = if axis.Magnitude > 1e-4 then axis.Unit else Vector3.new(0, 0, -1)
+	local ref = if math.abs(fwd.Y) < 0.92 then Vector3.new(0, 1, 0) else Vector3.new(0, 0, 1)
+	local right = fwd:Cross(ref).Unit
+	local up = right:Cross(fwd).Unit
+	return fwd, right, up
+end
+
+local function makeOrientedAttachment(parent: BasePart, localPos: Vector3, tangentDir: Vector3, normalDir: Vector3): Attachment
+	local att = Instance.new("Attachment")
+	local t = if tangentDir.Magnitude > 1e-4 then tangentDir.Unit else Vector3.xAxis
+	local n = if normalDir.Magnitude > 1e-4 then normalDir.Unit else Vector3.yAxis
+	local zAxis = t:Cross(n)
+	if zAxis.Magnitude < 1e-4 then
+		zAxis = Vector3.zAxis
+	else
+		zAxis = zAxis.Unit
+	end
+	local orthoN = zAxis:Cross(t).Unit
+	att.CFrame = CFrame.fromMatrix(localPos, t, orthoN, zAxis)
+	att.Parent = parent
+	return att
+end
+
+-- Anel circular fino e liso em Beam (>= 16 segmentos, sem hexágonos)
+local function spawnSmoothBeamRing(
+	centerCF: CFrame,
+	startRadius: number,
+	endRadius: number,
+	startWidth: number,
+	endWidth: number,
+	coreCol: Color3,
+	edgeCol: Color3,
+	startTrans: number,
+	duration: number,
+	slideStep: Vector3?
+)
+	local host = makePart("KameSmoothRingHost", Vector3.new(0.2, 0.2, 0.2), edgeCol, 1, nil)
+	host.CFrame = centerCF
+	host.Parent = makeSubFolder("KameRings")
+
+	local r0 = math.max(0.05, startRadius)
+	local aTop = makeOrientedAttachment(host, Vector3.new(0, r0, 0), Vector3.new(1, 0, 0), Vector3.new(0, 0, -1))
+	local aBot = makeOrientedAttachment(host, Vector3.new(0, -r0, 0), Vector3.new(-1, 0, 0), Vector3.new(0, 0, -1))
+
+	local segCount = if AnimeVFX.IsPerformanceMode() then 16 else 22
+	local colSeq = ColorSequence.new(coreCol, edgeCol)
+	local beams: { Beam } = {}
+	for i, pair in { { aTop, aBot }, { aBot, aTop } } do
+		local b = Instance.new("Beam")
+		b.Name = "SmoothRingHalf_" .. tostring(i)
+		b.Attachment0 = pair[1]
+		b.Attachment1 = pair[2]
+		b.Color = colSeq
+		b.Transparency = NumberSequence.new(startTrans)
+		b.LightEmission = 1
+		b.LightInfluence = 0
+		b.Brightness = 3.8
+		b.Width0 = startWidth
+		b.Width1 = startWidth
+		b.CurveSize0 = r0 * 1.32
+		b.CurveSize1 = r0 * 1.32
+		b.Segments = segCount
+		b.FaceCamera = false
+		b.ZOffset = 0.20
+		b.Parent = host
+		table.insert(beams, b)
+	end
+
+	local dur = math.max(0.06, duration)
+	local t0 = os.clock()
+	local conn: RBXScriptConnection
+	conn = RunService.RenderStepped:Connect(function()
+		local elapsed = os.clock() - t0
+		local p = math.clamp(elapsed / dur, 0, 1)
+		if p >= 1 or not host.Parent then
+			conn:Disconnect()
+			if host.Parent and host.Parent:IsA("Folder") then
+				host.Parent:Destroy()
+			elseif host.Parent then
+				host:Destroy()
+			end
+			return
+		end
+		local ease = 1 - ((1 - p) ^ 3.2)
+		local r = math.max(0.05, startRadius + (endRadius - startRadius) * ease)
+		local w = math.max(0.02, startWidth + (endWidth - startWidth) * ease)
+		local trans = startTrans + (1 - startTrans) * (p ^ 1.35)
+		aTop.Position = Vector3.new(0, r, 0)
+		aBot.Position = Vector3.new(0, -r, 0)
+		if slideStep then
+			host.CFrame = centerCF + slideStep * ease
+		end
+		for _, b in beams do
+			if b.Parent then
+				b.CurveSize0 = r * 1.32
+				b.CurveSize1 = r * 1.32
+				b.Width0 = w
+				b.Width1 = w
+				b.Transparency = NumberSequence.new(trans)
+			end
+		end
+	end)
+end
+
+local function makeParticleHost(parent: Instance, name: string, cf: CFrame): Part
+	local p = makePart(name, Vector3.new(0.2, 0.2, 0.2), KI_CYAN, 1, nil)
+	p.CFrame = cf
+	p.Parent = parent
+	return p
+end
+
+local function scaleCount(rawCount: number): number
+	if AnimeVFX.IsPerformanceMode() then
+		return math.max(1, math.round(rawCount * 0.6))
+	end
+	return rawCount
+end
+
 function GokuVFX.StopKamehamehaCharge(character: Model)
 	local stopFn = activeKameCharges[character]
 	if stopFn then
@@ -693,16 +848,99 @@ end
 function GokuVFX.SpawnKamehamehaCharge(character: Model, maxHold: number, isStopped: () -> boolean)
 	GokuVFX.StopKamehamehaCharge(character)
 	task.spawn(function()
+		local perf = AnimeVFX.IsPerformanceMode()
 		local chargeFolder = makeSubFolder("KameChargeVFX")
-		local core = makePart("KameChargeCore", Vector3.new(0.8, 0.8, 0.8), KI_CORE, 0.05, Enum.PartType.Ball)
-		local shell = makePart("KameChargeShell", Vector3.new(1.3, 1.3, 1.3), KI_CYAN, 0.32, Enum.PartType.Ball)
+
+		-- Núcleo em 3 camadas entre as mãos (menor que o tronco, nunca tampando o rosto)
+		local core = makePart("KameChargeCore", Vector3.new(0.45, 0.45, 0.45), Color3.fromRGB(255, 255, 255), 0.0, Enum.PartType.Ball)
+		local mid = makePart("KameChargeMid", Vector3.new(0.75, 0.75, 0.75), Color3.fromRGB(95, 224, 255), 0.26, Enum.PartType.Ball)
+		local outerHalo = makePart("KameChargeOuter", Vector3.new(1.10, 1.10, 1.10), KI_CYAN, 0.62, Enum.PartType.Ball)
 		local glow = Instance.new("PointLight")
 		glow.Color = KI_CYAN
-		glow.Range = 16
+		glow.Range = 14
 		glow.Brightness = 2.6
 		glow.Parent = core
 		core.Parent = chargeFolder
-		shell.Parent = chargeFolder
+		mid.Parent = chargeFolder
+		outerHalo.Parent = chargeFolder
+
+		-- Highlight azul-ciano sutil no corpo do Goku escalando com frac
+		local bodyHl = Instance.new("Highlight")
+		bodyHl.Name = "KameChargeHighlight"
+		bodyHl.FillColor = KI_CYAN
+		bodyHl.OutlineColor = KI_CORE
+		bodyHl.FillTransparency = 0.94
+		bodyHl.OutlineTransparency = 0.76
+		bodyHl.DepthMode = Enum.HighlightDepthMode.Occluded
+		bodyHl.Adornee = character
+		bodyHl.Parent = chargeFolder
+
+		-- Nós ao redor (6..10 studs) sugando partículas finas de Ki PARA DENTRO das mãos
+		local suctionCount = scaleCount(6)
+		local suctionNodes: { { Host: Part, Emitter: ParticleEmitter, Azimuth: number, Elev: number, Dist: number } } = {}
+		for i = 1, suctionCount do
+			local host = makeParticleHost(chargeFolder, "KiSuctionNode_" .. tostring(i), CFrame.identity)
+			local em = Instance.new("ParticleEmitter")
+			em.Name = "InwardKiPull"
+			em.Orientation = Enum.ParticleOrientation.VelocityParallel
+			em.Color = ColorSequence.new(Color3.new(1, 1, 1), KI_CYAN)
+			em.LightEmission = 1
+			em.Brightness = 4.2
+			em.ZOffset = 0.25
+			em.Squash = NumberSequence.new(2.2)
+			em.Size = NumberSequence.new({
+				NumberSequenceKeypoint.new(0.0, 0.20),
+				NumberSequenceKeypoint.new(0.7, 0.14),
+				NumberSequenceKeypoint.new(1.0, 0.02),
+			})
+			em.Transparency = NumberSequence.new({
+				NumberSequenceKeypoint.new(0.0, 0.85),
+				NumberSequenceKeypoint.new(0.25, 0.08),
+				NumberSequenceKeypoint.new(1.0, 0.95),
+			})
+			em.EmissionDirection = Enum.NormalId.Front
+			em.SpreadAngle = Vector2.new(8, 8)
+			em.Lifetime = NumberRange.new(0.22, 0.22)
+			em.Speed = NumberRange.new(30, 38)
+			em.Rate = 6
+			em.Enabled = true
+			em.Parent = host
+			table.insert(suctionNodes, {
+				Host = host,
+				Emitter = em,
+				Azimuth = ((i - 1) / suctionCount) * math.pi * 2,
+				Elev = ((i % 3) - 1) * 0.42,
+				Dist = 6.2 + (i % 3) * 1.4,
+			})
+		end
+
+		-- Vento/poeira sutil nos pés quando próximo ao solo
+		local footHost = makeParticleHost(chargeFolder, "ChargeGroundWind", CFrame.identity)
+		local footDust = Instance.new("ParticleEmitter")
+		footDust.Name = "ChargeFootDust"
+		footDust.Texture = SMOKE_TEXTURE
+		footDust.LightEmission = 0
+		footDust.Color = ColorSequence.new(Color3.fromRGB(220, 232, 245), Color3.fromRGB(162, 174, 190))
+		footDust.EmissionDirection = Enum.NormalId.Top
+		footDust.SpreadAngle = Vector2.new(78, 78)
+		footDust.Speed = NumberRange.new(5, 11)
+		footDust.Drag = 4.5
+		footDust.RotSpeed = NumberRange.new(-140, 140)
+		footDust.Size = NumberSequence.new({
+			NumberSequenceKeypoint.new(0.0, 1.0),
+			NumberSequenceKeypoint.new(1.0, 2.8),
+		})
+		footDust.Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0.0, 0.62),
+			NumberSequenceKeypoint.new(1.0, 1.0),
+		})
+		footDust.Lifetime = NumberRange.new(0.35, 0.52)
+		footDust.Rate = 10
+		footDust.Enabled = false
+		footDust.Parent = footHost
+
+		type FloatPebble = { Part: Part, Origin: Vector3, MaxLift: number, Phase: number, Speed: number }
+		local pebbles: { FloatPebble } = {}
 
 		local cleaned = false
 		local function cleanup()
@@ -720,32 +958,123 @@ function GokuVFX.SpawnKamehamehaCharge(character: Model, maxHold: number, isStop
 		activeKameCharges[character] = cleanup
 
 		local start = os.clock()
-		local lastArc = 0
+		local lastArc = 0.0
+		local lastRing = 0.0
+		local lastPebbleSpawn = 0.0
+		local maxPebbles = if perf then 4 else 8
+		local rp = getKameEnvRayParams(character)
+
 		while not cleaned and character.Parent and not isStopped() and (os.clock() - start) < maxHold do
-			local frac = math.clamp((os.clock() - start) / 3.0, 0, 1)
+			local now = os.clock()
+			local elapsed = now - start
+			local frac = math.clamp(elapsed / 3.0, 0, 1)
+
 			local rHand = character:FindFirstChild("RightHand") :: BasePart?
 			local lHand = character:FindFirstChild("LeftHand") :: BasePart?
 			local torso = (character:FindFirstChild("UpperTorso") or character:FindFirstChild("HumanoidRootPart")) :: BasePart?
+			local root = (character:FindFirstChild("HumanoidRootPart") or torso) :: BasePart?
 			local orbPos = if rHand and lHand
 				then (rHand.Position + lHand.Position) * 0.5
-				elseif torso then (torso.CFrame * CFrame.new(0.7, -0.35, -0.6)).Position
+				elseif torso then (torso.CFrame * CFrame.new(0.85, -0.35, -0.45)).Position
 				else Vector3.zero
 
-			local sz = 1.0 + frac * 3.4 + math.sin(os.clock() * 26) * 0.14
-			core.Position = orbPos
-			shell.Position = orbPos
-			core.Size = Vector3.new(sz * 0.56, sz * 0.56, sz * 0.56)
-			shell.Size = Vector3.new(sz, sz, sz)
-			glow.Range = 14 + frac * 18
-			glow.Brightness = 2.4 + frac * 2.5
+			-- Tamanho máximo do halo externo limitado (~2.3 studs) para jamais cobrir rosto ou tronco
+			local pulseA = math.sin(now * 28) * 0.06
+			local pulseB = math.sin(now * 37 + 1.3) * 0.08
+			local coreDiam = (0.48 + frac * 0.62) + pulseA
+			local midDiam = (0.82 + frac * 0.96) + pulseB
+			local outerDiam = (1.18 + frac * 1.16) - pulseA * 0.8
 
-			if (os.clock() - lastArc) >= 0.085 then
-				lastArc = os.clock()
-				AnimeVFX.SpawnLightningArcs(orbPos, 3, KI_CORE, KI_CYAN, 1.8 + frac * 3.0, 0.10, 0.12)
-				if frac > 0.35 then
-					AnimeVFX.SpawnShockwaveRing(CFrame.new(orbPos), sz * 0.8, 0.4, 0.35, KI_CYAN, 0.18)
+			core.Position = orbPos
+			mid.Position = orbPos
+			outerHalo.Position = orbPos
+			core.Size = Vector3.new(coreDiam, coreDiam, coreDiam)
+			mid.Size = Vector3.new(midDiam, midDiam, midDiam)
+			outerHalo.Size = Vector3.new(outerDiam, outerDiam, outerDiam)
+			mid.Transparency = 0.28 - frac * 0.10
+			outerHalo.Transparency = 0.66 - frac * 0.14
+			glow.Range = 12 + frac * 16
+			glow.Brightness = 2.4 + frac * 2.6
+
+			-- Highlight crescendo suavemente com frac
+			bodyHl.FillTransparency = 0.94 - frac * 0.28
+			bodyHl.OutlineTransparency = 0.74 - frac * 0.56
+
+			-- Posiciona nós de sucção orbitando entre 6 e 10 studs apontando exatamente para orbPos
+			for _, node in suctionNodes do
+				local a = node.Azimuth + elapsed * (2.6 + frac * 2.2)
+				local curDist = node.Dist + math.sin(elapsed * 4 + node.Azimuth) * 0.9 + frac * 1.2
+				local offset = Vector3.new(math.cos(a) * math.cos(node.Elev), math.sin(node.Elev), math.sin(a) * math.cos(node.Elev)) * curDist
+				local srcPos = orbPos + offset
+				node.Host.CFrame = CFrame.lookAt(srcPos, orbPos)
+				local travelSpeed = curDist / 0.22
+				node.Emitter.Speed = NumberRange.new(travelSpeed * 0.9, travelSpeed * 1.1)
+				node.Emitter.Rate = (if perf then 4 else 7) + frac * (if perf then 9 else 16)
+			end
+
+			-- Reação no solo: poeira sutil ao redor dos pés + pedrinhas levitando 1..2 studs quando frac > 0.45
+			if root then
+				local gHit = Workspace:Raycast(root.Position, Vector3.new(0, -5.2, 0), rp)
+				if gHit and gHit.Instance and gHit.Instance.CanCollide then
+					footHost.CFrame = CFrame.new(gHit.Position + Vector3.new(0, 0.20, 0))
+					footDust.Color = ColorSequence.new(gHit.Instance.Color:Lerp(Color3.fromRGB(228, 236, 246), 0.52), gHit.Instance.Color)
+					footDust.Rate = (if perf then 5 else 9) + frac * (if perf then 8 else 14)
+					footDust.Enabled = true
+
+					if frac > 0.45 and #pebbles < maxPebbles and (now - lastPebbleSpawn) >= 0.14 then
+						lastPebbleSpawn = now
+						local pAng = math.random() * math.pi * 2
+						local pRad = 2.0 + math.random() * 4.2
+						local spawnP = gHit.Position + Vector3.new(math.cos(pAng) * pRad, 0.15, math.sin(pAng) * pRad)
+						local pSz = 0.22 + math.random() * 0.24
+						local peb = makePart("KameFloatPebble", Vector3.new(pSz, pSz * 0.78, pSz * 0.9), gHit.Instance.Color, 0.05, nil)
+						peb.Material = gHit.Instance.Material
+						peb.CFrame = CFrame.new(spawnP) * CFrame.Angles(math.random() * 6, math.random() * 6, 0)
+						peb.Parent = chargeFolder
+						table.insert(pebbles, {
+							Part = peb,
+							Origin = spawnP,
+							MaxLift = 1.0 + math.random() * 1.0,
+							Phase = now,
+							Speed = 0.7 + math.random() * 0.6,
+						})
+					end
+				else
+					footDust.Enabled = false
 				end
 			end
+
+			for idx = #pebbles, 1, -1 do
+				local peb = pebbles[idx]
+				if not peb.Part.Parent then
+					table.remove(pebbles, idx)
+				else
+					local age = now - peb.Phase
+					if age > 1.35 then
+						peb.Part:Destroy()
+						table.remove(pebbles, idx)
+					else
+						local liftFrac = math.clamp(age / 1.0, 0, 1)
+						local yOff = peb.MaxLift * (1 - (1 - liftFrac) ^ 2) + math.sin(now * 6 + peb.Phase) * 0.08
+						peb.Part.CFrame = CFrame.new(peb.Origin + Vector3.new(0, yOff, 0))
+							* CFrame.Angles(age * peb.Speed * 2.2, age * peb.Speed * 3.1, 0)
+						if age > 1.05 then
+							peb.Part.Transparency = 0.05 + ((age - 1.05) / 0.30) * 0.95
+						end
+					end
+				end
+			end
+
+			if (now - lastArc) >= 0.085 then
+				lastArc = now
+				AnimeVFX.SpawnLightningArcs(orbPos, scaleCount(3), Color3.new(1, 1, 1), KI_CYAN, 1.4 + frac * 2.4, 0.09, 0.12)
+			end
+			if frac > 0.25 and (now - lastRing) >= 0.14 then
+				lastRing = now
+				local lookCF = CFrame.lookAt(orbPos, orbPos + (if root then root.CFrame.LookVector else Vector3.new(0, 0, -1)))
+				spawnSmoothBeamRing(lookCF, outerDiam * 1.5 + 1.2, 0.18, 0.24, 0.03, Color3.new(1, 1, 1), KI_CYAN, 0.22, 0.19, nil)
+			end
+
 			RunService.RenderStepped:Wait()
 		end
 
@@ -768,64 +1097,406 @@ function GokuVFX.SpawnKamehameha(
 	local scale = scaleMult or 1.0
 	local rightHand = (character:FindFirstChild("RightHand") or character:FindFirstChild("HumanoidRootPart")) :: BasePart?
 	if chargeTime > 0.02 and rightHand then
-		AnimeVFX.SpawnCelBurst(rightHand.Position, 0.7, 2.8 * scale, KI_CORE, KI_CYAN, chargeTime, 6)
-		AnimeVFX.SpawnLightningArcs(rightHand.Position, 4, KI_CORE, KI_CYAN, 2.6, 0.09, chargeTime)
+		AnimeVFX.SpawnCelBurst(rightHand.Position, 0.6, 2.2 * scale, KI_CORE, KI_CYAN, chargeTime, scaleCount(6))
+		AnimeVFX.SpawnLightningArcs(rightHand.Position, scaleCount(4), KI_CORE, KI_CYAN, 2.2, 0.08, chargeTime)
 	end
 
 	local function spawnBeamBody()
 		if not character.Parent then
 			return
 		end
+		local perf = AnimeVFX.IsPerformanceMode()
 		local beamFolder = makeSubFolder("KameBeamVFX")
-		local dir = if aimDir.Magnitude > 0.01 then aimDir.Unit else Vector3.new(0, 0, -1)
-		local safeRange = math.max(2.0, range)
-		local beamStart = originPos
-		local beamCenter = beamStart + dir * (safeRange * 0.5)
-		local beamCF = CFrame.lookAt(beamCenter, beamCenter + dir) * CFrame.Angles(0, math.rad(90), 0)
+		local dir, rightAxis, upAxis = makeSurfaceBasis(aimDir)
+
+		local rHand = character:FindFirstChild("RightHand") :: BasePart?
+		local lHand = character:FindFirstChild("LeftHand") :: BasePart?
+		local charRoot = character:FindFirstChild("HumanoidRootPart") :: BasePart?
+		local defaultPalmPos = if charRoot
+			then (charRoot.Position + dir * 2.0 + Vector3.new(0, 0.25, 0))
+			else (originPos - dir * 0.4)
+		local palmPos = if rHand and lHand and ((rHand.Position + lHand.Position) * 0.5 - defaultPalmPos).Magnitude < 2.0
+			then (rHand.Position + lHand.Position) * 0.5
+			else defaultPalmPos
+
+		-- Desloca o início visual do feixe para 2.4 studs à frente das mãos/peito, jamais engolindo o Goku
+		local beamStart = defaultPalmPos + dir * 2.4
+
+		local maxEndpoint = if wallStopPos then wallStopPos else (originPos + dir * math.max(4.0, range))
+		local forwardSpan = (maxEndpoint - beamStart):Dot(dir)
+		if forwardSpan < 1.5 and wallStopPos then
+			-- Parede extremamente colada no personagem: recua beamStart ligeiramente sem encostar no tronco
+			beamStart = wallStopPos - dir * 1.5
+			forwardSpan = 1.5
+		end
+		local totalLen = math.max(2.0, forwardSpan)
 
 		local outerDiam = exactDiam or (3.9 + 6.4 * scale)
 		local midDiam = outerDiam * 0.72
-		local innerDiam = outerDiam * 0.42
-		local muzDiam = outerDiam * 0.95
+		local innerDiam = outerDiam * 0.40
+		-- Muzzle reduzido (~45% menor que o antigo 0.95 / 1.45) + funil entre palmas e início do cilindro
+		local muzDiam = math.max(1.4, outerDiam * 0.52)
+		local palmOrbDiam = math.clamp(1.0 + 0.45 * scale, 1.0, 2.15)
 
-		local innerCyl = makePart("KameCore", Vector3.new(safeRange, innerDiam, innerDiam), Color3.fromRGB(255, 255, 255), 0.0, Enum.PartType.Cylinder)
-		local midCyl = makePart("KameMid", Vector3.new(safeRange, midDiam, midDiam), KI_CORE, 0.16, Enum.PartType.Cylinder)
-		local outerCyl = makePart("KameOuter", Vector3.new(safeRange, outerDiam, outerDiam), KI_CYAN, 0.42, Enum.PartType.Cylinder)
-		local muzzle = makePart("KameMuzzle", Vector3.new(muzDiam, muzDiam, muzDiam), KI_CORE, 0.14, Enum.PartType.Ball)
-		local muzzleGlow = makePart("KameMuzzleOuter", Vector3.new(muzDiam * 1.45, muzDiam * 1.45, muzDiam * 1.45), KI_CYAN, 0.46, Enum.PartType.Ball)
+		local innerCyl = makePart("KameCore", Vector3.new(2.0, innerDiam, innerDiam), Color3.fromRGB(255, 255, 255), 0.0, Enum.PartType.Cylinder)
+		local midCyl = makePart("KameMid", Vector3.new(2.0, midDiam, midDiam), Color3.fromRGB(145, 232, 255), 0.22, Enum.PartType.Cylinder)
+		local outerCyl = makePart("KameOuter", Vector3.new(2.0, outerDiam, outerDiam), KI_ELECTRIC, 0.52, Enum.PartType.Cylinder)
+		local kameHeadOuter = makePart("KameHead", Vector3.new(outerDiam, outerDiam, outerDiam), KI_CYAN, 0.44, Enum.PartType.Ball)
+		local kameHeadCore = makePart("KameHeadCore", Vector3.new(midDiam * 0.85, midDiam * 0.85, midDiam * 0.85), Color3.new(1, 1, 1), 0.04, Enum.PartType.Ball)
+
+		local palmOrb = makePart("KamePalmOrb", Vector3.new(palmOrbDiam, palmOrbDiam, palmOrbDiam), Color3.new(1, 1, 1), 0.04, Enum.PartType.Ball)
+		local muzzle = makePart("KameMuzzle", Vector3.new(muzDiam, muzDiam, muzDiam), KI_CORE, 0.18, Enum.PartType.Ball)
+		local muzzleGlow = makePart("KameMuzzleOuter", Vector3.new(muzDiam * 1.32, muzDiam * 1.32, muzDiam * 1.32), KI_CYAN, 0.54, Enum.PartType.Ball)
+
 		local beamLight = Instance.new("PointLight")
 		beamLight.Color = KI_CYAN
-		beamLight.Range = 28 + 16 * scale
+		beamLight.Range = 28 + 14 * scale
 		beamLight.Brightness = 4.2
 		beamLight.Parent = muzzle
 
-		innerCyl.CFrame = beamCF
-		midCyl.CFrame = beamCF
-		outerCyl.CFrame = beamCF
-		muzzle.CFrame = CFrame.new(beamStart)
-		muzzleGlow.CFrame = CFrame.new(beamStart)
 		innerCyl.Parent = beamFolder
 		midCyl.Parent = beamFolder
 		outerCyl.Parent = beamFolder
+		kameHeadOuter.Parent = beamFolder
+		kameHeadCore.Parent = beamFolder
+		palmOrb.Parent = beamFolder
 		muzzle.Parent = beamFolder
 		muzzleGlow.Parent = beamFolder
 
-		local lookRay = CFrame.lookAt(beamStart, beamStart + dir)
-		AnimeVFX.PlayImpactFrame(Color3.fromRGB(165, 235, 255), 0.055, false)
-		AnimeVFX.SpawnCelBurst(beamStart, 1.8 * scale, 9.5 * scale, KI_CORE, KI_CYAN, 0.34, 16)
-		AnimeVFX.SpawnShockwaveRing(lookRay * CFrame.Angles(math.rad(90), 0, 0), 1.4, 8.5 * scale + 3.0, 1.1, KI_CYAN, 0.36)
-		AnimeVFX.SpawnDustBurst(beamStart - Vector3.new(0, 2.2, 0), nil, 8)
-
-		if wallStopPos then
-			local wNorm = wallStopNormal or -dir
-			local wallRot = CFrame.lookAt(wallStopPos, wallStopPos + wNorm) * CFrame.Angles(math.rad(90), 0, 0)
-			AnimeVFX.SpawnCelBurst(wallStopPos, 1.6 * scale, 9.0 * scale, KI_CORE, KI_CYAN, 0.36, 14)
-			AnimeVFX.SpawnShockwaveRing(wallRot, 1.2, outerDiam * 1.35, 1.1, KI_CYAN, 0.34)
-			AnimeVFX.SpawnSparkShards(wallStopPos, 10, KI_CORE, KI_CYAN, 32, 0.48, 0.20)
+		-- Funil/cone conectando a esfera pequena entre as palmas até o bocal afilado do feixe em 2 planos cruzados
+		local funnelHost = makeParticleHost(beamFolder, "KameFunnelHost", CFrame.identity)
+		local funnelA0 = makeOrientedAttachment(funnelHost, palmPos, dir, upAxis)
+		local funnelA1 = makeOrientedAttachment(funnelHost, beamStart, dir, upAxis)
+		local funnelB0 = makeOrientedAttachment(funnelHost, palmPos, dir, rightAxis)
+		local funnelB1 = makeOrientedAttachment(funnelHost, beamStart, dir, rightAxis)
+		local funnelBeams: { Beam } = {}
+		for idx, pair in { { funnelA0, funnelA1 }, { funnelB0, funnelB1 } } do
+			local fBright = Instance.new("Beam")
+			fBright.Name = "KameFunnelBright_" .. tostring(idx)
+			fBright.Attachment0 = pair[1]
+			fBright.Attachment1 = pair[2]
+			fBright.Color = ColorSequence.new(Color3.new(1, 1, 1), KI_CYAN)
+			fBright.Transparency = NumberSequence.new({
+				NumberSequenceKeypoint.new(0.0, 0.08),
+				NumberSequenceKeypoint.new(1.0, 0.28),
+			})
+			fBright.LightEmission = 1
+			fBright.LightInfluence = 0
+			fBright.Brightness = 4.2
+			fBright.Width0 = palmOrbDiam * 0.72
+			fBright.Width1 = outerDiam * 0.88
+			fBright.Segments = 4
+			fBright.FaceCamera = false
+			fBright.Parent = funnelHost
+			table.insert(funnelBeams, fBright)
 		end
 
+		-- Clarão rápido de compressão + expansão nas mãos em 0.06s
+		local handFlash = makeParticleHost(beamFolder, "KameHandFlash", CFrame.new(palmPos))
+		local flashEm = Instance.new("ParticleEmitter")
+		flashEm.Name = "PalmLaunchFlash"
+		flashEm.Color = ColorSequence.new(Color3.new(1, 1, 1), KI_CYAN)
+		flashEm.LightEmission = 1
+		flashEm.Brightness = 5
+		flashEm.ZOffset = 0.25
+		flashEm.Lifetime = NumberRange.new(0.06, 0.06)
+		flashEm.Speed = NumberRange.new(0, 0)
+		flashEm.Size = NumberSequence.new({
+			NumberSequenceKeypoint.new(0.0, palmOrbDiam * 0.7),
+			NumberSequenceKeypoint.new(0.45, palmOrbDiam * 0.42),
+			NumberSequenceKeypoint.new(1.0, outerDiam * 0.62),
+		})
+		flashEm.Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0.0, 0.02),
+			NumberSequenceKeypoint.new(1.0, 1.0),
+		})
+		flashEm.Enabled = false
+		flashEm.Parent = handFlash
+		flashEm:Emit(1)
+
+		-- Anel liso frontal abrindo do funil + anel de contrapressão atrás das costas do Goku
+		local forwardLook = CFrame.lookAt(beamStart, beamStart + dir)
+		spawnSmoothBeamRing(forwardLook, palmOrbDiam * 0.65, outerDiam * 0.62, 0.36, 0.05, Color3.new(1, 1, 1), KI_CYAN, 0.16, 0.20, dir * 1.4)
+		if charRoot then
+			local backPos = charRoot.Position - dir * 1.35
+			local backCF = CFrame.lookAt(backPos, backPos - dir)
+			local isAir = (charRoot.Position.Y > 4.2) or (Workspace:Raycast(charRoot.Position, Vector3.new(0, -4.6, 0), getKameEnvRayParams(character)) == nil)
+			spawnSmoothBeamRing(
+				backCF,
+				1.2,
+				if isAir then (6.6 + 2.2 * scale) else (5.2 + 1.8 * scale),
+				if isAir then 0.45 else 0.34,
+				0.04,
+				Color3.new(1, 1, 1),
+				KI_CYAN,
+				0.20,
+				0.24,
+				-dir * 2.2
+			)
+		end
+
+		-- 2 Hélices / Espirais de Ki em movimento (Segmentos finos de Beam suave)
+		local helixNodeCount = if perf then 12 else 18
+		local helixHost = makeParticleHost(beamFolder, "KameHelixHost", CFrame.identity)
+		local helixAttsA: { Attachment } = table.create(helixNodeCount)
+		local helixAttsB: { Attachment } = table.create(helixNodeCount)
+		local helixBeamsA: { Beam } = table.create(helixNodeCount - 1)
+		local helixBeamsB: { Beam } = table.create(helixNodeCount - 1)
+		for i = 1, helixNodeCount do
+			local aA = Instance.new("Attachment")
+			aA.Parent = helixHost
+			helixAttsA[i] = aA
+			local aB = Instance.new("Attachment")
+			aB.Parent = helixHost
+			helixAttsB[i] = aB
+		end
+		for i = 1, helixNodeCount - 1 do
+			local edgeFade0 = if i == 1 then 0.45 else 0.14
+			local edgeFade1 = if i == helixNodeCount - 1 then 0.65 else 0.14
+			local tSeq = NumberSequence.new({
+				NumberSequenceKeypoint.new(0.0, edgeFade0),
+				NumberSequenceKeypoint.new(1.0, edgeFade1),
+			})
+			local bA = Instance.new("Beam")
+			bA.Attachment0 = helixAttsA[i]
+			bA.Attachment1 = helixAttsA[i + 1]
+			bA.Color = ColorSequence.new(Color3.new(1, 1, 1), KI_CYAN)
+			bA.Transparency = tSeq
+			bA.LightEmission = 1
+			bA.LightInfluence = 0
+			bA.Brightness = 4
+			bA.Segments = 3
+			bA.FaceCamera = true
+			bA.Width0 = 0.38 * math.max(0.75, scale * 0.7)
+			bA.Width1 = 0.38 * math.max(0.75, scale * 0.7)
+			bA.Parent = helixHost
+			helixBeamsA[i] = bA
+
+			local bB = Instance.new("Beam")
+			bB.Attachment0 = helixAttsB[i]
+			bB.Attachment1 = helixAttsB[i + 1]
+			bB.Color = ColorSequence.new(KI_CYAN, KI_ELECTRIC)
+			bB.Transparency = tSeq
+			bB.LightEmission = 1
+			bB.LightInfluence = 0
+			bB.Brightness = 3.6
+			bB.Segments = 3
+			bB.FaceCamera = true
+			bB.Width0 = 0.44 * math.max(0.75, scale * 0.7)
+			bB.Width1 = 0.44 * math.max(0.75, scale * 0.7)
+			bB.Parent = helixHost
+			helixBeamsB[i] = bB
+		end
+
+		-- Emissor de riscos finos de velocidade ao longo do feixe (VelocityParallel + Squash)
+		local streamHost = makeParticleHost(beamFolder, "BeamVelocityStreaksHost", CFrame.lookAt(beamStart, beamStart + dir))
+		local beamStreaks = Instance.new("ParticleEmitter")
+		beamStreaks.Name = "BeamVelocityStreaks"
+		beamStreaks.Orientation = Enum.ParticleOrientation.VelocityParallel
+		beamStreaks.Color = ColorSequence.new(Color3.new(1, 1, 1), KI_CYAN)
+		beamStreaks.LightEmission = 1
+		beamStreaks.Brightness = 4.2
+		beamStreaks.ZOffset = 0.25
+		beamStreaks.Squash = NumberSequence.new(2.6)
+		beamStreaks.Size = NumberSequence.new({
+			NumberSequenceKeypoint.new(0.0, math.clamp(outerDiam * 0.055, 0.22, 0.55)),
+			NumberSequenceKeypoint.new(1.0, 0.04),
+		})
+		beamStreaks.Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0.0, 0.12),
+			NumberSequenceKeypoint.new(1.0, 1.0),
+		})
+		beamStreaks.EmissionDirection = Enum.NormalId.Front
+		beamStreaks.SpreadAngle = Vector2.new(12, 12)
+		beamStreaks.Speed = NumberRange.new(36, 56)
+		beamStreaks.Lifetime = NumberRange.new(math.clamp(totalLen / 46, 0.24, 0.65), math.clamp(totalLen / 38, 0.30, 0.80))
+		beamStreaks.Rate = if perf then 22 else 38
+		beamStreaks.Enabled = true
+		beamStreaks.Parent = streamHost
+
+		-- Reação no solo: poeira contínua + riscos de vento para trás dos pés do Goku
+		local groundDustHost = makeParticleHost(beamFolder, "BeamGroundDust", CFrame.identity)
+		local groundDust = Instance.new("ParticleEmitter")
+		groundDust.Name = "KameGroundDust"
+		groundDust.Texture = SMOKE_TEXTURE
+		groundDust.LightEmission = 0
+		groundDust.Color = ColorSequence.new(Color3.fromRGB(220, 232, 245), Color3.fromRGB(165, 174, 188))
+		groundDust.EmissionDirection = Enum.NormalId.Top
+		groundDust.SpreadAngle = Vector2.new(68, 68)
+		groundDust.Speed = NumberRange.new(10, 18)
+		groundDust.Drag = 4.8
+		groundDust.RotSpeed = NumberRange.new(-150, 150)
+		groundDust.Size = NumberSequence.new({
+			NumberSequenceKeypoint.new(0.0, 1.3),
+			NumberSequenceKeypoint.new(1.0, 3.6),
+		})
+		groundDust.Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0.0, 0.45),
+			NumberSequenceKeypoint.new(1.0, 1.0),
+		})
+		groundDust.Lifetime = NumberRange.new(0.38, 0.58)
+		groundDust.Rate = if perf then 10 else 18
+		groundDust.Enabled = false
+		groundDust.Parent = groundDustHost
+
+		local backWindHost = makeParticleHost(beamFolder, "BeamBackWind", CFrame.lookAt(palmPos, palmPos - dir))
+		local backWindStreaks = Instance.new("ParticleEmitter")
+		backWindStreaks.Name = "FootBackWindStreaks"
+		backWindStreaks.Orientation = Enum.ParticleOrientation.VelocityParallel
+		backWindStreaks.Color = ColorSequence.new(KI_CORE, KI_CYAN)
+		backWindStreaks.LightEmission = 1
+		backWindStreaks.Brightness = 3.2
+		backWindStreaks.Squash = NumberSequence.new(2.2)
+		backWindStreaks.Speed = NumberRange.new(22, 34)
+		backWindStreaks.Drag = 6
+		backWindStreaks.EmissionDirection = Enum.NormalId.Front
+		backWindStreaks.SpreadAngle = Vector2.new(26, 16)
+		backWindStreaks.Lifetime = NumberRange.new(0.18, 0.28)
+		backWindStreaks.Size = NumberSequence.new({
+			NumberSequenceKeypoint.new(0.0, 0.16),
+			NumberSequenceKeypoint.new(1.0, 0.02),
+		})
+		backWindStreaks.Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0.0, 0.25),
+			NumberSequenceKeypoint.new(1.0, 1.0),
+		})
+		backWindStreaks.Rate = if perf then 12 else 22
+		backWindStreaks.Enabled = false
+		backWindStreaks.Parent = backWindHost
+
+		-- Impacto dramático na parede/pilar quando wallStopPos existir
+		local wallDomeCore: Part? = nil
+		local wallDomeShell: Part? = nil
+		local wallLight: PointLight? = nil
+		local wallSparksEmitter: ParticleEmitter? = nil
+		local wallDustEmitter: ParticleEmitter? = nil
+		local wallImpactHost: Part? = nil
+		local wallFinalBurstDone = false
+		local wNorm = if wallStopNormal and wallStopNormal.Magnitude > 0.05 then wallStopNormal.Unit else -dir
+		local _, wTangU, _wTangV = makeSurfaceBasis(wNorm)
+
+		if wallStopPos then
+			local domeCF = CFrame.lookAt(wallStopPos + wNorm * 0.08, wallStopPos + wNorm * 1.08, wTangU)
+			wallDomeCore = makePart("KameWallDomeCore", Vector3.new(outerDiam * 0.65, outerDiam * 0.65, outerDiam * 0.28), Color3.new(1, 1, 1), 0.06, Enum.PartType.Ball)
+			wallDomeShell = makePart("KameWallDomeShell", Vector3.new(outerDiam * 1.12, outerDiam * 1.12, outerDiam * 0.44), KI_CYAN, 0.42, Enum.PartType.Ball)
+			wallDomeCore.CFrame = domeCF
+			wallDomeShell.CFrame = domeCF
+			wallDomeCore.Parent = beamFolder
+			wallDomeShell.Parent = beamFolder
+
+			local wLight = Instance.new("PointLight")
+			wLight.Color = KI_CYAN
+			wLight.Range = 24 + 14 * scale
+			wLight.Brightness = 4.8
+			wLight.Parent = wallDomeCore
+			wallLight = wLight
+
+			wallImpactHost = makeParticleHost(beamFolder, "KameWallSplashHost", CFrame.lookAt(wallStopPos + wNorm * 0.20, wallStopPos + wNorm * 0.20 + wTangU, wNorm))
+
+			-- Faíscas espirrando paralelamente à superfície da parede em 360°
+			local wSparks = Instance.new("ParticleEmitter")
+			wSparks.Name = "WallParallelSparks"
+			wSparks.Orientation = Enum.ParticleOrientation.VelocityParallel
+			wSparks.Color = ColorSequence.new(Color3.new(1, 1, 1), KI_CYAN)
+			wSparks.LightEmission = 1
+			wSparks.Brightness = 4.4
+			wSparks.ZOffset = 0.25
+			wSparks.Squash = NumberSequence.new(2.2)
+			wSparks.Drag = 5.5
+			wSparks.EmissionDirection = Enum.NormalId.Top
+			wSparks.SpreadAngle = Vector2.new(88, 88)
+			wSparks.Speed = NumberRange.new(22 * scale, 42 * scale)
+			wSparks.Lifetime = NumberRange.new(0.20, 0.34)
+			wSparks.Size = NumberSequence.new({
+				NumberSequenceKeypoint.new(0.0, 0.28 * scale),
+				NumberSequenceKeypoint.new(1.0, 0.04),
+			})
+			wSparks.Transparency = NumberSequence.new({
+				NumberSequenceKeypoint.new(0.0, 0.05),
+				NumberSequenceKeypoint.new(1.0, 1.0),
+			})
+			wSparks.Rate = if perf then 28 else 48
+			wSparks.Enabled = false
+			wSparks.Parent = wallImpactHost
+			wallSparksEmitter = wSparks
+
+			local wDust = Instance.new("ParticleEmitter")
+			wDust.Name = "WallImpactDust"
+			wDust.Texture = SMOKE_TEXTURE
+			wDust.LightEmission = 0
+			wDust.Color = ColorSequence.new(Color3.fromRGB(220, 234, 248), Color3.fromRGB(152, 162, 178))
+			wDust.EmissionDirection = Enum.NormalId.Top
+			wDust.SpreadAngle = Vector2.new(78, 78)
+			wDust.Speed = NumberRange.new(12 * scale, 24 * scale)
+			wDust.Drag = 4.5
+			wDust.RotSpeed = NumberRange.new(-150, 150)
+			wDust.Lifetime = NumberRange.new(0.40, 0.65)
+			wDust.Size = NumberSequence.new({
+				NumberSequenceKeypoint.new(0.0, 1.4 * scale),
+				NumberSequenceKeypoint.new(1.0, 4.4 * scale),
+			})
+			wDust.Transparency = NumberSequence.new({
+				NumberSequenceKeypoint.new(0.0, 0.32),
+				NumberSequenceKeypoint.new(1.0, 1.0),
+			})
+			wDust.Rate = if perf then 14 else 24
+			wDust.Enabled = false
+			wDust.Parent = wallImpactHost
+			wallDustEmitter = wDust
+		end
+
+		-- Emissor para dissipação vaporosa nas mãos nos últimos 20%
+		local endVaporHost = makeParticleHost(beamFolder, "PalmVaporHost", CFrame.new(palmPos))
+		local palmVapor = Instance.new("ParticleEmitter")
+		palmVapor.Name = "PalmDissipationSmoke"
+		palmVapor.Texture = SMOKE_TEXTURE
+		palmVapor.LightEmission = 0
+		palmVapor.Color = ColorSequence.new(KI_CORE, KI_CYAN)
+		palmVapor.EmissionDirection = Enum.NormalId.Top
+		palmVapor.SpreadAngle = Vector2.new(35, 35)
+		palmVapor.Speed = NumberRange.new(4, 9)
+		palmVapor.Drag = 4
+		palmVapor.Lifetime = NumberRange.new(0.35, 0.55)
+		palmVapor.Size = NumberSequence.new({
+			NumberSequenceKeypoint.new(0.0, 0.85),
+			NumberSequenceKeypoint.new(1.0, 2.2),
+		})
+		palmVapor.Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0.0, 0.42),
+			NumberSequenceKeypoint.new(1.0, 1.0),
+		})
+		palmVapor.Enabled = false
+		palmVapor.Parent = endVaporHost
+
+		local endSparks = Instance.new("ParticleEmitter")
+		endSparks.Name = "PalmDissipationSparks"
+		endSparks.Texture = SPARKLES_TEXTURE
+		endSparks.Color = ColorSequence.new(Color3.new(1, 1, 1), KI_CYAN)
+		endSparks.LightEmission = 1
+		endSparks.Brightness = 4
+		endSparks.Speed = NumberRange.new(6, 14)
+		endSparks.Drag = 5
+		endSparks.SpreadAngle = Vector2.new(65, 65)
+		endSparks.Lifetime = NumberRange.new(0.22, 0.38)
+		endSparks.Size = NumberSequence.new({
+			NumberSequenceKeypoint.new(0.0, 0.45),
+			NumberSequenceKeypoint.new(1.0, 0.05),
+		})
+		endSparks.Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0.0, 0.15),
+			NumberSequenceKeypoint.new(1.0, 1.0),
+		})
+		endSparks.Enabled = false
+		endSparks.Parent = endVaporHost
+
 		local startClock = os.clock()
-		local lastRing = 0
+		local lastBeamRing = 0.0
+		local lastWallRing = 0.0
+		local lastArcTime = 0.0
+		local vaporFired = false
+		local wallInitialBurstDone = false
+		local rp = getKameEnvRayParams(character)
+
 		local conn: RBXScriptConnection
 		conn = RunService.RenderStepped:Connect(function()
 			local elapsed = os.clock() - startClock
@@ -837,31 +1508,208 @@ function GokuVFX.SpawnKamehameha(
 				end
 				return
 			end
-			local pulse = 1 + math.sin(elapsed * 46) * 0.11
-			local shrink = if p > 0.80 then (1 - (p - 0.80) / 0.20) else 1
-			local rIn = innerDiam * pulse * shrink
-			local rMid = midDiam * pulse * shrink
-			local rOut = outerDiam * pulse * shrink
-			innerCyl.Size = Vector3.new(safeRange, math.max(0.15, rIn), math.max(0.15, rIn))
-			midCyl.Size = Vector3.new(safeRange, math.max(0.2, rMid), math.max(0.2, rMid))
-			outerCyl.Size = Vector3.new(safeRange, math.max(0.25, rOut), math.max(0.25, rOut))
-			outerCyl.Transparency = 0.42 + 0.58 * (1 - shrink)
-			midCyl.Transparency = 0.16 + 0.84 * (1 - shrink)
-			innerCyl.Transparency = 0.0 + 1.0 * (1 - shrink)
-			muzzle.Size = Vector3.new(muzDiam, muzDiam, muzDiam) * pulse * shrink
-			muzzleGlow.Size = Vector3.new(muzDiam * 1.45, muzDiam * 1.45, muzDiam * 1.45) * pulse * shrink
-			beamLight.Brightness = 4.2 * shrink
 
-			if (elapsed - lastRing) >= 0.14 and p < 0.82 then
-				lastRing = elapsed
-				local span = math.max(4, safeRange * 0.78)
-				local ringPos = beamStart + dir * ((elapsed * 28) % span)
-				AnimeVFX.SpawnShockwaveRing(CFrame.lookAt(ringPos, ringPos + dir) * CFrame.Angles(math.rad(90), 0, 0), rIn * 0.9, rOut * 1.55, 0.7, KI_CYAN, 0.22)
-				AnimeVFX.SpawnLightningArcs(beamStart + dir * (math.random() * safeRange * 0.65), 2, KI_CORE, KI_CYAN, rOut * 0.65, 0.14, 0.16)
-				if wallStopPos then
-					local wNorm = wallStopNormal or -dir
-					AnimeVFX.SpawnShockwaveRing(CFrame.lookAt(wallStopPos, wallStopPos + wNorm) * CFrame.Angles(math.rad(90), 0, 0), 0.9, rOut * 1.2, 0.7, KI_CYAN, 0.22)
+			-- Extensão rápida nos primeiros 0.12s (Quint Out) de 2.0 studs até totalLen
+			local extendFrac = math.clamp(elapsed / 0.12, 0, 1)
+			local extendEase = 1 - ((1 - extendFrac) ^ 5)
+			local curLen = 2.0 + (totalLen - 2.0) * extendEase
+			local curEndPos = beamStart + dir * curLen
+			local curCenter = beamStart + dir * (curLen * 0.5)
+			local beamCF = CFrame.lookAt(curCenter, curCenter + dir) * CFrame.Angles(0, math.rad(90), 0)
+
+			-- Frequências distintas de pulsação nas 3 camadas + dissipação fluida nos últimos 20%
+			local fadeFrac = if p > 0.80 then (p - 0.80) / 0.20 else 0
+			local coreShrink = if fadeFrac > 0 then math.max(0, 1 - fadeFrac * 1.35) else 1
+			local outerShrink = if fadeFrac > 0 then (1 - fadeFrac * 0.45) else 1
+
+			local pulseIn = 1 + math.sin(elapsed * 44) * 0.08
+			local pulseMid = 1 + math.sin(elapsed * 53 + 1.1) * 0.10
+			local pulseOut = 1 + math.sin(elapsed * 37 + 2.3) * 0.12
+
+			local rIn = innerDiam * pulseIn * coreShrink
+			local rMid = midDiam * pulseMid * (1 - fadeFrac * 0.75)
+			local rOut = outerDiam * pulseOut * outerShrink
+
+			innerCyl.CFrame = beamCF
+			midCyl.CFrame = beamCF
+			outerCyl.CFrame = beamCF
+			innerCyl.Size = Vector3.new(curLen, math.max(0.06, rIn), math.max(0.06, rIn))
+			midCyl.Size = Vector3.new(curLen, math.max(0.10, rMid), math.max(0.10, rMid))
+			outerCyl.Size = Vector3.new(curLen, math.max(0.18, rOut), math.max(0.18, rOut))
+
+			innerCyl.Transparency = fadeFrac ^ 0.7
+			midCyl.Transparency = 0.22 + 0.78 * (fadeFrac ^ 0.85)
+			outerCyl.Transparency = 0.52 + 0.48 * (fadeFrac ^ 1.1)
+
+			-- Cabeça hemisférica/esfera brilhante na ponta dianteira viajando junto até o alvo
+			kameHeadOuter.CFrame = CFrame.new(curEndPos)
+			kameHeadCore.CFrame = CFrame.new(curEndPos)
+			kameHeadOuter.Size = Vector3.new(rOut, rOut, rOut) * (1.06 - 0.06 * extendEase)
+			kameHeadCore.Size = Vector3.new(rMid * 0.85, rMid * 0.85, rMid * 0.85)
+			kameHeadOuter.Transparency = 0.44 + 0.56 * fadeFrac
+			kameHeadCore.Transparency = 0.04 + 0.96 * (fadeFrac ^ 0.75)
+
+			-- Muzzle pequeno reduzido + esfera entre as palmas + funil acompanhando as mãos
+			local curPalmPos = if rHand and lHand and rHand.Parent and lHand.Parent and elapsed < 0.85
+				then (((rHand.Position + lHand.Position) * 0.5):Lerp(defaultPalmPos, if elapsed < 0.08 then (1 - elapsed / 0.08) * 0.35 else 0.15))
+				else defaultPalmPos
+			if elapsed < 0.08 and handFlash.Parent then
+				handFlash.CFrame = CFrame.new(curPalmPos)
+			end
+			palmOrb.CFrame = CFrame.new(curPalmPos)
+			palmOrb.Size = Vector3.new(palmOrbDiam, palmOrbDiam, palmOrbDiam) * pulseIn * (1 - fadeFrac * 0.85)
+			palmOrb.Transparency = 0.04 + 0.96 * fadeFrac
+			funnelA0.WorldPosition = curPalmPos
+			funnelB0.WorldPosition = curPalmPos
+			muzzle.CFrame = CFrame.new(beamStart)
+			muzzleGlow.CFrame = CFrame.new(beamStart)
+			muzzle.Size = Vector3.new(muzDiam, muzDiam, muzDiam) * pulseMid * (1 - fadeFrac * 0.65)
+			muzzleGlow.Size = Vector3.new(muzDiam * 1.32, muzDiam * 1.32, muzDiam * 1.32) * pulseOut * outerShrink
+			muzzle.Transparency = 0.18 + 0.82 * fadeFrac
+			muzzleGlow.Transparency = 0.54 + 0.46 * fadeFrac
+			beamLight.Brightness = 4.2 * (1 - fadeFrac)
+
+			for _, fb in funnelBeams do
+				fb.Width0 = math.max(0.05, palmOrbDiam * 0.72 * (1 - fadeFrac * 0.8))
+				fb.Width1 = math.max(0.08, outerDiam * 0.88 * outerShrink)
+				local fAlpha = fadeFrac ^ 0.9
+				fb.Transparency = NumberSequence.new({
+					NumberSequenceKeypoint.new(0.0, 0.08 + 0.92 * fAlpha),
+					NumberSequenceKeypoint.new(1.0, 0.28 + 0.72 * fAlpha),
+				})
+			end
+
+			-- Atualiza 2 hélices de Ki girando e avançando em alta velocidade pela casca do feixe
+			local helixRadius = rOut * 0.58
+			for i = 1, helixNodeCount do
+				local u = (i - 1) / (helixNodeCount - 1)
+				local distAlong = u * curLen
+				local angle = u * (totalLen * 0.28) - elapsed * 24
+				local radial = rightAxis * math.cos(angle) + upAxis * math.sin(angle)
+				local basePos = beamStart + dir * distAlong
+				helixAttsA[i].WorldPosition = basePos + radial * helixRadius
+				helixAttsB[i].WorldPosition = basePos - radial * helixRadius
+			end
+			if fadeFrac > 0 then
+				local hTrans = NumberSequence.new(0.14 + 0.86 * fadeFrac)
+				for i = 1, helixNodeCount - 1 do
+					helixBeamsA[i].Transparency = hTrans
+					helixBeamsB[i].Transparency = hTrans
 				end
+			end
+
+			if fadeFrac > 0.25 then
+				beamStreaks.Enabled = false
+			end
+
+			-- Reação contínua no solo perto dos pés e da trajetória inicial do raio
+			if charRoot then
+				local gHit = Workspace:Raycast(charRoot.Position, Vector3.new(0, -5.2, 0), rp)
+				if not gHit then
+					gHit = Workspace:Raycast(beamStart + dir * math.min(6, curLen * 0.4), Vector3.new(0, -6.5, 0), rp)
+				end
+				if gHit and gHit.Instance and gHit.Instance.CanCollide and p < 0.85 then
+					groundDustHost.CFrame = CFrame.new(gHit.Position + Vector3.new(0, 0.22, 0))
+					groundDust.Color = ColorSequence.new(gHit.Instance.Color:Lerp(Color3.fromRGB(225, 236, 248), 0.45), gHit.Instance.Color)
+					groundDust.Enabled = true
+					backWindHost.CFrame = CFrame.lookAt(gHit.Position + Vector3.new(0, 0.75, 0), gHit.Position + Vector3.new(0, 0.75, 0) - dir)
+					backWindStreaks.Enabled = true
+				else
+					groundDust.Enabled = false
+					backWindStreaks.Enabled = false
+				end
+			end
+
+			-- Anéis de pressão lisos e proporcionais (1.25x o diâmetro do feixe) deslizando rápido ao longo do feixe
+			if (elapsed - lastBeamRing) >= 0.11 and p < 0.80 then
+				lastBeamRing = elapsed
+				local slideR = outerDiam * 0.625 -- 1.25x o raio/diâmetro do feixe
+				local spawnAt = beamStart + dir * math.min(2.5, curLen * 0.15)
+				local slideSpan = dir * math.min(18, math.max(4, curLen * 0.75))
+				spawnSmoothBeamRing(
+					CFrame.lookAt(spawnAt, spawnAt + dir),
+					slideR * 0.82,
+					slideR * 1.12,
+					math.clamp(outerDiam * 0.06, 0.24, 0.56),
+					0.04,
+					Color3.new(1, 1, 1),
+					KI_CYAN,
+					0.25,
+					0.24,
+					slideSpan
+				)
+			end
+
+			if (elapsed - lastArcTime) >= 0.12 and p < 0.80 then
+				lastArcTime = elapsed
+				AnimeVFX.SpawnLightningArcs(
+					beamStart + dir * (math.random() * math.max(1, curLen * 0.85)),
+					scaleCount(2),
+					KI_CORE,
+					KI_CYAN,
+					rOut * 0.68,
+					0.12,
+					0.14
+				)
+			end
+
+			-- Impacto contínuo e dramático na parede/pilar quando a ponta atingir wallStopPos
+			if wallStopPos and extendFrac >= 0.88 then
+				if wallDomeCore and wallDomeShell and wallLight and wallImpactHost then
+					local domePulse = 1 + math.sin(elapsed * 48) * 0.14
+					local wFade = 1 - fadeFrac
+					wallDomeCore.Size = Vector3.new(outerDiam * 0.65, outerDiam * 0.65, outerDiam * 0.28) * domePulse * wFade
+					wallDomeShell.Size = Vector3.new(outerDiam * 1.12, outerDiam * 1.12, outerDiam * 0.44) * domePulse * wFade
+					wallDomeCore.Transparency = 0.06 + 0.94 * fadeFrac
+					wallDomeShell.Transparency = 0.42 + 0.58 * fadeFrac
+					wallLight.Brightness = 4.8 * wFade
+
+					if not wallInitialBurstDone then
+						wallInitialBurstDone = true
+						if wallSparksEmitter then
+							wallSparksEmitter:Emit(scaleCount(18))
+						end
+						if wallDustEmitter then
+							wallDustEmitter:Emit(scaleCount(10))
+						end
+					end
+
+					if wallSparksEmitter then
+						wallSparksEmitter.Enabled = (p < 0.85)
+					end
+					if wallDustEmitter then
+						wallDustEmitter.Enabled = (p < 0.85)
+					end
+
+					if (elapsed - lastWallRing) >= 0.14 and p < 0.85 then
+						lastWallRing = elapsed
+						local wallRingCF = CFrame.lookAt(wallStopPos + wNorm * 0.14, wallStopPos + wNorm * 1.14, wTangU)
+						spawnSmoothBeamRing(wallRingCF, outerDiam * 0.35, outerDiam * 1.25, 0.42, 0.04, Color3.new(1, 1, 1), KI_CYAN, 0.22, 0.24, nil)
+					end
+
+					if p >= 0.85 and not wallFinalBurstDone then
+						wallFinalBurstDone = true
+						local wallRingCF = CFrame.lookAt(wallStopPos + wNorm * 0.16, wallStopPos + wNorm * 1.16, wTangU)
+						spawnSmoothBeamRing(wallRingCF, outerDiam * 0.45, outerDiam * 1.50, 0.55, 0.04, Color3.new(1, 1, 1), KI_CYAN, 0.12, 0.28, nil)
+						if wallSparksEmitter then
+							wallSparksEmitter:Emit(scaleCount(16))
+						end
+						if wallDustEmitter then
+							wallDustEmitter:Emit(scaleCount(12))
+						end
+					end
+				end
+			end
+
+			-- Últimos 20%: solta rastro vaporoso de fumaça leve e faíscas subindo das mãos do Goku
+			if p >= 0.80 and not vaporFired then
+				vaporFired = true
+				local vaporPos = if rHand and lHand and rHand.Parent and lHand.Parent
+					then (rHand.Position + lHand.Position) * 0.5
+					else defaultPalmPos
+				endVaporHost.CFrame = CFrame.new(vaporPos)
+				palmVapor:Emit(scaleCount(6))
+				endSparks:Emit(scaleCount(8))
 			end
 		end)
 	end

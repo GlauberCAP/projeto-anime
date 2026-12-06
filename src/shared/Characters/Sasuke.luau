@@ -7,8 +7,8 @@ export type CharacterConfig = Natsu.CharacterConfig
 
 local Sasuke: CharacterConfig = {
 	Id = "Sasuke",
-	DisplayName = "Sasuke Uchiha",
-	Anime = "Classic Naruto",
+	DisplayName = "The Last of the Clan",
+	Anime = "Ninja World",
 	Classifications = {
 		Anime = "Naruto",
 		FightingStyle = "Fists",

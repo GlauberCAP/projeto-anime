@@ -635,7 +635,7 @@ function R15Animator.TriggerHitstop(character: Model, duration: number)
 	end
 end
 
-function R15Animator.PlayM1(character: Model, comboStep: number, variant: string?)
+function R15Animator.PlayM1(character: Model, comboStep: number, variant: string?, speedScale: number?)
 	R15Animator.BindCharacter(character)
 	local rig = rigs[character]
 	if not rig then
@@ -645,58 +645,65 @@ function R15Animator.PlayM1(character: Model, comboStep: number, variant: string
 	local charId = character:GetAttribute("CharacterId") :: string?
 	local config = getCharacterConfig(character)
 	local isFinisher = comboStep >= Constants.Combat.MaxCombo
-	if charId == "Dummy" then
-		local handName = if comboStep == 2
-			then (if character:FindFirstChild("RightFoot") then "RightFoot" else "RightLowerLeg")
-			elseif comboStep == 4 then (if character:FindFirstChild("LeftHand") then "LeftHand" else "LeftLowerArm")
-			else (if character:FindFirstChild("RightHand") then "RightHand" else "RightLowerArm")
-		AnimeVFX.AttachLimbTrail(character, handName, Color3.fromRGB(255, 245, 225), Color3.fromRGB(255, 195, 95), if isFinisher then 0.30 else 0.18, 0.55)
-	elseif config.VFXStyle == "CursedEnergy" then
-		YujiVFX.SpawnM1Energy(character, comboStep)
-	elseif config.VFXStyle == "AntiMagic" then
-		AstaVFX.SpawnM1AntiMagic(character, comboStep)
-	elseif config.VFXStyle == "SaiyanKi" then
-		GokuVFX.SpawnM1Ki(character, comboStep)
-	elseif config.VFXStyle == "ShinobiChakra" then
-		NarutoVFX.SpawnM1Taijutsu(character, comboStep)
-	elseif config.VFXStyle == "Reiatsu" then
-		IchigoVFX.AttachSwordTrail(character, if isFinisher then 0.56 else 0.34, isFinisher)
-		IchigoVFX.SpawnM1Reiatsu(character, comboStep)
-	elseif config.VFXStyle == "Rubber" then
-		LuffyVFX.SpawnM1Rubber(character, comboStep)
-	elseif config.VFXStyle == "StandViolet" then
-		JotaroVFX.SpawnM1Stand(character, comboStep)
-	elseif config.VFXStyle == "NenAmber" then
-		GonVFX.SpawnM1Nen(character, comboStep)
-	elseif config.VFXStyle == "UchihaLightning" then
-		SasukeVFX.SpawnM1Taijutsu(character, comboStep)
-	else
-		NatsuVFX.SpawnM1Fire(character, comboStep)
+	local okVfx, errVfx = pcall(function()
+		if charId == "Dummy" then
+			local handName = if comboStep == 2
+				then (if character:FindFirstChild("RightFoot") then "RightFoot" else "RightLowerLeg")
+				elseif comboStep == 4 then (if character:FindFirstChild("LeftHand") then "LeftHand" else "LeftLowerArm")
+				else (if character:FindFirstChild("RightHand") then "RightHand" else "RightLowerArm")
+			AnimeVFX.AttachLimbTrail(character, handName, Color3.fromRGB(255, 245, 225), Color3.fromRGB(255, 195, 95), if isFinisher then 0.30 else 0.18, 0.55)
+		elseif config.VFXStyle == "CursedEnergy" then
+			YujiVFX.SpawnM1Energy(character, comboStep)
+		elseif config.VFXStyle == "AntiMagic" then
+			AstaVFX.SpawnM1AntiMagic(character, comboStep)
+		elseif config.VFXStyle == "SaiyanKi" then
+			GokuVFX.SpawnM1Ki(character, comboStep)
+		elseif config.VFXStyle == "ShinobiChakra" then
+			NarutoVFX.SpawnM1Taijutsu(character, comboStep)
+		elseif config.VFXStyle == "Reiatsu" then
+			IchigoVFX.SpawnM1Reiatsu(character, comboStep)
+		elseif config.VFXStyle == "Rubber" then
+			LuffyVFX.SpawnM1Rubber(character, comboStep)
+		elseif config.VFXStyle == "StandViolet" then
+			JotaroVFX.SpawnM1Stand(character, comboStep)
+		elseif config.VFXStyle == "NenAmber" then
+			GonVFX.SpawnM1Nen(character, comboStep)
+		elseif config.VFXStyle == "UchihaLightning" then
+			SasukeVFX.SpawnM1Taijutsu(character, comboStep)
+		else
+			NatsuVFX.SpawnM1Fire(character, comboStep)
+		end
+	end)
+	if not okVfx then
+		warn("[R15Animator.PlayM1 VFX]", errVfx)
 	end
 
 	local slashDelay = if isFinisher then 0.19 else 0.07
 	task.delay(slashDelay, function()
 		if character.Parent then
-			if charId == "Dummy" then
-				local dummyRoot = character:FindFirstChild("HumanoidRootPart") :: BasePart?
-				if dummyRoot then
-					AnimeVFX.SpawnCrescentSlash(dummyRoot.CFrame * CFrame.new(0, 0.2, -2.2), 1.0, 3.0, 120, 0.42, Color3.fromRGB(255, 245, 225), Color3.fromRGB(255, 195, 95), 0.15, 24)
+			pcall(function()
+				if charId == "Dummy" then
+					local dummyRoot = character:FindFirstChild("HumanoidRootPart") :: BasePart?
+					if dummyRoot then
+						AnimeVFX.EmitTemplate("PunchWind", dummyRoot.CFrame * CFrame.new(0, 0.2, -2.2), Color3.fromRGB(255, 245, 225), Color3.fromRGB(255, 195, 95), 0.92)
+					end
+				elseif config.VFXStyle == "ShinobiChakra" and character:GetAttribute("Awakened") == true then
+					NarutoVFX.SpawnKuramaThreeClawSlash(character, comboStep)
 				end
-			elseif config.VFXStyle == "ShinobiChakra" and character:GetAttribute("Awakened") == true then
-				NarutoVFX.SpawnKuramaThreeClawSlash(character, comboStep)
-			end
+			end)
 		end
 	end)
 
+	local sScale = math.max(0.5, speedScale or 1.0)
 	local customId = config.Animations.M1[comboStep] or ""
 	local track = getOrLoadTrack(rig, "M1_" .. tostring(comboStep), customId)
 	if track then
 		track.Priority = Enum.AnimationPriority.Action2
-		track:Play(0.05, 1, 1.0)
+		track:Play(0.05, 1, sScale)
 		return
 	end
 
-	local duration = if isFinisher then 0.66 else 0.36
+	local duration = (if isFinisher then 0.66 else 0.36) / sScale
 	rig.ActionStartPose = table.clone(rig.LastPose)
 	rig.ActionName = "M1"
 	rig.ComboStep = comboStep
@@ -714,8 +721,7 @@ function R15Animator.PlayDash(character: Model, direction: string)
 
 	local config = getCharacterConfig(character)
 	local accent = if config and config.AccentColor then config.AccentColor else Color3.fromRGB(220, 235, 255)
-	AnimeVFX.SpawnShockwaveRing(rig.RootPart.CFrame * CFrame.Angles(math.rad(90), 0, 0), 0.8, 4.4, 0.5, accent, 0.24)
-	AnimeVFX.SpawnDustBurst(rig.RootPart.Position - Vector3.new(0, 2.2, 0), Color3.fromRGB(210, 214, 224), 5)
+	AnimeVFX.SpawnDustBurst(rig.RootPart.Position - Vector3.new(0, 2.2, 0), Color3.fromRGB(210, 214, 224), 4)
 	task.spawn(function()
 		for i = 1, 2 do
 			if not character.Parent then
@@ -1176,12 +1182,12 @@ function R15Animator.PlayKamehameha(
 	local rig = rigs[character]
 	if rig then
 		local now = os.clock()
-		local fireTotal = math.max(0.24, beamDuration) + 0.24
+		local fireTotal = math.max(0.24, beamDuration) + 0.22
 		rig.SkillStopped = false
 		rig.ActionStartPose = table.clone(rig.LastPose)
 		rig.ActionName = "Skill"
 		rig.SkillId = "KamehamehaFire"
-		rig.SkillWindup = 0.12
+		rig.SkillWindup = 0.08
 		rig.ActionDuration = fireTotal
 		rig.ActionEnd = now + fireTotal
 	end
@@ -2280,9 +2286,11 @@ local function computeActionOffsets(rig: TrackedRig, now: number): { [string]: C
 		elseif rig.SkillId == "KamehamehaFire" then
 			local endPose = computeLiveRecoveryPose(rig, pack, animClock)
 			local startPose = rig.ActionStartPose or endPose
-			local thrustDur = math.clamp(rig.SkillWindup, 0.06, 0.18)
-			local recStart = math.max(thrustDur + 0.08, rig.ActionDuration - 0.24)
-			local firePose = (pack.GetKamehamehaFirePose or AnimationPacks.GokuStyle.GetKamehamehaFirePose)(rig.Joints, elapsed)
+			local thrustDur = math.clamp(rig.SkillWindup, 0.06, 0.12)
+			local recStart = math.max(thrustDur + 0.08, rig.ActionDuration - 0.22)
+			local isAirborne = (rig.Humanoid ~= nil and rig.Humanoid.FloorMaterial == Enum.Material.Air)
+				or (rig.Character:GetAttribute("IsAirborne") == true)
+			local firePose = (pack.GetKamehamehaFirePose or AnimationPacks.GokuStyle.GetKamehamehaFirePose)(rig.Joints, elapsed, isAirborne)
 			if elapsed < thrustDur then
 				return lerpPoseTables(startPose, firePose, pack.EaseOutQuint(elapsed / thrustDur), rig.WorkPose)
 			elseif elapsed < recStart then
@@ -2300,7 +2308,7 @@ local function computeActionOffsets(rig: TrackedRig, now: number): { [string]: C
 		elseif rig.SkillId == "BlackHurricane" then
 			return pack.GetBlackHurricanePose(rig.Joints, elapsed, rig.ActionDuration)
 		elseif rig.SkillId == "GetsugaGround" then
-			return pack.GetGetsugaGroundPose(rig.Joints, elapsed, rig.SkillWindup)
+			return pack.GetGetsugaGroundPose(rig.Joints, elapsed, rig.SkillWindup, rig.ActionDuration)
 		elseif rig.SkillId == "Rasengan" then
 			return (pack.GetRasenganFormPose or AnimationPacks.NarutoStyle.GetRasenganFormPose)(rig.Joints, elapsed, rig.SkillWindup, isKuramaCloakActive(rig.Character))
 		elseif rig.SkillId == "KuramaStretchGrab" or rig.SkillId == "KuramaStretchRasengan" then

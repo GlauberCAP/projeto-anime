@@ -9,12 +9,14 @@
 local DataStoreService = game:GetService("DataStoreService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Constants = require(Shared:WaitForChild("Constants"))
 local CharacterRegistry = require(Shared:WaitForChild("Characters"))
 local Localization = require(Shared:WaitForChild("Localization"))
 local MasteryConfig = require(Shared:WaitForChild("MasteryConfig"))
+local ServerModeConfig = require(Shared:WaitForChild("ServerModeConfig"))
 
 export type CharacterMasteryData = MasteryConfig.CharacterMasteryData
 
@@ -237,6 +239,14 @@ local function stampCharacterAttributes(player: Player, profile: PlayerProfile)
 	local tier = MasteryConfig.GetTier(entry.Level)
 	char:SetAttribute("MasteryLevel", entry.Level)
 	char:SetAttribute("MasteryTitle", tier.Title)
+	local isPublic = not ServerModeConfig.IsTrainingMode(Workspace)
+	local hasBounty = isPublic and profile.SessionStreak >= 5
+	char:SetAttribute("BountyActive", if hasBounty then true else nil)
+	player:SetAttribute("BountyActive", if hasBounty then true else nil)
+	char:SetAttribute("KillStreak", profile.SessionStreak)
+	local variantEnabled = player:GetAttribute("MasteryVariantEnabled") == true and entry.Level >= 10
+	char:SetAttribute("MasteryVariantEnabled", variantEnabled)
+	player:SetAttribute("MasteryVariantEnabled", variantEnabled)
 end
 
 local function buildMasterySyncTable(profile: PlayerProfile): { [string]: any }
@@ -1074,16 +1084,23 @@ function ProgressionService.HookCharacter(character: Model)
 		if newHealth <= 0 and not eliminatedHandled then
 			eliminatedHandled = true
 
+			local isPublicMode = not ServerModeConfig.IsTrainingMode(Workspace)
 			local vicPlayer = Players:GetPlayerFromCharacter(character)
 			local victimPrevStreak = 0
+			local victimHadBounty = isPublicMode and character:GetAttribute("BountyActive") == true
+			character:SetAttribute("BountyActive", nil)
 			if vicPlayer and profiles[vicPlayer] then
 				local vProf = profiles[vicPlayer]
 				victimPrevStreak = vProf.SessionStreak
+				if isPublicMode and victimPrevStreak >= 5 then
+					victimHadBounty = true
+				end
 				vProf.SessionStreak = 0
 				vProf.TotalDeaths += 1
 				vProf.SessionDeathsDelta += 1
 				vProf.Dirty = true
 				character:SetAttribute("KillStreak", 0)
+				vicPlayer:SetAttribute("BountyActive", nil)
 				syncLeaderstatsAndAttributes(vicPlayer, vProf, true)
 			end
 
@@ -1107,7 +1124,8 @@ function ProgressionService.HookCharacter(character: Model)
 
 				killerPlayer = Players:GetPlayerFromCharacter(killerChar)
 				local newStreak = 0
-				local xpEarned = MasteryConfig.Rewards.EliminationXP
+				local baseXP = MasteryConfig.Rewards.EliminationXP
+				local xpEarned = if victimHadBounty and vicPlayer then baseXP * 2 else baseXP
 
 				if killerPlayer and profiles[killerPlayer] then
 					local kProf = profiles[killerPlayer]
@@ -1120,6 +1138,10 @@ function ProgressionService.HookCharacter(character: Model)
 						end
 						newStreak = kProf.SessionStreak
 						killerChar:SetAttribute("KillStreak", newStreak)
+						if isPublicMode and newStreak >= 5 then
+							killerChar:SetAttribute("BountyActive", true)
+							killerPlayer:SetAttribute("BountyActive", true)
+						end
 					else
 						newStreak = kProf.SessionStreak
 					end
@@ -1128,10 +1150,37 @@ function ProgressionService.HookCharacter(character: Model)
 					grantMasteryXP(killerPlayer, killerCharId, xpEarned, nil, false)
 				end
 
+				if victimHadBounty and vicPlayer and killerChar ~= character then
+					ProgressionService.AddAwakening(killerChar, 25)
+				end
+
 				local killerCfg = CharacterRegistry.Get(killerCharId)
 				local vfxRemote = getVfxRemote()
 				local vicRoot = character:FindFirstChild("HumanoidRootPart") :: BasePart?
+				local vicPos = if vicRoot then vicRoot.Position else Vector3.zero
 				if vfxRemote then
+					local killFinisherPayload = {
+						Attacker = killerChar,
+						Target = character,
+						CharacterId = killerCharId,
+						AccentColor = killerCfg.AccentColor,
+						Position = vicPos,
+					}
+					if killerPlayer and killerPlayer.Parent then
+						vfxRemote:FireClient(killerPlayer, "KillFinisher", killFinisherPayload)
+					end
+					if vicPlayer and vicPlayer.Parent and vicPlayer ~= killerPlayer then
+						vfxRemote:FireClient(vicPlayer, "KillFinisher", killFinisherPayload)
+					end
+					if victimHadBounty and killerPlayer and killerPlayer.Parent and profiles[killerPlayer] and vicPlayer and killerPlayer ~= vicPlayer then
+						local kLang = profiles[killerPlayer].Language
+						vfxRemote:FireClient(killerPlayer, "ProgressionToast", {
+							Kind = "BountyClaimed",
+							Title = Localization.T("Toast_BountyClaimedTitle", kLang),
+							Subtitle = Localization.Format("Toast_BountyClaimedSub", kLang, getCharacterDisplayName(character), victimPrevStreak, xpEarned),
+							CharacterId = killerCharId,
+						})
+					end
 					vfxRemote:FireAllClients("Elimination", {
 						KillerChar = killerChar,
 						KillerCharacterId = killerCharId,
@@ -1139,11 +1188,12 @@ function ProgressionService.HookCharacter(character: Model)
 						KillerName = getCharacterDisplayName(killerChar),
 						VictimName = getCharacterDisplayName(character),
 						MoveName = validTag.MoveName,
-						VictimPos = if vicRoot then vicRoot.Position else Vector3.zero,
+						VictimPos = vicPos,
 						SiphonHeal = healed,
 						XPGained = xpEarned,
 						Streak = newStreak,
 						ShutdownStreak = victimPrevStreak,
+						BountyClaimed = victimHadBounty,
 						IsDummy = (vicPlayer == nil),
 					})
 				end

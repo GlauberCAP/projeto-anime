@@ -505,6 +505,9 @@ local function executeRoar(
 				if not CombatUtils.HasWorldLineOfSight(mouthPos, targetRoot.Position, { character, target }) then
 					continue
 				end
+				if CombatUtils.TryTriggerPerfectDash(currentRoot, target, vfxRemote, false) then
+					continue
+				end
 
 				-- Se o inimigo encostar na linha entre duas hitboxes, toma apenas o dano da hitbox maior
 				local minAlong = hit.Distance - bodyHalfDepth
@@ -1241,6 +1244,9 @@ local function executeWingAttack(
 			local targetHumanoid = target:FindFirstChildOfClass("Humanoid")
 			local targetRoot = target:FindFirstChild("HumanoidRootPart") :: BasePart?
 			if not targetHumanoid or not targetRoot then
+				continue
+			end
+			if CombatUtils.TryTriggerPerfectDash(currentRoot, target, vfxRemote, false) then
 				continue
 			end
 

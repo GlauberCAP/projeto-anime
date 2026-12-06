@@ -5,6 +5,7 @@
 
 local Debris = game:GetService("Debris")
 local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
 
 local AnimeVFX = require(script.Parent:WaitForChild("AnimeVFX"))
@@ -910,7 +911,7 @@ function LuffyVFX.SpawnM1Rubber(character: Model, comboStep: number)
 			local ext = if whipP <= 0
 				then 0
 				elseif whipP < 0.34 then (1 - ((1 - (whipP / 0.34)) ^ 3))
-				else math.max(0, 1 - ((whipP - 0.34) / 0.66) ^ 1.45)
+				else math.max(0, 1 - TweenService:GetValue((whipP - 0.34) / 0.66, Enum.EasingStyle.Back, Enum.EasingDirection.Out))
 
 			local reach = 1.6 + 4.0 * ext
 			local sweepAng = math.rad(-72 + 144 * whipP)
@@ -964,13 +965,13 @@ function LuffyVFX.SpawnM1Rubber(character: Model, comboStep: number)
 			local ext1 = if p > 0.56
 				then 0
 				elseif jab1P < 0.42 then (1 - ((1 - (jab1P / 0.42)) ^ 3))
-				else math.max(0, 1 - ((jab1P - 0.42) / 0.58) ^ 1.5)
+				else math.max(0, 1 - TweenService:GetValue((jab1P - 0.42) / 0.58, Enum.EasingStyle.Back, Enum.EasingDirection.Out))
 
 			local jab2P = math.clamp((p - 0.36) / 0.64, 0, 1)
 			local ext2 = if p < 0.36
 				then 0
 				elseif jab2P < 0.40 then (1 - ((1 - (jab2P / 0.40)) ^ 3))
-				else math.max(0, 1 - ((jab2P - 0.40) / 0.60) ^ 1.5)
+				else math.max(0, 1 - TweenService:GetValue((jab2P - 0.40) / 0.60, Enum.EasingStyle.Back, Enum.EasingDirection.Out))
 
 			local aimDir = root.CFrame.LookVector
 			updateWeldedArmExtension(extL, root, aimDir, 0.14 + 3.0 * ext1, if ext1 > 0.04 then 0 else 1, nil)
@@ -1029,7 +1030,7 @@ function LuffyVFX.SpawnM1Rubber(character: Model, comboStep: number)
 		local ext = if shootP <= 0
 			then 0
 			elseif shootP < 0.32 then (1 - ((1 - (shootP / 0.32)) ^ 3))
-			else math.max(0, 1 - ((shootP - 0.32) / 0.68) ^ 1.5)
+			else math.max(0, 1 - TweenService:GetValue((shootP - 0.32) / 0.68, Enum.EasingStyle.Back, Enum.EasingDirection.Out))
 
 		local dir = root.CFrame.LookVector
 		updateWeldedArmExtension(extObj, root, dir, 0.14 + maxExtraReach * ext, 0, nil)

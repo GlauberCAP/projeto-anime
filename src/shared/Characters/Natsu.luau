@@ -58,8 +58,8 @@ export type CharacterConfig = {
 
 local Natsu: CharacterConfig = {
 	Id = "Natsu",
-	DisplayName = "Natsu Dragneel",
-	Anime = "Fairy Tail",
+	DisplayName = "Son of the Dragon",
+	Anime = "Fairy Magic",
 	Classifications = {
 		Anime = "FairyTail",
 		FightingStyle = "Fists",

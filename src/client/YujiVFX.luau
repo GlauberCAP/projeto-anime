@@ -87,32 +87,7 @@ function YujiVFX.SpawnM1Energy(character: Model, comboStep: number)
 
 	local limb = character:FindFirstChild(limbName) :: BasePart?
 	if limb then
-		AnimeVFX.SpawnLightningArcs(limb.Position, if isFinisher then 3 else 1, CE_CORE, CE_CYAN, if isFinisher then 2.2 else 1.3, 0.10, 0.14)
-	end
-end
-
-function YujiVFX.SpawnSlashVFX(character: Model, comboStep: number)
-	local root = character:FindFirstChild("HumanoidRootPart") :: BasePart?
-	if not root then
-		return
-	end
-
-	local isFinisher = comboStep >= 5
-	local tilt = if comboStep == 1
-		then CFrame.Angles(0, 0, math.rad(10))
-		elseif comboStep == 2 then CFrame.Angles(0, 0, math.rad(-14))
-		elseif comboStep == 3 then CFrame.Angles(0, 0, math.rad(16))
-		elseif comboStep == 4 then CFrame.Angles(0, 0, math.rad(-75))
-		else CFrame.identity
-
-	local cf = root.CFrame * CFrame.new(0, if comboStep == 2 then 0.45 else 0.25, -2.4) * tilt
-	if isFinisher then
-		AnimeVFX.SpawnShockwaveRing(cf * CFrame.Angles(math.rad(90), 0, 0), 0.9, 5.4, 0.75, CE_CYAN, 0.26)
-		AnimeVFX.SpawnSparkShards(cf.Position, 12, CE_CORE, CE_CYAN, 28, 0.75, 0.08)
-		AnimeVFX.SpawnLightningArcs(cf.Position, 4, CE_CORE, CE_CYAN, 3.0, 0.13, 0.18)
-	else
-		AnimeVFX.SpawnCrescentSlash(cf, 1.3, 3.8, 165, 0.54, CE_CORE, CE_CYAN, 0.20, if comboStep == 2 then 40 else -28)
-		AnimeVFX.SpawnSparkShards(cf.Position, 5, CE_CORE, CE_DEEP, 20, 0.45, 0.08)
+		AnimeVFX.SpawnLightningArcs(limb.Position, if isFinisher then 2 else 1, CE_CORE, CE_CYAN, if isFinisher then 2.0 else 1.2, 0.09, 0.12)
 	end
 end
 
@@ -253,13 +228,20 @@ function YujiVFX.SpawnBlackFlashTimingRing(character: Model, duration: number)
 	AnimeVFX.SpawnLightningArcs(hand.Position, 4, BF_CRIMSON, BF_BLACK, 2.8, 0.12, duration)
 end
 
-function YujiVFX.SpawnBlackFlashBurst(target: Model, isCrit: boolean)
+function YujiVFX.SpawnBlackFlashBurst(target: Model, isCrit: boolean, compact: boolean?)
 	local torso = (target:FindFirstChild("UpperTorso") or target:FindFirstChild("HumanoidRootPart")) :: BasePart?
 	if not torso then
 		return
 	end
 
 	local pos = torso.Position
+	if compact then
+		local scale = 0.72
+		AnimeVFX.FlashCharacterRim(target, BF_CRIMSON, 0.28)
+		AnimeVFX.EmitTemplate("BlackFlash", CFrame.new(pos), BF_CRIMSON, Color3.fromRGB(255, 110, 130), scale)
+		return
+	end
+
 	local scale = if isCrit then 1.35 else 1.0
 
 	-- Impact Frame de alto contraste preto e vermelho carmesim (assinatura do Black Flash no anime)

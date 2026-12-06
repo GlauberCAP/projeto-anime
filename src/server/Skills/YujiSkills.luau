@@ -535,7 +535,7 @@ function YujiSkills.ExecuteCursedRush(
 			return
 		end
 
-		if hitTarget and ctx.CombatUtils.TryTriggerSuperSpeedDodge(currentRoot, hitTarget, vfxRemote, false) then
+		if hitTarget and ctx.CombatUtils.TryTriggerSuperSpeedDodge(currentRoot, hitTarget, vfxRemote, false, true) then
 			hitTarget = nil
 		end
 

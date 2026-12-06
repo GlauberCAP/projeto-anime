@@ -38,6 +38,7 @@ local useSkillRemote = Remotes:WaitForChild(Constants.Remotes.UseSkill) :: Remot
 
 local localPlayer = Players.LocalPlayer
 Localization.SetLanguage("en")
+CombatSFX.Init()
 local isSprinting = false
 local sprintToggleMode = true -- true = Alternar com Shift (padrão), false = Segurar Shift
 local isShiftLock = false
@@ -46,6 +47,11 @@ local shakeAmplitude = 0
 local landCamDip = 0
 local combatFovKick = 0
 local combatFovKickDecay = 8.0
+local kameCamMode: "None" | "Charge" | "Fire" = "None"
+local kameCamStartAt = 0
+local kameCamDuration = 0
+local kameCamFov = 0
+local kameCamOwner: Model? = nil
 local movementController: MovementController.MovementControllerInstance? = nil
 local wasFreeAim = false
 local lastAimSyncClock = 0
@@ -67,9 +73,14 @@ local function pushClientSettingsToServer()
 		PerformanceMode = performanceMode,
 	})
 end
-local m1BufferUntil = 0
-local dashBufferUntil = 0
-local dashBufferDir = Vector3.zero
+type BufferedCommand = {
+	Kind: "M1" | "Dash" | "Skill",
+	SlotIndex: number?,
+	MoveDir: Vector3?,
+	SpaceHeld: boolean?,
+	ExpiresAt: number,
+}
+local pendingBuffer: BufferedCommand? = nil
 local lastLocalM1Clock = 0
 local localDashReadyAt = 0
 local localEvasiveReadyAt = 0
@@ -89,6 +100,10 @@ local orbitFollowTarget: Model? = nil
 local orbitFollowUntil = 0
 local lastNonZeroMoveDir = Vector3.new(0, 0, -1)
 local lastShunpoCutAt: { [Model]: number } = {}
+local sasukeCounterToken = 0
+local masteryVariantEnabled = false
+local lastElimSfxByTarget: { [Model]: number } = {}
+local watchedCosmeticChars: { [Model]: boolean } = {}
 local localOrbit: {
 	Target: Model,
 	Radius: number,
@@ -278,6 +293,85 @@ end
 
 local function getActiveConfig(): any
 	return CharacterRegistry.Get(getActiveCharacterId())
+end
+
+local function applySasukeCounterSpeedBoost()
+	local mc = movementController
+	local localChar = localPlayer.Character
+	if not mc or not localChar or mc.Character ~= localChar then
+		return
+	end
+	if getActiveCharacterId() ~= "Sasuke" then
+		return
+	end
+	sasukeCounterToken += 1
+	local myTok = sasukeCounterToken
+	mc:SetSpeedModifier("SasukeCounter", 1.18)
+	task.delay(2.0, function()
+		if sasukeCounterToken == myTok and movementController and movementController.Character == localPlayer.Character then
+			movementController:ClearSpeedModifier("SasukeCounter")
+		end
+	end)
+end
+
+local function refreshCharacterCosmetics(character: Model)
+	if not character.Parent or character:GetAttribute("CharacterId") == "Dummy" then
+		return
+	end
+	local charId = character:GetAttribute("CharacterId") :: string?
+	local isAwk = character:GetAttribute("Awakened") == true
+	local cfg = if charId then CharacterRegistry.Get(charId) else getActiveConfig()
+	local themeCol = cfg.AccentColor
+	if charId == "Naruto" and isAwk then
+		themeCol = Color3.fromRGB(255, 68, 28)
+	elseif charId == "Ichigo" and isAwk then
+		themeCol = Color3.fromRGB(238, 32, 62)
+	elseif charId == "Yuji" and isAwk then
+		themeCol = Color3.fromRGB(255, 34, 64)
+	end
+	AnimeVFX.RefreshMasteryAura(character, themeCol)
+	local streak = (character:GetAttribute("KillStreak") :: number?) or 0
+	local bountyText = Localization.Format("Bounty_HeadLabel", nil, math.max(5, math.floor(streak)))
+	AnimeVFX.RefreshBountyVisual(character, bountyText)
+end
+
+local function refreshAllCharacterCosmetics()
+	for _, child in Workspace:GetChildren() do
+		if child:IsA("Model") and child:FindFirstChildOfClass("Humanoid") then
+			refreshCharacterCosmetics(child)
+		end
+	end
+end
+
+local function attachCharacterCosmeticWatcher(character: Model)
+	if watchedCosmeticChars[character] or character:GetAttribute("CharacterId") == "Dummy" then
+		return
+	end
+	watchedCosmeticChars[character] = true
+	refreshCharacterCosmetics(character)
+
+	local function refreshSelf()
+		refreshCharacterCosmetics(character)
+	end
+	character:GetAttributeChangedSignal("MasteryLevel"):Connect(refreshSelf)
+	character:GetAttributeChangedSignal("CharacterId"):Connect(refreshSelf)
+	character:GetAttributeChangedSignal("Awakened"):Connect(refreshSelf)
+	character:GetAttributeChangedSignal("BountyActive"):Connect(refreshSelf)
+	character:GetAttributeChangedSignal("KillStreak"):Connect(refreshSelf)
+	character:GetAttributeChangedSignal("MasteryVariantEnabled"):Connect(refreshSelf)
+
+	local hum = character:FindFirstChildOfClass("Humanoid")
+	if hum then
+		hum.Died:Connect(refreshSelf)
+	end
+	character.ChildAdded:Connect(function(ch: Instance)
+		if ch.Name == "DanmaSword" or ch.Name == "ZangetsuSword" then
+			task.defer(refreshSelf)
+		end
+	end)
+	character.Destroying:Connect(function()
+		watchedCosmeticChars[character] = nil
+	end)
 end
 
 refreshHUDForCharacter = function()
@@ -491,8 +585,20 @@ local function createBasicHUD()
 			performanceMode = not performanceMode
 			AnimeVFX.SetPerformanceMode(performanceMode)
 			StatusEffectVFX.SetPerformanceMode(performanceMode)
+			refreshAllCharacterCosmetics()
 			pushClientSettingsToServer()
 			return performanceMode
+		end,
+		ToggleMasteryVariant = function(): boolean
+			local mLvl = (localPlayer:GetAttribute("MasteryLevel") :: number?) or 0
+			if mLvl < 10 then
+				masteryVariantEnabled = false
+				combatActionRemote:FireServer("SetMasteryVariant", false)
+				return false
+			end
+			masteryVariantEnabled = not masteryVariantEnabled
+			combatActionRemote:FireServer("SetMasteryVariant", masteryVariantEnabled)
+			return masteryVariantEnabled
 		end,
 		SpawnTestNpc = function(characterId: string, slotIndex: number, awakened: boolean)
 			if not ServerModeConfig.IsTrainingMode(Workspace) then
@@ -522,6 +628,7 @@ local function createBasicHUD()
 				DamageNumbers = showDamageNumbers,
 				ShowHitboxes = showHitboxes,
 				PerformanceMode = performanceMode,
+				MasteryVariant = masteryVariantEnabled,
 			}
 		end,
 	})
@@ -544,26 +651,7 @@ local function spawnHitEffect(target: Model, color: Color3, isFinisher: boolean)
 
 	local pos = root.Position
 	AnimeVFX.FlashCharacterRim(target, color, if isFinisher then 0.26 else 0.14)
-	AnimeVFX.SpawnCelBurst(
-		pos,
-		if isFinisher then 1.6 else 0.9,
-		if isFinisher then 6.2 else 3.4,
-		Color3.fromRGB(255, 255, 255),
-		color,
-		if isFinisher then 0.22 else 0.16,
-		if isFinisher then 12 else 6
-	)
-	AnimeVFX.SpawnCrescentSlash(
-		root.CFrame * CFrame.Angles(math.rad((math.random() - 0.5) * 70), math.rad((math.random() - 0.5) * 60), math.rad((math.random() - 0.5) * 90)),
-		0.7,
-		if isFinisher then 4.5 else 2.6,
-		150,
-		if isFinisher then 0.65 else 0.4,
-		Color3.fromRGB(255, 255, 255),
-		color,
-		0.18,
-		24
-	)
+	AnimeVFX.EmitTemplate("Punch", CFrame.new(pos), color, Color3.new(1, 1, 1), if isFinisher then 1.18 else 0.82)
 end
 
 local DMG_POOL_SIZE = 16
@@ -757,6 +845,145 @@ local function kickFOV(boost: number, duration: number)
 		combatFovKick = math.clamp(combatFovKick + boost * 0.45, -10, 16)
 	end
 	combatFovKickDecay = 3.2 / math.max(0.08, duration)
+end
+
+local function isLocalInvolved(attacker: Model?, target: Model?): boolean
+	local localChar = localPlayer.Character
+	return localChar ~= nil and (localChar == attacker or localChar == target)
+end
+
+local function pulseCombatFOV(deltaDegrees: number, holdDuration: number?)
+	local localChar = localPlayer.Character
+	if movementController and movementController.Character == localChar then
+		movementController:PulseFOV(deltaDegrees, holdDuration or 0.05, 16)
+	else
+		kickFOV(deltaDegrees, (holdDuration or 0.05) + 0.12)
+	end
+end
+
+local function canM1DashCancelNow(character: Model?, nowClock: number): boolean
+	if not character then
+		return false
+	end
+	local st = (character:GetAttribute("State") :: string?) or Constants.States.Idle
+	if st ~= Constants.States.Attacking or character:GetAttribute("M1Attacking") ~= true then
+		return false
+	end
+	local m1Step = character:GetAttribute("M1ComboStep")
+	if m1Step ~= 3 and m1Step ~= 4 then
+		return false
+	end
+	local cancelAt = character:GetAttribute("M1DashCancelAt")
+	return typeof(cancelAt) == "number" and nowClock >= cancelAt
+end
+
+local function isSkillSlotKeyHeld(slotIdx: number): boolean
+	if slotIdx == 0 then
+		return UserInputService:IsKeyDown(Enum.KeyCode.E)
+	elseif slotIdx == 1 then
+		return UserInputService:IsKeyDown(Enum.KeyCode.One)
+	elseif slotIdx == 2 then
+		return UserInputService:IsKeyDown(Enum.KeyCode.Two)
+	elseif slotIdx == 3 then
+		return UserInputService:IsKeyDown(Enum.KeyCode.Three)
+	elseif slotIdx == 4 then
+		return UserInputService:IsKeyDown(Enum.KeyCode.Four)
+	elseif slotIdx == 5 then
+		return UserInputService:IsKeyDown(Enum.KeyCode.R)
+	end
+	return false
+end
+
+local function tryFlushBufferedCommand(character: Model?): boolean
+	local cmd = pendingBuffer
+	if not cmd or not character or not character.Parent then
+		pendingBuffer = nil
+		return false
+	end
+
+	local now = os.clock()
+	if now > cmd.ExpiresAt then
+		pendingBuffer = nil
+		return false
+	end
+
+	local hum = character:FindFirstChildOfClass("Humanoid")
+	if not hum or hum.Health <= 0 then
+		pendingBuffer = nil
+		return false
+	end
+
+	local state = (character:GetAttribute("State") :: string?) or Constants.States.Idle
+	if
+		state == Constants.States.Stunned
+		or state == Constants.States.Ragdolled
+		or character:GetAttribute("SurfacePinned") == true
+		or character:GetAttribute("GrabLocked") == true
+	then
+		pendingBuffer = nil
+		return false
+	end
+	local gbUntil = character:GetAttribute("GuardBrokenUntil")
+	if typeof(gbUntil) == "number" and now < gbUntil then
+		pendingBuffer = nil
+		return false
+	end
+
+	if cmd.Kind == "Dash" then
+		if character:GetAttribute("RasenganActive") == true or character:GetAttribute("ChidoriActive") == true then
+			pendingBuffer = nil
+			return false
+		end
+		if state == Constants.States.Idle or state == Constants.States.Blocking or canM1DashCancelNow(character, now) then
+			if not noCooldowns and now < localDashReadyAt then
+				return false
+			end
+			pendingBuffer = nil
+			local dir = if hum.MoveDirection.Magnitude > 0.05 then hum.MoveDirection else (cmd.MoveDir or Vector3.zero)
+			combatActionRemote:FireServer("Dash", dir)
+			return true
+		end
+		return false
+	elseif cmd.Kind == "M1" then
+		if character:GetAttribute("RasenganActive") == true or character:GetAttribute("ChidoriActive") == true then
+			pendingBuffer = nil
+			return false
+		end
+		local canDashM1 = state == Constants.States.Dashing and character:GetAttribute("DashDirection") == "Forward"
+		if state == Constants.States.Idle or canDashM1 then
+			pendingBuffer = nil
+			local spaceNow = cmd.SpaceHeld == true or isSpaceHeld or UserInputService:IsKeyDown(Enum.KeyCode.Space)
+			lastLocalM1Clock = now
+			combatActionRemote:FireServer("M1", { SpaceHeld = spaceNow })
+			return true
+		end
+		return false
+	elseif cmd.Kind == "Skill" and cmd.SlotIndex ~= nil then
+		if state == Constants.States.Idle then
+			local slotIdx = cmd.SlotIndex
+			pendingBuffer = nil
+			local isAwk = character:GetAttribute("Awakened") == true
+			if slotIdx == 0 then
+				if hudController then
+					hudController.PulseUtility()
+				end
+			elseif hudController then
+				hudController.PulseSkill(slotIdx)
+			end
+			triggerSkillSlot(slotIdx, true)
+			local skill = if slotIdx == 0
+				then CharacterRegistry.ResolveUtility(getActiveConfig(), isAwk)
+				else CharacterRegistry.ResolveSkill(getActiveConfig(), slotIdx, isAwk)
+			if skill and skill.Holdable and not isSkillSlotKeyHeld(slotIdx) then
+				heldSkillSlots[slotIdx] = false
+				useSkillRemote:FireServer(slotIdx, false)
+			end
+			return true
+		end
+		return false
+	end
+
+	return false
 end
 
 type SkillVisualSpec = {
@@ -967,10 +1194,50 @@ local function isSlashStyle(styleValue: string?, attacker: Instance?): boolean
 		return true
 	end
 	if typeof(attacker) == "Instance" and attacker:IsA("Model") then
-		local attCfg = CharacterRegistry.Get(attacker:GetAttribute("CharacterId") :: string?)
+		local charId = attacker:GetAttribute("CharacterId") :: string?
+		if charId == "Asta" or charId == "Ichigo" then
+			return true
+		end
+		local attCfg = CharacterRegistry.Get(charId)
 		return attCfg.AttackSoundStyle == "Slash"
 	end
 	return false
+end
+
+local function resolveCharacterAccentColor(attCfg: CharacterRegistry.CharacterConfig, charId: string?, isAwk: boolean): Color3
+	if charId == "Dummy" then
+		return Color3.fromRGB(255, 205, 115)
+	elseif charId == "Naruto" and isAwk then
+		return Color3.fromRGB(255, 58, 34)
+	elseif charId == "Ichigo" and isAwk then
+		return Color3.fromRGB(238, 32, 62)
+	elseif charId == "Asta" and isAwk then
+		return Color3.fromRGB(235, 32, 58)
+	elseif charId == "Yuji" and isAwk then
+		return Color3.fromRGB(255, 34, 64)
+	elseif charId == "Goku" and isAwk then
+		return Color3.fromRGB(255, 58, 72)
+	elseif attCfg and typeof(attCfg.AccentColor) == "Color3" then
+		return attCfg.AccentColor
+	end
+	return Color3.fromRGB(235, 245, 255)
+end
+
+local function isMasteryVariantActiveFor(character: Model?): boolean
+	if performanceMode or not character then
+		return false
+	end
+	local mLvl = character:GetAttribute("MasteryLevel")
+	return typeof(mLvl) == "number" and mLvl >= 10 and character:GetAttribute("MasteryVariantEnabled") == true
+end
+
+local function resolveM1AndDashAccent(character: Model?, cfg: CharacterRegistry.CharacterConfig, charId: string?, isAwk: boolean): (Color3, Color3?)
+	local base = resolveCharacterAccentColor(cfg, charId, isAwk)
+	if isMasteryVariantActiveFor(character) then
+		local vPrimary, vSecondary = AnimeVFX.GetMasteryVariantPalette(charId, base)
+		return vPrimary, vSecondary
+	end
+	return base, nil
 end
 
 local clientUptiltToken = 0
@@ -1171,182 +1438,315 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 	if eventType == "M1Swing" and typeof(data.Attacker) == "Instance" and data.Attacker:IsA("Model") then
 		local step = (data.ComboStep :: number?) or 1
 		local variant = data.Variant :: string?
-		R15Animator.PlayM1(data.Attacker, step, variant)
-		local attRoot = data.Attacker:FindFirstChild("HumanoidRootPart") :: BasePart?
-		if attRoot then
-			local attCharId = data.Attacker:GetAttribute("CharacterId") :: string?
-			local isDummy = attCharId == "Dummy"
-			local attCfg = CharacterRegistry.Get(attCharId)
-			local isSword = (not isDummy) and (attCfg.AttackSoundStyle == "Slash")
-			local isFinisher = step >= Constants.Combat.MaxCombo
-			local isKuramaM1 = attCharId == "Naruto" and data.Attacker:GetAttribute("Awakened") == true
-			local swingTheme = CombatVFX.GetCharacterTheme(data.Attacker, attCharId, data.Attacker:GetAttribute("Awakened") == true)
-			local slashAngles = if attCharId == "Asta"
-				then { -42, 146, 4, 172 }
-				elseif attCharId == "Ichigo" then { -26, 158, 132, 8 }
-				else { -26, 154, -8, 38 }
-			local flipAng = slashAngles[((step - 1) % #slashAngles) + 1] or -20
+		local attackerModel = data.Attacker :: Model
+		local attRoot = attackerModel:FindFirstChild("HumanoidRootPart") :: BasePart?
+		local attCharId = attackerModel:GetAttribute("CharacterId") :: string?
+		local isDummy = attCharId == "Dummy"
+		local isAwk = attackerModel:GetAttribute("Awakened") == true
+		local attCfg = if not isDummy then CharacterRegistry.Get(attCharId) else nil
+		local isSword = (not isDummy)
+			and (attCharId == "Asta" or attCharId == "Ichigo" or (attCfg ~= nil and attCfg.AttackSoundStyle == "Slash"))
+		local isFinisher = step >= Constants.Combat.MaxCombo
+		local isKuramaM1 = attCharId == "Naruto" and isAwk
+		local swingElem: CombatSFX.ElementType = if isKuramaM1 then "Fire" else "None"
 
-			if isFinisher then
-				if isSword or isKuramaM1 then
-					CombatSFX.PlaySwordDraw(attRoot.Position, if isKuramaM1 then "Fire" else "None")
-				else
-					CombatSFX.PlayGuardRaise(attRoot.Position)
-				end
-				task.delay(0.11, function()
-					if attRoot.Parent then
-						CombatSFX.PlaySwing(attRoot.Position, isSword or isKuramaM1, true, if isKuramaM1 then "Fire" else "None")
-						if isSword or isKuramaM1 then
-							local finisherTilt = if attCharId == "Asta" then -86 elseif attCharId == "Ichigo" then -14 else -16
-							CombatVFX.BetterSlash(attRoot.CFrame * CFrame.new(0, 0.25, -3.5) * CFrame.Angles(0, 0, math.rad(finisherTilt)), swingTheme, if attCharId == "Asta" then 1.14 else 1.08)
-							if attCharId == "Ichigo" then
-								CombatVFX.RegularSlash(attRoot.CFrame * CFrame.new(0, 0.25, -4.6), swingTheme, 0.78, -6)
-							end
-						end
-						if attCharId == "Natsu" or isKuramaM1 then
-							CombatSFX.PlayNatsuHandIgnite(attRoot.Position)
-						end
+		-- 1) ÁUDIO SEMPRE PRIMEIRO (blindado contra qualquer erro de animação ou VFX)
+		if attRoot then
+			pcall(function()
+				CombatSFX.PlaySwing(attRoot.Position, isSword or isKuramaM1, isFinisher, swingElem)
+				if isFinisher then
+					if isSword or isKuramaM1 then
+						CombatSFX.PlaySwordDraw(attRoot.Position, if isKuramaM1 then "Fire" else "None")
+					else
+						CombatSFX.PlayGuardRaise(attRoot.Position)
 					end
-				end)
-			else
-				CombatSFX.PlaySwing(attRoot.Position, isSword or isKuramaM1, false, if isKuramaM1 then "Fire" else "None")
-				if isSword or isKuramaM1 then
-					CombatVFX.RegularSlash(attRoot.CFrame * CFrame.new(0, 0.2, -3.1), swingTheme, if isKuramaM1 then 1.08 else 1.0, flipAng)
+					if attCharId == "Natsu" or isKuramaM1 then
+						CombatSFX.PlayNatsuHandIgnite(attRoot.Position)
+					end
 				end
-			end
+			end)
 		end
+
+		-- 2) ANIMAÇÃO + VFX ISOLADOS EM task.spawn + pcall
+		local parryCounter = data.ParryCounter == true
+		local speedScale = (data.SpeedScale :: number?) or 1.0
+		task.spawn(function()
+			local okAnim, errAnim = pcall(function()
+				R15Animator.PlayM1(attackerModel, step, variant, speedScale)
+			end)
+			if not okAnim then
+				warn("[M1Swing Anim Error]", errAnim)
+			end
+
+			if not attRoot or not attRoot.Parent then
+				return
+			end
+
+			local okVfx, errVfx = pcall(function()
+				local swingTheme = CombatVFX.GetCharacterTheme(attackerModel, attCharId, isAwk)
+				local resolvedAccent, variantSub = resolveM1AndDashAccent(attackerModel, attCfg :: any, attCharId, isAwk)
+				local accentCol = resolvedAccent
+				local mLvl = (attackerModel:GetAttribute("MasteryLevel") :: number?) or 0
+				local counterGold: Color3? = if parryCounter then Color3.fromRGB(255, 224, 92) else nil
+				if counterGold then
+					accentCol = counterGold
+					AnimeVFX.FlashCharacterRim(attackerModel, counterGold, 0.22)
+				end
+
+				if isKuramaM1 then
+					if isFinisher then
+						task.delay(0.08 / speedScale, function()
+							if attRoot.Parent then
+								pcall(function()
+									local kCF = attRoot.CFrame * CFrame.new(0, 0.25, -3.5) * CFrame.Angles(0, 0, math.rad(-16))
+									AnimeVFX.EmitTemplate("BetterSlash", kCF, counterGold or accentCol, variantSub or swingTheme.secondaryColor, 1.08)
+									if mLvl >= 3 and not performanceMode then
+										AnimeVFX.SpawnMasteryFinisherRing((attRoot.CFrame * CFrame.new(0, 0.25, -3.0)).Position, accentCol)
+									end
+								end)
+							end
+						end)
+					else
+						local slashAngles = { -26, 154, -8, 38 }
+						local flipAng = slashAngles[((step - 1) % #slashAngles) + 1] or -20
+						local kCF = attRoot.CFrame * CFrame.new(0, 0.2, -3.1) * CFrame.Angles(0, 0, math.rad(flipAng))
+						AnimeVFX.EmitTemplate("RegularSlash", kCF, counterGold or accentCol, variantSub or swingTheme.secondaryColor, 1.04)
+					end
+				elseif isSword then
+					local slashDelay = (if isFinisher then 0.12 else 0.04) / speedScale
+					task.delay(slashDelay, function()
+						if attackerModel.Parent and attRoot.Parent then
+							pcall(function()
+								local swordPrimary = counterGold or (if variantSub then accentCol else swingTheme.primaryColor)
+								local swordSecondary = variantSub or swingTheme.secondaryColor
+								if isFinisher then
+									local finTilt = if attCharId == "Asta" then -84 else -14
+									local finCF = attRoot.CFrame * CFrame.new(0, 0.28, -3.5) * CFrame.Angles(0, 0, math.rad(finTilt))
+									AnimeVFX.EmitTemplate("BetterSlash", finCF, swordPrimary, swordSecondary, 1.12)
+								else
+									local swordAngles = if attCharId == "Asta" then { -42, 146, 4, 172 } else { -28, 156, 132, 8 }
+									local ang = swordAngles[((step - 1) % #swordAngles) + 1] or -24
+									local slashCF = attRoot.CFrame * CFrame.new(0, 0.25, -3.1) * CFrame.Angles(0, 0, math.rad(ang))
+									AnimeVFX.EmitTemplate("RegularSlash", slashCF, swordPrimary, swordSecondary, 1.04)
+								end
+								if isFinisher and mLvl >= 3 and not performanceMode then
+									AnimeVFX.SpawnMasteryFinisherRing((attRoot.CFrame * CFrame.new(0, 0.25, -3.0)).Position, swordPrimary)
+								end
+							end)
+						end
+					end)
+				else
+					local punchTilt = ({ -16, 164, 78, -42, 4 })[((step - 1) % 5) + 1] or 0
+					local punchWindCF = attRoot.CFrame * CFrame.new(0, 0.25, -2.5) * CFrame.Angles(0, 0, math.rad(punchTilt))
+					if isFinisher then
+						task.delay(0.08 / speedScale, function()
+							if attRoot.Parent then
+								pcall(function()
+									local pCF = attRoot.CFrame * CFrame.new(0, 0.25, -2.6) * CFrame.Angles(0, 0, math.rad(punchTilt))
+									AnimeVFX.EmitTemplate("PunchWind", pCF, accentCol, variantSub or swingTheme.secondaryColor, 1.32)
+									if mLvl >= 3 and not performanceMode then
+										AnimeVFX.SpawnMasteryFinisherRing(pCF.Position, accentCol)
+									end
+								end)
+							end
+						end)
+					else
+						AnimeVFX.EmitTemplate("PunchWind", punchWindCF, accentCol, variantSub or swingTheme.secondaryColor, 1.0)
+					end
+				end
+			end)
+			if not okVfx then
+				warn("[M1Swing VFX Error]", errVfx)
+			end
+		end)
 	elseif eventType == "M1Hit" and typeof(data.Target) == "Instance" and data.Target:IsA("Model") then
+		local targetModel = data.Target :: Model
 		local isFinisher = data.Finisher == true
 		local noStun = data.NoStun == true
-		local hitstop = (data.Hitstop :: number?) or (if isFinisher then 0.085 else 0.045)
-		local attackerModel = if typeof(data.Attacker) == "Instance" and data.Attacker:IsA("Model") then data.Attacker else nil
-		if attackerModel then
-			R15Animator.TriggerHitstop(attackerModel, if noStun then hitstop * 0.45 else hitstop)
-		end
-		if not noStun then
-			R15Animator.TriggerHitstop(data.Target, hitstop)
-			R15Animator.PlayHitReaction(
-				data.Target,
-				(data.HitReaction :: string?) or (if data.AirSlam then "HitDown" elseif data.Uptilt or data.HighLauncher then "HitUppercut" else "HitGut"),
-				if isFinisher then 0.24 else 0.17,
-				true
-			)
-		else
-			AnimeVFX.FlashCharacterRim(data.Target, Color3.fromRGB(220, 236, 255), 0.16)
-		end
-
-		if not isFinisher and data.Uptilt ~= true then
-			local localChar = localPlayer.Character
-			if localChar and (attackerModel == localChar or data.Target == localChar) and localChar:GetAttribute("AirSuspended") == true then
-				local lRoot = localChar:FindFirstChild("HumanoidRootPart") :: BasePart?
-				if lRoot and lRoot.AssemblyLinearVelocity.Y < -2 then
-					local lv = lRoot.AssemblyLinearVelocity
-					lRoot.AssemblyLinearVelocity = Vector3.new(lv.X * 0.5, 0, lv.Z * 0.5)
-				end
-			end
-		end
+		local isCrit = data.Critical == true
+		local hitstop = (data.Hitstop :: number?) or (if isCrit then 0.11 elseif isFinisher then 0.07 else 0.03)
+		local attackerModel = if typeof(data.Attacker) == "Instance" and data.Attacker:IsA("Model") then data.Attacker :: Model else nil
+		local tgtRoot = targetModel:FindFirstChild("HumanoidRootPart") :: BasePart?
 
 		local attCharId = if attackerModel then attackerModel:GetAttribute("CharacterId") :: string? else nil
 		local isDummy = attCharId == "Dummy"
-		local attCfg = if attackerModel and not isDummy
-			then CharacterRegistry.Get(attCharId)
-			else getActiveConfig()
-		local isKuramaM1 = (attCharId == "Naruto") and attackerModel ~= nil and (attackerModel:GetAttribute("Awakened") == true)
-		local attackStyle: CombatSFX.AttackStyle = if isKuramaM1
+		local isAwk = attackerModel ~= nil and attackerModel:GetAttribute("Awakened") == true
+		local attCfg = if attackerModel and not isDummy then CharacterRegistry.Get(attCharId) else getActiveConfig()
+		local isSword = (not isDummy)
+			and (attCharId == "Asta" or attCharId == "Ichigo" or attCfg.AttackSoundStyle == "Slash")
+		local isKuramaM1 = (attCharId == "Naruto") and isAwk
+		local attackStyle: CombatSFX.AttackStyle = if isKuramaM1 or isSword
 			then "Slash"
 			elseif isDummy then "Punch"
 			else ((attCfg.AttackSoundStyle :: CombatSFX.AttackStyle?) or "Punch")
 		local m1Elem: CombatSFX.ElementType = if isKuramaM1 then "Fire" else "None"
-		local color, dmgCol
-		if isDummy then
-			color = if isFinisher then Color3.fromRGB(255, 190, 80) else Color3.fromRGB(255, 225, 145)
-			dmgCol = Color3.fromRGB(255, 230, 135)
-		else
-			color, dmgCol = getM1Palette(attCfg, attackerModel, isFinisher)
+
+		-- 1) ÁUDIO DE ACERTO SEMPRE PRIMEIRO
+		if attackerModel == localPlayer.Character and not noCooldowns and typeof(data.AttackerDashCooldownRemaining) == "number" then
+			localDashReadyAt = os.clock() + (data.AttackerDashCooldownRemaining :: number)
+		end
+		if tgtRoot then
+			pcall(function()
+				CombatSFX.PlayImpact(tgtRoot.Position, {
+					Style = attackStyle,
+					Heavy = isFinisher,
+					ComboStep = data.ComboStep :: number?,
+					Element = m1Elem,
+					HasExplosion = false,
+				})
+			end)
 		end
 
-		local tgtRoot = data.Target:FindFirstChild("HumanoidRootPart") :: BasePart?
-		local m1Theme = CombatVFX.GetCharacterTheme(attackerModel, attCharId, attackerModel ~= nil and attackerModel:GetAttribute("Awakened") == true)
-		AnimeVFX.FlashCharacterRim(data.Target, color, if isFinisher then 0.24 else 0.14)
-		if tgtRoot then
-			local attOrigin = if typeof(data.AttackerPos) == "Vector3"
-				then (data.AttackerPos :: Vector3)
-				elseif attackerModel and attackerModel.PrimaryPart then attackerModel.PrimaryPart.Position
-				else (tgtRoot.Position - tgtRoot.CFrame.LookVector * 3.5)
-			local strikeDelta = Vector3.new(tgtRoot.Position.X - attOrigin.X, (tgtRoot.Position.Y - attOrigin.Y) * 0.4, tgtRoot.Position.Z - attOrigin.Z)
-			local strikeDir = if strikeDelta.Magnitude > 0.05 then strikeDelta.Unit else -tgtRoot.CFrame.LookVector
-			local hitCF = CFrame.lookAt(tgtRoot.Position - strikeDir * 0.4, tgtRoot.Position + strikeDir)
-
-			if attackStyle == "Slash" then
-				local stepNum = (data.ComboStep :: number?) or 1
-				local slashAngles = { -28, 152, -10, 42 }
-				if isFinisher then
-					CombatVFX.BetterSlash(hitCF * CFrame.Angles(0, 0, math.rad(-18)), m1Theme, 1.05)
-					CombatVFX.CriticalVFX(tgtRoot.Position, m1Theme, "Default", attackerModel, data.Target)
+		-- 2) HITSTOP, REAÇÃO DE ANIMAÇÃO, VFX E UI BLINDADOS
+		task.spawn(function()
+			local okHit, errHit = pcall(function()
+				if attackerModel then
+					R15Animator.TriggerHitstop(attackerModel, hitstop)
+				end
+				if not noStun then
+					R15Animator.TriggerHitstop(targetModel, hitstop)
+					R15Animator.PlayHitReaction(
+						targetModel,
+						(data.HitReaction :: string?) or (if data.AirSlam then "HitDown" elseif data.Uptilt or data.HighLauncher then "HitUppercut" else "HitGut"),
+						if isFinisher then 0.24 else 0.17,
+						true
+					)
 				else
-					CombatVFX.RegularSlash(hitCF, m1Theme, 0.92, slashAngles[((stepNum - 1) % #slashAngles) + 1] or -24)
+					AnimeVFX.FlashCharacterRim(targetModel, Color3.fromRGB(220, 236, 255), 0.16)
 				end
-			else
-				CombatVFX.PunchWithWind(hitCF, strikeDir, m1Theme, isFinisher)
-				if isFinisher then
-					CombatVFX.CriticalVFX(tgtRoot.Position, m1Theme, "Default", attackerModel, data.Target)
-				end
-			end
 
-			CombatSFX.PlayImpact(tgtRoot.Position, {
-				Style = attackStyle,
-				Heavy = isFinisher,
-				Element = m1Elem,
-				HasExplosion = false,
-			})
-		end
-		if isFinisher and (data.Attacker == localPlayer.Character or data.Target == localPlayer.Character) then
-			AnimeVFX.PlayImpactFrame(color, 0.045, false)
-		end
-		if isFinisher and tgtRoot then
-			AnimeVFX.SpawnDustBurst(tgtRoot.Position - Vector3.new(0, 2.0, 0), nil, 5)
-		end
-		local cloneOwnerVal = if attackerModel then attackerModel:FindFirstChild("CloneOwner") else nil
-		local isOwnClone = cloneOwnerVal ~= nil and cloneOwnerVal:IsA("ObjectValue") and cloneOwnerVal.Value == localPlayer.Character
-		if (data.Attacker == localPlayer.Character or isOwnClone) and typeof(data.Damage) == "number" then
-			local dmg = data.Damage :: number
-			spawnDamageNumber(data.Target, dmg, dmgCol, isFinisher)
-			if hudController then
-				hudController.RegisterComboHit(dmg, color)
+				if not isFinisher and data.Uptilt ~= true then
+					local localChar = localPlayer.Character
+					if localChar and (attackerModel == localChar or targetModel == localChar) and localChar:GetAttribute("AirSuspended") == true then
+						local lRoot = localChar:FindFirstChild("HumanoidRootPart") :: BasePart?
+						if lRoot and lRoot.AssemblyLinearVelocity.Y < -2 then
+							local lv = lRoot.AssemblyLinearVelocity
+							lRoot.AssemblyLinearVelocity = Vector3.new(lv.X * 0.5, 0, lv.Z * 0.5)
+						end
+					end
+				end
+
+				local color, dmgCol
+				if isDummy then
+					color = if isFinisher then Color3.fromRGB(255, 190, 80) else Color3.fromRGB(255, 225, 145)
+					dmgCol = Color3.fromRGB(255, 230, 135)
+				else
+					color, dmgCol = getM1Palette(attCfg, attackerModel, isFinisher)
+				end
+
+				local m1Theme = CombatVFX.GetCharacterTheme(attackerModel, attCharId, isAwk)
+				local accentCol, variantSub = resolveM1AndDashAccent(attackerModel, attCfg, attCharId, isAwk)
+				local isParryCounterHit = data.ParryCounter == true
+				if isParryCounterHit then
+					accentCol = Color3.fromRGB(255, 224, 92)
+					color = accentCol
+				end
+				local attMasteryLvl = if attackerModel then ((attackerModel:GetAttribute("MasteryLevel") :: number?) or 0) else 0
+				AnimeVFX.FlashCharacterRim(targetModel, color, if isFinisher then 0.24 else 0.14)
+				if tgtRoot then
+					local attOrigin = if typeof(data.AttackerPos) == "Vector3"
+						then (data.AttackerPos :: Vector3)
+						elseif attackerModel and attackerModel.PrimaryPart then attackerModel.PrimaryPart.Position
+						else (tgtRoot.Position - tgtRoot.CFrame.LookVector * 3.5)
+					local strikeDelta = Vector3.new(tgtRoot.Position.X - attOrigin.X, (tgtRoot.Position.Y - attOrigin.Y) * 0.4, tgtRoot.Position.Z - attOrigin.Z)
+					local strikeDir = if strikeDelta.Magnitude > 0.05 then strikeDelta.Unit else -tgtRoot.CFrame.LookVector
+					local hitCF = CFrame.lookAt(tgtRoot.Position - strikeDir * 0.4, tgtRoot.Position + strikeDir)
+
+					if attackStyle == "Slash" then
+						local stepNum = (data.ComboStep :: number?) or 1
+						local slashAngles = { -28, 152, -10, 42 }
+						local sPrimary = if isParryCounterHit or variantSub then accentCol else m1Theme.primaryColor
+						local sSecondary = variantSub or m1Theme.secondaryColor
+						if isFinisher then
+							AnimeVFX.EmitTemplate("BetterSlash", hitCF * CFrame.Angles(0, 0, math.rad(-18)), sPrimary, sSecondary, 0.98)
+						else
+							local ang = slashAngles[((stepNum - 1) % #slashAngles) + 1] or -24
+							AnimeVFX.EmitTemplate("RegularSlash", hitCF * CFrame.Angles(0, 0, math.rad(ang)), sPrimary, sSecondary, 0.88)
+						end
+						if isCrit then
+							AnimeVFX.EmitTemplate("Critical", CFrame.new(tgtRoot.Position), accentCol, Color3.new(1, 1, 1), 1.0)
+						end
+					else
+						local pSecondary = if isParryCounterHit then accentCol else (variantSub or m1Theme.secondaryColor)
+						local pScale = if isFinisher or isCrit then 1.38 elseif isParryCounterHit then 1.18 else 1.0
+						AnimeVFX.EmitTemplate("Punch", CFrame.lookAt(tgtRoot.Position, tgtRoot.Position + strikeDir), accentCol, pSecondary, pScale)
+						if isCrit then
+							AnimeVFX.EmitTemplate("Critical", CFrame.new(tgtRoot.Position), accentCol, Color3.new(1, 1, 1), 1.0)
+						end
+					end
+					if isFinisher and attMasteryLvl >= 3 and not performanceMode then
+						AnimeVFX.SpawnMasteryFinisherRing(tgtRoot.Position, accentCol)
+					end
+				end
+				if isFinisher and (data.Attacker == localPlayer.Character or targetModel == localPlayer.Character) then
+					AnimeVFX.PlayImpactFrame(color, 0.045, false)
+				end
+				if isFinisher and tgtRoot then
+					AnimeVFX.SpawnDustBurst(tgtRoot.Position - Vector3.new(0, 2.0, 0), nil, 5)
+				end
+				local cloneOwnerVal = if attackerModel then attackerModel:FindFirstChild("CloneOwner") else nil
+				local isOwnClone = cloneOwnerVal ~= nil and cloneOwnerVal:IsA("ObjectValue") and cloneOwnerVal.Value == localPlayer.Character
+				if (data.Attacker == localPlayer.Character or isOwnClone) and typeof(data.Damage) == "number" then
+					local dmg = data.Damage :: number
+					spawnDamageNumber(targetModel, dmg, dmgCol, isFinisher)
+					if hudController then
+						hudController.RegisterComboHit(dmg, color)
+					end
+				end
+				if isLocalInvolved(attackerModel, targetModel) then
+					if isFinisher or isCrit then
+						pulseCombatFOV(if isCrit then -7.0 else -6.0, 0.05)
+						shakeCamera(if isCrit then 1.05 else 0.72)
+					else
+						shakeCamera(0.22)
+					end
+				end
+			end)
+			if not okHit then
+				warn("[M1Hit VFX/Anim Error]", errHit)
 			end
-		end
-		shakeCamera(if isFinisher then 1.0 else 0.35)
-		if isFinisher then
-			kickFOV(5, 0.14)
-		end
+		end)
 	elseif eventType == "BlockedHit" and typeof(data.Target) == "Instance" and data.Target:IsA("Model") then
-		spawnHitEffect(data.Target, Color3.fromRGB(110, 190, 255), false)
-		AnimeVFX.SpawnBlockShield(data.Target, false)
-		R15Animator.PlayHitReaction(data.Target, "BlockRecoil", 0.20, false)
-		if data.FootSmoke == true then
-			local pushDir = if typeof(data.PushDir) == "Vector3" then data.PushDir :: Vector3 else nil
-			R15Animator.PlayBlockSkidSmoke(data.Target, pushDir)
-		end
-		if typeof(data.Attacker) == "Instance" and data.Attacker:IsA("Model") and data.SkillId == "ShunpoStrike" then
-			lastShunpoCutAt[data.Attacker] = os.clock()
-		end
-		local tgtRoot = data.Target:FindFirstChild("HumanoidRootPart") :: BasePart?
+		local targetModel = data.Target :: Model
+		local tgtRoot = targetModel:FindFirstChild("HumanoidRootPart") :: BasePart?
 		if tgtRoot then
-			local blockedSword = isSlashStyle(data.Style :: string?, data.Attacker)
-			CombatSFX.PlayBlock(tgtRoot.Position, false, blockedSword)
+			pcall(function()
+				local blockedSword = isSlashStyle(data.Style :: string?, data.Attacker)
+				CombatSFX.PlayBlock(tgtRoot.Position, false, blockedSword)
+			end)
 		end
-		local cloneOwnerVal = if typeof(data.Attacker) == "Instance" and data.Attacker:IsA("Model")
-			then (data.Attacker :: Model):FindFirstChild("CloneOwner")
-			else nil
-		local isOwnClone = cloneOwnerVal ~= nil and cloneOwnerVal:IsA("ObjectValue") and cloneOwnerVal.Value == localPlayer.Character
-		if (data.Attacker == localPlayer.Character or isOwnClone) and typeof(data.Damage) == "number" then
-			spawnDamageNumber(data.Target, data.Damage :: number, Color3.fromRGB(135, 205, 255), false)
-		end
-		if data.Attacker == localPlayer.Character or data.Target == localPlayer.Character then
-			shakeCamera(0.28)
-		end
+		task.spawn(function()
+			local okBlk, errBlk = pcall(function()
+				spawnHitEffect(targetModel, Color3.fromRGB(110, 190, 255), false)
+				AnimeVFX.SpawnBlockShield(targetModel, false)
+				R15Animator.PlayHitReaction(targetModel, "BlockRecoil", 0.20, false)
+				if data.FootSmoke == true then
+					local pushDir = if typeof(data.PushDir) == "Vector3" then data.PushDir :: Vector3 else nil
+					R15Animator.PlayBlockSkidSmoke(targetModel, pushDir)
+				end
+				if typeof(data.Attacker) == "Instance" and data.Attacker:IsA("Model") and data.SkillId == "ShunpoStrike" then
+					lastShunpoCutAt[data.Attacker] = os.clock()
+				end
+				local cloneOwnerVal = if typeof(data.Attacker) == "Instance" and data.Attacker:IsA("Model")
+					then (data.Attacker :: Model):FindFirstChild("CloneOwner")
+					else nil
+				local isOwnClone = cloneOwnerVal ~= nil and cloneOwnerVal:IsA("ObjectValue") and cloneOwnerVal.Value == localPlayer.Character
+				if (data.Attacker == localPlayer.Character or isOwnClone) and typeof(data.Damage) == "number" then
+					spawnDamageNumber(targetModel, data.Damage :: number, Color3.fromRGB(135, 205, 255), false)
+				end
+				if data.Attacker == localPlayer.Character or targetModel == localPlayer.Character then
+					shakeCamera(0.28)
+				end
+			end)
+			if not okBlk then
+				warn("[BlockedHit VFX/Anim Error]", errBlk)
+			end
+		end)
 	elseif eventType == "Dash" and typeof(data.Character) == "Instance" and data.Character:IsA("Model") then
-		local dashTheme = CombatVFX.GetCharacterTheme(data.Character)
+		local dashChar = data.Character :: Model
+		local dashCharId = dashChar:GetAttribute("CharacterId") :: string?
+		local dashIsAwk = dashChar:GetAttribute("Awakened") == true
+		local dashCfg = if dashCharId and dashCharId ~= "Dummy" then CharacterRegistry.Get(dashCharId) else nil
 		if
 			data.Soru == true
 			and typeof(data.FromPos) == "Vector3"
@@ -1357,21 +1757,31 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 			local toPos = data.ToPos :: Vector3
 			local aimDir = data.AimDir :: Vector3
 			local vanishDur = (data.VanishDuration :: number?) or 0.11
-			R15Animator.PlaySoruDash(data.Character, fromPos, toPos, aimDir, vanishDur)
-			local dashRoot = data.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
-			if dashRoot then
-				CombatVFX.DashVFX(dashRoot, aimDir, dashTheme)
-			end
-			CombatSFX.PlayDash(fromPos, "Wind")
+			pcall(function()
+				CombatSFX.PlayDash(fromPos, "Wind")
+			end)
 			task.delay(vanishDur, function()
-				if (data.Character :: Model).Parent then
-					CombatSFX.PlaySwing(toPos, false, false, "Wind")
+				if dashChar.Parent then
+					pcall(function()
+						CombatSFX.PlaySwing(toPos, false, false, "Wind")
+					end)
 				end
 			end)
-			if data.DashCancel == true then
-				AnimeVFX.SpawnShockwaveRing(CFrame.new(fromPos), 0.8, 5.6, 0.6, Color3.fromRGB(255, 190, 210), 0.20)
-			end
-			if data.Character == localPlayer.Character then
+			task.spawn(function()
+				local okDash, errDash = pcall(function()
+					R15Animator.PlaySoruDash(dashChar, fromPos, toPos, aimDir, vanishDur)
+					local dashRoot = dashChar:FindFirstChild("HumanoidRootPart") :: BasePart?
+					if dashRoot then
+						local dashAccent = resolveM1AndDashAccent(dashChar, dashCfg :: any, dashCharId, dashIsAwk)
+						local backCF = CFrame.lookAt(dashRoot.Position - aimDir.Unit * 1.15, dashRoot.Position - aimDir.Unit * 2.15)
+						AnimeVFX.EmitTemplate("Dash", backCF, dashAccent, Color3.fromRGB(242, 248, 255), if data.DashCancel == true then 1.2 else 1.0)
+					end
+				end)
+				if not okDash then
+					warn("[Dash Soru VFX Error]", errDash)
+				end
+			end)
+			if dashChar == localPlayer.Character then
 				if not noCooldowns then
 					localDashReadyAt = os.clock() + Constants.Movement.DashCooldown
 				end
@@ -1380,22 +1790,32 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 			end
 		else
 			local dirLabel = (data.Direction :: string?) or "Forward"
-			R15Animator.PlayDash(data.Character, dirLabel)
-			local dashRoot = data.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
+			local dashRoot = dashChar:FindFirstChild("HumanoidRootPart") :: BasePart?
 			if dashRoot then
-				local moveDir = if typeof(data.MoveDir) == "Vector3" and (data.MoveDir :: Vector3).Magnitude > 0.05
-					then (data.MoveDir :: Vector3).Unit
-					elseif dirLabel == "Back" then -dashRoot.CFrame.LookVector
-					elseif dirLabel == "Left" then -dashRoot.CFrame.RightVector
-					elseif dirLabel == "Right" then dashRoot.CFrame.RightVector
-					else dashRoot.CFrame.LookVector
-				CombatVFX.DashVFX(dashRoot, moveDir, dashTheme)
-				CombatSFX.PlayDash(dashRoot.Position, nil)
-				if data.DashCancel == true then
-					AnimeVFX.SpawnShockwaveRing(dashRoot.CFrame, 0.8, 5.4, 0.6, Color3.fromRGB(255, 255, 255), 0.22)
-				end
+				pcall(function()
+					CombatSFX.PlayDash(dashRoot.Position, nil)
+				end)
 			end
-			if data.Character == localPlayer.Character then
+			task.spawn(function()
+				local okDash, errDash = pcall(function()
+					R15Animator.PlayDash(dashChar, dirLabel)
+					if dashRoot then
+						local moveDir = if typeof(data.MoveDir) == "Vector3" and (data.MoveDir :: Vector3).Magnitude > 0.05
+							then (data.MoveDir :: Vector3).Unit
+							elseif dirLabel == "Back" then -dashRoot.CFrame.LookVector
+							elseif dirLabel == "Left" then -dashRoot.CFrame.RightVector
+							elseif dirLabel == "Right" then dashRoot.CFrame.RightVector
+							else dashRoot.CFrame.LookVector
+						local dashAccent = resolveM1AndDashAccent(dashChar, dashCfg :: any, dashCharId, dashIsAwk)
+						local backCF = CFrame.lookAt(dashRoot.Position - moveDir * 1.15, dashRoot.Position - moveDir * 2.15)
+						AnimeVFX.EmitTemplate("Dash", backCF, dashAccent, Color3.fromRGB(242, 248, 255), if data.DashCancel == true then 1.2 else 1.0)
+					end
+				end)
+				if not okDash then
+					warn("[Dash VFX Error]", errDash)
+				end
+			end)
+			if dashChar == localPlayer.Character then
 				if not noCooldowns then
 					localDashReadyAt = os.clock() + Constants.Movement.DashCooldown
 				end
@@ -1748,64 +2168,76 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 		local attackerModel = if typeof(data.Attacker) == "Instance" and data.Attacker:IsA("Model") then data.Attacker :: Model else nil
 		local skillTheme = CombatVFX.GetCharacterTheme(attackerModel)
 		local rule = SKILL_AUDIO[skillId]
-		AnimeVFX.FlashCharacterRim(data.Target, sparkColor, if isHeavy then 0.26 else 0.14)
-		if tgtRoot then
-			local attRoot = if attackerModel then attackerModel:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
-			local hitDir = if attRoot
-				then Vector3.new(tgtRoot.Position.X - attRoot.Position.X, (tgtRoot.Position.Y - attRoot.Position.Y) * 0.4, tgtRoot.Position.Z - attRoot.Position.Z)
-				else -tgtRoot.CFrame.LookVector
-			local safeDir = if hitDir.Magnitude > 0.05 then hitDir.Unit else -tgtRoot.CFrame.LookVector
-			local hitCF = CFrame.lookAt(tgtRoot.Position - safeDir * 0.35, tgtRoot.Position + safeDir)
 
-			if rule and rule.Style == "Slash" then
-				if isHeavy or skillId == "BlackSlash" or skillId == "GetsugaTensho" or skillId == "ShunpoStrike" or skillId == "GetsugaGround" then
-					CombatVFX.BetterSlash(hitCF * CFrame.Angles(0, 0, math.rad(28)), skillTheme, 1.15)
+		-- Áudio primeiro e protegido contra qualquer erro visual
+		if tgtRoot then
+			pcall(function()
+				if skillId == "CursedRush" and isHeavy then
+					CombatSFX.PlayBlackFlash(tgtRoot.Position, true)
+				elseif skillId == "Roar" or (skillId == "WingAttack" and not isHeavy) then
+					-- Ticks contínuos de fogo/queimadura: chiado sutil sem socos repetidos nem explosão
+					CombatSFX.PlayNatsuBurnTick(tgtRoot.Position, skillId == "Roar" and isHeavy)
 				else
-					CombatVFX.RegularSlash(hitCF, skillTheme, 1.0, (math.random() - 0.5) * 90)
+					if skillId == "ShunpoStrike" then
+						CombatSFX.PlaySwing(tgtRoot.Position, true, true, "None")
+					end
+					CombatSFX.PlayImpact(tgtRoot.Position, {
+						Style = if rule then rule.Style else "Punch",
+						Heavy = isHeavy,
+						Element = if rule then rule.Element else "None",
+						HasExplosion = isHeavy and rule ~= nil and rule.ExplosionOnHeavy == true,
+						ExplosionScale = if skillId == "ExplodingFlameBlade" then 0.54 else 1.0,
+					})
 				end
-			else
-				CombatVFX.PunchWithWind(hitCF, safeDir, skillTheme, isHeavy)
-			end
-			if isHeavy then
-				CombatVFX.CriticalVFX(tgtRoot.Position, skillTheme, "Default", attackerModel, data.Target)
-			end
-		else
-			spawnHitEffect(data.Target, sparkColor, isHeavy)
+			end)
 		end
 
-		if skillId == "BlackSlash" or (skillId == "BlackHurricane" and isHeavy) then
-			AstaVFX.SpawnBlackSlashImpact(data.Target)
-		elseif skillId == "ShunpoStrike" then
-			if typeof(data.Attacker) == "Instance" and data.Attacker:IsA("Model") then
-				lastShunpoCutAt[data.Attacker] = os.clock()
-			end
-		elseif skillId == "Rasengan" then
-			local isRed = typeof(data.Attacker) == "Instance" and data.Attacker:GetAttribute("Awakened") == true
-			NarutoVFX.SpawnRasenganImpact(data.Target, isRed)
-		end
+		task.spawn(function()
+			local okSkill, errSkill = pcall(function()
+				AnimeVFX.FlashCharacterRim(data.Target, sparkColor, if isHeavy then 0.26 else 0.14)
+				if tgtRoot then
+					local attRoot = if attackerModel then attackerModel:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
+					local hitDir = if attRoot
+						then Vector3.new(tgtRoot.Position.X - attRoot.Position.X, (tgtRoot.Position.Y - attRoot.Position.Y) * 0.4, tgtRoot.Position.Z - attRoot.Position.Z)
+						else -tgtRoot.CFrame.LookVector
+					local safeDir = if hitDir.Magnitude > 0.05 then hitDir.Unit else -tgtRoot.CFrame.LookVector
+					local hitCF = CFrame.lookAt(tgtRoot.Position - safeDir * 0.35, tgtRoot.Position + safeDir)
 
-		if tgtRoot then
-			if skillId == "CursedRush" and isHeavy then
-				CombatSFX.PlayBlackFlash(tgtRoot.Position, true)
-			elseif skillId == "Roar" or (skillId == "WingAttack" and not isHeavy) then
-				-- Ticks contínuos de fogo/queimadura: chiado sutil sem socos repetidos nem explosão
-				CombatSFX.PlayNatsuBurnTick(tgtRoot.Position, skillId == "Roar" and isHeavy)
-			else
-				if skillId == "ShunpoStrike" then
-					CombatSFX.PlaySwing(tgtRoot.Position, true, true, "None")
+					if rule and rule.Style == "Slash" then
+						if isHeavy or skillId == "BlackSlash" or skillId == "GetsugaTensho" or skillId == "ShunpoStrike" or skillId == "GetsugaGround" then
+							CombatVFX.BetterSlash(hitCF * CFrame.Angles(0, 0, math.rad(28)), skillTheme, 1.15)
+						else
+							CombatVFX.RegularSlash(hitCF, skillTheme, 1.0, (math.random() - 0.5) * 90)
+						end
+					else
+						CombatVFX.PunchWithWind(hitCF, safeDir, skillTheme, isHeavy)
+					end
+					if isHeavy then
+						CombatVFX.CriticalVFX(tgtRoot.Position, skillTheme, "Default", attackerModel, data.Target)
+					end
+				else
+					spawnHitEffect(data.Target, sparkColor, isHeavy)
 				end
-				CombatSFX.PlayImpact(tgtRoot.Position, {
-					Style = if rule then rule.Style else "Punch",
-					Heavy = isHeavy,
-					Element = if rule then rule.Element else "None",
-					HasExplosion = isHeavy and rule ~= nil and rule.ExplosionOnHeavy == true,
-					ExplosionScale = if skillId == "ExplodingFlameBlade" then 0.54 else 1.0,
-				})
+
+				if skillId == "BlackSlash" or (skillId == "BlackHurricane" and isHeavy) then
+					AstaVFX.SpawnBlackSlashImpact(data.Target)
+				elseif skillId == "ShunpoStrike" then
+					if typeof(data.Attacker) == "Instance" and data.Attacker:IsA("Model") then
+						lastShunpoCutAt[data.Attacker] = os.clock()
+					end
+				elseif skillId == "Rasengan" then
+					local isRed = typeof(data.Attacker) == "Instance" and data.Attacker:GetAttribute("Awakened") == true
+					NarutoVFX.SpawnRasenganImpact(data.Target, isRed)
+				end
+
+				if tgtRoot and isHeavy and vis and vis.HeavyDust then
+					AnimeVFX.SpawnDustBurst(tgtRoot.Position - Vector3.new(0, 2.0, 0), nil, 5)
+				end
+			end)
+			if not okSkill then
+				warn("[SkillHit VFX Error]", errSkill)
 			end
-			if isHeavy and vis and vis.HeavyDust then
-				AnimeVFX.SpawnDustBurst(tgtRoot.Position - Vector3.new(0, 2.0, 0), nil, 5)
-			end
-		end
+		end)
 
 		if data.Attacker == localPlayer.Character then
 			if isHeavy and vis and vis.HeavyImpactFrame then
@@ -1878,36 +2310,46 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 			blackFlashWatchUntil = 0
 		end
 	elseif eventType == "BlackFlashHit" and typeof(data.Target) == "Instance" and data.Target:IsA("Model") then
+		local targetModel = data.Target :: Model
 		local isCrit = data.Critical == true
-		local bfHitstop = (data.Hitstop :: number?) or 0.14
-		local tgtRoot = data.Target:FindFirstChild("HumanoidRootPart") :: BasePart?
+		local bfHitstop = (data.Hitstop :: number?) or Constants.Combat.YujiBlackFlashHitstop
+		local tgtRoot = targetModel:FindFirstChild("HumanoidRootPart") :: BasePart?
 		local attackerModel = if typeof(data.Attacker) == "Instance" and data.Attacker:IsA("Model") then data.Attacker :: Model else nil
-		if attackerModel then
-			R15Animator.TriggerHitstop(attackerModel, bfHitstop * 0.75)
-		end
-		R15Animator.TriggerHitstop(data.Target, bfHitstop)
-		if data.NoStun ~= true then
-			R15Animator.PlayHitReaction(data.Target, if data.Finisher then "HitDown" else "HitGut", bfHitstop + 0.08, true)
-		end
 		if tgtRoot then
-			CombatSFX.PlayBlackFlash(tgtRoot.Position, isCrit)
-			local attRoot = if attackerModel then attackerModel:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
-			local bfDir = if attRoot then (tgtRoot.Position - attRoot.Position) else -tgtRoot.CFrame.LookVector
-			local bfTheme = CombatVFX.GetCharacterTheme(attackerModel)
-			CombatVFX.PunchWithWind(tgtRoot.CFrame, bfDir, bfTheme, true)
-			CombatVFX.CriticalVFX(tgtRoot.Position, nil, "BlackFlash", attackerModel, data.Target)
+			pcall(function()
+				CombatSFX.PlayBlackFlash(tgtRoot.Position, true)
+			end)
 		end
-		if data.Attacker == localPlayer.Character and typeof(data.Damage) == "number" then
-			local dmg = data.Damage :: number
-			local bfColor = if isCrit then Color3.fromRGB(255, 35, 70) else Color3.fromRGB(255, 95, 115)
-			spawnDamageNumber(data.Target, dmg, bfColor, true, if isCrit then Localization.T("Popup_Crit") else nil)
-			if hudController then
-				hudController.RegisterComboHit(dmg, bfColor)
+		task.spawn(function()
+			local okBf, errBf = pcall(function()
+				if attackerModel then
+					R15Animator.TriggerHitstop(attackerModel, bfHitstop)
+				end
+				R15Animator.TriggerHitstop(targetModel, bfHitstop)
+				if data.NoStun ~= true then
+					R15Animator.PlayHitReaction(targetModel, if data.Finisher then "HitDown" else "HitGut", bfHitstop + 0.08, true)
+				end
+				if tgtRoot then
+					local bfCrimson = Color3.fromRGB(255, 22, 52)
+					AnimeVFX.SpawnCriticalImpact(tgtRoot.Position, bfCrimson, "BlackFlash", attackerModel, targetModel)
+				end
+				if data.Attacker == localPlayer.Character and typeof(data.Damage) == "number" then
+					local dmg = data.Damage :: number
+					local bfColor = if isCrit then Color3.fromRGB(255, 35, 70) else Color3.fromRGB(255, 95, 115)
+					spawnDamageNumber(targetModel, dmg, bfColor, true, if isCrit then Localization.T("Popup_Crit") else nil)
+					if hudController then
+						hudController.RegisterComboHit(dmg, bfColor)
+					end
+				end
+				if isLocalInvolved(attackerModel, targetModel) then
+					pulseCombatFOV(-7.0, 0.05)
+					shakeCamera(1.15)
+				end
+			end)
+			if not okBf then
+				warn("[BlackFlashHit VFX/Anim Error]", errBf)
 			end
-		end
-		if data.Target == localPlayer.Character then
-			shakeCamera(1.3)
-		end
+		end)
 	elseif eventType == "AntiMagicSlashWave"
 		and typeof(data.StartPos) == "Vector3"
 		and typeof(data.AimDir) == "Vector3"
@@ -2017,9 +2459,19 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 				return st == Constants.States.Stunned or st == Constants.States.Ragdolled
 			end)
 		end
+		if data.Attacker == localPlayer.Character then
+			kameCamMode = "Charge"
+			kameCamStartAt = os.clock()
+			kameCamDuration = maxHold
+			kameCamOwner = data.Attacker
+		end
 		R15Animator.PlayKamehamehaCharge(data.Attacker, maxHold)
 	elseif eventType == "KamehamehaChargeEnd" and typeof(data.Attacker) == "Instance" and data.Attacker:IsA("Model") then
 		CombatSFX.StopLoop(data.Attacker, "KamehamehaCharge", 0.08)
+		if data.Attacker == localPlayer.Character and data.Aborted == true and kameCamMode == "Charge" then
+			kameCamMode = "None"
+			kameCamOwner = nil
+		end
 		R15Animator.StopKamehamehaCharge(data.Attacker, data.Aborted == true)
 	elseif eventType == "KamehamehaStart"
 		and typeof(data.Attacker) == "Instance" and data.Attacker:IsA("Model")
@@ -2040,8 +2492,11 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 			CombatSFX.PlayExplosion(originPos, true, "Energy")
 			CombatSFX.StartLoop("KamehamehaBeam", data.Attacker, "EnergyBeamLoop", originPos, dur, 0.78, 0.96)
 			if data.Attacker == localPlayer.Character then
-				shakeCamera(1.35)
-				kickFOV(10, 0.35)
+				kameCamMode = "Fire"
+				kameCamStartAt = os.clock()
+				kameCamDuration = dur
+				kameCamOwner = data.Attacker
+				shakeCamera(1.45)
 			end
 		end
 		if chargeTime <= 0.01 then
@@ -2084,6 +2539,9 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 		local dRoot = data.Target:FindFirstChild("HumanoidRootPart") :: BasePart?
 		if dRoot then
 			CombatSFX.PlaySwing(dRoot.Position, false, false, "Wind")
+		end
+		if data.Target == localPlayer.Character then
+			applySasukeCounterSpeedBoost()
 		end
 	elseif eventType == "GokuTeleportFlash"
 		and typeof(data.FromPos) == "Vector3"
@@ -2777,26 +3235,48 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 			end
 		end
 	elseif eventType == "GuardBreak" and typeof(data.Target) == "Instance" and data.Target:IsA("Model") then
+		local targetModel = data.Target :: Model
 		local gbDur = (data.Duration :: number?) or 1.5
-		R15Animator.PlayGuardBreak(data.Target, gbDur)
-		AnimeVFX.FlashCharacterRim(data.Target, Color3.fromRGB(255, 65, 50), 0.26)
-		AnimeVFX.SpawnBlockShield(data.Target, true)
-		local tgtRoot = data.Target:FindFirstChild("HumanoidRootPart") :: BasePart?
+		local attackerModel = if typeof(data.Attacker) == "Instance" and data.Attacker:IsA("Model") then data.Attacker :: Model else nil
+		local tgtRoot = targetModel:FindFirstChild("HumanoidRootPart") :: BasePart?
 		if tgtRoot then
-			local attackerModel = if typeof(data.Attacker) == "Instance" and data.Attacker:IsA("Model") then data.Attacker :: Model else nil
-			local gbTheme = CombatVFX.GetCharacterTheme(attackerModel)
-			CombatVFX.CriticalVFX(tgtRoot.Position, gbTheme, "Default", attackerModel, data.Target)
-			CombatSFX.PlayGuardBreak(tgtRoot.Position)
+			pcall(function()
+				CombatSFX.PlayGuardBreak(tgtRoot.Position)
+			end)
 		end
-		if data.Attacker == localPlayer.Character and typeof(data.Damage) == "number" then
-			local dmg = data.Damage :: number
-			local gbColor = Color3.fromRGB(255, 75, 75)
-			spawnDamageNumber(data.Target, dmg, gbColor, true, Localization.T("Popup_GuardBreak"))
-			if hudController then
-				hudController.RegisterComboHit(dmg, gbColor)
+		task.spawn(function()
+			local okGb, errGb = pcall(function()
+				if attackerModel then
+					R15Animator.TriggerHitstop(attackerModel, 0.11)
+				end
+				R15Animator.TriggerHitstop(targetModel, 0.11)
+				R15Animator.PlayGuardBreak(targetModel, gbDur)
+				AnimeVFX.FlashCharacterRim(targetModel, Color3.fromRGB(255, 65, 50), 0.26)
+				AnimeVFX.SpawnBlockShield(targetModel, true)
+				if tgtRoot then
+					local gbCharId = if attackerModel then attackerModel:GetAttribute("CharacterId") :: string? else nil
+					local gbIsAwk = attackerModel ~= nil and attackerModel:GetAttribute("Awakened") == true
+					local gbCfg = if gbCharId and gbCharId ~= "Dummy" then CharacterRegistry.Get(gbCharId) else nil
+					local gbAccent = resolveCharacterAccentColor(gbCfg :: any, gbCharId, gbIsAwk)
+					AnimeVFX.EmitTemplate("Critical", CFrame.new(tgtRoot.Position), gbAccent, Color3.new(1, 1, 1), 1.10)
+				end
+				if data.Attacker == localPlayer.Character and typeof(data.Damage) == "number" then
+					local dmg = data.Damage :: number
+					local gbColor = Color3.fromRGB(255, 75, 75)
+					spawnDamageNumber(targetModel, dmg, gbColor, true, Localization.T("Popup_GuardBreak"))
+					if hudController then
+						hudController.RegisterComboHit(dmg, gbColor)
+					end
+				end
+				if isLocalInvolved(attackerModel, targetModel) then
+					pulseCombatFOV(-6.5, 0.05)
+					shakeCamera(0.85)
+				end
+			end)
+			if not okGb then
+				warn("[GuardBreak VFX/Anim Error]", errGb)
 			end
-		end
-		shakeCamera(0.7)
+		end)
 	elseif eventType == "GomuPistol"
 		and typeof(data.Character) == "Instance" and data.Character:IsA("Model")
 		and typeof(data.AimDir) == "Vector3"
@@ -3075,65 +3555,192 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 		local surfColor = if typeof(data.SurfaceColor) == "Color3" then data.SurfaceColor :: Color3 else nil
 		local surfMat = if typeof(data.SurfaceMaterial) == "EnumItem" then data.SurfaceMaterial :: Enum.Material else nil
 
-		if typeof(data.Target) == "Instance" and data.Target:IsA("Model") then
-			local pinCF = if typeof(data.PinCFrame) == "CFrame" then data.PinCFrame :: CFrame else nil
-			R15Animator.ApplySurfacePin(data.Target :: Model, pinCF)
-		end
+		pcall(function()
+			CombatSFX.PlayDestruction(pos, 80)
+		end)
 
-		local attackerModel = if typeof(data.Attacker) == "Instance" and data.Attacker:IsA("Model") then data.Attacker :: Model else nil
-		local impactTheme = CombatVFX.GetCharacterTheme(attackerModel)
-		CombatSFX.PlayExplosion(pos, true, "None", 0.74)
-		CombatVFX.GroundImpact(pos, normal, surfMat, impactTheme, 1.35, surfColor)
+		task.spawn(function()
+			local okSurf, errSurf = pcall(function()
+				if typeof(data.Target) == "Instance" and data.Target:IsA("Model") and data.WallBounce ~= true then
+					local pinCF = if typeof(data.PinCFrame) == "CFrame" then data.PinCFrame :: CFrame else nil
+					if pinCF then
+						R15Animator.ApplySurfacePin(data.Target :: Model, pinCF)
+					end
+				end
 
-		if data.Attacker == localPlayer.Character and typeof(data.Target) == "Instance" and data.Target:IsA("Model") and typeof(data.BonusDamage) == "number" and (data.BonusDamage :: number) > 0 then
-			local bDmg = data.BonusDamage :: number
-			spawnDamageNumber(data.Target :: Model, bDmg, Color3.fromRGB(255, 215, 110), true)
-			if hudController then
-				hudController.RegisterComboHit(bDmg, Color3.fromRGB(255, 195, 95))
+				local attackerModel = if typeof(data.Attacker) == "Instance" and data.Attacker:IsA("Model") then data.Attacker :: Model else nil
+				local impCharId = if attackerModel then attackerModel:GetAttribute("CharacterId") :: string? else nil
+				local impIsAwk = attackerModel ~= nil and attackerModel:GetAttribute("Awakened") == true
+				local impCfg = if impCharId and impCharId ~= "Dummy" then CharacterRegistry.Get(impCharId) else nil
+				local accentCol = resolveCharacterAccentColor(impCfg :: any, impCharId, impIsAwk)
+				AnimeVFX.SpawnSurfaceImpact(pos, normal, surfColor, surfMat, accentCol, 1.0)
+
+				if data.Attacker == localPlayer.Character and typeof(data.Target) == "Instance" and data.Target:IsA("Model") and typeof(data.BonusDamage) == "number" and (data.BonusDamage :: number) > 0 then
+					local bDmg = data.BonusDamage :: number
+					spawnDamageNumber(data.Target :: Model, bDmg, Color3.fromRGB(255, 215, 110), true)
+					if hudController then
+						hudController.RegisterComboHit(bDmg, Color3.fromRGB(255, 195, 95))
+					end
+				end
+
+				local localRoot = if localPlayer.Character then localPlayer.Character:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
+				if (data.Attacker == localPlayer.Character) or (data.Target == localPlayer.Character) or (localRoot and (localRoot.Position - pos).Magnitude <= 55) then
+					shakeCamera(1.05)
+					kickFOV(7, 0.22)
+				end
+			end)
+			if not okSurf then
+				warn("[GroundSlamImpact VFX/Anim Error]", errSurf)
 			end
-		end
-
-		local localRoot = if localPlayer.Character then localPlayer.Character:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
-		if (data.Attacker == localPlayer.Character) or (data.Target == localPlayer.Character) or (localRoot and (localRoot.Position - pos).Magnitude <= 55) then
-			shakeCamera(1.05)
-			kickFOV(7, 0.22)
-		end
+		end)
 	elseif eventType == "M1Clash" and typeof(data.Position) == "Vector3" then
 		local pos = data.Position :: Vector3
 		local sparkOnly = data.SparkOnly == true
 		local chainCount = math.max(1, (data.ChainCount :: number?) or 1)
-		local clashCol = if chainCount >= 3 then Color3.fromRGB(255, 165, 65) else Color3.fromRGB(255, 224, 115)
-		AnimeVFX.SpawnClashSparks(pos, clashCol)
-		CombatSFX.PlayClash(pos)
-		if sparkOnly then
-			if data.Attacker == localPlayer.Character or data.Target == localPlayer.Character then
-				shakeCamera(0.32)
-			end
-		else
-			if chainCount >= 2 then
-				AnimeVFX.SpawnShockwaveRing(CFrame.new(pos), 0.9, 5.2 + math.min(chainCount, 6) * 0.9, 0.6, clashCol, 0.22)
-			end
-			if typeof(data.Attacker) == "Instance" and data.Attacker:IsA("Model") then
-				R15Animator.TriggerHitstop(data.Attacker, 0.045)
-			end
-			if typeof(data.Target) == "Instance" and data.Target:IsA("Model") then
-				R15Animator.TriggerHitstop(data.Target, 0.045)
-			end
-			if data.Attacker == localPlayer.Character or data.Target == localPlayer.Character then
-				shakeCamera(math.min(1.25, 0.65 + (chainCount - 1) * 0.12))
-				kickFOV(math.min(10, 5 + (chainCount - 1) * 1.1), 0.18)
-				AnimeVFX.PlayImpactFrame(clashCol, 0.03, false)
-				local labelTarget = if typeof(data.Target) == "Instance" and data.Target:IsA("Model")
-					then data.Target
-					elseif typeof(data.Attacker) == "Instance" and data.Attacker:IsA("Model") then data.Attacker
-					else nil
-				if labelTarget then
-					local clashTag = if chainCount > 1
-						then Localization.Format("Popup_ClashMulti", nil, chainCount)
-						else Localization.T("Popup_Clash")
-					spawnDamageNumber(labelTarget, 0, clashCol, true, clashTag)
+		local isChainBreak = (data.ChainBreak == true) or (chainCount >= 3)
+		local clashScale = if chainCount >= 3 then 1.40 elseif chainCount == 2 then 1.25 else 1.0
+		local clashHitstop = (data.Hitstop :: number?) or 0.07
+		local clashCol = if chainCount >= 3 then Color3.fromRGB(255, 165, 65) elseif chainCount == 2 then Color3.fromRGB(255, 206, 92) else Color3.fromRGB(255, 224, 115)
+
+		pcall(function()
+			CombatSFX.PlayClash(pos, chainCount)
+		end)
+
+		task.spawn(function()
+			local okClash, errClash = pcall(function()
+				AnimeVFX.SpawnClashSparks(pos, clashCol, clashScale)
+				if sparkOnly then
+					if data.Attacker == localPlayer.Character or data.Target == localPlayer.Character then
+						shakeCamera(0.32)
+					end
+					return
 				end
+
+				local attModel = if typeof(data.Attacker) == "Instance" and data.Attacker:IsA("Model") then data.Attacker :: Model else nil
+				local tgtModel = if typeof(data.Target) == "Instance" and data.Target:IsA("Model") then data.Target :: Model else nil
+				if attModel then
+					R15Animator.TriggerHitstop(attModel, clashHitstop)
+				end
+				if tgtModel then
+					R15Animator.TriggerHitstop(tgtModel, clashHitstop)
+				end
+
+				if isChainBreak then
+					local function emitSlideDust(fighter: Model?)
+						if not fighter then
+							return
+						end
+						local fRoot = fighter:FindFirstChild("HumanoidRootPart") :: BasePart?
+						if fRoot then
+							AnimeVFX.SpawnDustBurst(fRoot.Position - Vector3.new(0, 2.3, 0), Color3.fromRGB(220, 224, 232), 6)
+							for puff = 1, 2 do
+								task.delay(puff * 0.08, function()
+									if fRoot.Parent then
+										AnimeVFX.SpawnDustBurst(fRoot.Position - Vector3.new(0, 2.3, 0), Color3.fromRGB(215, 220, 228), 4)
+									end
+								end)
+							end
+						end
+					end
+					emitSlideDust(attModel)
+					emitSlideDust(tgtModel)
+				end
+
+				if isLocalInvolved(attModel, tgtModel) then
+					shakeCamera(if isChainBreak then 1.05 elseif chainCount == 2 then 0.72 else 0.50)
+					kickFOV(if isChainBreak then 8.5 elseif chainCount == 2 then 6.5 else 4.5, 0.18)
+					if isChainBreak then
+						AnimeVFX.PlayImpactFrame(clashCol, 0.06, false)
+					end
+					local labelTarget = tgtModel or attModel
+					if labelTarget then
+						local clashTag = if chainCount > 1
+							then Localization.Format("Popup_ClashMulti", nil, chainCount)
+							else Localization.T("Popup_Clash")
+						spawnDamageNumber(labelTarget, 0, clashCol, true, clashTag)
+					end
+				end
+			end)
+			if not okClash then
+				warn("[M1Clash VFX Error]", errClash)
 			end
+		end)
+	elseif eventType == "PerfectDash" and typeof(data.Character) == "Instance" and data.Character:IsA("Model") then
+		local dashChar = data.Character :: Model
+		local dashRoot = dashChar:FindFirstChild("HumanoidRootPart") :: BasePart?
+		local pos = if typeof(data.Position) == "Vector3"
+			then (data.Position :: Vector3)
+			elseif dashRoot then dashRoot.Position
+			else nil
+		if pos then
+			pcall(function()
+				CombatSFX.PlayDash(pos, "Wind")
+			end)
+		end
+		if dashChar == localPlayer.Character and not noCooldowns and typeof(data.DashCooldownRemaining) == "number" then
+			localDashReadyAt = os.clock() + (data.DashCooldownRemaining :: number)
+		end
+		task.spawn(function()
+			local okPd, errPd = pcall(function()
+				AnimeVFX.SpawnAfterimage(dashChar, Color3.fromRGB(185, 238, 255), 0.30)
+				if pos then
+					AnimeVFX.SpawnShockwaveRing(
+						CFrame.new(pos) * CFrame.Angles(math.rad(90), 0, 0),
+						0.70,
+						4.80,
+						0.30,
+						Color3.fromRGB(220, 246, 255),
+						0.22
+					)
+				end
+				if dashChar == localPlayer.Character then
+					kickFOV(5.5, 0.16)
+					AnimeVFX.FlashSpeedLines(Color3.fromRGB(190, 240, 255), 0.18, 0.48)
+				end
+			end)
+			if not okPd then
+				warn("[PerfectDash VFX Error]", errPd)
+			end
+		end)
+	elseif eventType == "ElementalReaction" and typeof(data.Position) == "Vector3" then
+		local pos = data.Position :: Vector3
+		local reaction = data.Reaction :: string?
+		local tgtModel = if typeof(data.Target) == "Instance" and data.Target:IsA("Model") then data.Target :: Model else nil
+		if reaction == "Overload" then
+			pcall(function()
+				CombatSFX.PlayExplosion(pos, true, "Fire", 0.72)
+			end)
+			task.spawn(function()
+				local okOv, errOv = pcall(function()
+					AnimeVFX.SpawnCelBurst(pos, 2.0, 11.5, Color3.fromRGB(255, 136, 36), Color3.fromRGB(72, 224, 255), 0.34, 14)
+					if tgtModel and data.Attacker == localPlayer.Character and typeof(data.BonusDamage) == "number" then
+						spawnDamageNumber(tgtModel, data.BonusDamage :: number, Color3.fromRGB(255, 165, 65), true)
+						if hudController then
+							hudController.RegisterComboHit(data.BonusDamage :: number, Color3.fromRGB(255, 150, 55))
+						end
+					end
+					if data.Attacker == localPlayer.Character or tgtModel == localPlayer.Character then
+						shakeCamera(0.75)
+						kickFOV(5.5, 0.18)
+					end
+				end)
+				if not okOv then
+					warn("[ElementalReaction Overload Error]", errOv)
+				end
+			end)
+		elseif reaction == "WaterConductivity" then
+			pcall(function()
+				CombatSFX.PlayImpact(pos, { Style = "Punch", Heavy = false, Element = "Lightning", HasExplosion = false })
+			end)
+			task.spawn(function()
+				local okWc, errWc = pcall(function()
+					AnimeVFX.SpawnLightningArcs(pos, 7, Color3.fromRGB(110, 225, 255), Color3.fromRGB(245, 252, 255), 5.2, 0.16, 0.28)
+					AnimeVFX.SpawnShockwaveRing(CFrame.new(pos), 0.8, 5.4, 0.34, Color3.fromRGB(125, 230, 255), 0.24)
+				end)
+				if not okWc then
+					warn("[ElementalReaction Water Error]", errWc)
+				end
+			end)
 		end
 	elseif eventType == "Evasive" and typeof(data.Character) == "Instance" and data.Character:IsA("Model") then
 		R15Animator.PlayEvasive(data.Character, (data.Direction :: string?) or "Back")
@@ -3162,8 +3769,11 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 			R15Animator.TriggerHitstop(targetChar, 0.085)
 			R15Animator.PlayParry(targetChar)
 			spawnDamageNumber(targetChar, 0, Color3.fromRGB(255, 224, 98), true, Localization.T("Popup_Parry"))
-			if targetChar == localPlayer.Character and not noCooldowns then
-				localParryReadyAt = os.clock() + ((data.Cooldown :: number?) or Constants.Combat.PerfectBlockCooldown)
+			if targetChar == localPlayer.Character then
+				if not noCooldowns then
+					localParryReadyAt = os.clock() + ((data.Cooldown :: number?) or Constants.Combat.PerfectBlockCooldown)
+				end
+				applySasukeCounterSpeedBoost()
 			end
 		end
 		if attackerChar then
@@ -3380,6 +3990,49 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 			R15Animator.PlayWallHop(hopChar, data.Normal :: Vector3)
 			CombatSFX.PlayJump(data.Position :: Vector3, true)
 		end
+	elseif eventType == "KillFinisher" then
+		local kfTarget = if typeof(data.Target) == "Instance" and data.Target:IsA("Model") then data.Target :: Model else nil
+		local kfAttacker = if typeof(data.Attacker) == "Instance" and data.Attacker:IsA("Model") then data.Attacker :: Model else nil
+		local kfAccent = if typeof(data.AccentColor) == "Color3"
+			then (data.AccentColor :: Color3)
+			else CharacterRegistry.Get(if typeof(data.CharacterId) == "string" then data.CharacterId :: string else nil).AccentColor
+		local kfPos = if typeof(data.Position) == "Vector3" then (data.Position :: Vector3) else nil
+		if not kfPos and kfTarget then
+			local tr = kfTarget:FindFirstChild("HumanoidRootPart") :: BasePart?
+			if tr then
+				kfPos = tr.Position
+			end
+		end
+		if kfPos then
+			local nowKf = os.clock()
+			local lastElim = if kfTarget then lastElimSfxByTarget[kfTarget] else nil
+			if not lastElim or (nowKf - lastElim) > 0.15 then
+				if kfTarget then
+					lastElimSfxByTarget[kfTarget] = nowKf
+				end
+				pcall(function()
+					CombatSFX.PlayElimination(kfPos :: Vector3)
+				end)
+			end
+		end
+		task.spawn(function()
+			pcall(function()
+				AnimeVFX.PlayImpactFrame(kfAccent, 0.07, false)
+				pulseCombatFOV(-6.5, 0.06)
+				shakeCamera(0.75)
+				if kfPos then
+					AnimeVFX.SpawnKillFinisherTrail(kfTarget, kfPos :: Vector3, kfAccent)
+				end
+			end)
+		end)
+		if kfAttacker ~= nil or kfTarget ~= nil then
+			-- Mantém tabela limpa após fim do frame
+			task.delay(0.5, function()
+				if kfTarget then
+					lastElimSfxByTarget[kfTarget] = nil
+				end
+			end)
+		end
 	elseif eventType == "Elimination" then
 		local killerChar = if typeof(data.KillerChar) == "Instance" and data.KillerChar:IsA("Model") then data.KillerChar else nil
 		local vicPos = if typeof(data.VictimPos) == "Vector3" then data.VictimPos :: Vector3 else nil
@@ -3388,7 +4041,18 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 		end
 		if vicPos then
 			AnimeVFX.SpawnShockwaveRing(CFrame.new(vicPos), 1.0, 9.0, 0.9, Color3.fromRGB(255, 218, 92), 0.30)
-			CombatSFX.PlayElimination(vicPos)
+			local isLocalKillSide = (killerChar == localPlayer.Character) or (data.VictimName == localPlayer.DisplayName)
+			local nowEl = os.clock()
+			local recentlyPlayed = false
+			for m, t in lastElimSfxByTarget do
+				if (nowEl - t) <= 0.18 and (m == localPlayer.Character or isLocalKillSide) then
+					recentlyPlayed = true
+					break
+				end
+			end
+			if not recentlyPlayed then
+				CombatSFX.PlayElimination(vicPos)
+			end
 		end
 		local isSelfKiller = (killerChar ~= nil and killerChar == localPlayer.Character)
 		if isSelfKiller then
@@ -3443,8 +4107,10 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 			hasLoadedInitialSettings = true
 		end
 		if hudController then
+			masteryVariantEnabled = localPlayer:GetAttribute("MasteryVariantEnabled") == true and ((localPlayer:GetAttribute("MasteryLevel") :: number?) or 0) >= 10
 			hudController.SyncProgression(data)
 			hudController.RefreshCharacter()
+			hudController.SyncOptions()
 		end
 	elseif eventType == "SharinganStart" and typeof(data.Character) == "Instance" and data.Character:IsA("Model") then
 		local dur = (data.Duration :: number?) or 30.0
@@ -3488,6 +4154,7 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 		if hudController then
 			local accent = if data.Kind == "MasteryUp"
 				then (if typeof(data.CharacterId) == "string" then CharacterRegistry.Get(data.CharacterId).AccentColor else Color3.fromRGB(255, 218, 84))
+				elseif data.Kind == "BountyClaimed" then Color3.fromRGB(255, 196, 62)
 				elseif data.Kind == "AwakeningReady" then getActiveConfig().AccentColor
 				elseif data.Kind == "Sharingan" then Color3.fromRGB(225, 34, 46)
 				else Color3.fromRGB(72, 245, 152)
@@ -3612,10 +4279,14 @@ UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessed: 
 			and state == Constants.States.Dashing
 			and character:GetAttribute("DashDirection") == "Forward"
 		if state == Constants.States.Idle or state == nil or canDashM1 then
-			m1BufferUntil = 0
+			pendingBuffer = nil
 			combatActionRemote:FireServer("M1", { SpaceHeld = spaceNow })
 		else
-			m1BufferUntil = os.clock() + Constants.Combat.InputBufferWindow
+			pendingBuffer = {
+				Kind = "M1",
+				SpaceHeld = spaceNow,
+				ExpiresAt = now + Constants.Combat.InputBufferWindow,
+			}
 		end
 	elseif input.KeyCode == Enum.KeyCode.Space then
 		isSpaceHeld = true
@@ -3640,21 +4311,29 @@ UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessed: 
 		local state = if character then (character:GetAttribute("State") :: string?) else nil
 		local isPinned = character ~= nil and character:GetAttribute("SurfacePinned") == true
 		if state == Constants.States.Stunned or state == Constants.States.Ragdolled or isPinned then
-			dashBufferUntil = 0
+			pendingBuffer = nil
 			combatActionRemote:FireServer("Evasive", moveDir)
 		elseif character ~= nil and state == Constants.States.Attacking then
 			local now = os.clock()
-			local cancelAt = character:GetAttribute("M1DashCancelAt")
-			if character:GetAttribute("M1Attacking") == true and typeof(cancelAt) == "number" and now >= cancelAt then
-				dashBufferUntil = 0
+			if canM1DashCancelNow(character, now) then
+				pendingBuffer = nil
 				combatActionRemote:FireServer("Dash", moveDir)
 			else
-				dashBufferDir = moveDir
-				dashBufferUntil = now + Constants.Combat.InputBufferWindow
+				pendingBuffer = {
+					Kind = "Dash",
+					MoveDir = moveDir,
+					ExpiresAt = now + Constants.Combat.InputBufferWindow,
+				}
 			end
-		else
-			dashBufferUntil = 0
+		elseif state == Constants.States.Idle or state == Constants.States.Blocking or state == nil then
+			pendingBuffer = nil
 			combatActionRemote:FireServer("Dash", moveDir)
+		else
+			pendingBuffer = {
+				Kind = "Dash",
+				MoveDir = moveDir,
+				ExpiresAt = os.clock() + Constants.Combat.InputBufferWindow,
+			}
 		end
 	elseif input.KeyCode == Enum.KeyCode.LeftShift then
 		if sprintToggleMode then
@@ -3680,10 +4359,20 @@ UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessed: 
 		local curChar = localPlayer.Character
 		local isAwk = curChar ~= nil and curChar:GetAttribute("Awakened") == true
 		if CharacterRegistry.ResolveUtility(getActiveConfig(), isAwk) then
-			if hudController then
-				hudController.PulseUtility()
+			local st = if curChar then (curChar:GetAttribute("State") :: string?) else nil
+			if st == Constants.States.Idle or st == nil then
+				pendingBuffer = nil
+				if hudController then
+					hudController.PulseUtility()
+				end
+				triggerSkillSlot(0, true)
+			else
+				pendingBuffer = {
+					Kind = "Skill",
+					SlotIndex = 0,
+					ExpiresAt = os.clock() + Constants.Combat.InputBufferWindow,
+				}
 			end
-			triggerSkillSlot(0, true)
 		end
 	elseif
 		input.KeyCode == Enum.KeyCode.One
@@ -3701,10 +4390,21 @@ UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessed: 
 		local curChar = localPlayer.Character
 		local isAwk = curChar ~= nil and curChar:GetAttribute("Awakened") == true
 		if slotIdx ~= 5 or CharacterRegistry.ResolveSkill(getActiveConfig(), 5, isAwk) then
-			if hudController then
-				hudController.PulseSkill(slotIdx)
+			local st = if curChar then (curChar:GetAttribute("State") :: string?) else nil
+			local bfReady = (slotIdx == 1 or slotIdx == 4) and (os.clock() <= blackFlashWindowUntil or os.clock() <= blackFlashWatchUntil)
+			if st == Constants.States.Idle or st == nil or bfReady then
+				pendingBuffer = nil
+				if hudController then
+					hudController.PulseSkill(slotIdx)
+				end
+				triggerSkillSlot(slotIdx, true)
+			else
+				pendingBuffer = {
+					Kind = "Skill",
+					SlotIndex = slotIdx,
+					ExpiresAt = os.clock() + Constants.Combat.InputBufferWindow,
+				}
 			end
-			triggerSkillSlot(slotIdx, true)
 		end
 	end
 end)
@@ -3858,23 +4558,8 @@ RunService.RenderStepped:Connect(function(dt: number)
 		hudController.UpdateStatusEffects(if activeChar then StatusEffects.GetCharacterActive(activeChar) else {})
 	end
 
-	if dashBufferUntil > 0 and activeChar then
-		local now = os.clock()
-		if now <= dashBufferUntil then
-			local st = (activeChar:GetAttribute("State") :: string?) or Constants.States.Idle
-			local cancelAt = activeChar:GetAttribute("M1DashCancelAt")
-			local canM1Cancel = st == Constants.States.Attacking
-				and activeChar:GetAttribute("M1Attacking") == true
-				and typeof(cancelAt) == "number"
-				and now >= cancelAt
-			if st == Constants.States.Idle or st == Constants.States.Blocking or canM1Cancel then
-				dashBufferUntil = 0
-				local dir = if activeHum and activeHum.MoveDirection.Magnitude > 0.05 then activeHum.MoveDirection else dashBufferDir
-				combatActionRemote:FireServer("Dash", dir)
-			end
-		else
-			dashBufferUntil = 0
-		end
+	if pendingBuffer and activeChar then
+		tryFlushBufferedCommand(activeChar)
 	end
 
 	if isShiftLock and UserInputService.MouseBehavior ~= Enum.MouseBehavior.LockCenter then
@@ -4160,6 +4845,51 @@ RunService.RenderStepped:Connect(function(dt: number)
 		end
 		local effectiveLandDip = if camFeel then math.min(landCamDip, camFeel.LandingDip) else landCamDip
 
+		local targetKameFov = 0
+		if kameCamMode ~= "None" then
+			local curState = character:GetAttribute("State")
+			if kameCamOwner ~= character or not character.Parent or curState == Constants.States.Stunned or curState == Constants.States.Ragdolled then
+				kameCamMode = "None"
+				kameCamOwner = nil
+			elseif kameCamMode == "Charge" then
+				local cElapsed = os.clock() - kameCamStartAt
+				local cFrac = math.clamp(cElapsed / math.max(0.25, kameCamDuration), 0, 1)
+				targetKameFov = -4.0 * cFrac
+				if cFrac > 0.65 then
+					local microTremor = ((cFrac - 0.65) / 0.35) * 0.24
+					shakeAmplitude = math.max(shakeAmplitude, microTremor)
+				end
+			elseif kameCamMode == "Fire" then
+				local fElapsed = os.clock() - kameCamStartAt
+				local beamDur = math.max(0.25, kameCamDuration)
+				if fElapsed >= beamDur then
+					kameCamMode = "None"
+					kameCamOwner = nil
+					targetKameFov = 0
+				else
+					if fElapsed <= 0.06 then
+						local p0 = fElapsed / 0.06
+						targetKameFov = 7.0 * (1 - ((1 - p0) ^ 3))
+					elseif fElapsed <= 0.24 then
+						local p1 = (fElapsed - 0.06) / 0.18
+						local smooth = p1 * p1 * (3 - 2 * p1)
+						targetKameFov = 7.0 - 4.0 * smooth
+					else
+						targetKameFov = 3.0
+					end
+					if fElapsed <= 0.20 then
+						shakeAmplitude = math.max(shakeAmplitude, 1.45 * (1 - 0.45 * (fElapsed / 0.20)))
+					else
+						shakeAmplitude = math.max(shakeAmplitude, 0.18)
+					end
+				end
+			end
+		end
+		kameCamFov += (targetKameFov - kameCamFov) * (1 - math.exp(-clampedDt * 26))
+		if kameCamMode == "None" and math.abs(kameCamFov) < 0.02 then
+			kameCamFov = 0
+		end
+
 		local shakeVec = Vector3.zero
 		if shakeAmplitude > 0.01 then
 			shakeVec = Vector3.new(
@@ -4182,7 +4912,7 @@ RunService.RenderStepped:Connect(function(dt: number)
 			end
 		end
 		local moveFovDelta = if camFeel then camFeel.FovDelta else 0
-		cam.FieldOfView = math.clamp(70 + moveFovDelta + combatFovKick, 58, 94)
+		cam.FieldOfView = math.clamp(70 + moveFovDelta + combatFovKick + kameCamFov, 58, 94)
 	end
 end)
 
@@ -4204,17 +4934,8 @@ local function onStateChanged()
 			syncBlockingState(true)
 			return
 		end
-		if os.clock() <= dashBufferUntil then
-			dashBufferUntil = 0
-			local _, hum = getCharacterAndHumanoid()
-			local dir = if hum and hum.MoveDirection.Magnitude > 0.05 then hum.MoveDirection else dashBufferDir
-			combatActionRemote:FireServer("Dash", dir)
+		if tryFlushBufferedCommand(character) then
 			return
-		end
-		if os.clock() <= m1BufferUntil then
-			m1BufferUntil = 0
-			local spaceNow = isSpaceHeld or UserInputService:IsKeyDown(Enum.KeyCode.Space)
-			combatActionRemote:FireServer("M1", { SpaceHeld = spaceNow })
 		end
 	end
 end
@@ -4314,12 +5035,12 @@ function tryDoubleJump()
 end
 
 local function bindCharacter(character: Model)
+	sasukeCounterToken += 1
 	canDoubleJump = false
 	hasDoubleJumped = false
 	wallHopsUsed = 0
 	localParryReadyAt = 0
-	m1BufferUntil = 0
-	dashBufferUntil = 0
+	pendingBuffer = nil
 	blackFlashWindowUntil = 0
 	blackFlashWatchUntil = 0
 	table.clear(heldSkillSlots)
@@ -4503,6 +5224,7 @@ for _, child in Workspace:GetChildren() do
 	if child:IsA("Model") and child:FindFirstChildOfClass("Humanoid") then
 		R15Animator.BindCharacter(child)
 		StatusEffectVFX.BindCharacter(child)
+		attachCharacterCosmeticWatcher(child)
 	end
 end
 Workspace.ChildAdded:Connect(function(child: Instance)
@@ -4514,6 +5236,7 @@ Workspace.ChildAdded:Connect(function(child: Instance)
 			if humanoid then
 				R15Animator.BindCharacter(child)
 				StatusEffectVFX.BindCharacter(child)
+				attachCharacterCosmeticWatcher(child)
 			end
 		end)
 	end

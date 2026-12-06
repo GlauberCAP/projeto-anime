@@ -37,6 +37,7 @@ local superSpeedWeaveState: { [Model]: SuperWeaveState } = {}
 local lastKuramaCloakRepelAt: { [Model]: number } = {}
 local airSuspendTokens: { [Model]: number } = {}
 local surfaceImpactTokens: { [Model]: number } = {}
+local lastPerfectDashTriggerAt: { [Model]: number } = {}
 local cachedVfxRemote: RemoteEvent? = nil
 
 export type KnockbackOpts = {
@@ -49,6 +50,7 @@ export type KnockbackOpts = {
 	AllowGroundImpact: boolean?,
 	AllowWallImpact: boolean?,
 	WaitForDescent: boolean?,
+	WallBounce: boolean?,
 	PinDuration: number?,
 	PeelDuration: number?,
 	BonusImpactDamage: number?,
@@ -61,6 +63,7 @@ export type SurfaceImpactOpts = {
 	AllowGroundImpact: boolean?,
 	AllowWallImpact: boolean?,
 	WaitForDescent: boolean?,
+	WallBounce: boolean?,
 	PinDuration: number?,
 	PeelDuration: number?,
 	BonusImpactDamage: number?,
@@ -399,6 +402,7 @@ function CombatUtils.MonitorSurfaceImpact(
 	local allowGroundExplicit = opts ~= nil and opts.AllowGroundImpact == true
 	local strictNoGround = opts ~= nil and opts.AllowGroundImpact == false
 	local waitForDescent = opts ~= nil and opts.WaitForDescent == true
+	local wallBounce = opts ~= nil and opts.WallBounce == true
 	local pinDuration = (opts and opts.PinDuration) or 1.60
 	local peelDuration = (opts and opts.PeelDuration) or 0.45
 	local bonusDamage = if opts and opts.BonusImpactDamage ~= nil then opts.BonusImpactDamage else 4
@@ -414,6 +418,16 @@ function CombatUtils.MonitorSurfaceImpact(
 		local started = os.clock()
 		local prevPos = targetRoot.Position
 		local prevVel = targetRoot.AssemblyLinearVelocity
+
+		local function acceptSurfaceHit(hit: RaycastResult?): RaycastResult?
+			if not hit or not hit.Instance or not hit.Instance.CanCollide then
+				return nil
+			end
+			if strictNoGround and math.abs(hit.Normal.Y) >= 0.55 then
+				return nil
+			end
+			return hit
+		end
 
 		while target.Parent and targetRoot.Parent and surfaceImpactTokens[target] == token do
 			local elapsed = os.clock() - started
@@ -437,34 +451,21 @@ function CombatUtils.MonitorSurfaceImpact(
 
 			local res: RaycastResult? = nil
 			if seg.Magnitude > 0.05 then
-				local segHit = Workspace:Raycast(prevPos, seg + seg.Unit * 2.4, rp)
-				if segHit and segHit.Instance and segHit.Instance.CanCollide then
-					res = segHit
-				end
+				res = acceptSurfaceHit(Workspace:Raycast(prevPos, seg + seg.Unit * 2.4, rp))
 			end
 			if not res and vel.Magnitude > 10 then
-				local ahead = Workspace:Raycast(curPos, vel.Unit * math.clamp(vel.Magnitude * 0.055, 2.6, 6.2), rp)
-				if ahead and ahead.Instance and ahead.Instance.CanCollide then
-					res = ahead
-				end
+				res = acceptSurfaceHit(Workspace:Raycast(curPos, vel.Unit * math.clamp(vel.Magnitude * 0.055, 2.6, 6.2), rp))
 			end
 			if not res and elapsed < 0.24 and initialDir.Magnitude > 0.05 and math.abs(initialDir.Y) < 0.78 then
-				local dirHit = Workspace:Raycast(curPos, initialDir.Unit * 3.2, rp)
-				if dirHit and dirHit.Instance and dirHit.Instance.CanCollide then
-					res = dirHit
-				end
+				res = acceptSurfaceHit(Workspace:Raycast(curPos, initialDir.Unit * 3.2, rp))
 			end
-			if not res and (allowGroundExplicit or (not strictNoGround and vel.Y <= -36)) then
-				local downHit = Workspace:Raycast(curPos, Vector3.new(0, -3.6, 0), rp)
-				if downHit and downHit.Instance and downHit.Instance.CanCollide then
-					res = downHit
-				end
+			if not res and not strictNoGround and (allowGroundExplicit or vel.Y <= -36) then
+				res = acceptSurfaceHit(Workspace:Raycast(curPos, Vector3.new(0, -3.6, 0), rp))
 			end
 
 			local chosenHit: RaycastResult? = nil
 			if res and elapsed >= 0.02 then
-				local isWallHit = math.abs(res.Normal.Y) < 0.55
-				if isWallHit then
+				if math.abs(res.Normal.Y) < 0.55 then
 					if allowWall then
 						local intoWall = math.max(-vel:Dot(res.Normal), -prevVel:Dot(res.Normal))
 						local fastAlongInitial = initialDir.Magnitude > 0.05 and (-initialDir.Unit:Dot(res.Normal) > 0.30) and elapsed < 0.26
@@ -489,22 +490,82 @@ function CombatUtils.MonitorSurfaceImpact(
 			end
 
 			if chosenHit then
-				CombatUtils.PinTargetToSurface(
-					attacker,
-					target,
-					targetRoot,
-					chosenHit.Position,
-					chosenHit.Normal,
-					chosenHit.Instance.Color,
-					chosenHit.Instance.Material,
-					{
-						PinDuration = pinDuration,
-						PeelDuration = peelDuration,
-						BonusImpactDamage = bonusDamage,
+				local isVerticalWall = math.abs(chosenHit.Normal.Y) < 0.55
+				if wallBounce and isVerticalWall then
+					surfaceImpactTokens[target] = (surfaceImpactTokens[target] or 0) + 1
+					CombatUtils.ClearAirSuspend(target)
+					for _, child in targetRoot:GetChildren() do
+						if child:IsA("BodyVelocity") then
+							child:Destroy()
+						end
+					end
+
+					RagdollService.ClearPin(target)
+					StateManager.SetState(target, Constants.States.Stunned, 0.65, true)
+					if bonusDamage > 0 and hum.Health > 0 then
+						if attacker and attacker.Parent then
+							ProgressionService.TagHit(attacker, target, "WallBounce")
+						end
+						hum:TakeDamage(bonusDamage)
+					end
+
+					DestructionService.TriggerImpact({
+						Position = chosenHit.Position,
+						Normal = chosenHit.Normal,
+						Direction = initialDir,
+						Radius = 3.2,
+						Power = 42,
+						Tier = "Light",
+						Cause = "WallBounce",
+						Attacker = attacker,
 						VfxRemote = vfxRemote,
-						ImpactDir = initialDir,
-					}
-				)
+					})
+
+					if vfxRemote then
+						vfxRemote:FireAllClients("GroundSlamImpact", {
+							Position = chosenHit.Position,
+							Normal = chosenHit.Normal,
+							SurfaceColor = chosenHit.Instance.Color,
+							SurfaceMaterial = chosenHit.Instance.Material,
+							Target = target,
+							Attacker = attacker,
+							ImpactDir = initialDir,
+							PinCFrame = nil,
+							BonusDamage = bonusDamage,
+							WallBounce = true,
+						})
+					end
+
+					local wallNorm = chosenHit.Normal
+					local flatNorm = Vector3.new(wallNorm.X, 0, wallNorm.Z)
+					local bounceDir = if flatNorm.Magnitude > 0.05
+						then flatNorm.Unit
+						else Vector3.new(-initialDir.X, 0, -initialDir.Z).Unit
+					local bounceVel = bounceDir * 18 + Vector3.new(0, 14, 0)
+					targetRoot.AssemblyLinearVelocity = bounceVel
+					local bv = Instance.new("BodyVelocity")
+					bv.MaxForce = Vector3.new(1e5, 1e5, 1e5)
+					bv.Velocity = bounceVel
+					bv.Parent = targetRoot
+					Debris:AddItem(bv, 0.18)
+				else
+					CombatUtils.PinTargetToSurface(
+						attacker,
+						target,
+						targetRoot,
+						chosenHit.Position,
+						chosenHit.Normal,
+						chosenHit.Instance.Color,
+						chosenHit.Instance.Material,
+						{
+							PinDuration = pinDuration,
+							PeelDuration = peelDuration,
+							BonusImpactDamage = bonusDamage,
+							VfxRemote = vfxRemote,
+							ImpactDir = initialDir,
+						}
+					)
+				end
 				break
 			end
 
@@ -575,6 +636,7 @@ function CombatUtils.ApplyKnockback(
 			AllowGroundImpact = if opts and opts.AllowGroundImpact ~= nil then opts.AllowGroundImpact else isDownwardLaunch,
 			AllowWallImpact = if opts and opts.AllowWallImpact ~= nil then opts.AllowWallImpact else true,
 			WaitForDescent = opts and opts.WaitForDescent,
+			WallBounce = opts and opts.WallBounce,
 			PinDuration = opts and opts.PinDuration,
 			PeelDuration = opts and opts.PeelDuration,
 			BonusImpactDamage = opts and opts.BonusImpactDamage,
@@ -633,7 +695,7 @@ function CombatUtils.SlamAndPinTarget(
 	})
 end
 
-function CombatUtils.GetDamageMultiplier(attacker: Model?): number
+function CombatUtils.GetDamageMultiplier(attacker: Model?, target: Model?, isSlash: boolean?): number
 	if not attacker then
 		return 1
 	end
@@ -644,6 +706,10 @@ function CombatUtils.GetDamageMultiplier(attacker: Model?): number
 	end
 	if attacker:GetAttribute("Awakened") == true and attacker:GetAttribute("GokuKaioken") ~= true then
 		baseMult *= Constants.Awakening.DamageMultiplier
+	end
+	-- Passiva Asta: cortes causam +15% de dano contra alvos em modo Awakened
+	if target and attacker:GetAttribute("CharacterId") == "Asta" and target:GetAttribute("Awakened") == true and isSlash ~= false then
+		baseMult *= 1.15
 	end
 	return baseMult
 end
@@ -681,6 +747,7 @@ function CombatUtils.TriggerPerfectBlock(
 )
 	local now = os.clock()
 	defender:SetAttribute("BlockStartedAt", 0)
+	defender:SetAttribute("ParryCounterUntil", now + 1.15)
 	local defenderPlr = Players:GetPlayerFromCharacter(defender)
 	local noCD = defenderPlr ~= nil and defenderPlr:GetAttribute("NoCooldowns") == true
 	if not noCD then
@@ -808,6 +875,57 @@ end
 
 function CombatUtils.ResetDodgeWeaveState(character: Model)
 	superSpeedWeaveState[character] = nil
+	lastPerfectDashTriggerAt[character] = nil
+end
+
+-- Esquiva Perfeita Universal (Perfect Dash): anula golpes diretos / projéteis / skills não-agarrão dentro da janela de 0.14s do Dash
+function CombatUtils.TryTriggerPerfectDash(
+	_originRef: BasePart | CFrame | Vector3,
+	targetCharacter: Model,
+	vfxRemote: RemoteEvent?,
+	isGrab: boolean?
+): boolean
+	if isGrab then
+		return false
+	end
+	if not targetCharacter.Parent or targetCharacter:GetAttribute("GrabLocked") == true then
+		return false
+	end
+	local hum = targetCharacter:FindFirstChildOfClass("Humanoid")
+	local tRoot = targetCharacter:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if not hum or hum.Health <= 0 or not tRoot then
+		return false
+	end
+	local now = os.clock()
+	local pdUntil = targetCharacter:GetAttribute("PerfectDashUntil")
+	if typeof(pdUntil) ~= "number" or now > pdUntil then
+		return false
+	end
+	local lastAt = lastPerfectDashTriggerAt[targetCharacter]
+	if lastAt and (now - lastAt) < 4.0 then
+		return false
+	end
+
+	targetCharacter:SetAttribute("PerfectDashUntil", nil)
+	lastPerfectDashTriggerAt[targetCharacter] = now
+	targetCharacter:SetAttribute("PerfectDashCooldownEnd", now + 4.0)
+
+	local cdEnd = targetCharacter:GetAttribute("DashCooldownEnd")
+	local curRemaining = if typeof(cdEnd) == "number" then math.max(0, cdEnd - now) else 0
+	local newRemaining = curRemaining * 0.5
+	targetCharacter:SetAttribute("DashCooldownEnd", now + newRemaining)
+
+	ProgressionService.AddAwakening(targetCharacter, 5)
+
+	local resolvedRemote = vfxRemote or getVfxRemote()
+	if resolvedRemote then
+		resolvedRemote:FireAllClients("PerfectDash", {
+			Character = targetCharacter,
+			Position = tRoot.Position,
+			DashCooldownRemaining = newRemaining,
+		})
+	end
+	return true
 end
 
 -- Tenta acionar a esquiva automática em curtíssima distância (Goku Velocidade Máxima ou Sasuke Sharingan).
@@ -819,6 +937,9 @@ function CombatUtils.TryTriggerSuperSpeedDodge(
 	isAreaAttack: boolean?,
 	isGrab: boolean?
 ): boolean
+	if CombatUtils.TryTriggerPerfectDash(originRef, targetCharacter, vfxRemote, isGrab) then
+		return true
+	end
 	if isAreaAttack then
 		return false
 	end
@@ -1186,6 +1307,7 @@ export type SkillStrikeOpts = {
 	Heavy: boolean?,
 	ComboHoldSec: number?,
 	IsAreaAttack: boolean?,
+	IsGrab: boolean?,
 	DamageCategory: string?,
 	ActivationId: number?,
 	StatusEffect: string?,
@@ -1211,7 +1333,10 @@ function CombatUtils.ApplySkillStrike(
 		return false
 	end
 
-	if CombatUtils.TryTriggerSuperSpeedDodge(originRef, target, vfxRemote, opts.IsAreaAttack) then
+	if CombatUtils.TryTriggerPerfectDash(originRef, target, vfxRemote, opts.IsGrab) then
+		return false
+	end
+	if CombatUtils.TryTriggerSuperSpeedDodge(originRef, target, vfxRemote, opts.IsAreaAttack, opts.IsGrab) then
 		return false
 	end
 
@@ -1220,7 +1345,7 @@ function CombatUtils.ApplySkillStrike(
 	end
 	ProgressionService.TagHit(attacker, target, opts.SkillId)
 
-	local finalDamage = opts.Damage * CombatUtils.GetDamageMultiplier(attacker)
+	local finalDamage = opts.Damage * CombatUtils.GetDamageMultiplier(attacker, target, opts.SkillId ~= "IronFist")
 	local blocked = CombatUtils.IsBlockingAttack(originRef, target, tRoot)
 	if blocked then
 		if opts.GuardBreak then

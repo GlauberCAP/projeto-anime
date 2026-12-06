@@ -7,8 +7,8 @@ export type CharacterConfig = Natsu.CharacterConfig
 
 local Goku: CharacterConfig = {
 	Id = "Goku",
-	DisplayName = "Son Goku",
-	Anime = "Dragon Ball Z",
+	DisplayName = "The Space Warrior",
+	Anime = "Dragon Cubes",
 	Classifications = {
 		Anime = "DragonBall",
 		FightingStyle = "Fists",

@@ -218,7 +218,7 @@ local function applyDefaultTargetHit(proj: ActiveProjectile, target: Model, hitP
 	CombatUtils.NotifyDefenseCloneHit(target, 0.25)
 	ProgressionService.TagHit(proj.Owner, target, proj.SkillId)
 	local blockOrigin = CFrame.new(proj.LastPos - proj.Dir * 2.5)
-	local mult = CombatUtils.GetDamageMultiplier(proj.Owner)
+	local mult = CombatUtils.GetDamageMultiplier(proj.Owner, target, proj.SkillId == "BlackSlash")
 	local finalDmg = proj.Damage * mult
 
 	local normalBlocked = CombatUtils.IsBlockingAttack(blockOrigin, target, tRoot)

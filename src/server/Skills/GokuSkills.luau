@@ -549,7 +549,7 @@ function GokuSkills.ExecuteKaiokenAssault(
 					local cHum = cand:FindFirstChildOfClass("Humanoid")
 					local cRoot = getRoot(cand)
 					if cHum and cHum.Health > 0 and cRoot and not cand:GetAttribute("GrabLocked") then
-						if ctx.CombatUtils.TryTriggerSuperSpeedDodge(latestRoot, cand, vfxRemote, false) then
+						if ctx.CombatUtils.TryTriggerSuperSpeedDodge(latestRoot, cand, vfxRemote, false, true) then
 							continue
 						end
 						hitTarget = cand
@@ -644,7 +644,7 @@ function GokuSkills.ExecuteKaiokenAssault(
 					local cHum = cand:FindFirstChildOfClass("Humanoid")
 					local cRoot = getRoot(cand)
 					if cHum and cHum.Health > 0 and cRoot and not cand:GetAttribute("GrabLocked") then
-						if ctx.CombatUtils.TryTriggerSuperSpeedDodge(latestRoot, cand, vfxRemote, false) then
+						if ctx.CombatUtils.TryTriggerSuperSpeedDodge(latestRoot, cand, vfxRemote, false, true) then
 							continue
 						end
 						hitTarget = cand

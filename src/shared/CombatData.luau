@@ -37,6 +37,11 @@ export type DestructionProfile = {
 	Power: number,
 }
 
+export type CharacterPassiveDef = {
+	Name: { en: string, pt: string },
+	Summary: { en: string, pt: string },
+}
+
 local CombatData = {}
 
 CombatData.DestructionTierRank = {
@@ -92,7 +97,7 @@ CombatData.M1Steps = {
 		ActiveDuration = 0.08,
 		Endlag = 0.35,
 		DashCancelAt = 0.14,
-		Hitstop = 0.042,
+		Hitstop = 0.03,
 		HitReaction = "HitRight",
 		DestructionTier = "None",
 		DestructionRadius = 0,
@@ -104,7 +109,7 @@ CombatData.M1Steps = {
 		ActiveDuration = 0.08,
 		Endlag = 0.35,
 		DashCancelAt = 0.14,
-		Hitstop = 0.042,
+		Hitstop = 0.03,
 		HitReaction = "HitLeft",
 		DestructionTier = "None",
 		DestructionRadius = 0,
@@ -116,7 +121,7 @@ CombatData.M1Steps = {
 		ActiveDuration = 0.085,
 		Endlag = 0.37,
 		DashCancelAt = 0.15,
-		Hitstop = 0.046,
+		Hitstop = 0.03,
 		HitReaction = "HitUppercut",
 		DestructionTier = "None",
 		DestructionRadius = 0,
@@ -128,7 +133,7 @@ CombatData.M1Steps = {
 		ActiveDuration = 0.085,
 		Endlag = 0.38,
 		DashCancelAt = 0.15,
-		Hitstop = 0.050,
+		Hitstop = 0.03,
 		HitReaction = "HitGut",
 		DestructionTier = "None",
 		DestructionRadius = 0,
@@ -140,7 +145,7 @@ CombatData.M1Steps = {
 		ActiveDuration = 0.10,
 		Endlag = 0.68,
 		DashCancelAt = 0.34,
-		Hitstop = 0.088,
+		Hitstop = 0.07,
 		HitReaction = "HitGut",
 		DestructionTier = "Heavy",
 		DestructionRadius = 5.4,
@@ -187,6 +192,91 @@ function CombatData.GetM1Spec(step: number, variant: string?, isSprintStrike: bo
 		DestructionRadius = base.DestructionRadius,
 		DestructionPower = base.DestructionPower,
 	}
+end
+
+CombatData.CharacterPassives = {
+	Natsu = {
+		Name = { en = "Dragon Ember", pt = "Brasa do Dragão" },
+		Summary = {
+			en = "5th M1 inflicts short Burn (1.5s Fire).",
+			pt = "5º M1 aplica Fire curto (1,5s de queimadura).",
+		},
+	},
+	Yuji = {
+		Name = { en = "Divergent Spark", pt = "Faísca Divergente" },
+		Summary = {
+			en = "5th M1 has a passive chance to trigger Black Flash.",
+			pt = "5º M1 tem chance passiva de disparar Fulgor Negro.",
+		},
+	},
+	Goku = {
+		Name = { en = "Instant Rhythm", pt = "Ritmo Instantâneo" },
+		Summary = {
+			en = "Landing 5th M1 reduces Dash cooldown by 0.35s.",
+			pt = "Acertar o 5º M1 reduz 0,35s do cooldown do Dash.",
+		},
+	},
+	Naruto = {
+		Name = { en = "Kurama Flow", pt = "Fluxo de Kurama" },
+		Summary = {
+			en = "M1 4 and M1 5 grant +25% bonus Awakening charge.",
+			pt = "Acertar M1 4 ou M1 5 concede +25% de carga extra de Awakening.",
+		},
+	},
+	Sasuke = {
+		Name = { en = "Sharingan Reflex", pt = "Reflexo Sharingan" },
+		Summary = {
+			en = "Parry or Sharingan dodge grants +18% move speed for 2.0s.",
+			pt = "Parry ou esquiva do Sharingan garante +18% de velocidade por 2,0s.",
+		},
+	},
+	Luffy = {
+		Name = { en = "Elastic Launch", pt = "Impulso Elástico" },
+		Summary = {
+			en = "5th M1 applies +15% horizontal knockback for Wall Bounces.",
+			pt = "5º M1 aplica +15% de knockback horizontal (facilita Wall Bounce).",
+		},
+	},
+	Jotaro = {
+		Name = { en = "Stand Precision", pt = "Precisão do Stand" },
+		Summary = {
+			en = "Landing M1 1–4 in sequence speeds up 5th M1 startup by 15%.",
+			pt = "Acertar os 4 primeiros M1s seguidos reduz o startup do 5º M1 em 15%.",
+		},
+	},
+	Gon = {
+		Name = { en = "Rock Breaker", pt = "Quebra-Rocha" },
+		Summary = {
+			en = "5th M1 deals +20% guard damage and adds +0.3s Guard Break stun.",
+			pt = "5º M1 causa +20% de dano na guarda e +0,3s de stun no Guard Break.",
+		},
+	},
+	Asta = {
+		Name = { en = "Anti-Awaken Edge", pt = "Gume Anti-Despertar" },
+		Summary = {
+			en = "Sword slashes deal +15% bonus damage to Awakened foes.",
+			pt = "Cortes causam +15% de dano contra alvos em modo Awakened.",
+		},
+	},
+	Ichigo = {
+		Name = { en = "Shunpo Cadence", pt = "Cadência Shunpo" },
+		Summary = {
+			en = "M1 1–4 attack 5% faster right after performing a Dash.",
+			pt = "M1 1–4 têm cadência 5% mais ágil logo após um Dash.",
+		},
+	},
+} :: { [string]: CharacterPassiveDef }
+
+function CombatData.GetPassiveSummary(charId: string?, lang: string?): string
+	if typeof(charId) ~= "string" then
+		return ""
+	end
+	local def = CombatData.CharacterPassives[charId]
+	if not def then
+		return ""
+	end
+	local usePt = (lang == "pt")
+	return if usePt then def.Summary.pt else def.Summary.en
 end
 
 return CombatData

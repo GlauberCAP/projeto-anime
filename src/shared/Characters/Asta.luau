@@ -7,8 +7,8 @@ export type CharacterConfig = Natsu.CharacterConfig
 
 local Asta: CharacterConfig = {
 	Id = "Asta",
-	DisplayName = "Asta",
-	Anime = "Black Clover",
+	DisplayName = "The Magicless Child",
+	Anime = "White Flower",
 	Classifications = {
 		Anime = "BlackClover",
 		FightingStyle = "Sword",

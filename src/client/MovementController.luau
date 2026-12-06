@@ -41,6 +41,7 @@ export type MovementControllerInstance = {
 	SyncImmediateSpeed: (self: MovementControllerInstance, isSprinting: boolean) -> (),
 	NotifyJump: (self: MovementControllerInstance) -> (),
 	NotifyLandingImpact: (self: MovementControllerInstance, strength: number) -> (),
+	PulseFOV: (self: MovementControllerInstance, deltaDegrees: number, holdDuration: number?, decayRate: number?) -> (),
 
 	-- Hooks prontos para sistemas futuros (Dash, Air Dash, Double Jump, Esquiva, Block, Stun, Transformações)
 	SetSpeedModifier: (self: MovementControllerInstance, tag: string, multiplier: number) -> (),
@@ -62,6 +63,10 @@ type InternalMovementController = MovementControllerInstance & {
 	_prevMoveDir: Vector3,
 	_reversalUntil: number,
 	_currentFovDelta: number,
+	_fovPunch: number,
+	_fovPunchTarget: number,
+	_fovPunchHoldUntil: number,
+	_fovPunchDecayRate: number,
 	_smoothedMotionOffset: Vector3,
 	_jumpCamLift: number,
 	_landCamDip: number,
@@ -409,9 +414,20 @@ local function stepCameraFeel(
 		self._currentFovDelta = 0
 	end
 
+	local curNow = os.clock()
+	if curNow < self._fovPunchHoldUntil then
+		local punchInAlpha = 1 - math.exp(-dt * 48)
+		self._fovPunch += (self._fovPunchTarget - self._fovPunch) * punchInAlpha
+	elseif math.abs(self._fovPunch) > 0.02 then
+		self._fovPunch *= math.exp(-dt * self._fovPunchDecayRate)
+		if math.abs(self._fovPunch) < 0.02 then
+			self._fovPunch = 0
+		end
+	end
+
 	local out = self._camOutput
 	out.OffsetDelta = self._smoothedMotionOffset + Vector3.new(0, self._jumpCamLift, 0)
-	out.FovDelta = self._currentFovDelta
+	out.FovDelta = self._currentFovDelta + self._fovPunch
 	out.LandingDip = self._landCamDip
 	return out
 end
@@ -445,6 +461,10 @@ function MovementController.Bind(character: Model): MovementControllerInstance?
 		_prevMoveDir = Vector3.zero,
 		_reversalUntil = 0,
 		_currentFovDelta = 0,
+		_fovPunch = 0,
+		_fovPunchTarget = 0,
+		_fovPunchHoldUntil = 0,
+		_fovPunchDecayRate = 16,
 		_smoothedMotionOffset = Vector3.zero,
 		_jumpCamLift = 0,
 		_landCamDip = 0,
@@ -534,6 +554,15 @@ function MovementController.Bind(character: Model): MovementControllerInstance?
 		end
 		local dip = -math.clamp(0.10 + strength * 0.24, 0.10, 0.34)
 		self._landCamDip = math.min(self._landCamDip, dip)
+	end
+
+	function self:PulseFOV(deltaDegrees: number, holdDuration: number?, decayRate: number?)
+		if self._destroyed then
+			return
+		end
+		self._fovPunchTarget = math.clamp(deltaDegrees, -14, 14)
+		self._fovPunchHoldUntil = os.clock() + math.max(0.015, holdDuration or 0.05)
+		self._fovPunchDecayRate = math.max(4, decayRate or 16)
 	end
 
 	function self:SetSpeedModifier(tag: string, multiplier: number)

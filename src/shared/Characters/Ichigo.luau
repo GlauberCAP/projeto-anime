@@ -7,8 +7,8 @@ export type CharacterConfig = Natsu.CharacterConfig
 
 local Ichigo: CharacterConfig = {
 	Id = "Ichigo",
-	DisplayName = "Ichigo Kurosaki",
-	Anime = "Bleach",
+	DisplayName = "Red-Haired Reaper",
+	Anime = "Soul World",
 	Classifications = {
 		Anime = "Bleach",
 		FightingStyle = "Sword",

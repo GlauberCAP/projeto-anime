@@ -930,7 +930,7 @@ local function applyRasenganTargetImpact(
 		return
 	end
 
-	if ctx.CombatUtils.TryTriggerSuperSpeedDodge(curRoot, hitTarget, vfxRemote, false) then
+	if ctx.CombatUtils.TryTriggerSuperSpeedDodge(curRoot, hitTarget, vfxRemote, false, true) then
 		return
 	end
 

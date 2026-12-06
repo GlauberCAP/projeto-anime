@@ -424,6 +424,9 @@ function SasukeSkills.ExecuteSasukeShuriken(
 					local activeDir = if proj and proj.Dir.Magnitude > 0.05 then proj.Dir.Unit else segDir
 					local fullDmg = overrideFullDmg or (baseFuumaDmg * ctx.CombatUtils.GetDamageMultiplier(character))
 
+					if ctx.CombatUtils.TryTriggerPerfectDash(curPos, target, vfxRemote, false) then
+						return true
+					end
 					if ctx.CombatUtils.GetDefenseCloneOwner(target) ~= nil then
 						ctx.CombatUtils.NotifyDefenseCloneHit(target, 0.24)
 						hitHum:TakeDamage(fullDmg)
@@ -1008,9 +1011,11 @@ function SasukeSkills.ExecuteChidori(
 		if blocked then
 			local bDmg = ctx.CombatUtils.ApplyBlockedDamage(tHum, skill.Damage or 28, true)
 			tRoot.AssemblyLinearVelocity = Vector3.zero
+			ctx.StatusEffectService.TriggerElementalHit(hitTarget, character, "Lightning", vfxRemote)
 			ctx.StatusEffectService.Apply(hitTarget, character, "Paralyze", {
 				Duration = 1.5,
 				SourceSkillId = "Chidori",
+				SkipElementalTrigger = true,
 			})
 			ctx.StateManager.SetState(hitTarget, ctx.Constants.States.Stunned, 1.5, true)
 			ctx.ProgressionService.RegisterSkillHit(character, hitTarget, "Chidori", chidoriActId)
@@ -1043,9 +1048,11 @@ function SasukeSkills.ExecuteChidori(
 		ctx.ApplyPush(tRoot, strikeDir, 14, 0, 0.08, true)
 
 		if tHum.Health > 0 then
+			ctx.StatusEffectService.TriggerElementalHit(hitTarget, character, "Lightning", vfxRemote)
 			ctx.StatusEffectService.Apply(hitTarget, character, "Paralyze", {
 				Duration = 1.5,
 				SourceSkillId = "Chidori",
+				SkipElementalTrigger = true,
 			})
 			ctx.StateManager.SetState(hitTarget, ctx.Constants.States.Stunned, 1.5, true)
 		end

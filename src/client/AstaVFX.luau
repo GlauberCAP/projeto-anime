@@ -2,7 +2,6 @@
 
 -- VFX próprios do Asta (Black Clover):
 -- Antimagia abissal (negro puro + bordas neon carmesim + raios irregulares + lâmina gigante Black Divider).
--- Construído apenas com geometria 3D, Trails, Beams e Impact Frames (sem partículas padrão do Roblox).
 
 local Debris = game:GetService("Debris")
 local RunService = game:GetService("RunService")
@@ -82,11 +81,22 @@ function AstaVFX.AttachSwordTrail(character: Model, duration: number, heavy: boo
 		local baseAtt = blade:FindFirstChild("SwordBase")
 		local tipAtt = blade:FindFirstChild("SwordTip")
 		if baseAtt and baseAtt:IsA("Attachment") and tipAtt and tipAtt:IsA("Attachment") then
+			-- Reduz largura útil para acompanhar apenas o fio da ponta e nunca formar triângulos gigantes
+			local edgeInner = Instance.new("Attachment")
+			edgeInner.Name = "SwordTrailInner"
+			edgeInner.Position = tipAtt.Position:Lerp(baseAtt.Position, if heavy then 0.24 else 0.16)
+			edgeInner.Parent = blade
+
+			local edgeOuter = Instance.new("Attachment")
+			edgeOuter.Name = "SwordTrailOuter"
+			edgeOuter.Position = tipAtt.Position
+			edgeOuter.Parent = blade
+
 			local trail = Instance.new("Trail")
-			trail.Attachment0 = baseAtt
-			trail.Attachment1 = tipAtt
-			trail.Lifetime = if heavy then 0.24 else 0.16
-			trail.MinLength = 0.04
+			trail.Attachment0 = edgeInner
+			trail.Attachment1 = edgeOuter
+			trail.Lifetime = 0.12
+			trail.MinLength = 0.05
 			trail.FaceCamera = false
 			trail.LightEmission = 0.65
 			trail.Color = ColorSequence.new({
@@ -94,10 +104,15 @@ function AstaVFX.AttachSwordTrail(character: Model, duration: number, heavy: boo
 				ColorSequenceKeypoint.new(0.45, AM_BLACK),
 				ColorSequenceKeypoint.new(1, AM_CRIMSON),
 			})
+			trail.WidthScale = NumberSequence.new({
+				NumberSequenceKeypoint.new(0.0, 0.9),
+				NumberSequenceKeypoint.new(0.5, 0.4),
+				NumberSequenceKeypoint.new(1.0, 0.0),
+			})
 			trail.Transparency = NumberSequence.new({
-				NumberSequenceKeypoint.new(0, 0.06),
-				NumberSequenceKeypoint.new(0.55, 0.35),
-				NumberSequenceKeypoint.new(1, 1),
+				NumberSequenceKeypoint.new(0.0, 0.22),
+				NumberSequenceKeypoint.new(0.55, 0.62),
+				NumberSequenceKeypoint.new(1.0, 1.0),
 			})
 			trail.Parent = blade
 
@@ -105,60 +120,28 @@ function AstaVFX.AttachSwordTrail(character: Model, duration: number, heavy: boo
 				if trail.Parent then
 					trail.Enabled = false
 				end
-				Debris:AddItem(trail, 0.26)
+				Debris:AddItem(trail, 0.16)
+				Debris:AddItem(edgeInner, 0.16)
+				Debris:AddItem(edgeOuter, 0.16)
 			end)
 			return
 		end
 	end
 
-	AnimeVFX.AttachLimbTrail(character, "RightHand", AM_BLACK, AM_CRIMSON, duration, if heavy then 1.25 else 0.9)
+	AnimeVFX.AttachLimbTrail(character, "RightHand", AM_BLACK, AM_CRIMSON, duration, if heavy then 0.90 else 0.62)
 end
 
 function AstaVFX.SpawnM1AntiMagic(character: Model, comboStep: number)
 	local isFinisher = comboStep >= 5
-	AstaVFX.AttachSwordTrail(character, if isFinisher then 0.44 else 0.26, isFinisher)
-
 	local swordModel = character:FindFirstChild("DanmaSword")
 	local blade = if swordModel then swordModel:FindFirstChild("BladeBody") else nil
-	local origin = if blade and blade:IsA("BasePart") then blade.Position else nil
+	local tipAtt = if blade then blade:FindFirstChild("SwordTip") else nil
+	local origin = if tipAtt and tipAtt:IsA("Attachment")
+		then tipAtt.WorldPosition
+		elseif blade and blade:IsA("BasePart") then blade.Position
+		else nil
 	if origin then
-		AnimeVFX.SpawnLightningArcs(origin, if isFinisher then 3 else 1, AM_CRIMSON, AM_BLACK, if isFinisher then 2.4 else 1.4, 0.10, 0.14)
-	end
-end
-
-function AstaVFX.SpawnM1Slash(character: Model, comboStep: number)
-	local root = character:FindFirstChild("HumanoidRootPart") :: BasePart?
-	if not root then
-		return
-	end
-
-	local isFinisher = comboStep >= 5
-	if isFinisher then
-		local slamPos = root.Position + root.CFrame.LookVector * 3.8 + Vector3.new(0, -1.6, 0)
-		AnimeVFX.SpawnShockwaveRing(CFrame.new(slamPos), 1.0, 6.4, 0.85, AM_CRIMSON, 0.28)
-		AnimeVFX.SpawnGroundCrater(slamPos - Vector3.new(0, 1.0, 0), 4.6, 8)
-		AnimeVFX.SpawnGroundCrack(slamPos, root.CFrame.LookVector, 9.0, AM_CRIMSON)
-		AnimeVFX.SpawnSparkShards(slamPos + Vector3.new(0, 1.0, 0), 12, AM_CRIMSON, AM_BLACK, 30, 0.78, 0.15)
-		AnimeVFX.SpawnLightningArcs(slamPos + Vector3.new(0, 1.2, 0), 5, AM_CRIMSON, AM_BLACK, 3.4, 0.14, 0.18)
-	else
-		local tilt = if comboStep == 1
-			then CFrame.Angles(0, 0, math.rad(36))
-			elseif comboStep == 2 then CFrame.Angles(0, 0, math.rad(-34))
-			elseif comboStep == 3 then CFrame.Angles(0, 0, math.rad(4))
-			else CFrame.Angles(0, 0, math.rad(-8))
-		local cf = root.CFrame * CFrame.new(0, 0.25, -2.8) * tilt
-		AnimeVFX.SpawnCrescentSlash(
-			cf,
-			1.6,
-			4.7,
-			175,
-			0.66,
-			AM_BLACK,
-			AM_CRIMSON,
-			0.22,
-			if comboStep % 2 == 0 then 36 else -36
-		)
-		AnimeVFX.SpawnSparkShards(cf.Position, 6, AM_CRIMSON, AM_BLACK, 22, 0.52, 0.08)
+		AnimeVFX.SpawnLightningArcs(origin, if isFinisher then 2 else 1, AM_CRIMSON, AM_BLACK, if isFinisher then 2.2 else 1.2, 0.09, 0.12)
 	end
 end
 

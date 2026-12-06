@@ -7,8 +7,8 @@ export type CharacterConfig = Natsu.CharacterConfig
 
 local Yuji: CharacterConfig = {
 	Id = "Yuji",
-	DisplayName = "Yuji Itadori",
-	Anime = "Jujutsu Kaisen",
+	DisplayName = "Vessel of the King",
+	Anime = "Jutsu",
 	Classifications = {
 		Anime = "JujutsuKaisen",
 		FightingStyle = "Fists",

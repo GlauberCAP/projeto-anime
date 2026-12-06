@@ -7,8 +7,8 @@ export type CharacterConfig = Natsu.CharacterConfig
 
 local Jotaro: CharacterConfig = {
 	Id = "Jotaro",
-	DisplayName = "Jotaro Kujo",
-	Anime = "JoJo Part 3",
+	DisplayName = "The Possessed",
+	Anime = "Very Bizarre",
 	Classifications = {
 		Anime = "JoJo",
 		FightingStyle = "Fists",
@@ -58,7 +58,7 @@ local Jotaro: CharacterConfig = {
 			Cooldown = 12,
 			Damage = 14,
 			GuardBreak = false,
-			Description = "Star Platinum inhales with tremendous force, pulling every enemy inside the vacuum cone toward Jotaro.",
+			Description = "Star Platinum inhales with tremendous force, pulling every enemy inside the vacuum cone toward The Possessed.",
 		},
 	},
 }

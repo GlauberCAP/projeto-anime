@@ -24,6 +24,7 @@ export type ElementType = "None" | "Fire" | "Lightning" | "Energy" | "Wind" | "A
 export type HitAudioProfile = {
 	Style: AttackStyle?,
 	Heavy: boolean?,
+	ComboStep: number?,
 	Element: ElementType?,
 	HasExplosion: boolean?,
 	ExplosionScale: number?,
@@ -76,7 +77,7 @@ local SOUND_DEFS: { [string]: SoundDef } = {
 	-- Movimento, Pulo, Defesa, Clones, Vento & Energia Ki/Reiatsu (zero momentos de silêncio)
 	GuardRaise = { Id = "rbxassetid://9113818686", Polyphony = 3, StartAt = 0.01, MaxDuration = 0.36 },
 	ClonePoof = { Id = "rbxassetid://9113044667", Polyphony = 3, StartAt = 0.01, MaxDuration = 0.48 },
-	DashWind = { Id = "rbxassetid://9120704978", Polyphony = 5, StartAt = 0.01, MaxDuration = 0.50 },
+	DashWind = { Id = "rbxassetid://9120704978", Polyphony = 5, StartAt = 0.01, MaxDuration = 0.26, FadeOutTail = true },
 	AirWhoosh = { Id = "rbxassetid://9116415925", Polyphony = 4, StartAt = 0.05, MaxDuration = 0.72 },
 	AirWhooshLoop = { Id = "rbxassetid://9116415925", Polyphony = 3, StartAt = 0.08, Looped = true },
 	WindGustLoop = { Id = "rbxassetid://9113840530", Polyphony = 3, StartAt = 0.05, Looped = true },
@@ -97,6 +98,7 @@ type ChannelSlot = {
 	Part: Part,
 	Sound: Sound,
 	MuffleEq: EqualizerSoundEffect,
+	PunchBoost: EqualizerSoundEffect?,
 	Token: number,
 	MaxDuration: number?,
 	FadeOutTail: boolean?,
@@ -104,6 +106,8 @@ type ChannelSlot = {
 	TargetAnchor: BasePart?,
 	IsLoopBusy: boolean,
 }
+
+local PUNCH_STEP_PITCHES: { number } = { 0.96, 1.00, 1.05, 1.10 }
 
 type KeyBank = {
 	Slots: { ChannelSlot },
@@ -159,6 +163,14 @@ function CombatSFX.Init()
 	local existingGroup = SoundService:FindFirstChild("CombatSFXGroup")
 	if existingGroup and existingGroup:IsA("SoundGroup") then
 		sfxGroup = existingGroup
+		local existingComp = existingGroup:FindFirstChild("CombatLimiter")
+		if existingComp and existingComp:IsA("CompressorSoundEffect") then
+			existingComp.Threshold = -5
+			existingComp.Ratio = 3.0
+			existingComp.Attack = 0.004
+			existingComp.Release = 0.15
+			existingComp.GainMakeup = 3.5
+		end
 	else
 		local grp = Instance.new("SoundGroup")
 		grp.Name = "CombatSFXGroup"
@@ -167,11 +179,11 @@ function CombatSFX.Init()
 
 		local comp = Instance.new("CompressorSoundEffect")
 		comp.Name = "CombatLimiter"
-		comp.Threshold = -8
-		comp.Ratio = 4.0
+		comp.Threshold = -5
+		comp.Ratio = 3.0
 		comp.Attack = 0.004
 		comp.Release = 0.15
-		comp.GainMakeup = 2.2
+		comp.GainMakeup = 3.5
 		comp.Parent = grp
 
 		sfxGroup = grp
@@ -220,11 +232,24 @@ function CombatSFX.Init()
 			eq.Enabled = false
 			eq.Parent = s
 
+			local punchBoost: EqualizerSoundEffect? = nil
+			if key == "PunchHeavy" or string.sub(key, 1, 8) == "PunchBag" then
+				local boost = Instance.new("EqualizerSoundEffect")
+				boost.Name = "PunchBoost"
+				boost.LowGain = 3.2
+				boost.MidGain = 1.6
+				boost.HighGain = 2.6
+				boost.Enabled = true
+				boost.Parent = s
+				punchBoost = boost
+			end
+
 			table.insert(preloadSounds, s)
 			table.insert(slots, {
 				Part = p,
 				Sound = s,
 				MuffleEq = eq,
+				PunchBoost = punchBoost,
 				Token = 0,
 				MaxDuration = def.MaxDuration,
 				FadeOutTail = def.FadeOutTail,
@@ -243,7 +268,14 @@ function CombatSFX.Init()
 	end)
 end
 
-local function playKey(key: string, pos: Vector3, volume: number, speed: number, muffled: boolean?)
+local function playKey(
+	key: string,
+	pos: Vector3,
+	volume: number,
+	speed: number,
+	muffled: boolean?,
+	maxDurationOverride: number?
+)
 	if not initialized then
 		CombatSFX.Init()
 	end
@@ -259,6 +291,9 @@ local function playKey(key: string, pos: Vector3, volume: number, speed: number,
 	local myToken = slot.Token
 	slot.Part.Position = pos
 	slot.MuffleEq.Enabled = (muffled == true)
+	if slot.PunchBoost then
+		slot.PunchBoost.Enabled = (muffled ~= true)
+	end
 
 	local s = slot.Sound
 	s:Stop()
@@ -269,8 +304,9 @@ local function playKey(key: string, pos: Vector3, volume: number, speed: number,
 		s.TimePosition = slot.StartAt
 	end
 
-	if slot.MaxDuration then
-		local dur = slot.MaxDuration / math.max(0.5, s.PlaybackSpeed)
+	local maxDur = maxDurationOverride or slot.MaxDuration
+	if maxDur then
+		local dur = maxDur / math.max(0.5, s.PlaybackSpeed)
 		if slot.FadeOutTail and dur > 0.16 then
 			local fadeDur = 0.14
 			task.delay(dur - fadeDur, function()
@@ -440,10 +476,10 @@ end
 -- Swing de ataque (soco no ar ou corte de espada de anime)
 function CombatSFX.PlaySwing(pos: Vector3, isSword: boolean, isFinisher: boolean, element: ElementType?)
 	if isSword then
-		playKey("SwordSwing", pos, if isFinisher then 0.68 else 0.52, if isFinisher then 0.94 else 1.14)
-		playKey("SwordSwoosh", pos, if isFinisher then 0.44 else 0.32, if isFinisher then 1.05 else 1.24)
+		playKey("SwordSwing", pos, 0.32, if isFinisher then 0.96 else 1.14)
+		playKey("SwordSwoosh", pos, 0.20, if isFinisher then 1.05 else 1.24)
 	else
-		playKey("PunchWhoosh", pos, if isFinisher then 0.58 else 0.42, if isFinisher then 1.0 else 1.24)
+		playKey("PunchWhoosh", pos, if isFinisher then 0.26 else 0.16, if isFinisher then 1.26 else 1.32)
 	end
 	if isFinisher and element and element ~= "None" and element ~= "AntiMagic" then
 		playElementLayer(pos, element, false)
@@ -469,15 +505,19 @@ function CombatSFX.PlayImpact(pos: Vector3, profile: HitAudioProfile)
 	end
 
 	if style == "Slash" then
-		playKey("SwordSliceHit", pos, if heavy then 0.84 else 0.68, if heavy then 0.95 else 1.10)
-		playKey("SwordMetalHit", pos, if heavy then 0.58 else 0.40, if heavy then 0.96 else 1.16)
+		playKey("SwordSliceHit", pos, if heavy then 1.15 else 0.95, if heavy then 0.95 else 1.10)
+		playKey("SwordMetalHit", pos, if heavy then 0.52 else 0.32, if heavy then 0.96 else 1.16)
 	else
 		if heavy then
-			playKey("PunchHeavy", pos, 0.88, 0.92)
-			playKey("PunchBag1", pos, 0.62, 0.84)
+			playKey("PunchHeavy", pos, 1.15, 0.88)
+			playKey("PunchBag1", pos, 0.80, 0.78)
+			playKey("ExplosionImpact", pos, 0.30, 1.35, false, 0.24)
 		else
+			local comboStep = profile.ComboStep
+			local stepPitch = if comboStep and PUNCH_STEP_PITCHES[comboStep] then PUNCH_STEP_PITCHES[comboStep] else 1.0
 			local punchKey = PUNCH_KEYS[math.random(1, #PUNCH_KEYS)]
-			playKey(punchKey, pos, 0.80, 1.0)
+			playKey(punchKey, pos, 0.95, stepPitch)
+			playKey("PunchBag4", pos, 0.55, 1.40)
 		end
 	end
 
@@ -521,7 +561,7 @@ end
 
 -- Dash / Shunpo / Avanço rápido (corte seco no ar)
 function CombatSFX.PlayDash(pos: Vector3, element: ElementType?)
-	playKey("DashWind", pos, 0.56, 1.14)
+	playKey("DashWind", pos, 0.28, 1.14)
 	if element == "Fire" then
 		playKey("FireTorchWave", pos, 0.22, 1.18)
 	elseif element == "Lightning" then
@@ -556,7 +596,7 @@ end
 
 -- Pulo / Duplo pulo com deslocamento de ar e tecido sem vazio
 function CombatSFX.PlayJump(pos: Vector3, isDouble: boolean?)
-	playKey("DashWind", pos, if isDouble then 0.48 else 0.30, if isDouble then 1.34 else 1.18)
+	playKey("DashWind", pos, if isDouble then 0.24 else 0.15, if isDouble then 1.34 else 1.18)
 	if isDouble then
 		playKey("GuardRaise", pos, 0.34, 1.24)
 	end
@@ -649,11 +689,14 @@ function CombatSFX.PlayBlackFlash(pos: Vector3, isCrit: boolean)
 	})
 end
 
--- Choque frontal entre dois M1s (faísca metálica + impacto seco)
-function CombatSFX.PlayClash(pos: Vector3)
-	playKey("SwordMetalHit", pos, 0.78, 1.24)
-	playKey("SwordSliceHit", pos, 0.52, 1.32)
-	playKey("PunchHeavy", pos, 0.58, 1.12)
+-- Choque frontal entre dois M1s (faísca metálica + impacto seco; escala pitch e presença na cadeia 1..3)
+function CombatSFX.PlayClash(pos: Vector3, chainCount: number?)
+	local stepScale = math.clamp((chainCount or 1) - 1, 0, 2)
+	local pitchBoost = 1 + stepScale * 0.10
+	local volBoost = 1 + stepScale * 0.10
+	playKey("SwordMetalHit", pos, math.min(0.95, 0.78 * volBoost), 1.24 * pitchBoost)
+	playKey("SwordSliceHit", pos, math.min(0.75, 0.52 * volBoost), 1.32 * pitchBoost)
+	playKey("PunchHeavy", pos, math.min(0.78, 0.58 * volBoost), 1.12 * pitchBoost)
 end
 
 -- Choque metálico estilo anime (kunais/shurikens se chocando no ar: tilintar agudo de aço)
@@ -682,9 +725,9 @@ end
 -- Quebra de estruturas e destroços do cenário (grave pesado + estilhaços)
 function CombatSFX.PlayDestruction(pos: Vector3, power: number?)
 	local scale = math.clamp((power or 60) / 80, 0.55, 1.15)
-	playKey("PunchBag4", pos, 0.62 * scale, 0.56, true)
-	playKey("ExplosionImpact", pos, 0.42 * scale, 0.78)
-	playKey("GlassBreak1", pos, 0.28 * scale, 0.74)
+	playKey("PunchHeavy", pos, 0.85 * scale, 0.65)
+	playKey("ExplosionImpact", pos, 0.55 * scale, 0.82)
+	playKey("GlassBreak1", pos, 0.30 * scale, 0.75)
 end
 
 -- Bloqueio Perfeito / Parry (ressoar metálico limpo e brilhante)
