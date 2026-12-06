@@ -261,13 +261,354 @@ local function setStandFadeAlpha(stand: StandRig, fadeOutAlpha: number)
 	end
 end
 
+type ActiveM1Stand = {
+	Stand: StandRig,
+	Conn: RBXScriptConnection,
+	AuraEmitter: ParticleEmitter?,
+	ComboStep: number,
+	ActionStart: number,
+	ActionDuration: number,
+	LastM1At: number,
+	BurstIdx: number,
+	RingFired: boolean,
+}
+
+local activeM1Stands: { [Model]: ActiveM1Stand } = {}
+
+local function spawnStandPunchGhost(originPos: Vector3, dir: Vector3, isLeft: boolean)
+	local folder = makeVFXFolder()
+	local ghost = Instance.new("Part")
+	ghost.Name = "StandM1OraGhost"
+	ghost.Shape = Enum.PartType.Block
+	ghost.Size = Vector3.new(0.85, 0.85, 2.5)
+	ghost.Color = if isLeft then STAND_AURA else STAND_CORE
+	ghost.Material = Enum.Material.Neon
+	ghost.Transparency = 0.28
+	ghost.Anchored = true
+	ghost.CanCollide = false
+	ghost.CanQuery = false
+	ghost.CanTouch = false
+	ghost.CastShadow = false
+	local startPos = originPos + dir * 0.4
+	ghost.CFrame = CFrame.lookAt(startPos, startPos + dir)
+	ghost.Parent = folder
+	Debris:AddItem(ghost, 0.12)
+end
+
+local function buildStandM1Pose(step: number, elapsed: number, duration: number, burstIdxOut: number): (PoseMap, Vector3, number, boolean)
+	local p = math.clamp(elapsed / math.max(0.06, duration), 0, 1)
+	local easeOut = BrawlerBase.EaseOutCubic
+	local hoverPose: PoseMap = {
+		Root = CFrame.new(0, math.sin(elapsed * 3.0) * 0.08, 0) * BrawlerBase.AnglesDeg(-6, -12, 0),
+		Waist = BrawlerBase.AnglesDeg(-6, 10, 0),
+		Neck = BrawlerBase.AnglesDeg(6, 2, 0),
+		RightShoulder = BrawlerBase.AnglesDeg(28, -14, 18),
+		RightElbow = BrawlerBase.ElbowBend(78),
+		LeftShoulder = BrawlerBase.AnglesDeg(34, 14, -18),
+		LeftElbow = BrawlerBase.ElbowBend(82),
+		RightHip = BrawlerBase.AnglesDeg(-12, 0, 6),
+		RightKnee = BrawlerBase.KneeBend(26),
+		LeftHip = BrawlerBase.AnglesDeg(16, 0, -6),
+		LeftKnee = BrawlerBase.KneeBend(22),
+	}
+
+	if elapsed > duration then
+		return hoverPose, Vector3.new(1.85, 0.72, 1.35), burstIdxOut, false
+	end
+
+	local isFinisher = step >= 5
+	if step == 4 then
+		-- M1-4: Mini rajada visual de 3 socos ultra-rápidos ("Ora!") dentro do alcance da hitbox
+		local stage = math.clamp(math.floor((p / 0.92) * 3) + 1, 1, 3)
+		local subP = math.clamp(((p / 0.92) * 3) - (stage - 1), 0, 1)
+		local isRight = (stage % 2 == 1)
+		local thrust = if subP < 0.48 then easeOut(subP / 0.48) else (1 - (subP - 0.48) / 0.52)
+		local yaw = if isRight then (18 * thrust) else (-18 * thrust)
+		local pose: PoseMap = {
+			Root = CFrame.new(0, 0.04, -0.15 * thrust) * BrawlerBase.AnglesDeg(-10, yaw, 0),
+			Waist = BrawlerBase.AnglesDeg(-10, yaw, 0),
+			Neck = BrawlerBase.AnglesDeg(12, -yaw * 1.1, 0),
+			RightShoulder = if isRight then BrawlerBase.AnglesDeg(90 * thrust + 18 * (1 - thrust), 6, -4) else BrawlerBase.AnglesDeg(24, -14, 18),
+			RightElbow = BrawlerBase.ElbowBend(if isRight then (4 + 86 * (1 - thrust)) else 92),
+			LeftShoulder = if not isRight then BrawlerBase.AnglesDeg(90 * thrust + 18 * (1 - thrust), -6, 4) else BrawlerBase.AnglesDeg(24, 14, -18),
+			LeftElbow = BrawlerBase.ElbowBend(if not isRight then (4 + 86 * (1 - thrust)) else 92),
+			RightHip = BrawlerBase.AnglesDeg(24, 0, 6),
+			RightKnee = BrawlerBase.KneeBend(24),
+			LeftHip = BrawlerBase.AnglesDeg(-20, 0, -6),
+			LeftKnee = BrawlerBase.KneeBend(22),
+		}
+		return pose, Vector3.new(1.25, 0.42, -1.65), stage, false
+	end
+
+	local windFrac = if isFinisher then 0.24 else 0.18
+	local strikeFrac = if isFinisher then 0.48 else 0.46
+	local windup: PoseMap
+	local peak: PoseMap
+	local offset: Vector3
+
+	if step == 1 then
+		-- M1-1: Direto rápido de direita do Star Platinum
+		windup = {
+			Root = BrawlerBase.AnglesDeg(-4, -26, 0),
+			Waist = BrawlerBase.AnglesDeg(-6, -24, 0),
+			Neck = BrawlerBase.AnglesDeg(8, 36, 0),
+			RightShoulder = BrawlerBase.AnglesDeg(-36, -12, 16),
+			RightElbow = BrawlerBase.ElbowBend(104),
+			LeftShoulder = BrawlerBase.AnglesDeg(54, 12, -14),
+			LeftElbow = BrawlerBase.ElbowBend(56),
+			RightHip = BrawlerBase.AnglesDeg(-18, 0, 6),
+			RightKnee = BrawlerBase.KneeBend(28),
+			LeftHip = BrawlerBase.AnglesDeg(22, 0, -6),
+			LeftKnee = BrawlerBase.KneeBend(24),
+		}
+		peak = {
+			Root = BrawlerBase.AnglesDeg(-12, 20, 0),
+			Waist = BrawlerBase.AnglesDeg(-12, 22, 0),
+			Neck = BrawlerBase.AnglesDeg(16, -34, 0),
+			RightShoulder = BrawlerBase.AnglesDeg(92, -18, 6),
+			RightElbow = BrawlerBase.ElbowBend(2),
+			LeftShoulder = BrawlerBase.AnglesDeg(-22, 8, -20),
+			LeftElbow = BrawlerBase.ElbowBend(74),
+			RightHip = BrawlerBase.AnglesDeg(28, 0, 6),
+			RightKnee = BrawlerBase.KneeBend(26),
+			LeftHip = BrawlerBase.AnglesDeg(-24, 0, -6),
+			LeftKnee = BrawlerBase.KneeBend(18),
+		}
+		offset = Vector3.new(1.20, 0.48, -1.75)
+	elseif step == 2 then
+		-- M1-2: Gancho de esquerda do Star Platinum
+		windup = {
+			Root = BrawlerBase.AnglesDeg(-4, 30, 0),
+			Waist = BrawlerBase.AnglesDeg(-8, 28, 0),
+			Neck = BrawlerBase.AnglesDeg(10, -44, 0),
+			RightShoulder = BrawlerBase.AnglesDeg(46, -14, 16),
+			RightElbow = BrawlerBase.ElbowBend(74),
+			LeftShoulder = BrawlerBase.AnglesDeg(24, 58, -50),
+			LeftElbow = BrawlerBase.ElbowBend(82),
+			RightHip = BrawlerBase.AnglesDeg(22, 0, 6),
+			RightKnee = BrawlerBase.KneeBend(26),
+			LeftHip = BrawlerBase.AnglesDeg(-18, 0, -6),
+			LeftKnee = BrawlerBase.KneeBend(26),
+		}
+		peak = {
+			Root = BrawlerBase.AnglesDeg(-14, -32, -6),
+			Waist = BrawlerBase.AnglesDeg(-12, -30, 0),
+			Neck = BrawlerBase.AnglesDeg(18, 46, 0),
+			RightShoulder = BrawlerBase.AnglesDeg(-24, -8, 22),
+			RightElbow = BrawlerBase.ElbowBend(76),
+			LeftShoulder = BrawlerBase.AnglesDeg(92, -34, -8),
+			LeftElbow = BrawlerBase.ElbowBend(68),
+			RightHip = BrawlerBase.AnglesDeg(-22, 0, 6),
+			RightKnee = BrawlerBase.KneeBend(18),
+			LeftHip = BrawlerBase.AnglesDeg(30, 0, -6),
+			LeftKnee = BrawlerBase.KneeBend(28),
+		}
+		offset = Vector3.new(-1.05, 0.48, -1.75)
+	elseif step == 3 then
+		-- M1-3: Cruzado rápido de direita com passo à frente do Stand
+		windup = {
+			Root = BrawlerBase.AnglesDeg(-6, -34, 0),
+			Waist = BrawlerBase.AnglesDeg(-8, -32, 0),
+			Neck = BrawlerBase.AnglesDeg(10, 48, 0),
+			RightShoulder = BrawlerBase.AnglesDeg(34, -56, 48),
+			RightElbow = BrawlerBase.ElbowBend(68),
+			LeftShoulder = BrawlerBase.AnglesDeg(48, 16, -16),
+			LeftElbow = BrawlerBase.ElbowBend(80),
+			RightHip = BrawlerBase.AnglesDeg(-20, 0, 6),
+			RightKnee = BrawlerBase.KneeBend(28),
+			LeftHip = BrawlerBase.AnglesDeg(24, 0, -6),
+			LeftKnee = BrawlerBase.KneeBend(26),
+		}
+		peak = {
+			Root = BrawlerBase.AnglesDeg(-14, 34, 8),
+			Waist = BrawlerBase.AnglesDeg(-14, 34, 0),
+			Neck = BrawlerBase.AnglesDeg(20, -50, 0),
+			RightShoulder = BrawlerBase.AnglesDeg(90, 26, 10),
+			RightElbow = BrawlerBase.ElbowBend(14),
+			LeftShoulder = BrawlerBase.AnglesDeg(-26, 8, -22),
+			LeftElbow = BrawlerBase.ElbowBend(78),
+			RightHip = BrawlerBase.AnglesDeg(34, 0, 8),
+			RightKnee = BrawlerBase.KneeBend(30),
+			LeftHip = BrawlerBase.AnglesDeg(-28, 0, -8),
+			LeftKnee = BrawlerBase.KneeBend(18),
+		}
+		offset = Vector3.new(1.15, 0.46, -2.00)
+	else
+		-- M1-5 (Finalizador): Uppercut / direto devastador do Star Platinum
+		windup = {
+			Root = CFrame.new(0, -0.22, 0.14) * BrawlerBase.AnglesDeg(-4, -36, -6),
+			Waist = BrawlerBase.AnglesDeg(-12, -38, 0),
+			Neck = BrawlerBase.AnglesDeg(14, 58, 0),
+			RightShoulder = BrawlerBase.AnglesDeg(-54, -14, 18),
+			RightElbow = BrawlerBase.ElbowBend(104),
+			LeftShoulder = BrawlerBase.AnglesDeg(78, -8, -10),
+			LeftElbow = BrawlerBase.ElbowBend(32),
+			RightHip = BrawlerBase.AnglesDeg(-26, 0, 8),
+			RightKnee = BrawlerBase.KneeBend(36),
+			LeftHip = BrawlerBase.AnglesDeg(28, 0, -8),
+			LeftKnee = BrawlerBase.KneeBend(32),
+		}
+		peak = {
+			Root = CFrame.new(0, 0.10, -0.32) * BrawlerBase.AnglesDeg(-10, 28, 6),
+			Waist = BrawlerBase.AnglesDeg(-14, 32, 0),
+			Neck = BrawlerBase.AnglesDeg(20, -48, 0),
+			RightShoulder = BrawlerBase.AnglesDeg(114, -22, 10),
+			RightElbow = BrawlerBase.ElbowBend(14),
+			LeftShoulder = BrawlerBase.AnglesDeg(-36, 6, -24),
+			LeftElbow = BrawlerBase.ElbowBend(56),
+			RightHip = BrawlerBase.AnglesDeg(40, 0, 8),
+			RightKnee = BrawlerBase.KneeBend(36),
+			LeftHip = BrawlerBase.AnglesDeg(-34, 0, -8),
+			LeftKnee = BrawlerBase.KneeBend(18),
+		}
+		offset = Vector3.new(1.10, 0.50, -1.95)
+	end
+
+	local offLerp = if p < windFrac
+		then Vector3.new(1.65, 0.65, 0.95):Lerp(offset, p / windFrac * 0.35)
+		elseif p < strikeFrac then Vector3.new(1.65, 0.65, 0.95):Lerp(offset, 0.35 + 0.65 * easeOut((p - windFrac) / (strikeFrac - windFrac)))
+		else offset:Lerp(Vector3.new(1.85, 0.72, 1.35), (p - strikeFrac) / math.max(0.05, 1 - strikeFrac))
+
+	local poseOut = if p < windFrac then windup elseif p < 0.78 then peak else hoverPose
+	return poseOut, offLerp, burstIdxOut, (isFinisher and p >= windFrac and p <= strikeFrac)
+end
+
 function JotaroVFX.SpawnM1Stand(character: Model, comboStep: number)
+	local root = character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if not root then
+		return
+	end
+
 	local limbName = if comboStep == 2
-		then (if character:FindFirstChild("RightFoot") then "RightFoot" else "RightLowerLeg")
-		elseif comboStep == 4 then (if character:FindFirstChild("LeftHand") then "LeftHand" else "LeftLowerArm")
+		then (if character:FindFirstChild("LeftHand") then "LeftHand" else "LeftLowerArm")
 		else (if character:FindFirstChild("RightHand") then "RightHand" else "RightLowerArm")
 	local isFinisher = comboStep >= 5
-	AnimeVFX.AttachLimbTrail(character, limbName, STAND_CORE, STAND_AURA, if isFinisher then 0.34 else 0.20, if isFinisher then 0.95 else 0.68)
+	AnimeVFX.AttachLimbTrail(character, limbName, STAND_CORE, STAND_AURA, if isFinisher then 0.34 else 0.20, if isFinisher then 0.85 else 0.55)
+
+	local now = os.clock()
+	local existing = activeM1Stands[character]
+	if existing and existing.Stand.Model.Parent then
+		existing.ComboStep = comboStep
+		existing.ActionStart = now
+		existing.ActionDuration = if isFinisher then 0.52 else 0.32
+		existing.LastM1At = now
+		existing.BurstIdx = 0
+		existing.RingFired = false
+		if existing.AuraEmitter and existing.AuraEmitter.Parent then
+			existing.AuraEmitter.Enabled = true
+		end
+		setStandFadeAlpha(existing.Stand, 0)
+		return
+	end
+
+	local startCF = root.CFrame * CFrame.new(1.85, 0.75, 1.35)
+	local stand = spawnStarPlatinumStand(startCF)
+
+	-- Aura translúcida roxo/ciano leve no torso do Star Platinum
+	local auraHost = stand.Model:FindFirstChild("UpperTorso") or stand.Root
+	local auraEmitter: ParticleEmitter? = nil
+	if auraHost and auraHost:IsA("BasePart") then
+		local pe = Instance.new("ParticleEmitter")
+		pe.Name = "StarPlatinumAura"
+		pe.Rate = if AnimeVFX.IsPerformanceMode() then 8 else 14
+		pe.Lifetime = NumberRange.new(0.35, 0.55)
+		pe.Speed = NumberRange.new(1.5, 3.8)
+		pe.SpreadAngle = Vector2.new(35, 35)
+		pe.LightEmission = 0.85
+		pe.Color = ColorSequence.new({
+			ColorSequenceKeypoint.new(0, STAND_AURA),
+			ColorSequenceKeypoint.new(1, WIND_CYAN),
+		})
+		pe.Size = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.45),
+			NumberSequenceKeypoint.new(1, 0),
+		})
+		pe.Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.42),
+			NumberSequenceKeypoint.new(1, 1),
+		})
+		pe.Parent = auraHost
+		auraEmitter = pe
+	end
+
+	local state: ActiveM1Stand
+	state = {
+		Stand = stand,
+		Conn = nil :: any,
+		AuraEmitter = auraEmitter,
+		ComboStep = comboStep,
+		ActionStart = now,
+		ActionDuration = if isFinisher then 0.52 else 0.32,
+		LastM1At = now,
+		BurstIdx = 0,
+		RingFired = false,
+	}
+	activeM1Stands[character] = state
+
+	state.Conn = RunService.PreSimulation:Connect(function(dt: number)
+		local st = character:GetAttribute("State")
+		if not character.Parent or not root.Parent or not state.Stand.Model.Parent then
+			state.Conn:Disconnect()
+			if activeM1Stands[character] == state then
+				activeM1Stands[character] = nil
+			end
+			if state.Stand.Model.Parent then
+				state.Stand.Model:Destroy()
+			end
+			return
+		end
+
+		local curNow = os.clock()
+		local sinceLast = curNow - state.LastM1At
+		if st == "Stunned" or st == "Ragdolled" then
+			sinceLast = math.max(sinceLast, 1.15)
+		end
+
+		local fadeOut = if sinceLast > 1.0 then math.clamp((sinceLast - 1.0) / 0.25, 0, 1) else 0
+		if state.AuraEmitter and state.AuraEmitter.Parent then
+			state.AuraEmitter.Enabled = (fadeOut <= 0.05)
+		end
+		if fadeOut >= 1 then
+			state.Conn:Disconnect()
+			if activeM1Stands[character] == state then
+				activeM1Stands[character] = nil
+			end
+			if state.Stand.Model.Parent then
+				state.Stand.Model:Destroy()
+			end
+			return
+		end
+
+		setStandFadeAlpha(state.Stand, fadeOut)
+		local actionElapsed = curNow - state.ActionStart
+		local pose, relOff, newBurstIdx, fireHeavyRing = buildStandM1Pose(state.ComboStep, actionElapsed, state.ActionDuration, state.BurstIdx)
+		local liveCF = root.CFrame * CFrame.new(relOff)
+		applyStandPose(state.Stand, liveCF, pose, math.clamp(dt * 34, 0, 1))
+
+		if state.ComboStep == 4 and actionElapsed <= state.ActionDuration and newBurstIdx > state.BurstIdx then
+			state.BurstIdx = newBurstIdx
+			local isLeftPunch = (newBurstIdx % 2 == 0)
+			local fistOrigin = if isLeftPunch and state.Stand.LeftHand
+				then state.Stand.LeftHand.Position
+				elseif state.Stand.RightHand then state.Stand.RightHand.Position
+				else liveCF.Position
+			spawnStandPunchGhost(fistOrigin, root.CFrame.LookVector, isLeftPunch)
+		end
+
+		if fireHeavyRing and not state.RingFired then
+			state.RingFired = true
+			local fwd = root.CFrame.LookVector
+			local rPos = (root.CFrame * CFrame.new(0.9, 0.6, -4.0)).Position
+			AnimeVFX.SpawnShockwaveRing(
+				CFrame.lookAt(rPos, rPos + fwd) * CFrame.Angles(math.rad(90), 0, 0),
+				1.1,
+				5.6,
+				0.65,
+				WIND_CYAN,
+				0.22
+			)
+		end
+	end)
 end
 
 -- 1: Star Finger — Star Platinum surge estendendo os dedos luminosos roxos até 30 studs

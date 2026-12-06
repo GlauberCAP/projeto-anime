@@ -271,7 +271,7 @@ local function makeToroLantern(parent: Instance, name: string, groundPos: Vector
 	local stoneMid = Color3.fromRGB(124, 126, 128)
 	local mossTone = Color3.fromRGB(84, 114, 68)
 
-	makePart(m, "Footing", Vector3.new(3.6, 1.5, 3.6), baseCF * CFrame.new(0, -0.35, 0), stoneDark, Enum.Material.Slate, true, true)
+	makePart(m, "Footing", Vector3.new(3.6, 3.2, 3.6), baseCF * CFrame.new(0, -1.2, 0), stoneDark, Enum.Material.Slate, true, true)
 	makePart(m, "Pedestal", Vector3.new(2.7, 0.75, 2.7), baseCF * CFrame.new(0, 0.75, 0), stoneMid, Enum.Material.Cobblestone, true, true)
 	makeCylinder(m, "Column", 1.25, 3.4, baseCF * CFrame.new(0, 2.7, 0), stoneMid, Enum.Material.Slate, true, true)
 	makePart(m, "MidPlate", Vector3.new(2.5, 0.48, 2.5), baseCF * CFrame.new(0, 4.55, 0), stoneDark, Enum.Material.Slate, true, true)
@@ -549,10 +549,11 @@ local function buildWaterfallAndWaterVFX(waterFolder: Folder)
 	model.Name = "WaterfallSystem"
 	model.Parent = waterFolder
 
-	-- Laje rochosa do vertedouro no topo (Z = -164) e degrau intermediário inclinado para +Z
+	-- Laje rochosa do vertedouro no topo (Z = -164) e degrau intermediário encaixado no paredão
 	makePart(model, "SpillwayLip", Vector3.new(23, 3.6, 7.0), CFrame.new(148, 45.6, -163.5) * CFrame.Angles(math.rad(16), 0, 0), Color3.fromRGB(68, 72, 78), Enum.Material.Slate, true, true)
-	makeWedge(model, "MidCliffStep", Vector3.new(24, 9.0, 9.0), CFrame.new(148, 19.5, -158.0) * CFrame.Angles(0, math.rad(180), 0), Color3.fromRGB(76, 80, 86), Enum.Material.Rock, true, true)
-	makeWedge(model, "MidMossStep", Vector3.new(7.5, 1.2, 3.2), CFrame.new(139, 24.4, -157.5), Color3.fromRGB(78, 118, 56), Enum.Material.LeafyGrass, false, true, false)
+	makeWedge(model, "MidCliffStep", Vector3.new(24, 9.0, 12.0), CFrame.new(148, 19.5, -160.5) * CFrame.Angles(0, math.rad(180), 0), Color3.fromRGB(76, 80, 86), Enum.Material.Rock, true, true)
+	makePart(model, "MidMossShelf", Vector3.new(6.8, 2.2, 5.2), CFrame.new(134.5, 22.8, -162.5), Color3.fromRGB(76, 80, 86), Enum.Material.Rock, true, true)
+	makePart(model, "MidMossStep", Vector3.new(6.2, 0.75, 4.6), CFrame.new(134.5, 24.1, -162.5), Color3.fromRGB(78, 118, 56), Enum.Material.LeafyGrass, false, true, false)
 
 	-- Parede rochosa sólida atrás da cortina de água para contraste anime de luz/sombra
 	makeWedge(model, "BackCliffL", Vector3.new(16, 48, 12), CFrame.new(137, 24, -166) * CFrame.Angles(0, math.rad(175), 0), Color3.fromRGB(60, 64, 72), Enum.Material.Slate, true, true)
@@ -798,7 +799,7 @@ local function buildWaterfallAndWaterVFX(waterFolder: Folder)
 	sound.RollOffMaxDistance = 280
 	sound.Parent = plungeBase
 
-	-- Pedras irregulares com musgo nas margens e dentro do leito do rio
+	-- Pedras irregulares com musgo assentadas no leito e nas margens do rio
 	for idx = 1, 30 do
 		local rz = -128 + idx * 10.2
 		local rx = riverCenterX(rz)
@@ -807,15 +808,15 @@ local function buildWaterfallAndWaterVFX(waterFolder: Folder)
 		local inWater = (idx % 5 == 0) and math.abs(rz) > 16
 		local rockX = if inWater
 			then rx + (if onEast then 5.2 else -5.4)
-			else rx + (if onEast then hw + 2.2 else -(hw + 2.2))
-		local rockY = if inWater then -1.0 else -0.25
+			else rx + (if onEast then hw + 2.5 else -(hw + 2.5))
+		local rockY = if inWater then -1.25 else -0.65
 		local rSize = 3.2 + (idx % 4) * 1.4
 		local rockPos = Vector3.new(rockX, rockY, rz)
-		local rockRot = CFrame.Angles(math.rad((idx * 17) % 16 - 8), math.rad(idx * 41), math.rad((idx * 13) % 14 - 7))
+		local rockRot = CFrame.Angles(math.rad((idx * 17) % 12 - 6), math.rad(idx * 41), math.rad((idx * 13) % 10 - 5))
 
-		makePart(model, "RiverRock_" .. tostring(idx), Vector3.new(rSize * 1.35, rSize * 0.9, rSize * 1.15), CFrame.new(rockPos) * rockRot, Color3.fromRGB(92, 96, 102), Enum.Material.Rock, true, true)
-		makeWedge(model, "RiverRockFacet_" .. tostring(idx), Vector3.new(rSize * 0.95, rSize * 0.75, rSize * 0.9), CFrame.new(rockPos + Vector3.new(0, rSize * 0.3, 0)) * rockRot * CFrame.Angles(0, math.rad(75), 0), Color3.fromRGB(108, 112, 116), Enum.Material.Slate, false, true, false)
-		makeWedge(model, "RiverMoss_" .. tostring(idx), Vector3.new(rSize * 1.0, rSize * 0.28, rSize * 0.85), CFrame.new(rockPos + Vector3.new(0, rSize * 0.48, 0)) * rockRot, Color3.fromRGB(76, 122, 54), Enum.Material.LeafyGrass, false, true, false)
+		makePart(model, "RiverRock_" .. tostring(idx), Vector3.new(rSize * 1.35, rSize * 1.15, rSize * 1.15), CFrame.new(rockPos) * rockRot, Color3.fromRGB(92, 96, 102), Enum.Material.Rock, true, true)
+		makeWedge(model, "RiverRockFacet_" .. tostring(idx), Vector3.new(rSize * 0.88, rSize * 0.52, rSize * 0.85), CFrame.new(rockPos + Vector3.new(0, rSize * 0.36, 0)) * rockRot, Color3.fromRGB(108, 112, 116), Enum.Material.Slate, false, true, false)
+		makePart(model, "RiverMoss_" .. tostring(idx), Vector3.new(rSize * 0.92, 0.35, rSize * 0.78), CFrame.new(rockPos + Vector3.new(0, rSize * 0.44, 0)) * rockRot, Color3.fromRGB(76, 122, 54), Enum.Material.LeafyGrass, false, true, false)
 	end
 end
 
@@ -841,14 +842,15 @@ local function buildCarvedCliffs(foliageFolder: Folder)
 	for idx, spec in cliffSpecs do
 		local cf = CFrame.new(spec.Pos) * CFrame.Angles(math.rad(spec.Pitch), math.rad(spec.Yaw), math.rad((idx % 2 == 0) and 4 or -4))
 		makeWedge(cliffsModel, "CliffFaceA_" .. tostring(idx), spec.Size, cf, spec.Col, Enum.Material.Slate, true, true)
-		makeWedge(cliffsModel, "CliffFaceB_" .. tostring(idx), spec.Size * Vector3.new(0.85, 0.78, 0.9), cf * CFrame.new(spec.Size.X * 0.25, -spec.Size.Y * 0.1, spec.Size.Z * 0.15) * CFrame.Angles(0, math.rad(55), 0), Color3.fromRGB(68, 72, 80), Enum.Material.Rock, true, true)
-		local mossY = spec.Pos.Y + spec.Size.Y * 0.42
-		makeWedge(cliffsModel, "CliffMoss_" .. tostring(idx), Vector3.new(spec.Size.X * 0.75, 1.5, spec.Size.Z * 0.65), CFrame.new(spec.Pos.X, mossY, spec.Pos.Z) * CFrame.Angles(0, math.rad(spec.Yaw + 18), 0), Color3.fromRGB(74, 118, 54), Enum.Material.LeafyGrass, false, true, false)
+		makeWedge(cliffsModel, "CliffFaceB_" .. tostring(idx), spec.Size * Vector3.new(0.85, 0.78, 0.9), cf * CFrame.new(spec.Size.X * 0.2, -spec.Size.Y * 0.14, spec.Size.Z * 0.12) * CFrame.Angles(0, math.rad(35), 0), Color3.fromRGB(68, 72, 80), Enum.Material.Rock, true, true)
+		-- Borda de musgo posicionada diretamente sobre a crista traseira (+Z) onde o penhasco tem altura total
+		local ridgeCF = cf * CFrame.new(0, spec.Size.Y * 0.45, spec.Size.Z * 0.36)
+		makePart(cliffsModel, "CliffMoss_" .. tostring(idx), Vector3.new(spec.Size.X * 0.82, 1.4, spec.Size.Z * 0.34), ridgeCF, Color3.fromRGB(74, 118, 54), Enum.Material.LeafyGrass, false, true, false)
 	end
 end
 
 -- =========================================================================
--- CAMADA 3: ÁRVORES DETALHADAS (TRONCO + RAÍZES + GALHOS + 16 CLUSTERS)
+-- CAMADA 3: ÁRVORES DETALHADAS (TRONCO + RAÍZES + GALHOS + 18 CLUSTERS CONECTADOS)
 -- =========================================================================
 
 local function buildDetailedTree(
@@ -868,19 +870,21 @@ local function buildDetailedTree(
 	local barkDark = Color3.fromRGB(68, 46, 34)
 	local palette = if isSakura then SAKURA_PINKS else FOREST_GREENS
 	local leafMat = if isSakura then Enum.Material.Fabric else Enum.Material.LeafyGrass
+	local s = height / 14
 
 	local basePos = groundPos
-	local leanX = math.noise(seed * 1.7, 0.5) * 2.6
-	local leanZ = math.noise(0.5, seed * 2.3) * 2.6
+	local leanX = math.noise(seed * 1.7, 0.5) * 2.2
+	local leanZ = math.noise(0.5, seed * 2.3) * 2.2
 
+	-- Raízes e base do tronco cravadas fundo (-4.8) para nunca flutuarem em encostas
 	for r = 1, 4 do
 		local ra = (r / 4) * math.pi * 2 + seed * 0.7
-		local rootStart = basePos + Vector3.new(math.cos(ra) * trunkRadius * 0.35, 1.6, math.sin(ra) * trunkRadius * 0.35)
-		local rootEnd = basePos + Vector3.new(math.cos(ra) * (trunkRadius * 2.5 + 1.4), -2.2, math.sin(ra) * (trunkRadius * 2.5 + 1.4))
+		local rootStart = basePos + Vector3.new(math.cos(ra) * trunkRadius * 0.35, 1.8, math.sin(ra) * trunkRadius * 0.35)
+		local rootEnd = basePos + Vector3.new(math.cos(ra) * (trunkRadius * 2.4 + 1.4), -4.8, math.sin(ra) * (trunkRadius * 2.4 + 1.4))
 		makeBeamPart(model, "Root_" .. tostring(r), rootStart, rootEnd, trunkRadius * 0.72, trunkRadius * 0.68, barkDark, Enum.Material.Wood, true, true)
 	end
 
-	local p0 = basePos + Vector3.new(0, -2.2, 0)
+	local p0 = basePos + Vector3.new(0, -4.5, 0)
 	local p1 = basePos + Vector3.new(leanX * 0.35, height * 0.36, leanZ * 0.35)
 	local p2 = basePos + Vector3.new(leanX * 0.75, height * 0.70, leanZ * 0.75)
 	local p3 = basePos + Vector3.new(leanX, height, leanZ)
@@ -889,47 +893,57 @@ local function buildDetailedTree(
 	makeBeamPart(model, "TrunkSeg2", p1, p2, trunkRadius * 1.55, trunkRadius * 1.55, barkCol, Enum.Material.Wood, true, true)
 	makeBeamPart(model, "TrunkSeg3", p2, p3, trunkRadius * 1.15, trunkRadius * 1.15, barkCol, Enum.Material.Wood, false, true)
 
-	local clusterCenters: { Vector3 } = {
-		p3 + Vector3.new(0, height * 0.14, 0),
-		p3 + Vector3.new(0.8, height * 0.24, -0.6),
-	}
+	local function addLeafCluster(cName: string, pos: Vector3, size: Vector3, rot: CFrame, idxColor: number, branchOrigin: Vector3?)
+		if branchOrigin then
+			makeBeamPart(model, "Twig_" .. cName, branchOrigin, pos, trunkRadius * 0.36, trunkRadius * 0.36, barkDark, Enum.Material.Wood, false, true)
+		end
+		local tone = palette[((idxColor + math.floor(seed)) % #palette) + 1]
+		local cMat = if (not isSakura and idxColor % 3 == 0) then Enum.Material.Grass else leafMat
+		if idxColor % 4 == 0 then
+			makeWedge(model, cName, size * Vector3.new(1, 1.1, 1), CFrame.new(pos) * rot, tone, cMat, false, true, false)
+		else
+			makePart(model, cName, size, CFrame.new(pos) * rot, tone, cMat, false, true, false)
+		end
+	end
 
+	-- Núcleo central da copa sobre o topo do tronco (conecta todos os galhos ao centro)
+	addLeafCluster("CrownCore_1", p3 + Vector3.new(0, 0.9 * s, 0), Vector3.new(8.2 * s, 4.4 * s, 7.8 * s), CFrame.Angles(0, seed * 0.8, 0), 1, nil)
+	addLeafCluster("CrownCore_2", p3 + Vector3.new(0, 2.7 * s, 0), Vector3.new(6.2 * s, 3.6 * s, 5.8 * s), CFrame.Angles(math.rad(6), seed * 1.4 + 0.7, math.rad(-5)), 2, nil)
+
+	-- 4 galhos principais bifurcados + sub-galhos + clusters diretamente montados e ligados por gravetos (ZERO folhas flutuando)
+	local branchAnchors: { Vector3 } = {}
 	local branchCount = 4
 	for b = 1, branchCount do
 		local ba = (b / branchCount) * math.pi * 2 + seed * 1.1
-		local bSpread = height * (0.36 + ((b % 2) * 0.08))
-		local bHeight = height * (0.24 + ((b % 3) * 0.06))
-		local origin = if b <= 2 then p2 else p3
+		local bSpread = height * (0.34 + ((b % 2) * 0.06))
+		local bHeight = height * (0.22 + ((b % 3) * 0.05))
+		local origin = if b <= 2 then p2 else p2:Lerp(p3, 0.55)
 		local branchTip = origin + Vector3.new(math.cos(ba) * bSpread, bHeight, math.sin(ba) * bSpread)
 		makeBeamPart(model, "Branch_" .. tostring(b), origin, branchTip, trunkRadius * 0.72, trunkRadius * 0.72, barkDark, Enum.Material.Wood, false, true)
-		table.insert(clusterCenters, branchTip)
+		table.insert(branchAnchors, branchTip)
 
-		local subA = ba + 0.48
-		local subTip = origin + Vector3.new(math.cos(subA) * bSpread * 0.78, bHeight * 1.25, math.sin(subA) * bSpread * 0.78)
-		makeBeamPart(model, "SubBranch_" .. tostring(b), (origin + branchTip) * 0.5, subTip, trunkRadius * 0.46, trunkRadius * 0.46, barkDark, Enum.Material.Wood, false, true)
-		table.insert(clusterCenters, subTip)
+		local lobeRot = CFrame.Angles(math.rad(((b * 11) % 14) - 7), ba, math.rad(((b * 9) % 12) - 6))
+		addLeafCluster("BranchLobe_" .. tostring(b), branchTip + Vector3.new(0, 0.6 * s, 0), Vector3.new(6.8 * s, 3.8 * s, 6.4 * s), lobeRot, b, nil)
+
+		local subA = ba + 0.52
+		local subOrigin = origin:Lerp(branchTip, 0.48)
+		local subTip = origin + Vector3.new(math.cos(subA) * bSpread * 0.84, bHeight * 1.18, math.sin(subA) * bSpread * 0.84)
+		makeBeamPart(model, "SubBranch_" .. tostring(b), subOrigin, subTip, trunkRadius * 0.48, trunkRadius * 0.48, barkDark, Enum.Material.Wood, false, true)
+		table.insert(branchAnchors, subTip)
+
+		addLeafCluster("SubLobe_" .. tostring(b), subTip + Vector3.new(0, 0.5 * s, 0), Vector3.new(5.8 * s, 3.4 * s, 5.5 * s), lobeRot * CFrame.Angles(0, 0.55, 0), b + 1, nil)
 	end
 
-	-- 16 clusters assimétricos rotacionados e achatados em 3 tons (ZERO esferas)
-	for c = 1, 16 do
-		local anchor = clusterCenters[((c - 1) % #clusterCenters) + 1]
+	-- 8 clusters extras ligados por gravetos reais e sobrepostos às pontas dos galhos
+	for c = 1, 8 do
+		local anchor = branchAnchors[((c - 1) % #branchAnchors) + 1]
 		local ca = c * 2.39996 + seed
-		local offR = (0.8 + ((c * 1.37) % 3.2)) * (height / 14)
-		local offY = ((c % 3) - 1) * 1.45 * (height / 14)
+		local offR = (0.9 + ((c * 0.7) % 1.1)) * s
+		local offY = (if c % 2 == 0 then 1.05 else -0.35) * s
 		local pos = anchor + Vector3.new(math.cos(ca) * offR, offY, math.sin(ca) * offR)
-
-		local sx = (4.4 + ((c * 1.9) % 2.8)) * (height / 14)
-		local sy = (2.1 + ((c * 1.1) % 1.4)) * (height / 14)
-		local sz = (3.9 + ((c * 2.3) % 2.5)) * (height / 14)
-		local rot = CFrame.Angles(math.rad(((c * 23) % 30) - 15), math.rad((c * 47 + seed * 30) % 360), math.rad(((c * 19) % 28) - 14))
-		local tone = palette[((c + math.floor(seed)) % #palette) + 1]
-		local cMat = if (not isSakura and c % 3 == 0) then Enum.Material.Grass else leafMat
-
-		if c % 3 == 0 then
-			makeWedge(model, "CanopyClusterW_" .. tostring(c), Vector3.new(sx, sy * 1.15, sz), CFrame.new(pos) * rot, tone, cMat, false, true, false)
-		else
-			makePart(model, "CanopyCluster_" .. tostring(c), Vector3.new(sx, sy, sz), CFrame.new(pos) * rot, tone, cMat, false, true, false)
-		end
+		local sz = Vector3.new((5.6 + (c % 3) * 0.8) * s, (3.2 + (c % 2) * 0.6) * s, (5.2 + ((c + 1) % 3) * 0.7) * s)
+		local rot = CFrame.Angles(math.rad(((c * 17) % 18) - 9), math.rad((c * 47 + seed * 30) % 360), math.rad(((c * 13) % 16) - 8))
+		addLeafCluster("OuterCluster_" .. tostring(c), pos, sz, rot, c + 2, anchor)
 	end
 
 	if isSakura then
@@ -964,11 +978,14 @@ local function buildShrub(parent: Instance, name: string, pos: Vector3, scale: n
 	model.Name = name
 	model.Parent = parent
 
+	-- Núcleo central fincado no solo para sustentar flores e lobos laterais
+	makePart(model, "BushCore", Vector3.new(2.4 * scale, 1.7 * scale, 2.4 * scale), CFrame.new(pos + Vector3.new(0, 0.45 * scale, 0)) * CFrame.Angles(0, seed, 0), FOREST_GREENS[1], Enum.Material.LeafyGrass, false, true, false)
+
 	for i = 1, 5 do
 		local a = (i / 5) * math.pi * 2 + seed
-		local off = Vector3.new(math.cos(a) * 1.1 * scale, 0.55 * scale + (i % 2) * 0.35 * scale, math.sin(a) * 1.1 * scale)
-		local sz = Vector3.new(2.2 * scale, 1.45 * scale, 2.0 * scale)
-		local rot = CFrame.Angles(math.rad((i * 17) % 20 - 10), math.rad(i * 68), math.rad((i * 11) % 18 - 9))
+		local off = Vector3.new(math.cos(a) * 0.9 * scale, (0.35 + (i % 2) * 0.25) * scale, math.sin(a) * 0.9 * scale)
+		local sz = Vector3.new(2.1 * scale, 1.5 * scale, 2.0 * scale)
+		local rot = CFrame.Angles(math.rad((i * 15) % 16 - 8), math.rad(i * 68), math.rad((i * 11) % 14 - 7))
 		local tone = FOREST_GREENS[((i + math.floor(seed)) % 3) + 1]
 		if i % 2 == 0 then
 			makeWedge(model, "BushW_" .. tostring(i), sz, CFrame.new(pos + off) * rot, tone, Enum.Material.LeafyGrass, false, true, false)
@@ -980,7 +997,7 @@ local function buildShrub(parent: Instance, name: string, pos: Vector3, scale: n
 	if isFlowering then
 		for f = 1, 3 do
 			local fa = f * 2.1 + seed
-			makePart(model, "Blossom_" .. tostring(f), Vector3.new(0.65, 0.38, 0.65) * scale, CFrame.new(pos + Vector3.new(math.cos(fa) * 0.9 * scale, 1.25 * scale, math.sin(fa) * 0.9 * scale)) * CFrame.Angles(0, fa, 0), SAKURA_PINKS[2], Enum.Material.Fabric, false, false, false)
+			makePart(model, "Blossom_" .. tostring(f), Vector3.new(0.55, 0.32, 0.55) * scale, CFrame.new(pos + Vector3.new(math.cos(fa) * 0.55 * scale, 0.88 * scale, math.sin(fa) * 0.55 * scale)) * CFrame.Angles(0, fa, 0), SAKURA_PINKS[2], Enum.Material.Fabric, false, false, false)
 		end
 	end
 end
@@ -1465,23 +1482,27 @@ local function buildTrainingPropsAndBounds(propsFolder: Folder)
 	destModel.Parent = propsFolder
 
 	for idx, c in {
-		{ Pos = Vector3.new(-74, 1.7, 84), Size = Vector3.new(3.4, 3.4, 3.4), Yaw = 12 },
-		{ Pos = Vector3.new(-70.2, 1.55, 84.6), Size = Vector3.new(3.1, 3.1, 3.1), Yaw = 34 },
-		{ Pos = Vector3.new(-72.1, 4.9, 84.2), Size = Vector3.new(2.8, 2.8, 2.8), Yaw = -18 },
-		{ Pos = Vector3.new(78, 1.7, 78), Size = Vector3.new(3.4, 3.4, 3.4), Yaw = -22 },
-		{ Pos = Vector3.new(81.8, 1.55, 78.5), Size = Vector3.new(3.1, 3.1, 3.1), Yaw = 8 },
-		{ Pos = Vector3.new(190, 1.7, -38), Size = Vector3.new(3.4, 3.4, 3.4), Yaw = 26 },
+		{ X = -74, Z = 84, Size = Vector3.new(3.4, 3.4, 3.4), Yaw = 12 },
+		{ X = -70.2, Z = 84.6, Size = Vector3.new(3.1, 3.1, 3.1), Yaw = 34 },
+		{ X = -71.8, Z = 80.8, Size = Vector3.new(2.8, 2.8, 2.8), Yaw = -18 },
+		{ X = 78, Z = 78, Size = Vector3.new(3.4, 3.4, 3.4), Yaw = -22 },
+		{ X = 81.8, Z = 78.5, Size = Vector3.new(3.1, 3.1, 3.1), Yaw = 8 },
+		{ X = 190, Z = -38, Size = Vector3.new(3.4, 3.4, 3.4), Yaw = 26 },
 	} do
-		makeDestructiblePart(destModel, "TrainingCrate_" .. tostring(idx), c.Size, CFrame.new(c.Pos) * CFrame.Angles(0, math.rad(c.Yaw), 0), Color3.fromRGB(148, 100, 58), Enum.Material.WoodPlanks, 1.8, 10)
+		local gy = sampleTerrainY(c.X, c.Z)
+		local cy = gy + c.Size.Y * 0.48
+		makeDestructiblePart(destModel, "TrainingCrate_" .. tostring(idx), c.Size, CFrame.new(c.X, cy, c.Z) * CFrame.Angles(0, math.rad(c.Yaw), 0), Color3.fromRGB(148, 100, 58), Enum.Material.WoodPlanks, 1.8, 10)
 	end
 
 	for idx, b in {
-		{ Pos = Vector3.new(-78, 3.6, -86), Size = Vector3.new(8.2, 7.2, 7.0), Yaw = 24 },
-		{ Pos = Vector3.new(80, 3.8, -84), Size = Vector3.new(8.6, 7.6, 7.4), Yaw = -32 },
-		{ Pos = Vector3.new(96, 3.2, 46), Size = Vector3.new(7.2, 6.4, 6.4), Yaw = 40 },
-		{ Pos = Vector3.new(192, 3.4, 42), Size = Vector3.new(7.4, 6.6, 6.8), Yaw = -18 },
+		{ X = -78, Z = -86, Size = Vector3.new(8.2, 7.2, 7.0), Yaw = 24 },
+		{ X = 80, Z = -84, Size = Vector3.new(8.6, 7.6, 7.4), Yaw = -32 },
+		{ X = 96, Z = 46, Size = Vector3.new(7.2, 6.4, 6.4), Yaw = 40 },
+		{ X = 192, Z = 42, Size = Vector3.new(7.4, 6.6, 6.8), Yaw = -18 },
 	} do
-		makeDestructiblePart(destModel, "PracticeBoulder_" .. tostring(idx), b.Size, CFrame.new(b.Pos) * CFrame.Angles(0, math.rad(b.Yaw), 0), Color3.fromRGB(98, 102, 110), Enum.Material.Rock, 2.5, 12)
+		local gy = sampleTerrainY(b.X, b.Z)
+		local by = gy + b.Size.Y * 0.42
+		makeDestructiblePart(destModel, "PracticeBoulder_" .. tostring(idx), b.Size, CFrame.new(b.X, by, b.Z) * CFrame.Angles(0, math.rad(b.Yaw), 0), Color3.fromRGB(98, 102, 110), Enum.Material.Rock, 2.5, 12)
 	end
 
 	-- 5. Cerca de bambu na entrada Sul + barreira invisível atrás das árvores e montanhas

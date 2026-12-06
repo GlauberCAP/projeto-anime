@@ -46,8 +46,230 @@ function GokuStyle.Idle(_j: any, now: number): PoseMap
 	}
 end
 
-function GokuStyle.GetM1Keyframes(j: any, step: number): (PoseMap, PoseMap, PoseMap, PoseMap)
-	return BrawlerBase.GetM1Keyframes(j, step)
+function GokuStyle.GetM1Keyframes(_j: any, step: number): (PoseMap, PoseMap, PoseMap, PoseMap)
+	local guard: PoseMap = GokuStyle.Idle(_j, 0)
+
+	if step == 1 then
+		-- M1-1: Jab rápido de direita saindo da guarda Saiyajin
+		local windup: PoseMap = {
+			Root = CFrame.new(0, -0.16, 0.04) * GokuStyle.AnglesDeg(-4, 10, 0),
+			Waist = GokuStyle.AnglesDeg(-6, -12, 0),
+			Neck = GokuStyle.AnglesDeg(8, 2, 0),
+			RightShoulder = GokuStyle.AnglesDeg(34, -8, 12),
+			RightElbow = GokuStyle.ElbowBend(96),
+			LeftShoulder = GokuStyle.AnglesDeg(36, 22, -16),
+			LeftElbow = GokuStyle.ElbowBend(88),
+			RightHip = GokuStyle.AnglesDeg(-18, 0, 6),
+			RightKnee = GokuStyle.KneeBend(26),
+			LeftHip = GokuStyle.AnglesDeg(22, 0, -6),
+			LeftKnee = GokuStyle.KneeBend(24),
+		}
+		local pRootRot = GokuStyle.AnglesDeg(-10, 14, 0)
+		local pWaistRot = GokuStyle.AnglesDeg(-10, 16, 0)
+		local peak: PoseMap = {
+			Root = CFrame.new(0, -0.14, -0.26) * pRootRot,
+			Waist = pWaistRot,
+			Neck = GokuStyle.AnglesDeg(16, -24, 0),
+			RightShoulder = (pRootRot * pWaistRot):Inverse() * CFrame.Angles(math.rad(90), 0, 0),
+			RightElbow = GokuStyle.ElbowBend(2),
+			RightWrist = CFrame.identity,
+			LeftShoulder = GokuStyle.AnglesDeg(24, 24, -18),
+			LeftElbow = GokuStyle.ElbowBend(96),
+			RightHip = GokuStyle.AnglesDeg(26, 0, 6),
+			RightKnee = GokuStyle.KneeBend(26),
+			LeftHip = GokuStyle.AnglesDeg(-22, 0, -6),
+			LeftKnee = GokuStyle.KneeBend(18),
+		}
+		local follow: PoseMap = {
+			Root = CFrame.new(0, -0.14, -0.18) * GokuStyle.AnglesDeg(-8, 10, 0),
+			Waist = GokuStyle.AnglesDeg(-8, 10, 0),
+			Neck = GokuStyle.AnglesDeg(10, -16, 0),
+			RightShoulder = GokuStyle.AnglesDeg(78, 8, 6),
+			RightElbow = GokuStyle.ElbowBend(22),
+			LeftShoulder = GokuStyle.AnglesDeg(28, 22, -16),
+			LeftElbow = GokuStyle.ElbowBend(90),
+			RightHip = GokuStyle.AnglesDeg(18, 0, 6),
+			RightKnee = GokuStyle.KneeBend(22),
+			LeftHip = GokuStyle.AnglesDeg(-16, 0, -6),
+			LeftKnee = GokuStyle.KneeBend(18),
+		}
+		return guard, windup, peak, follow
+	elseif step == 2 then
+		-- M1-2: Cruzado frontal forte com a esquerda
+		local windup: PoseMap = {
+			Root = CFrame.new(0, -0.18, 0.06) * GokuStyle.AnglesDeg(-4, 28, 0),
+			Waist = GokuStyle.AnglesDeg(-6, 22, 0),
+			Neck = GokuStyle.AnglesDeg(10, -36, 0),
+			RightShoulder = GokuStyle.AnglesDeg(48, -14, 14),
+			RightElbow = GokuStyle.ElbowBend(74),
+			LeftShoulder = GokuStyle.AnglesDeg(-34, 16, -18),
+			LeftElbow = GokuStyle.ElbowBend(94),
+			RightHip = GokuStyle.AnglesDeg(20, 0, 6),
+			RightKnee = GokuStyle.KneeBend(26),
+			LeftHip = GokuStyle.AnglesDeg(-18, 0, -6),
+			LeftKnee = GokuStyle.KneeBend(26),
+		}
+		local pRootRot = GokuStyle.AnglesDeg(-12, -24, 0)
+		local pWaistRot = GokuStyle.AnglesDeg(-12, -22, 0)
+		local peak: PoseMap = {
+			Root = CFrame.new(0, -0.14, -0.30) * pRootRot,
+			Waist = pWaistRot,
+			Neck = GokuStyle.AnglesDeg(18, 36, 0),
+			RightShoulder = GokuStyle.AnglesDeg(24, -18, 20),
+			RightElbow = GokuStyle.ElbowBend(88),
+			LeftShoulder = (pRootRot * pWaistRot):Inverse() * CFrame.Angles(math.rad(90), 0, 0),
+			LeftElbow = GokuStyle.ElbowBend(2),
+			LeftWrist = CFrame.identity,
+			RightHip = GokuStyle.AnglesDeg(-24, 0, 6),
+			RightKnee = GokuStyle.KneeBend(18),
+			LeftHip = GokuStyle.AnglesDeg(30, 0, -6),
+			LeftKnee = GokuStyle.KneeBend(28),
+		}
+		local follow: PoseMap = {
+			Root = CFrame.new(0, -0.14, -0.20) * GokuStyle.AnglesDeg(-8, -18, 0),
+			Waist = GokuStyle.AnglesDeg(-8, -16, 0),
+			Neck = GokuStyle.AnglesDeg(12, 26, 0),
+			RightShoulder = GokuStyle.AnglesDeg(32, -16, 16),
+			RightElbow = GokuStyle.ElbowBend(76),
+			LeftShoulder = GokuStyle.AnglesDeg(82, -10, -6),
+			LeftElbow = GokuStyle.ElbowBend(18),
+			RightHip = GokuStyle.AnglesDeg(-18, 0, 6),
+			RightKnee = GokuStyle.KneeBend(18),
+			LeftHip = GokuStyle.AnglesDeg(22, 0, -6),
+			LeftKnee = GokuStyle.KneeBend(22),
+		}
+		return guard, windup, peak, follow
+	elseif step == 3 then
+		-- M1-3: Chute lateral seco no tronco (Yoko Geri)
+		local windup: PoseMap = {
+			Root = CFrame.new(0, -0.16, 0.04) * GokuStyle.AnglesDeg(2, 34, 8),
+			Waist = GokuStyle.AnglesDeg(2, 16, 6),
+			Neck = GokuStyle.AnglesDeg(6, -38, 0),
+			RightShoulder = GokuStyle.AnglesDeg(46, -16, 20),
+			RightElbow = GokuStyle.ElbowBend(84),
+			LeftShoulder = GokuStyle.AnglesDeg(38, 18, -18),
+			LeftElbow = GokuStyle.ElbowBend(82),
+			RightHip = GokuStyle.AnglesDeg(78, 8, 24),
+			RightKnee = GokuStyle.KneeBend(104),
+			LeftHip = GokuStyle.AnglesDeg(-12, 0, -6),
+			LeftKnee = GokuStyle.KneeBend(22),
+		}
+		local peak: PoseMap = {
+			Root = CFrame.new(0, -0.02, -0.14) * GokuStyle.AnglesDeg(8, 62, 24),
+			Waist = GokuStyle.AnglesDeg(8, 20, 12),
+			Neck = GokuStyle.AnglesDeg(-4, -64, 0),
+			RightShoulder = GokuStyle.AnglesDeg(36, -20, 26),
+			RightElbow = GokuStyle.ElbowBend(78),
+			LeftShoulder = GokuStyle.AnglesDeg(-24, 14, -26),
+			LeftElbow = GokuStyle.ElbowBend(64),
+			RightHip = GokuStyle.AnglesDeg(82, 12, 42),
+			RightKnee = GokuStyle.KneeBend(8),
+			LeftHip = GokuStyle.AnglesDeg(-16, 0, -6),
+			LeftKnee = GokuStyle.KneeBend(16),
+		}
+		local follow: PoseMap = {
+			Root = CFrame.new(0, -0.08, -0.08) * GokuStyle.AnglesDeg(4, 46, 14),
+			Waist = GokuStyle.AnglesDeg(4, 14, 8),
+			Neck = GokuStyle.AnglesDeg(2, -48, 0),
+			RightShoulder = GokuStyle.AnglesDeg(42, -16, 18),
+			RightElbow = GokuStyle.ElbowBend(78),
+			LeftShoulder = GokuStyle.AnglesDeg(-10, 14, -20),
+			LeftElbow = GokuStyle.ElbowBend(74),
+			RightHip = GokuStyle.AnglesDeg(54, 8, 22),
+			RightKnee = GokuStyle.KneeBend(64),
+			LeftHip = GokuStyle.AnglesDeg(-12, 0, -6),
+			LeftKnee = GokuStyle.KneeBend(18),
+		}
+		return guard, windup, peak, follow
+	elseif step == 4 then
+		-- M1-4: Chute alto giratório (Ura Mawashi / Gancho aéreo rápido com a perna esquerda)
+		local windup: PoseMap = {
+			Root = CFrame.new(0, -0.14, 0.04) * GokuStyle.AnglesDeg(4, -38, -10),
+			Waist = GokuStyle.AnglesDeg(4, -22, -6),
+			Neck = GokuStyle.AnglesDeg(6, 46, 0),
+			RightShoulder = GokuStyle.AnglesDeg(38, -18, 20),
+			RightElbow = GokuStyle.ElbowBend(80),
+			LeftShoulder = GokuStyle.AnglesDeg(48, 16, -20),
+			LeftElbow = GokuStyle.ElbowBend(82),
+			RightHip = GokuStyle.AnglesDeg(-10, 0, 6),
+			RightKnee = GokuStyle.KneeBend(22),
+			LeftHip = GokuStyle.AnglesDeg(66, -12, -22),
+			LeftKnee = GokuStyle.KneeBend(92),
+		}
+		local peak: PoseMap = {
+			Root = CFrame.new(0, 0.12, -0.14) * GokuStyle.AnglesDeg(14, -58, -26),
+			Waist = GokuStyle.AnglesDeg(12, -24, -12),
+			Neck = GokuStyle.AnglesDeg(-8, 60, 0),
+			RightShoulder = GokuStyle.AnglesDeg(22, -26, 30),
+			RightElbow = GokuStyle.ElbowBend(66),
+			LeftShoulder = GokuStyle.AnglesDeg(-30, 16, -28),
+			LeftElbow = GokuStyle.ElbowBend(56),
+			RightHip = GokuStyle.AnglesDeg(-18, 0, 6),
+			RightKnee = GokuStyle.KneeBend(16),
+			LeftHip = GokuStyle.AnglesDeg(104, 14, -22),
+			LeftKnee = GokuStyle.KneeBend(8),
+		}
+		local follow: PoseMap = {
+			Root = CFrame.new(0, 0.02, -0.08) * GokuStyle.AnglesDeg(6, -42, -16),
+			Waist = GokuStyle.AnglesDeg(6, -16, -8),
+			Neck = GokuStyle.AnglesDeg(0, 44, 0),
+			RightShoulder = GokuStyle.AnglesDeg(34, -18, 22),
+			RightElbow = GokuStyle.ElbowBend(74),
+			LeftShoulder = GokuStyle.AnglesDeg(-16, 16, -22),
+			LeftElbow = GokuStyle.ElbowBend(68),
+			RightHip = GokuStyle.AnglesDeg(-12, 0, 6),
+			RightKnee = GokuStyle.KneeBend(18),
+			LeftHip = GokuStyle.AnglesDeg(64, 6, -14),
+			LeftKnee = GokuStyle.KneeBend(62),
+		}
+		return guard, windup, peak, follow
+	else
+		-- M1-5 (Finalizador): Soco pesado com rotação completa do quadril lançando o alvo
+		local windup: PoseMap = {
+			Root = CFrame.new(0, -0.26, 0.14) * GokuStyle.AnglesDeg(0, -34, 0),
+			Waist = GokuStyle.AnglesDeg(-10, -44, 0),
+			Neck = GokuStyle.AnglesDeg(12, 64, 0),
+			RightShoulder = GokuStyle.AnglesDeg(-54, -14, 18),
+			RightElbow = GokuStyle.ElbowBend(96),
+			LeftShoulder = GokuStyle.AnglesDeg(78, -6, -8),
+			LeftElbow = GokuStyle.ElbowBend(28),
+			RightHip = GokuStyle.AnglesDeg(-28, 0, 8),
+			RightKnee = GokuStyle.KneeBend(34),
+			LeftHip = GokuStyle.AnglesDeg(28, 0, -8),
+			LeftKnee = GokuStyle.KneeBend(32),
+		}
+		local pRootRot = GokuStyle.AnglesDeg(-14, 24, 0)
+		local pWaistRot = GokuStyle.AnglesDeg(-18, 34, 0)
+		local peak: PoseMap = {
+			Root = CFrame.new(0, -0.10, -0.44) * pRootRot,
+			Waist = pWaistRot,
+			Neck = GokuStyle.AnglesDeg(26, -48, 0),
+			RightShoulder = (pRootRot * pWaistRot):Inverse() * CFrame.Angles(math.rad(90), 0, 0),
+			RightElbow = GokuStyle.ElbowBend(0),
+			RightWrist = CFrame.identity,
+			LeftShoulder = GokuStyle.AnglesDeg(-38, 6, -24),
+			LeftElbow = GokuStyle.ElbowBend(56),
+			RightHip = GokuStyle.AnglesDeg(42, 0, 8),
+			RightKnee = GokuStyle.KneeBend(36),
+			LeftHip = GokuStyle.AnglesDeg(-38, 0, -8),
+			LeftKnee = GokuStyle.KneeBend(18),
+		}
+		local follow: PoseMap = {
+			Root = CFrame.new(0, -0.14, -0.34) * GokuStyle.AnglesDeg(-10, 32, 0),
+			Waist = GokuStyle.AnglesDeg(-12, 38, 0),
+			Neck = GokuStyle.AnglesDeg(18, -54, 0),
+			RightShoulder = GokuStyle.AnglesDeg(86, 14, 8),
+			RightElbow = GokuStyle.ElbowBend(12),
+			RightWrist = CFrame.identity,
+			LeftShoulder = GokuStyle.AnglesDeg(-28, 8, -20),
+			LeftElbow = GokuStyle.ElbowBend(64),
+			RightHip = GokuStyle.AnglesDeg(32, 0, 8),
+			RightKnee = GokuStyle.KneeBend(28),
+			LeftHip = GokuStyle.AnglesDeg(-28, 0, -8),
+			LeftKnee = GokuStyle.KneeBend(20),
+		}
+		return guard, windup, peak, follow
+	end
 end
 
 function GokuStyle.GetSkillKeyframes(_j: any, skillId: string, _now: number): (PoseMap, PoseMap, PoseMap)

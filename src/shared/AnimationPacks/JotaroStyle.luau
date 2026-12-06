@@ -44,8 +44,107 @@ function JotaroStyle.Idle(_j: any, now: number): PoseMap
 	}
 end
 
-function JotaroStyle.GetM1Keyframes(j: any, step: number): (PoseMap, PoseMap, PoseMap, PoseMap)
-	return BrawlerBase.GetM1Keyframes(j, step)
+function JotaroStyle.GetM1Keyframes(_j: any, step: number): (PoseMap, PoseMap, PoseMap, PoseMap)
+	local guard: PoseMap = JotaroStyle.Idle(_j, 0)
+
+	-- Postura estoica do Jotaro enquanto o Star Platinum desfere os golpes:
+	-- Mão esquerda firme próxima ao bolso e direita ora ajeitando a aba do boné, ora apontando para o inimigo.
+	local hatPose: PoseMap = {
+		Root = CFrame.new(0, -0.08, 0.04) * JotaroStyle.AnglesDeg(-3, -24, 4),
+		Waist = JotaroStyle.AnglesDeg(-4, 16, -4),
+		Neck = JotaroStyle.AnglesDeg(6, 6, 0),
+		RightShoulder = JotaroStyle.AnglesDeg(104, 24, -14),
+		RightElbow = JotaroStyle.ElbowBend(106),
+		LeftShoulder = JotaroStyle.AnglesDeg(-16, 18, -12),
+		LeftElbow = JotaroStyle.ElbowBend(66),
+		RightHip = JotaroStyle.AnglesDeg(-10, 0, 6),
+		RightKnee = JotaroStyle.KneeBend(16),
+		LeftHip = JotaroStyle.AnglesDeg(14, 0, -6),
+		LeftKnee = JotaroStyle.KneeBend(14),
+	}
+
+	local pointRootRot = JotaroStyle.AnglesDeg(-4, -18, 2)
+	local pointWaistRot = JotaroStyle.AnglesDeg(-4, 14, -2)
+	local pointPose: PoseMap = {
+		Root = CFrame.new(0, -0.06, -0.06) * pointRootRot,
+		Waist = pointWaistRot,
+		Neck = JotaroStyle.AnglesDeg(5, 4, 0),
+		RightShoulder = (pointRootRot * pointWaistRot):Inverse() * CFrame.Angles(math.rad(86), 0, 0),
+		RightElbow = JotaroStyle.ElbowBend(6),
+		RightWrist = CFrame.identity,
+		LeftShoulder = JotaroStyle.AnglesDeg(-18, 18, -12),
+		LeftElbow = JotaroStyle.ElbowBend(68),
+		RightHip = JotaroStyle.AnglesDeg(-12, 0, 6),
+		RightKnee = JotaroStyle.KneeBend(16),
+		LeftHip = JotaroStyle.AnglesDeg(16, 0, -6),
+		LeftKnee = JotaroStyle.KneeBend(14),
+	}
+
+	if step == 1 or step == 2 then
+		-- M1-1 / M1-2: Ajusta calmamente a aba do boné e gira o ombro apontando para o alvo
+		local peakHat: PoseMap = {
+			Root = CFrame.new(0, -0.07, -0.02) * JotaroStyle.AnglesDeg(-4, if step == 1 then -20 else -14, 3),
+			Waist = JotaroStyle.AnglesDeg(-5, if step == 1 then 16 else 10, -3),
+			Neck = JotaroStyle.AnglesDeg(7, 4, 0),
+			RightShoulder = JotaroStyle.AnglesDeg(100, 20, -12),
+			RightElbow = JotaroStyle.ElbowBend(102),
+			LeftShoulder = JotaroStyle.AnglesDeg(-16, 18, -12),
+			LeftElbow = JotaroStyle.ElbowBend(66),
+			RightHip = JotaroStyle.AnglesDeg(-10, 0, 6),
+			RightKnee = JotaroStyle.KneeBend(16),
+			LeftHip = JotaroStyle.AnglesDeg(14, 0, -6),
+			LeftKnee = JotaroStyle.KneeBend(14),
+		}
+		return guard, hatPose, peakHat, hatPose
+	elseif step == 3 or step == 4 then
+		-- M1-3 / M1-4: Aponta o braço direito com confiança enquanto Star Platinum acelera ("Ora!")
+		local wind: PoseMap = {
+			Root = CFrame.new(0, -0.08, 0.02) * JotaroStyle.AnglesDeg(-4, -22, 3),
+			Waist = JotaroStyle.AnglesDeg(-5, 16, -3),
+			Neck = JotaroStyle.AnglesDeg(6, 4, 0),
+			RightShoulder = JotaroStyle.AnglesDeg(56, 18, -12),
+			RightElbow = JotaroStyle.ElbowBend(86),
+			LeftShoulder = JotaroStyle.AnglesDeg(-18, 18, -12),
+			LeftElbow = JotaroStyle.ElbowBend(68),
+			RightHip = JotaroStyle.AnglesDeg(-12, 0, 6),
+			RightKnee = JotaroStyle.KneeBend(16),
+			LeftHip = JotaroStyle.AnglesDeg(14, 0, -6),
+			LeftKnee = JotaroStyle.KneeBend(14),
+		}
+		return guard, wind, pointPose, pointPose
+	else
+		-- M1-5 (Finalizador): Passo firme à frente com braço estendido comandando o golpe devastador
+		local cmdWind: PoseMap = {
+			Root = CFrame.new(0, -0.10, 0.06) * JotaroStyle.AnglesDeg(-4, -26, 4),
+			Waist = JotaroStyle.AnglesDeg(-6, 18, -4),
+			Neck = JotaroStyle.AnglesDeg(8, 6, 0),
+			RightShoulder = JotaroStyle.AnglesDeg(104, 24, -14),
+			RightElbow = JotaroStyle.ElbowBend(108),
+			LeftShoulder = JotaroStyle.AnglesDeg(-18, 18, -14),
+			LeftElbow = JotaroStyle.ElbowBend(68),
+			RightHip = JotaroStyle.AnglesDeg(-14, 0, 6),
+			RightKnee = JotaroStyle.KneeBend(20),
+			LeftHip = JotaroStyle.AnglesDeg(16, 0, -6),
+			LeftKnee = JotaroStyle.KneeBend(18),
+		}
+		local cmdPeakRot = JotaroStyle.AnglesDeg(-8, -14, 0)
+		local cmdWaistRot = JotaroStyle.AnglesDeg(-6, 12, 0)
+		local cmdPeak: PoseMap = {
+			Root = CFrame.new(0, -0.10, -0.18) * cmdPeakRot,
+			Waist = cmdWaistRot,
+			Neck = JotaroStyle.AnglesDeg(10, 2, 0),
+			RightShoulder = (cmdPeakRot * cmdWaistRot):Inverse() * CFrame.Angles(math.rad(90), 0, 0),
+			RightElbow = JotaroStyle.ElbowBend(2),
+			RightWrist = CFrame.identity,
+			LeftShoulder = JotaroStyle.AnglesDeg(-22, 16, -16),
+			LeftElbow = JotaroStyle.ElbowBend(64),
+			RightHip = JotaroStyle.AnglesDeg(22, 0, 6),
+			RightKnee = JotaroStyle.KneeBend(24),
+			LeftHip = JotaroStyle.AnglesDeg(-20, 0, -6),
+			LeftKnee = JotaroStyle.KneeBend(16),
+		}
+		return guard, cmdWind, cmdPeak, pointPose
+	end
 end
 
 function JotaroStyle.GetSkillKeyframes(_j: any, skillId: string, now: number): (PoseMap, PoseMap, PoseMap)

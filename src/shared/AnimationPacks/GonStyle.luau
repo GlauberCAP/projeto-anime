@@ -43,8 +43,230 @@ function GonStyle.Idle(_j: any, now: number): PoseMap
 	}
 end
 
-function GonStyle.GetM1Keyframes(j: any, step: number): (PoseMap, PoseMap, PoseMap, PoseMap)
-	return BrawlerBase.GetM1Keyframes(j, step)
+function GonStyle.GetM1Keyframes(_j: any, step: number): (PoseMap, PoseMap, PoseMap, PoseMap)
+	local guard: PoseMap = GonStyle.Idle(_j, 0)
+
+	if step == 1 then
+		-- M1-1: Soco direto enérgico com a direita avançando o peso
+		local windup: PoseMap = {
+			Root = CFrame.new(0, -0.18, 0.06) * GonStyle.AnglesDeg(-4, -26, 0),
+			Waist = GonStyle.AnglesDeg(-6, -22, 0),
+			Neck = GonStyle.AnglesDeg(10, 36, 0),
+			RightShoulder = GonStyle.AnglesDeg(-36, -12, 14),
+			RightElbow = GonStyle.ElbowBend(104),
+			LeftShoulder = GonStyle.AnglesDeg(54, 10, -14),
+			LeftElbow = GonStyle.ElbowBend(56),
+			RightHip = GonStyle.AnglesDeg(-18, 0, 6),
+			RightKnee = GonStyle.KneeBend(28),
+			LeftHip = GonStyle.AnglesDeg(22, 0, -6),
+			LeftKnee = GonStyle.KneeBend(26),
+		}
+		local pRootRot = GonStyle.AnglesDeg(-12, 22, 0)
+		local pWaistRot = GonStyle.AnglesDeg(-12, 20, 0)
+		local peak: PoseMap = {
+			Root = CFrame.new(0, -0.12, -0.30) * pRootRot,
+			Waist = pWaistRot,
+			Neck = GonStyle.AnglesDeg(18, -34, 0),
+			RightShoulder = (pRootRot * pWaistRot):Inverse() * CFrame.Angles(math.rad(90), 0, 0),
+			RightElbow = GonStyle.ElbowBend(2),
+			RightWrist = CFrame.identity,
+			LeftShoulder = GonStyle.AnglesDeg(-26, 8, -22),
+			LeftElbow = GonStyle.ElbowBend(74),
+			RightHip = GonStyle.AnglesDeg(30, 0, 6),
+			RightKnee = GonStyle.KneeBend(28),
+			LeftHip = GonStyle.AnglesDeg(-26, 0, -6),
+			LeftKnee = GonStyle.KneeBend(18),
+		}
+		local follow: PoseMap = {
+			Root = CFrame.new(0, -0.12, -0.20) * GonStyle.AnglesDeg(-8, 16, 0),
+			Waist = GonStyle.AnglesDeg(-8, 14, 0),
+			Neck = GonStyle.AnglesDeg(12, -22, 0),
+			RightShoulder = GonStyle.AnglesDeg(82, 8, 6),
+			RightElbow = GonStyle.ElbowBend(18),
+			LeftShoulder = GonStyle.AnglesDeg(-16, 10, -18),
+			LeftElbow = GonStyle.ElbowBend(70),
+			RightHip = GonStyle.AnglesDeg(22, 0, 6),
+			RightKnee = GonStyle.KneeBend(22),
+			LeftHip = GonStyle.AnglesDeg(-18, 0, -6),
+			LeftKnee = GonStyle.KneeBend(18),
+		}
+		return guard, windup, peak, follow
+	elseif step == 2 then
+		-- M1-2: Chute frontal ágil com a esquerda
+		local windup: PoseMap = {
+			Root = CFrame.new(0, -0.20, 0.04) * GonStyle.AnglesDeg(2, -16, -4),
+			Waist = GonStyle.AnglesDeg(2, -10, -2),
+			Neck = GonStyle.AnglesDeg(6, 20, 0),
+			RightShoulder = GonStyle.AnglesDeg(42, -14, 18),
+			RightElbow = GonStyle.ElbowBend(76),
+			LeftShoulder = GonStyle.AnglesDeg(34, 14, -18),
+			LeftElbow = GonStyle.ElbowBend(80),
+			RightHip = GonStyle.AnglesDeg(-10, 0, 6),
+			RightKnee = GonStyle.KneeBend(22),
+			LeftHip = GonStyle.AnglesDeg(62, 0, -8),
+			LeftKnee = GonStyle.KneeBend(98),
+		}
+		local peak: PoseMap = {
+			Root = CFrame.new(0, 0.04, -0.16) * GonStyle.AnglesDeg(10, -14, -8),
+			Waist = GonStyle.AnglesDeg(8, -10, -4),
+			Neck = GonStyle.AnglesDeg(-4, 18, 0),
+			RightShoulder = GonStyle.AnglesDeg(34, -14, 22),
+			RightElbow = GonStyle.ElbowBend(72),
+			LeftShoulder = GonStyle.AnglesDeg(-24, 10, -24),
+			LeftElbow = GonStyle.ElbowBend(64),
+			RightHip = GonStyle.AnglesDeg(-16, 0, 6),
+			RightKnee = GonStyle.KneeBend(16),
+			LeftHip = GonStyle.AnglesDeg(92, 0, -8),
+			LeftKnee = GonStyle.KneeBend(8),
+		}
+		local follow: PoseMap = {
+			Root = CFrame.new(0, -0.06, -0.10) * GonStyle.AnglesDeg(4, -12, -4),
+			Waist = GonStyle.AnglesDeg(2, -8, -2),
+			Neck = GonStyle.AnglesDeg(2, 16, 0),
+			RightShoulder = GonStyle.AnglesDeg(36, -12, 18),
+			RightElbow = GonStyle.ElbowBend(74),
+			LeftShoulder = GonStyle.AnglesDeg(-12, 10, -18),
+			LeftElbow = GonStyle.ElbowBend(72),
+			RightHip = GonStyle.AnglesDeg(-12, 0, 6),
+			RightKnee = GonStyle.KneeBend(20),
+			LeftHip = GonStyle.AnglesDeg(56, 0, -8),
+			LeftKnee = GonStyle.KneeBend(58),
+		}
+		return guard, windup, peak, follow
+	elseif step == 3 then
+		-- M1-3: Soco direto firme com a esquerda girando o tronco
+		local windup: PoseMap = {
+			Root = CFrame.new(0, -0.18, 0.06) * GonStyle.AnglesDeg(-4, 28, 0),
+			Waist = GonStyle.AnglesDeg(-6, 22, 0),
+			Neck = GonStyle.AnglesDeg(10, -38, 0),
+			RightShoulder = GonStyle.AnglesDeg(52, -12, 14),
+			RightElbow = GonStyle.ElbowBend(58),
+			LeftShoulder = GonStyle.AnglesDeg(-36, 12, -14),
+			LeftElbow = GonStyle.ElbowBend(104),
+			RightHip = GonStyle.AnglesDeg(22, 0, 6),
+			RightKnee = GonStyle.KneeBend(26),
+			LeftHip = GonStyle.AnglesDeg(-18, 0, -6),
+			LeftKnee = GonStyle.KneeBend(28),
+		}
+		local pRootRot = GonStyle.AnglesDeg(-12, -24, 0)
+		local pWaistRot = GonStyle.AnglesDeg(-12, -20, 0)
+		local peak: PoseMap = {
+			Root = CFrame.new(0, -0.12, -0.30) * pRootRot,
+			Waist = pWaistRot,
+			Neck = GonStyle.AnglesDeg(18, 36, 0),
+			RightShoulder = GonStyle.AnglesDeg(-26, -8, 22),
+			RightElbow = GonStyle.ElbowBend(74),
+			LeftShoulder = (pRootRot * pWaistRot):Inverse() * CFrame.Angles(math.rad(90), 0, 0),
+			LeftElbow = GonStyle.ElbowBend(2),
+			LeftWrist = CFrame.identity,
+			RightHip = GonStyle.AnglesDeg(-26, 0, 6),
+			RightKnee = GonStyle.KneeBend(18),
+			LeftHip = GonStyle.AnglesDeg(30, 0, -6),
+			LeftKnee = GonStyle.KneeBend(28),
+		}
+		local follow: PoseMap = {
+			Root = CFrame.new(0, -0.12, -0.20) * GonStyle.AnglesDeg(-8, -16, 0),
+			Waist = GonStyle.AnglesDeg(-8, -14, 0),
+			Neck = GonStyle.AnglesDeg(12, 24, 0),
+			RightShoulder = GonStyle.AnglesDeg(-16, -10, 18),
+			RightElbow = GonStyle.ElbowBend(70),
+			LeftShoulder = GonStyle.AnglesDeg(82, -8, -6),
+			LeftElbow = GonStyle.ElbowBend(18),
+			RightHip = GonStyle.AnglesDeg(-18, 0, 6),
+			RightKnee = GonStyle.KneeBend(18),
+			LeftHip = GonStyle.AnglesDeg(22, 0, -6),
+			LeftKnee = GonStyle.KneeBend(22),
+		}
+		return guard, windup, peak, follow
+	elseif step == 4 then
+		-- M1-4: Chute frontal alto com impulso energético pela direita
+		local windup: PoseMap = {
+			Root = CFrame.new(0, -0.22, 0.04) * GonStyle.AnglesDeg(4, 18, 6),
+			Waist = GonStyle.AnglesDeg(4, 12, 4),
+			Neck = GonStyle.AnglesDeg(6, -24, 0),
+			RightShoulder = GonStyle.AnglesDeg(34, -14, 18),
+			RightElbow = GonStyle.ElbowBend(78),
+			LeftShoulder = GonStyle.AnglesDeg(44, 14, -18),
+			LeftElbow = GonStyle.ElbowBend(76),
+			RightHip = GonStyle.AnglesDeg(66, 0, 8),
+			RightKnee = GonStyle.KneeBend(98),
+			LeftHip = GonStyle.AnglesDeg(-12, 0, -6),
+			LeftKnee = GonStyle.KneeBend(22),
+		}
+		local peak: PoseMap = {
+			Root = CFrame.new(0, 0.08, -0.16) * GonStyle.AnglesDeg(12, 16, 10),
+			Waist = GonStyle.AnglesDeg(10, 10, 6),
+			Neck = GonStyle.AnglesDeg(-6, -20, 0),
+			RightShoulder = GonStyle.AnglesDeg(-26, 10, 24),
+			RightElbow = GonStyle.ElbowBend(64),
+			LeftShoulder = GonStyle.AnglesDeg(34, 14, -22),
+			LeftElbow = GonStyle.ElbowBend(72),
+			RightHip = GonStyle.AnglesDeg(98, 0, 10),
+			RightKnee = GonStyle.KneeBend(6),
+			LeftHip = GonStyle.AnglesDeg(-18, 0, -6),
+			LeftKnee = GonStyle.KneeBend(16),
+		}
+		local follow: PoseMap = {
+			Root = CFrame.new(0, -0.04, -0.10) * GonStyle.AnglesDeg(4, 12, 6),
+			Waist = GonStyle.AnglesDeg(4, 8, 4),
+			Neck = GonStyle.AnglesDeg(0, -16, 0),
+			RightShoulder = GonStyle.AnglesDeg(-12, 10, 18),
+			RightElbow = GonStyle.ElbowBend(72),
+			LeftShoulder = GonStyle.AnglesDeg(36, 12, -18),
+			LeftElbow = GonStyle.ElbowBend(72),
+			RightHip = GonStyle.AnglesDeg(58, 0, 8),
+			RightKnee = GonStyle.KneeBend(60),
+			LeftHip = GonStyle.AnglesDeg(-12, 0, -6),
+			LeftKnee = GonStyle.KneeBend(20),
+		}
+		return guard, windup, peak, follow
+	else
+		-- M1-5 (Finalizador): Soco direto concentrado em pose de Jajanken com onda de vento e knockback
+		local windup: PoseMap = {
+			Root = CFrame.new(0, -0.26, 0.14) * GonStyle.AnglesDeg(-10, -34, 0),
+			Waist = GonStyle.AnglesDeg(-12, -26, 0),
+			Neck = GonStyle.AnglesDeg(18, 50, 0),
+			RightShoulder = GonStyle.AnglesDeg(-54, -12, 16),
+			RightElbow = GonStyle.ElbowBend(116),
+			LeftShoulder = GonStyle.AnglesDeg(48, -26, 24),
+			LeftElbow = GonStyle.ElbowBend(86),
+			RightHip = GonStyle.AnglesDeg(-26, 0, 10),
+			RightKnee = GonStyle.KneeBend(36),
+			LeftHip = GonStyle.AnglesDeg(30, 0, -10),
+			LeftKnee = GonStyle.KneeBend(36),
+		}
+		local pRootRot = GonStyle.AnglesDeg(-16, 22, 0)
+		local pWaistRot = GonStyle.AnglesDeg(-16, 28, 0)
+		local peak: PoseMap = {
+			Root = CFrame.new(0, -0.12, -0.44) * pRootRot,
+			Waist = pWaistRot,
+			Neck = GonStyle.AnglesDeg(24, -44, 0),
+			RightShoulder = (pRootRot * pWaistRot):Inverse() * CFrame.Angles(math.rad(90), 0, 0),
+			RightElbow = GonStyle.ElbowBend(0),
+			RightWrist = CFrame.identity,
+			LeftShoulder = GonStyle.AnglesDeg(-36, 8, -24),
+			LeftElbow = GonStyle.ElbowBend(58),
+			RightHip = GonStyle.AnglesDeg(42, 0, 10),
+			RightKnee = GonStyle.KneeBend(38),
+			LeftHip = GonStyle.AnglesDeg(-38, 0, -10),
+			LeftKnee = GonStyle.KneeBend(18),
+		}
+		local follow: PoseMap = {
+			Root = CFrame.new(0, -0.14, -0.32) * GonStyle.AnglesDeg(-10, 26, 0),
+			Waist = GonStyle.AnglesDeg(-10, 28, 0),
+			Neck = GonStyle.AnglesDeg(16, -44, 0),
+			RightShoulder = GonStyle.AnglesDeg(86, 10, 6),
+			RightElbow = GonStyle.ElbowBend(12),
+			RightWrist = CFrame.identity,
+			LeftShoulder = GonStyle.AnglesDeg(-24, 8, -20),
+			LeftElbow = GonStyle.ElbowBend(64),
+			RightHip = GonStyle.AnglesDeg(32, 0, 8),
+			RightKnee = GonStyle.KneeBend(28),
+			LeftHip = GonStyle.AnglesDeg(-26, 0, -8),
+			LeftKnee = GonStyle.KneeBend(20),
+		}
+		return guard, windup, peak, follow
+	end
 end
 
 local function makeJajankenPrep(): PoseMap

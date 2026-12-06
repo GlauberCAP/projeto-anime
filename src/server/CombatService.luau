@@ -836,9 +836,11 @@ function CombatService.ExecuteM1(character: Model, vfxRemote: RemoteEvent, isNpc
 		Duration = attackDuration,
 	})
 	if wasYujiSprinting then
+		local dashLook = Vector3.new(root.CFrame.LookVector.X, 0, root.CFrame.LookVector.Z)
 		vfxRemote:FireAllClients("Dash", {
 			Character = character,
 			Direction = "Forward",
+			MoveDir = if dashLook.Magnitude > 0.05 then dashLook.Unit else root.CFrame.LookVector,
 		})
 	end
 
@@ -1005,10 +1007,14 @@ function CombatService.ExecuteM1(character: Model, vfxRemote: RemoteEvent, isNpc
 				local charId = character:GetAttribute("CharacterId") :: string?
 				local bfTriggered = false
 				if isYuji then
-					local bfChance = if isAwakened then 0.30 elseif wasYujiSprinting then 0.15 else 0.05
+					local bfChance = if isAwakened
+						then Constants.Combat.YujiBlackFlashAwakenedChance
+						elseif isFinisher then Constants.Combat.YujiBlackFlashFinisherChance
+						elseif wasYujiSprinting then 0.15
+						else Constants.Combat.YujiBlackFlashChance
 					if math.random() < bfChance then
 						bfTriggered = true
-						damage *= 2
+						damage *= Constants.Combat.YujiBlackFlashMultiplier
 					end
 				end
 
@@ -1073,6 +1079,7 @@ function CombatService.ExecuteM1(character: Model, vfxRemote: RemoteEvent, isNpc
 							Target = target,
 							Damage = damage,
 							Critical = true,
+							Hitstop = Constants.Combat.YujiBlackFlashHitstop,
 							NoStun = true,
 						})
 					else
@@ -1115,6 +1122,7 @@ function CombatService.ExecuteM1(character: Model, vfxRemote: RemoteEvent, isNpc
 							Target = target,
 							Damage = damage,
 							Critical = true,
+							Hitstop = Constants.Combat.YujiBlackFlashHitstop,
 						})
 					end
 				-- 2) Final do 1º Combo Aéreo (5º M1 no ar): Slam diagonal para o chão/parede com cratera + preso na superfície
@@ -1157,6 +1165,7 @@ function CombatService.ExecuteM1(character: Model, vfxRemote: RemoteEvent, isNpc
 							Target = target,
 							Damage = damage,
 							Critical = true,
+							Hitstop = Constants.Combat.YujiBlackFlashHitstop,
 						})
 					else
 						vfxRemote:FireAllClients("M1Hit", {
@@ -1197,6 +1206,7 @@ function CombatService.ExecuteM1(character: Model, vfxRemote: RemoteEvent, isNpc
 							Target = target,
 							Damage = damage,
 							Critical = true,
+							Hitstop = Constants.Combat.YujiBlackFlashHitstop,
 						})
 					else
 						vfxRemote:FireAllClients("M1Hit", {
@@ -1228,8 +1238,9 @@ function CombatService.ExecuteM1(character: Model, vfxRemote: RemoteEvent, isNpc
 							Ragdoll = true,
 							RagdollDuration = 2.25,
 							ForceBreak = true,
-							AllowGroundImpact = false,
+							AllowGroundImpact = true,
 							AllowWallImpact = true,
+							WaitForDescent = true,
 							PinDuration = 1.60,
 							PeelDuration = 0.45,
 							BonusImpactDamage = 4,
@@ -1256,6 +1267,7 @@ function CombatService.ExecuteM1(character: Model, vfxRemote: RemoteEvent, isNpc
 							Target = target,
 							Damage = damage,
 							Critical = true,
+							Hitstop = Constants.Combat.YujiBlackFlashHitstop,
 						})
 					else
 						vfxRemote:FireAllClients("M1Hit", {
@@ -1308,6 +1320,7 @@ function CombatService.ExecuteM1(character: Model, vfxRemote: RemoteEvent, isNpc
 							Target = target,
 							Damage = damage,
 							Critical = true,
+							Hitstop = Constants.Combat.YujiBlackFlashHitstop,
 						})
 					else
 						vfxRemote:FireAllClients("M1Hit", {
@@ -1518,6 +1531,7 @@ function CombatService.HandleDash(player: Player, moveDirection: Vector3, vfxRem
 		vfxRemote:FireAllClients("Dash", {
 			Character = character,
 			Direction = dashDir,
+			MoveDir = flatDir,
 			DashCancel = canM1Cancel,
 			Soru = true,
 			FromPos = fromPos,
@@ -1544,6 +1558,7 @@ function CombatService.HandleDash(player: Player, moveDirection: Vector3, vfxRem
 	vfxRemote:FireAllClients("Dash", {
 		Character = character,
 		Direction = dashDir,
+		MoveDir = flatDir,
 		DashCancel = canM1Cancel,
 	})
 end

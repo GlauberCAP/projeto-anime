@@ -682,20 +682,8 @@ function R15Animator.PlayM1(character: Model, comboStep: number, variant: string
 				if dummyRoot then
 					AnimeVFX.SpawnCrescentSlash(dummyRoot.CFrame * CFrame.new(0, 0.2, -2.2), 1.0, 3.0, 120, 0.42, Color3.fromRGB(255, 245, 225), Color3.fromRGB(255, 195, 95), 0.15, 24)
 				end
-			elseif config.VFXStyle == "CursedEnergy" then
-				YujiVFX.SpawnSlashVFX(character, comboStep)
-			elseif config.VFXStyle == "AntiMagic" then
-				AstaVFX.SpawnM1Slash(character, comboStep)
-			elseif config.VFXStyle == "SaiyanKi" then
-				GokuVFX.SpawnM1Burst(character, comboStep)
-			elseif config.VFXStyle == "Reiatsu" then
-				IchigoVFX.SpawnM1Slash(character, comboStep)
-			elseif config.VFXStyle == "UchihaLightning" then
-				SasukeVFX.SpawnM1Slash(character, comboStep)
 			elseif config.VFXStyle == "ShinobiChakra" and character:GetAttribute("Awakened") == true then
 				NarutoVFX.SpawnKuramaThreeClawSlash(character, comboStep)
-			elseif config.VFXStyle == "Fire" or config.VFXStyle == nil then
-				NatsuVFX.SpawnM1Slash(character, comboStep)
 			end
 		end
 	end)
@@ -2505,10 +2493,17 @@ local function computeActionOffsets(rig: TrackedRig, now: number): { [string]: C
 		m1Pose = lerpPoseTables(followPose, endTarget, pack.EaseInOutSine((p - 0.72) / 0.28), rig.WorkPose)
 	end
 
-	-- Passada viva nas pernas ao golpear M1 se movendo no chão (exceto nos chutes dedicados do Yuji e no Manto da Kurama)
+	-- Passada viva nas pernas ao golpear M1 se movendo no chão (exceto nos chutes dedicados por personagem e no Manto da Kurama)
 	if rig.M1Variant == "Normal" and not rig.WasAirborne and rig.SmoothedFlatSpeed > 1.8 then
-		local charId = rig.Character:GetAttribute("CharacterId")
-		local isDedicatedKick = (charId == "Yuji" and (rig.ComboStep == 2 or rig.ComboStep == 4))
+		local charId = rig.Character:GetAttribute("CharacterId") :: string?
+		local step = rig.ComboStep
+		local isDedicatedKick = (charId == "Yuji" and (step == 2 or step == 4))
+			or (charId == "Luffy" and step == 3)
+			or (charId == "Goku" and (step == 3 or step == 4))
+			or (charId == "Natsu" and step == 4)
+			or (charId == "Naruto" and (step == 3 or step == 4))
+			or (charId == "Sasuke" and (step == 1 or step == 3))
+			or (charId == "Gon" and (step == 2 or step == 4))
 		if not isDedicatedKick and not isKuramaCloakActive(rig.Character) then
 			local footworkPose = computeDirectionalGroundPose(rig, pack, animClock, math.min(rig.SmoothedFlatSpeed, 15))
 			local legWeight = math.clamp((rig.SmoothedFlatSpeed - 1.8) / 10, 0, 0.48)

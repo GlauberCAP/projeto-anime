@@ -70,7 +70,7 @@ local Natsu: CharacterConfig = {
 	AttackSoundStyle = "Punch",
 	DefaultElement = "Fire",
 	AwakeningName = "Dragon Force",
-	AnimationPack = "BrawlerBase",
+	AnimationPack = "NatsuStyle",
 	-- Cole IDs R15 do Animation Editor / Moon Animator aqui (ex: "rbxassetid://123456") para substituir as animações procedurais
 	Animations = {
 		M1 = { "", "", "", "", "" },

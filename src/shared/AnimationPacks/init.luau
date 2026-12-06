@@ -10,6 +10,7 @@ local IchigoStyle = require(script:WaitForChild("IchigoStyle"))
 local LuffyStyle = require(script:WaitForChild("LuffyStyle"))
 local JotaroStyle = require(script:WaitForChild("JotaroStyle"))
 local GonStyle = require(script:WaitForChild("GonStyle"))
+local NatsuStyle = require(script:WaitForChild("NatsuStyle"))
 
 local AnimationPacks: { [string]: any } = {
 	BrawlerBase = BrawlerBase,
@@ -22,6 +23,7 @@ local AnimationPacks: { [string]: any } = {
 	LuffyStyle = LuffyStyle,
 	JotaroStyle = JotaroStyle,
 	GonStyle = GonStyle,
+	NatsuStyle = NatsuStyle,
 }
 
 return AnimationPacks

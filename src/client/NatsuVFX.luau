@@ -23,8 +23,9 @@ local FIRE_OUTER = Color3.fromRGB(235, 55, 15)
 
 function NatsuVFX.SpawnM1Fire(character: Model, comboStep: number)
 	local isFinisher = comboStep >= Constants.Combat.MaxCombo
-	local limbName = if comboStep == 2 or comboStep == 4
-		then (if character:FindFirstChild("LeftHand") then "LeftHand" else "LeftLowerArm")
+	local limbName = if comboStep == 4
+		then (if character:FindFirstChild("LeftFoot") then "LeftFoot" else "LeftLowerLeg")
+		elseif comboStep == 2 then (if character:FindFirstChild("LeftHand") then "LeftHand" else "LeftLowerArm")
 		else (if character:FindFirstChild("RightHand") then "RightHand" else "RightLowerArm")
 
 	AnimeVFX.AttachLimbTrail(character, limbName, FIRE_CORE, FIRE_OUTER, if isFinisher then 0.36 else 0.24, if isFinisher then 1.05 else 0.72)
@@ -32,6 +33,7 @@ function NatsuVFX.SpawnM1Fire(character: Model, comboStep: number)
 	local limb = character:FindFirstChild(limbName) :: BasePart?
 	if limb then
 		AnimeVFX.SpawnFlameTongues(limb.Position, if isFinisher then 5 else 2, FIRE_CORE, FIRE_MID, if isFinisher then 0.55 else 0.36, 4.5, 0.5)
+		AnimeVFX.SpawnSparkShards(limb.Position, if isFinisher then 7 else 4, FIRE_CORE, FIRE_OUTER, if isFinisher then 22 else 14, if isFinisher then 0.55 else 0.38, 0.08)
 	end
 end
 

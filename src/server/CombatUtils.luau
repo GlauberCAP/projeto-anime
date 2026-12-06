@@ -48,6 +48,7 @@ export type KnockbackOpts = {
 	MonitorSurfaceImpact: boolean?,
 	AllowGroundImpact: boolean?,
 	AllowWallImpact: boolean?,
+	WaitForDescent: boolean?,
 	PinDuration: number?,
 	PeelDuration: number?,
 	BonusImpactDamage: number?,
@@ -59,6 +60,7 @@ export type SurfaceImpactOpts = {
 	Attacker: Model?,
 	AllowGroundImpact: boolean?,
 	AllowWallImpact: boolean?,
+	WaitForDescent: boolean?,
 	PinDuration: number?,
 	PeelDuration: number?,
 	BonusImpactDamage: number?,
@@ -396,6 +398,7 @@ function CombatUtils.MonitorSurfaceImpact(
 	local allowWall = if opts and opts.AllowWallImpact ~= nil then opts.AllowWallImpact else true
 	local allowGroundExplicit = opts ~= nil and opts.AllowGroundImpact == true
 	local strictNoGround = opts ~= nil and opts.AllowGroundImpact == false
+	local waitForDescent = opts ~= nil and opts.WaitForDescent == true
 	local pinDuration = (opts and opts.PinDuration) or 1.60
 	local peelDuration = (opts and opts.PeelDuration) or 0.45
 	local bonusDamage = if opts and opts.BonusImpactDamage ~= nil then opts.BonusImpactDamage else 4
@@ -472,7 +475,11 @@ function CombatUtils.MonitorSurfaceImpact(
 				elseif not strictNoGround then
 					local downSpeed = math.max(-vel.Y, -prevVel.Y)
 					if allowGroundExplicit then
-						if (elapsed >= 0.04 and downSpeed >= 12) or (hum.FloorMaterial ~= Enum.Material.Air and elapsed >= 0.07) then
+						if waitForDescent then
+							if (elapsed >= 0.18 and downSpeed >= 10) or (elapsed >= 0.24 and hum.FloorMaterial ~= Enum.Material.Air) then
+								chosenHit = res
+							end
+						elseif (elapsed >= 0.04 and downSpeed >= 12) or (hum.FloorMaterial ~= Enum.Material.Air and elapsed >= 0.07) then
 							chosenHit = res
 						end
 					elseif downSpeed >= 40 then
@@ -567,6 +574,7 @@ function CombatUtils.ApplyKnockback(
 			Attacker = opts and opts.Attacker,
 			AllowGroundImpact = if opts and opts.AllowGroundImpact ~= nil then opts.AllowGroundImpact else isDownwardLaunch,
 			AllowWallImpact = if opts and opts.AllowWallImpact ~= nil then opts.AllowWallImpact else true,
+			WaitForDescent = opts and opts.WaitForDescent,
 			PinDuration = opts and opts.PinDuration,
 			PeelDuration = opts and opts.PeelDuration,
 			BonusImpactDamage = opts and opts.BonusImpactDamage,

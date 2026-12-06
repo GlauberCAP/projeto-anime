@@ -45,9 +45,235 @@ function IchigoStyle.Idle(_j: any, now: number): PoseMap
 	}
 end
 
-function IchigoStyle.GetM1Keyframes(j: any, step: number): (PoseMap, PoseMap, PoseMap, PoseMap)
-	-- Herda os 5 arcos nítidos de corte horizontal/diagonal/esmagamento do espadão AstaStyle
-	return AstaStyle.GetM1Keyframes(j, step)
+function IchigoStyle.GetM1Keyframes(_j: any, step: number): (PoseMap, PoseMap, PoseMap, PoseMap)
+	local guard: PoseMap = IchigoStyle.Idle(_j, 0)
+
+	if step == 1 then
+		-- M1-1: Corte cruzado rápido de direita-cima para esquerda-baixo (Zangetsu ágil)
+		local windup: PoseMap = {
+			Root = CFrame.new(0, -0.14, 0.08) * IchigoStyle.AnglesDeg(4, -36, 0),
+			Waist = IchigoStyle.AnglesDeg(8, -28, 0),
+			Neck = IchigoStyle.AnglesDeg(-4, 46, 0),
+			RightShoulder = IchigoStyle.AnglesDeg(132, -14, 34),
+			RightElbow = IchigoStyle.ElbowBend(34),
+			RightWrist = IchigoStyle.AnglesDeg(-12, 8, -22),
+			LeftShoulder = IchigoStyle.AnglesDeg(34, 12, -16),
+			LeftElbow = IchigoStyle.ElbowBend(64),
+			RightHip = IchigoStyle.AnglesDeg(-18, 0, 6),
+			RightKnee = IchigoStyle.KneeBend(22),
+			LeftHip = IchigoStyle.AnglesDeg(22, 0, -6),
+			LeftKnee = IchigoStyle.KneeBend(22),
+		}
+		local peak: PoseMap = {
+			Root = CFrame.new(0, -0.14, -0.30) * IchigoStyle.AnglesDeg(-10, 42, 0),
+			Waist = IchigoStyle.AnglesDeg(-12, 36, 0),
+			Neck = IchigoStyle.AnglesDeg(16, -54, 0),
+			RightShoulder = IchigoStyle.AnglesDeg(34, 54, -30),
+			RightElbow = IchigoStyle.ElbowBend(10),
+			RightWrist = IchigoStyle.AnglesDeg(-64, -10, -28),
+			LeftShoulder = IchigoStyle.AnglesDeg(-26, 8, -24),
+			LeftElbow = IchigoStyle.ElbowBend(46),
+			RightHip = IchigoStyle.AnglesDeg(34, 0, 8),
+			RightKnee = IchigoStyle.KneeBend(30),
+			LeftHip = IchigoStyle.AnglesDeg(-28, 0, -8),
+			LeftKnee = IchigoStyle.KneeBend(16),
+		}
+		local follow: PoseMap = {
+			Root = CFrame.new(0, -0.12, -0.20) * IchigoStyle.AnglesDeg(-6, 30, 0),
+			Waist = IchigoStyle.AnglesDeg(-8, 24, 0),
+			Neck = IchigoStyle.AnglesDeg(10, -40, 0),
+			RightShoulder = IchigoStyle.AnglesDeg(20, 40, -24),
+			RightElbow = IchigoStyle.ElbowBend(22),
+			RightWrist = IchigoStyle.AnglesDeg(-50, -6, -20),
+			LeftShoulder = IchigoStyle.AnglesDeg(-14, 10, -18),
+			LeftElbow = IchigoStyle.ElbowBend(52),
+			RightHip = IchigoStyle.AnglesDeg(22, 0, 6),
+			RightKnee = IchigoStyle.KneeBend(22),
+			LeftHip = IchigoStyle.AnglesDeg(-18, 0, -6),
+			LeftKnee = IchigoStyle.KneeBend(16),
+		}
+		return guard, windup, peak, follow
+	elseif step == 2 then
+		-- M1-2: Corte reverso ágil esquerda -> direita na altura do tronco
+		local windup: PoseMap = {
+			Root = CFrame.new(0, -0.16, 0.06) * IchigoStyle.AnglesDeg(-6, 46, 0),
+			Waist = IchigoStyle.AnglesDeg(-8, 36, 0),
+			Neck = IchigoStyle.AnglesDeg(12, -56, 0),
+			RightShoulder = IchigoStyle.AnglesDeg(64, 58, -42),
+			RightElbow = IchigoStyle.ElbowBend(28),
+			RightWrist = IchigoStyle.AnglesDeg(-48, 12, 24),
+			LeftShoulder = IchigoStyle.AnglesDeg(-18, 14, -22),
+			LeftElbow = IchigoStyle.ElbowBend(52),
+			RightHip = IchigoStyle.AnglesDeg(22, 0, 8),
+			RightKnee = IchigoStyle.KneeBend(26),
+			LeftHip = IchigoStyle.AnglesDeg(-18, 0, -8),
+			LeftKnee = IchigoStyle.KneeBend(20),
+		}
+		local peak: PoseMap = {
+			Root = CFrame.new(0, -0.14, -0.32) * IchigoStyle.AnglesDeg(-12, -44, 0),
+			Waist = IchigoStyle.AnglesDeg(-12, -36, 0),
+			Neck = IchigoStyle.AnglesDeg(18, 56, 0),
+			RightShoulder = IchigoStyle.AnglesDeg(86, -42, 46),
+			RightElbow = IchigoStyle.ElbowBend(8),
+			RightWrist = IchigoStyle.AnglesDeg(-66, 16, 36),
+			LeftShoulder = IchigoStyle.AnglesDeg(34, 18, -24),
+			LeftElbow = IchigoStyle.ElbowBend(68),
+			RightHip = IchigoStyle.AnglesDeg(-28, 0, 8),
+			RightKnee = IchigoStyle.KneeBend(18),
+			LeftHip = IchigoStyle.AnglesDeg(34, 0, -8),
+			LeftKnee = IchigoStyle.KneeBend(30),
+		}
+		local follow: PoseMap = {
+			Root = CFrame.new(0, -0.12, -0.22) * IchigoStyle.AnglesDeg(-8, -32, 0),
+			Waist = IchigoStyle.AnglesDeg(-8, -26, 0),
+			Neck = IchigoStyle.AnglesDeg(12, 42, 0),
+			RightShoulder = IchigoStyle.AnglesDeg(78, -56, 36),
+			RightElbow = IchigoStyle.ElbowBend(20),
+			RightWrist = IchigoStyle.AnglesDeg(-54, 12, 28),
+			LeftShoulder = IchigoStyle.AnglesDeg(26, 14, -18),
+			LeftElbow = IchigoStyle.ElbowBend(62),
+			RightHip = IchigoStyle.AnglesDeg(-18, 0, 6),
+			RightKnee = IchigoStyle.KneeBend(20),
+			LeftHip = IchigoStyle.AnglesDeg(22, 0, -6),
+			LeftKnee = IchigoStyle.KneeBend(24),
+		}
+		return guard, windup, peak, follow
+	elseif step == 3 then
+		-- M1-3: Corte ascendente invertido fluido abrindo a defesa para cima
+		local windup: PoseMap = {
+			Root = CFrame.new(0, -0.22, 0.06) * IchigoStyle.AnglesDeg(-10, 34, 0),
+			Waist = IchigoStyle.AnglesDeg(-12, 26, 0),
+			Neck = IchigoStyle.AnglesDeg(16, -42, 0),
+			RightShoulder = IchigoStyle.AnglesDeg(-16, 32, -26),
+			RightElbow = IchigoStyle.ElbowBend(34),
+			RightWrist = IchigoStyle.AnglesDeg(-36, 0, -18),
+			LeftShoulder = IchigoStyle.AnglesDeg(28, 18, -18),
+			LeftElbow = IchigoStyle.ElbowBend(68),
+			RightHip = IchigoStyle.AnglesDeg(22, 0, 8),
+			RightKnee = IchigoStyle.KneeBend(32),
+			LeftHip = IchigoStyle.AnglesDeg(-20, 0, -8),
+			LeftKnee = IchigoStyle.KneeBend(26),
+		}
+		local peak: PoseMap = {
+			Root = CFrame.new(0, -0.06, -0.28) * IchigoStyle.AnglesDeg(6, -34, 0),
+			Waist = IchigoStyle.AnglesDeg(8, -28, 0),
+			Neck = IchigoStyle.AnglesDeg(-6, 46, 0),
+			RightShoulder = IchigoStyle.AnglesDeg(132, -18, 22),
+			RightElbow = IchigoStyle.ElbowBend(12),
+			RightWrist = IchigoStyle.AnglesDeg(-72, -12, 16),
+			LeftShoulder = IchigoStyle.AnglesDeg(-24, 10, -24),
+			LeftElbow = IchigoStyle.ElbowBend(46),
+			RightHip = IchigoStyle.AnglesDeg(-24, 0, 8),
+			RightKnee = IchigoStyle.KneeBend(18),
+			LeftHip = IchigoStyle.AnglesDeg(32, 0, -8),
+			LeftKnee = IchigoStyle.KneeBend(26),
+		}
+		local follow: PoseMap = {
+			Root = CFrame.new(0, -0.08, -0.18) * IchigoStyle.AnglesDeg(4, -22, 0),
+			Waist = IchigoStyle.AnglesDeg(4, -18, 0),
+			Neck = IchigoStyle.AnglesDeg(-2, 32, 0),
+			RightShoulder = IchigoStyle.AnglesDeg(144, -8, 16),
+			RightElbow = IchigoStyle.ElbowBend(24),
+			RightWrist = IchigoStyle.AnglesDeg(-58, -8, 12),
+			LeftShoulder = IchigoStyle.AnglesDeg(-12, 10, -18),
+			LeftElbow = IchigoStyle.ElbowBend(52),
+			RightHip = IchigoStyle.AnglesDeg(-16, 0, 6),
+			RightKnee = IchigoStyle.KneeBend(18),
+			LeftHip = IchigoStyle.AnglesDeg(20, 0, -6),
+			LeftKnee = IchigoStyle.KneeBend(20),
+		}
+		return guard, windup, peak, follow
+	elseif step == 4 then
+		-- M1-4: Estocada cortante rápida avançando em Shunpo curto
+		local windup: PoseMap = {
+			Root = CFrame.new(0, -0.24, 0.14) * IchigoStyle.AnglesDeg(-10, -40, 0),
+			Waist = IchigoStyle.AnglesDeg(-10, -28, 0),
+			Neck = IchigoStyle.AnglesDeg(16, 52, 0),
+			RightShoulder = IchigoStyle.AnglesDeg(-24, -18, 24),
+			RightElbow = IchigoStyle.ElbowBend(96),
+			RightWrist = IchigoStyle.AnglesDeg(-74, 0, -8),
+			LeftShoulder = IchigoStyle.AnglesDeg(64, -8, -14),
+			LeftElbow = IchigoStyle.ElbowBend(42),
+			RightHip = IchigoStyle.AnglesDeg(-26, 0, 8),
+			RightKnee = IchigoStyle.KneeBend(34),
+			LeftHip = IchigoStyle.AnglesDeg(30, 0, -8),
+			LeftKnee = IchigoStyle.KneeBend(34),
+		}
+		local peak: PoseMap = {
+			Root = CFrame.new(0, -0.16, -0.42) * IchigoStyle.AnglesDeg(-16, 26, 0),
+			Waist = IchigoStyle.AnglesDeg(-14, 24, 0),
+			Neck = IchigoStyle.AnglesDeg(24, -38, 0),
+			RightShoulder = IchigoStyle.AnglesDeg(88, 12, -8),
+			RightElbow = IchigoStyle.ElbowBend(4),
+			RightWrist = IchigoStyle.AnglesDeg(-86, 0, 0),
+			LeftShoulder = IchigoStyle.AnglesDeg(-34, 6, -24),
+			LeftElbow = IchigoStyle.ElbowBend(48),
+			RightHip = IchigoStyle.AnglesDeg(38, 0, 8),
+			RightKnee = IchigoStyle.KneeBend(34),
+			LeftHip = IchigoStyle.AnglesDeg(-36, 0, -8),
+			LeftKnee = IchigoStyle.KneeBend(16),
+		}
+		local follow: PoseMap = {
+			Root = CFrame.new(0, -0.14, -0.28) * IchigoStyle.AnglesDeg(-10, 36, 0),
+			Waist = IchigoStyle.AnglesDeg(-8, 30, 0),
+			Neck = IchigoStyle.AnglesDeg(16, -46, 0),
+			RightShoulder = IchigoStyle.AnglesDeg(80, 32, -16),
+			RightElbow = IchigoStyle.ElbowBend(14),
+			RightWrist = IchigoStyle.AnglesDeg(-72, -10, -14),
+			LeftShoulder = IchigoStyle.AnglesDeg(-22, 8, -20),
+			LeftElbow = IchigoStyle.ElbowBend(52),
+			RightHip = IchigoStyle.AnglesDeg(28, 0, 6),
+			RightKnee = IchigoStyle.KneeBend(26),
+			LeftHip = IchigoStyle.AnglesDeg(-24, 0, -6),
+			LeftKnee = IchigoStyle.KneeBend(18),
+		}
+		return guard, windup, peak, follow
+	else
+		-- M1-5 (Finalizador): Corte amplo em arco crescente liberando pressão de Reiatsu
+		local windup: PoseMap = {
+			Root = CFrame.new(0, -0.24, 0.12) * IchigoStyle.AnglesDeg(-6, -58, 0),
+			Waist = IchigoStyle.AnglesDeg(-10, -42, 0),
+			Neck = IchigoStyle.AnglesDeg(12, 74, 0),
+			RightShoulder = IchigoStyle.AnglesDeg(78, -58, 46),
+			RightElbow = IchigoStyle.ElbowBend(24),
+			RightWrist = IchigoStyle.AnglesDeg(-58, -14, -26),
+			LeftShoulder = IchigoStyle.AnglesDeg(54, -28, -14),
+			LeftElbow = IchigoStyle.ElbowBend(52),
+			RightHip = IchigoStyle.AnglesDeg(-26, 0, 8),
+			RightKnee = IchigoStyle.KneeBend(30),
+			LeftHip = IchigoStyle.AnglesDeg(30, 0, -8),
+			LeftKnee = IchigoStyle.KneeBend(30),
+		}
+		local peak: PoseMap = {
+			Root = CFrame.new(0, -0.14, -0.40) * IchigoStyle.AnglesDeg(-14, 58, 0),
+			Waist = IchigoStyle.AnglesDeg(-14, 44, 0),
+			Neck = IchigoStyle.AnglesDeg(22, -74, 0),
+			RightShoulder = IchigoStyle.AnglesDeg(88, 52, -42),
+			RightElbow = IchigoStyle.ElbowBend(4),
+			RightWrist = IchigoStyle.AnglesDeg(-76, -16, -34),
+			LeftShoulder = IchigoStyle.AnglesDeg(-34, 8, -28),
+			LeftElbow = IchigoStyle.ElbowBend(48),
+			RightHip = IchigoStyle.AnglesDeg(38, 0, 8),
+			RightKnee = IchigoStyle.KneeBend(34),
+			LeftHip = IchigoStyle.AnglesDeg(-34, 0, -8),
+			LeftKnee = IchigoStyle.KneeBend(18),
+		}
+		local follow: PoseMap = {
+			Root = CFrame.new(0, -0.12, -0.26) * IchigoStyle.AnglesDeg(-8, 72, 0),
+			Waist = IchigoStyle.AnglesDeg(-10, 48, 0),
+			Neck = IchigoStyle.AnglesDeg(14, -78, 0),
+			RightShoulder = IchigoStyle.AnglesDeg(76, 68, -48),
+			RightElbow = IchigoStyle.ElbowBend(18),
+			RightWrist = IchigoStyle.AnglesDeg(-66, -12, -30),
+			LeftShoulder = IchigoStyle.AnglesDeg(-22, 10, -24),
+			LeftElbow = IchigoStyle.ElbowBend(52),
+			RightHip = IchigoStyle.AnglesDeg(28, 0, 6),
+			RightKnee = IchigoStyle.KneeBend(24),
+			LeftHip = IchigoStyle.AnglesDeg(-24, 0, -6),
+			LeftKnee = IchigoStyle.KneeBend(18),
+		}
+		return guard, windup, peak, follow
+	end
 end
 
 function IchigoStyle.GetGetsugaGroundPose(j: any, elapsed: number, windup: number): PoseMap

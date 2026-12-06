@@ -81,8 +81,232 @@ local function lerpPoseMap(a: PoseMap, b: PoseMap, alpha: number): PoseMap
 	return out
 end
 
-function LuffyStyle.GetM1Keyframes(j: any, step: number): (PoseMap, PoseMap, PoseMap, PoseMap)
-	return BrawlerBase.GetM1Keyframes(j, step)
+function LuffyStyle.GetM1Keyframes(_j: any, step: number): (PoseMap, PoseMap, PoseMap, PoseMap)
+	local guard: PoseMap = LuffyStyle.Idle(_j, 0)
+
+	if step == 1 then
+		-- M1-1: Gomu Gomu no Pistol curto com o braço direito
+		local windup: PoseMap = {
+			Root = CFrame.new(0, -0.18, 0.10) * LuffyStyle.AnglesDeg(-4, -30, 0),
+			Waist = LuffyStyle.AnglesDeg(-6, -24, 0),
+			Neck = LuffyStyle.AnglesDeg(10, 40, 0),
+			RightShoulder = LuffyStyle.AnglesDeg(-42, -10, 14),
+			RightElbow = LuffyStyle.ElbowBend(88),
+			LeftShoulder = LuffyStyle.AnglesDeg(56, 10, -14),
+			LeftElbow = LuffyStyle.ElbowBend(54),
+			RightHip = LuffyStyle.AnglesDeg(-20, 0, 8),
+			RightKnee = LuffyStyle.KneeBend(28),
+			LeftHip = LuffyStyle.AnglesDeg(24, 0, -8),
+			LeftKnee = LuffyStyle.KneeBend(26),
+		}
+		local pRootRot = LuffyStyle.AnglesDeg(-12, 22, 0)
+		local pWaistRot = LuffyStyle.AnglesDeg(-12, 22, 0)
+		local peak: PoseMap = {
+			Root = CFrame.new(0, -0.14, -0.32) * pRootRot,
+			Waist = pWaistRot,
+			Neck = LuffyStyle.AnglesDeg(20, -34, 0),
+			RightShoulder = (pRootRot * pWaistRot):Inverse() * CFrame.Angles(math.rad(90), 0, 0),
+			RightElbow = LuffyStyle.ElbowBend(0),
+			RightWrist = CFrame.identity,
+			LeftShoulder = LuffyStyle.AnglesDeg(-26, 8, -22),
+			LeftElbow = LuffyStyle.ElbowBend(68),
+			RightHip = LuffyStyle.AnglesDeg(32, 0, 8),
+			RightKnee = LuffyStyle.KneeBend(30),
+			LeftHip = LuffyStyle.AnglesDeg(-28, 0, -8),
+			LeftKnee = LuffyStyle.KneeBend(18),
+		}
+		local follow: PoseMap = {
+			Root = CFrame.new(0, -0.14, -0.22) * LuffyStyle.AnglesDeg(-8, 16, 0),
+			Waist = LuffyStyle.AnglesDeg(-8, 16, 0),
+			Neck = LuffyStyle.AnglesDeg(12, -24, 0),
+			RightShoulder = LuffyStyle.AnglesDeg(86, 6, 4),
+			RightElbow = LuffyStyle.ElbowBend(14),
+			LeftShoulder = LuffyStyle.AnglesDeg(-16, 10, -18),
+			LeftElbow = LuffyStyle.ElbowBend(68),
+			RightHip = LuffyStyle.AnglesDeg(22, 0, 6),
+			RightKnee = LuffyStyle.KneeBend(22),
+			LeftHip = LuffyStyle.AnglesDeg(-18, 0, -6),
+			LeftKnee = LuffyStyle.KneeBend(18),
+		}
+		return guard, windup, peak, follow
+	elseif step == 2 then
+		-- M1-2: Soco esquerdo elástico alternado
+		local windup: PoseMap = {
+			Root = CFrame.new(0, -0.18, 0.10) * LuffyStyle.AnglesDeg(-4, 30, 0),
+			Waist = LuffyStyle.AnglesDeg(-6, 24, 0),
+			Neck = LuffyStyle.AnglesDeg(10, -40, 0),
+			RightShoulder = LuffyStyle.AnglesDeg(54, -10, 14),
+			RightElbow = LuffyStyle.ElbowBend(54),
+			LeftShoulder = LuffyStyle.AnglesDeg(-42, 10, -14),
+			LeftElbow = LuffyStyle.ElbowBend(88),
+			RightHip = LuffyStyle.AnglesDeg(24, 0, 8),
+			RightKnee = LuffyStyle.KneeBend(26),
+			LeftHip = LuffyStyle.AnglesDeg(-20, 0, -8),
+			LeftKnee = LuffyStyle.KneeBend(28),
+		}
+		local pRootRot = LuffyStyle.AnglesDeg(-12, -22, 0)
+		local pWaistRot = LuffyStyle.AnglesDeg(-12, -22, 0)
+		local peak: PoseMap = {
+			Root = CFrame.new(0, -0.14, -0.32) * pRootRot,
+			Waist = pWaistRot,
+			Neck = LuffyStyle.AnglesDeg(20, 34, 0),
+			RightShoulder = LuffyStyle.AnglesDeg(-26, -8, 22),
+			RightElbow = LuffyStyle.ElbowBend(68),
+			LeftShoulder = (pRootRot * pWaistRot):Inverse() * CFrame.Angles(math.rad(90), 0, 0),
+			LeftElbow = LuffyStyle.ElbowBend(0),
+			LeftWrist = CFrame.identity,
+			RightHip = LuffyStyle.AnglesDeg(-28, 0, 8),
+			RightKnee = LuffyStyle.KneeBend(18),
+			LeftHip = LuffyStyle.AnglesDeg(32, 0, -8),
+			LeftKnee = LuffyStyle.KneeBend(30),
+		}
+		local follow: PoseMap = {
+			Root = CFrame.new(0, -0.14, -0.22) * LuffyStyle.AnglesDeg(-8, -16, 0),
+			Waist = LuffyStyle.AnglesDeg(-8, -16, 0),
+			Neck = LuffyStyle.AnglesDeg(12, 24, 0),
+			RightShoulder = LuffyStyle.AnglesDeg(-16, -10, 18),
+			RightElbow = LuffyStyle.ElbowBend(68),
+			LeftShoulder = LuffyStyle.AnglesDeg(86, -6, -4),
+			LeftElbow = LuffyStyle.ElbowBend(14),
+			RightHip = LuffyStyle.AnglesDeg(-18, 0, 6),
+			RightKnee = LuffyStyle.KneeBend(18),
+			LeftHip = LuffyStyle.AnglesDeg(22, 0, -6),
+			LeftKnee = LuffyStyle.KneeBend(22),
+		}
+		return guard, windup, peak, follow
+	elseif step == 3 then
+		-- M1-3: Rasteira / chute circular elástico horizontal (Gomu Gomu Whip curto)
+		local windup: PoseMap = {
+			Root = CFrame.new(0, -0.24, 0.04) * LuffyStyle.AnglesDeg(4, -36, -10),
+			Waist = LuffyStyle.AnglesDeg(-8, -20, 0),
+			Neck = LuffyStyle.AnglesDeg(8, 44, 0),
+			RightShoulder = LuffyStyle.AnglesDeg(34, -14, 24),
+			RightElbow = LuffyStyle.ElbowBend(68),
+			LeftShoulder = LuffyStyle.AnglesDeg(44, 16, -24),
+			LeftElbow = LuffyStyle.ElbowBend(74),
+			RightHip = LuffyStyle.AnglesDeg(42, -16, 36),
+			RightKnee = LuffyStyle.KneeBend(78),
+			LeftHip = LuffyStyle.AnglesDeg(-14, 0, -8),
+			LeftKnee = LuffyStyle.KneeBend(28),
+		}
+		local peak: PoseMap = {
+			Root = CFrame.new(0, -0.10, -0.16) * LuffyStyle.AnglesDeg(10, 56, 28),
+			Waist = LuffyStyle.AnglesDeg(8, 22, 10),
+			Neck = LuffyStyle.AnglesDeg(-6, -54, 0),
+			RightShoulder = LuffyStyle.AnglesDeg(-24, 24, 34),
+			RightElbow = LuffyStyle.ElbowBend(52),
+			LeftShoulder = LuffyStyle.AnglesDeg(32, -24, -34),
+			LeftElbow = LuffyStyle.ElbowBend(58),
+			RightHip = LuffyStyle.AnglesDeg(78, 28, -44),
+			RightKnee = LuffyStyle.KneeBend(6),
+			LeftHip = LuffyStyle.AnglesDeg(-16, 0, -8),
+			LeftKnee = LuffyStyle.KneeBend(20),
+		}
+		local follow: PoseMap = {
+			Root = CFrame.new(0, -0.14, -0.10) * LuffyStyle.AnglesDeg(4, 42, 14),
+			Waist = LuffyStyle.AnglesDeg(4, 16, 6),
+			Neck = LuffyStyle.AnglesDeg(0, -38, 0),
+			RightShoulder = LuffyStyle.AnglesDeg(-10, 14, 22),
+			RightElbow = LuffyStyle.ElbowBend(62),
+			LeftShoulder = LuffyStyle.AnglesDeg(38, 14, -22),
+			LeftElbow = LuffyStyle.ElbowBend(66),
+			RightHip = LuffyStyle.AnglesDeg(46, 12, -22),
+			RightKnee = LuffyStyle.KneeBend(48),
+			LeftHip = LuffyStyle.AnglesDeg(-14, 0, -8),
+			LeftKnee = LuffyStyle.KneeBend(22),
+		}
+		return guard, windup, peak, follow
+	elseif step == 4 then
+		-- M1-4: Sequência rápida de dois jabs elásticos curtos (mini Gatling)
+		local windup: PoseMap = {
+			Root = CFrame.new(0, -0.20, 0.04) * LuffyStyle.AnglesDeg(-8, 12, 0),
+			Waist = LuffyStyle.AnglesDeg(-8, 8, 0),
+			Neck = LuffyStyle.AnglesDeg(12, -16, 0),
+			RightShoulder = LuffyStyle.AnglesDeg(28, -8, 18),
+			RightElbow = LuffyStyle.ElbowBend(104),
+			LeftShoulder = LuffyStyle.AnglesDeg(86, -8, -6),
+			LeftElbow = LuffyStyle.ElbowBend(12),
+			RightHip = LuffyStyle.AnglesDeg(-18, 0, 8),
+			RightKnee = LuffyStyle.KneeBend(28),
+			LeftHip = LuffyStyle.AnglesDeg(22, 0, -8),
+			LeftKnee = LuffyStyle.KneeBend(26),
+		}
+		local pRootRot = LuffyStyle.AnglesDeg(-14, 12, 0)
+		local pWaistRot = LuffyStyle.AnglesDeg(-10, 14, 0)
+		local peak: PoseMap = {
+			Root = CFrame.new(0, -0.16, -0.26) * pRootRot,
+			Waist = pWaistRot,
+			Neck = LuffyStyle.AnglesDeg(18, -18, 0),
+			RightShoulder = (pRootRot * pWaistRot):Inverse() * CFrame.Angles(math.rad(92), 0, 0),
+			RightElbow = LuffyStyle.ElbowBend(0),
+			LeftShoulder = LuffyStyle.AnglesDeg(36, 14, -18),
+			LeftElbow = LuffyStyle.ElbowBend(96),
+			RightHip = LuffyStyle.AnglesDeg(26, 0, 8),
+			RightKnee = LuffyStyle.KneeBend(28),
+			LeftHip = LuffyStyle.AnglesDeg(-22, 0, -8),
+			LeftKnee = LuffyStyle.KneeBend(22),
+		}
+		local follow: PoseMap = {
+			Root = CFrame.new(0, -0.14, -0.18) * LuffyStyle.AnglesDeg(-10, -8, 0),
+			Waist = LuffyStyle.AnglesDeg(-8, -6, 0),
+			Neck = LuffyStyle.AnglesDeg(12, 8, 0),
+			RightShoulder = LuffyStyle.AnglesDeg(78, 8, 6),
+			RightElbow = LuffyStyle.ElbowBend(24),
+			LeftShoulder = LuffyStyle.AnglesDeg(82, -8, -6),
+			LeftElbow = LuffyStyle.ElbowBend(22),
+			RightHip = LuffyStyle.AnglesDeg(18, 0, 6),
+			RightKnee = LuffyStyle.KneeBend(22),
+			LeftHip = LuffyStyle.AnglesDeg(-16, 0, -6),
+			LeftKnee = LuffyStyle.KneeBend(20),
+		}
+		return guard, windup, peak, follow
+	else
+		-- M1-5 (Finalizador): Puxa o braço direito com antecipação visível e dispara Gomu Gomu Pistol pesado frontal
+		local windup: PoseMap = {
+			Root = CFrame.new(0, -0.28, 0.22) * LuffyStyle.AnglesDeg(0, -42, 0),
+			Waist = LuffyStyle.AnglesDeg(-10, -44, 0),
+			Neck = LuffyStyle.AnglesDeg(12, 66, 0),
+			RightShoulder = LuffyStyle.AnglesDeg(-64, -18, 22),
+			RightElbow = LuffyStyle.ElbowBend(32),
+			LeftShoulder = LuffyStyle.AnglesDeg(82, -10, -10),
+			LeftElbow = LuffyStyle.ElbowBend(28),
+			RightHip = LuffyStyle.AnglesDeg(-28, 0, 10),
+			RightKnee = LuffyStyle.KneeBend(36),
+			LeftHip = LuffyStyle.AnglesDeg(30, 0, -10),
+			LeftKnee = LuffyStyle.KneeBend(34),
+		}
+		local pRootRot = LuffyStyle.AnglesDeg(-16, 22, 0)
+		local pWaistRot = LuffyStyle.AnglesDeg(-18, 26, 0)
+		local peak: PoseMap = {
+			Root = CFrame.new(0, -0.12, -0.44) * pRootRot,
+			Waist = pWaistRot,
+			Neck = LuffyStyle.AnglesDeg(24, -40, 0),
+			RightShoulder = (pRootRot * pWaistRot):Inverse() * CFrame.Angles(math.rad(90), 0, 0),
+			RightElbow = LuffyStyle.ElbowBend(0),
+			RightWrist = CFrame.identity,
+			LeftShoulder = LuffyStyle.AnglesDeg(-36, 4, -26),
+			LeftElbow = LuffyStyle.ElbowBend(56),
+			RightHip = LuffyStyle.AnglesDeg(40, 0, 10),
+			RightKnee = LuffyStyle.KneeBend(36),
+			LeftHip = LuffyStyle.AnglesDeg(-36, 0, -10),
+			LeftKnee = LuffyStyle.KneeBend(18),
+		}
+		local follow: PoseMap = {
+			Root = CFrame.new(0, -0.14, -0.32) * LuffyStyle.AnglesDeg(-10, 18, 0),
+			Waist = LuffyStyle.AnglesDeg(-10, 22, 0),
+			Neck = LuffyStyle.AnglesDeg(16, -32, 0),
+			RightShoulder = LuffyStyle.AnglesDeg(88, 6, 4),
+			RightElbow = LuffyStyle.ElbowBend(10),
+			RightWrist = CFrame.identity,
+			LeftShoulder = LuffyStyle.AnglesDeg(-24, 6, -20),
+			LeftElbow = LuffyStyle.ElbowBend(64),
+			RightHip = LuffyStyle.AnglesDeg(30, 0, 8),
+			RightKnee = LuffyStyle.KneeBend(28),
+			LeftHip = LuffyStyle.AnglesDeg(-26, 0, -8),
+			LeftKnee = LuffyStyle.KneeBend(20),
+		}
+		return guard, windup, peak, follow
+	end
 end
 
 function LuffyStyle.GetGomuPistolPose(_j: any, elapsed: number, windup: number?, totalDur: number?, aimPitch: number?): PoseMap

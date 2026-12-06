@@ -82,8 +82,224 @@ function NarutoStyle.Run(_j: any, now: number, speed: number, overridePhase: num
 	}
 end
 
-function NarutoStyle.GetM1Keyframes(j: any, step: number): (PoseMap, PoseMap, PoseMap, PoseMap)
-	return BrawlerBase.GetM1Keyframes(j, step)
+function NarutoStyle.GetM1Keyframes(_j: any, step: number): (PoseMap, PoseMap, PoseMap, PoseMap)
+	local guard: PoseMap = NarutoStyle.Idle(_j, 0)
+
+	if step == 1 then
+		-- M1-1: Soco direto ágil com a direita
+		local windup: PoseMap = {
+			Root = CFrame.new(0, -0.18, 0.06) * NarutoStyle.AnglesDeg(-6, -24, 0),
+			Waist = NarutoStyle.AnglesDeg(-6, -20, 0),
+			Neck = NarutoStyle.AnglesDeg(10, 34, 0),
+			RightShoulder = NarutoStyle.AnglesDeg(-34, -12, 16),
+			RightElbow = NarutoStyle.ElbowBend(98),
+			LeftShoulder = NarutoStyle.AnglesDeg(56, 12, -16),
+			LeftElbow = NarutoStyle.ElbowBend(56),
+			RightHip = NarutoStyle.AnglesDeg(-18, 0, 6),
+			RightKnee = NarutoStyle.KneeBend(26),
+			LeftHip = NarutoStyle.AnglesDeg(22, 0, -6),
+			LeftKnee = NarutoStyle.KneeBend(24),
+		}
+		local pRootRot = NarutoStyle.AnglesDeg(-12, 20, 0)
+		local pWaistRot = NarutoStyle.AnglesDeg(-12, 18, 0)
+		local peak: PoseMap = {
+			Root = CFrame.new(0, -0.14, -0.28) * pRootRot,
+			Waist = pWaistRot,
+			Neck = NarutoStyle.AnglesDeg(18, -32, 0),
+			RightShoulder = (pRootRot * pWaistRot):Inverse() * CFrame.Angles(math.rad(90), 0, 0),
+			RightElbow = NarutoStyle.ElbowBend(2),
+			RightWrist = CFrame.identity,
+			LeftShoulder = NarutoStyle.AnglesDeg(-26, 8, -22),
+			LeftElbow = NarutoStyle.ElbowBend(74),
+			RightHip = NarutoStyle.AnglesDeg(28, 0, 6),
+			RightKnee = NarutoStyle.KneeBend(28),
+			LeftHip = NarutoStyle.AnglesDeg(-24, 0, -6),
+			LeftKnee = NarutoStyle.KneeBend(18),
+		}
+		local follow: PoseMap = {
+			Root = CFrame.new(0, -0.14, -0.18) * NarutoStyle.AnglesDeg(-8, 14, 0),
+			Waist = NarutoStyle.AnglesDeg(-8, 12, 0),
+			Neck = NarutoStyle.AnglesDeg(12, -20, 0),
+			RightShoulder = NarutoStyle.AnglesDeg(82, 8, 6),
+			RightElbow = NarutoStyle.ElbowBend(18),
+			LeftShoulder = NarutoStyle.AnglesDeg(-16, 10, -18),
+			LeftElbow = NarutoStyle.ElbowBend(70),
+			RightHip = NarutoStyle.AnglesDeg(20, 0, 6),
+			RightKnee = NarutoStyle.KneeBend(22),
+			LeftHip = NarutoStyle.AnglesDeg(-18, 0, -6),
+			LeftKnee = NarutoStyle.KneeBend(18),
+		}
+		return guard, windup, peak, follow
+	elseif step == 2 then
+		-- M1-2: Gancho rápido com a esquerda
+		local windup: PoseMap = {
+			Root = CFrame.new(0, -0.18, 0.06) * NarutoStyle.AnglesDeg(-6, 30, 0),
+			Waist = NarutoStyle.AnglesDeg(-8, 24, 0),
+			Neck = NarutoStyle.AnglesDeg(12, -40, 0),
+			RightShoulder = NarutoStyle.AnglesDeg(44, -14, 16),
+			RightElbow = NarutoStyle.ElbowBend(74),
+			LeftShoulder = NarutoStyle.AnglesDeg(22, 54, -46),
+			LeftElbow = NarutoStyle.ElbowBend(82),
+			RightHip = NarutoStyle.AnglesDeg(22, 0, 6),
+			RightKnee = NarutoStyle.KneeBend(26),
+			LeftHip = NarutoStyle.AnglesDeg(-18, 0, -6),
+			LeftKnee = NarutoStyle.KneeBend(26),
+		}
+		local peak: PoseMap = {
+			Root = CFrame.new(0, -0.12, -0.30) * NarutoStyle.AnglesDeg(-14, -30, -6),
+			Waist = NarutoStyle.AnglesDeg(-12, -28, 0),
+			Neck = NarutoStyle.AnglesDeg(18, 42, 0),
+			RightShoulder = NarutoStyle.AnglesDeg(-22, -8, 20),
+			RightElbow = NarutoStyle.ElbowBend(78),
+			LeftShoulder = NarutoStyle.AnglesDeg(92, -32, -8),
+			LeftElbow = NarutoStyle.ElbowBend(68),
+			RightHip = NarutoStyle.AnglesDeg(-22, 0, 6),
+			RightKnee = NarutoStyle.KneeBend(18),
+			LeftHip = NarutoStyle.AnglesDeg(30, 0, -6),
+			LeftKnee = NarutoStyle.KneeBend(28),
+		}
+		local follow: PoseMap = {
+			Root = CFrame.new(0, -0.14, -0.20) * NarutoStyle.AnglesDeg(-8, -36, -4),
+			Waist = NarutoStyle.AnglesDeg(-8, -32, 0),
+			Neck = NarutoStyle.AnglesDeg(12, 46, 0),
+			RightShoulder = NarutoStyle.AnglesDeg(-14, -8, 16),
+			RightElbow = NarutoStyle.ElbowBend(76),
+			LeftShoulder = NarutoStyle.AnglesDeg(98, -42, 4),
+			LeftElbow = NarutoStyle.ElbowBend(56),
+			RightHip = NarutoStyle.AnglesDeg(-16, 0, 6),
+			RightKnee = NarutoStyle.KneeBend(20),
+			LeftHip = NarutoStyle.AnglesDeg(22, 0, -6),
+			LeftKnee = NarutoStyle.KneeBend(22),
+		}
+		return guard, windup, peak, follow
+	elseif step == 3 then
+		-- M1-3: Chute ascendente rápido com a perna direita
+		local windup: PoseMap = {
+			Root = CFrame.new(0, -0.22, 0.04) * NarutoStyle.AnglesDeg(2, 18, 6),
+			Waist = NarutoStyle.AnglesDeg(4, 12, 4),
+			Neck = NarutoStyle.AnglesDeg(6, -24, 0),
+			RightShoulder = NarutoStyle.AnglesDeg(38, -14, 18),
+			RightElbow = NarutoStyle.ElbowBend(78),
+			LeftShoulder = NarutoStyle.AnglesDeg(44, 14, -18),
+			LeftElbow = NarutoStyle.ElbowBend(76),
+			RightHip = NarutoStyle.AnglesDeg(48, 0, 10),
+			RightKnee = NarutoStyle.KneeBend(92),
+			LeftHip = NarutoStyle.AnglesDeg(-10, 0, -6),
+			LeftKnee = NarutoStyle.KneeBend(22),
+		}
+		local peak: PoseMap = {
+			Root = CFrame.new(0, 0.04, -0.14) * NarutoStyle.AnglesDeg(12, 26, 12),
+			Waist = NarutoStyle.AnglesDeg(10, 14, 6),
+			Neck = NarutoStyle.AnglesDeg(-6, -32, 0),
+			RightShoulder = NarutoStyle.AnglesDeg(-22, 10, 24),
+			RightElbow = NarutoStyle.ElbowBend(64),
+			LeftShoulder = NarutoStyle.AnglesDeg(36, 16, -22),
+			LeftElbow = NarutoStyle.ElbowBend(72),
+			RightHip = NarutoStyle.AnglesDeg(98, 4, 10),
+			RightKnee = NarutoStyle.KneeBend(10),
+			LeftHip = NarutoStyle.AnglesDeg(-16, 0, -6),
+			LeftKnee = NarutoStyle.KneeBend(16),
+		}
+		local follow: PoseMap = {
+			Root = CFrame.new(0, -0.04, -0.08) * NarutoStyle.AnglesDeg(6, 18, 6),
+			Waist = NarutoStyle.AnglesDeg(4, 10, 4),
+			Neck = NarutoStyle.AnglesDeg(0, -22, 0),
+			RightShoulder = NarutoStyle.AnglesDeg(-10, 10, 18),
+			RightElbow = NarutoStyle.ElbowBend(72),
+			LeftShoulder = NarutoStyle.AnglesDeg(36, 12, -18),
+			LeftElbow = NarutoStyle.ElbowBend(72),
+			RightHip = NarutoStyle.AnglesDeg(62, 0, 8),
+			RightKnee = NarutoStyle.KneeBend(60),
+			LeftHip = NarutoStyle.AnglesDeg(-12, 0, -6),
+			LeftKnee = NarutoStyle.KneeBend(20),
+		}
+		return guard, windup, peak, follow
+	elseif step == 4 then
+		-- M1-4: Palma com giro / chute giratório ágil pela esquerda
+		local windup: PoseMap = {
+			Root = CFrame.new(0, -0.18, 0.06) * NarutoStyle.AnglesDeg(4, -34, -8),
+			Waist = NarutoStyle.AnglesDeg(2, -20, -4),
+			Neck = NarutoStyle.AnglesDeg(6, 42, 0),
+			RightShoulder = NarutoStyle.AnglesDeg(48, -16, 18),
+			RightElbow = NarutoStyle.ElbowBend(78),
+			LeftShoulder = NarutoStyle.AnglesDeg(34, 18, -22),
+			LeftElbow = NarutoStyle.ElbowBend(74),
+			RightHip = NarutoStyle.AnglesDeg(-10, 0, 6),
+			RightKnee = NarutoStyle.KneeBend(22),
+			LeftHip = NarutoStyle.AnglesDeg(54, -12, -18),
+			LeftKnee = NarutoStyle.KneeBend(86),
+		}
+		local peak: PoseMap = {
+			Root = CFrame.new(0, 0.08, -0.16) * NarutoStyle.AnglesDeg(10, -56, -22),
+			Waist = NarutoStyle.AnglesDeg(10, -22, -10),
+			Neck = NarutoStyle.AnglesDeg(-6, 56, 0),
+			RightShoulder = NarutoStyle.AnglesDeg(82, -12, 8),
+			RightElbow = NarutoStyle.ElbowBend(8),
+			RightWrist = NarutoStyle.AnglesDeg(-58, 0, 0),
+			LeftShoulder = NarutoStyle.AnglesDeg(-26, 14, -28),
+			LeftElbow = NarutoStyle.ElbowBend(58),
+			RightHip = NarutoStyle.AnglesDeg(-16, 0, 6),
+			RightKnee = NarutoStyle.KneeBend(16),
+			LeftHip = NarutoStyle.AnglesDeg(92, 16, -28),
+			LeftKnee = NarutoStyle.KneeBend(12),
+		}
+		local follow: PoseMap = {
+			Root = CFrame.new(0, -0.02, -0.10) * NarutoStyle.AnglesDeg(4, -40, -12),
+			Waist = NarutoStyle.AnglesDeg(4, -14, -6),
+			Neck = NarutoStyle.AnglesDeg(0, 40, 0),
+			RightShoulder = NarutoStyle.AnglesDeg(68, -10, 12),
+			RightElbow = NarutoStyle.ElbowBend(32),
+			LeftShoulder = NarutoStyle.AnglesDeg(-14, 12, -20),
+			LeftElbow = NarutoStyle.ElbowBend(68),
+			RightHip = NarutoStyle.AnglesDeg(-12, 0, 6),
+			RightKnee = NarutoStyle.KneeBend(18),
+			LeftHip = NarutoStyle.AnglesDeg(56, 6, -16),
+			LeftKnee = NarutoStyle.KneeBend(60),
+		}
+		return guard, windup, peak, follow
+	else
+		-- M1-5 (Finalizador): Chute giratório pesado (Uzumaki) lançando o inimigo para longe
+		local windup: PoseMap = {
+			Root = CFrame.new(0, -0.24, 0.12) * NarutoStyle.AnglesDeg(2, -46, -12),
+			Waist = NarutoStyle.AnglesDeg(-4, -28, -8),
+			Neck = NarutoStyle.AnglesDeg(8, 60, 0),
+			RightShoulder = NarutoStyle.AnglesDeg(44, -24, 26),
+			RightElbow = NarutoStyle.ElbowBend(74),
+			LeftShoulder = NarutoStyle.AnglesDeg(52, 20, -24),
+			LeftElbow = NarutoStyle.ElbowBend(72),
+			RightHip = NarutoStyle.AnglesDeg(52, -16, 20),
+			RightKnee = NarutoStyle.KneeBend(86),
+			LeftHip = NarutoStyle.AnglesDeg(-14, 0, -8),
+			LeftKnee = NarutoStyle.KneeBend(28),
+		}
+		local peak: PoseMap = {
+			Root = CFrame.new(0, 0.12, -0.28) * NarutoStyle.AnglesDeg(14, 62, 26),
+			Waist = NarutoStyle.AnglesDeg(12, 26, 12),
+			Neck = NarutoStyle.AnglesDeg(-8, -66, 0),
+			RightShoulder = NarutoStyle.AnglesDeg(-30, 18, 34),
+			RightElbow = NarutoStyle.ElbowBend(56),
+			LeftShoulder = NarutoStyle.AnglesDeg(34, -26, -34),
+			LeftElbow = NarutoStyle.ElbowBend(56),
+			RightHip = NarutoStyle.AnglesDeg(98, 22, -38),
+			RightKnee = NarutoStyle.KneeBend(6),
+			LeftHip = NarutoStyle.AnglesDeg(-18, 0, -8),
+			LeftKnee = NarutoStyle.KneeBend(18),
+		}
+		local follow: PoseMap = {
+			Root = CFrame.new(0, -0.02, -0.18) * NarutoStyle.AnglesDeg(6, 74, 14),
+			Waist = NarutoStyle.AnglesDeg(4, 24, 6),
+			Neck = NarutoStyle.AnglesDeg(0, -70, 0),
+			RightShoulder = NarutoStyle.AnglesDeg(-16, 14, 24),
+			RightElbow = NarutoStyle.ElbowBend(64),
+			LeftShoulder = NarutoStyle.AnglesDeg(36, 14, -24),
+			LeftElbow = NarutoStyle.ElbowBend(66),
+			RightHip = NarutoStyle.AnglesDeg(58, 12, -22),
+			RightKnee = NarutoStyle.KneeBend(56),
+			LeftHip = NarutoStyle.AnglesDeg(-14, 0, -8),
+			LeftKnee = NarutoStyle.KneeBend(22),
+		}
+		return guard, windup, peak, follow
+	end
 end
 
 function NarutoStyle.GetSkillKeyframes(_j: any, skillId: string, _now: number): (PoseMap, PoseMap, PoseMap)

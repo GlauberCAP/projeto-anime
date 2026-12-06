@@ -57,15 +57,8 @@ local function makePart(name: string, size: Vector3, col: Color3, mat: Enum.Mate
 	return p
 end
 
-function LuffyVFX.SpawnM1Rubber(character: Model, comboStep: number)
-	local limbName = if comboStep == 2
-		then (if character:FindFirstChild("RightFoot") then "RightFoot" else "RightLowerLeg")
-		elseif comboStep == 4 then (if character:FindFirstChild("LeftHand") then "LeftHand" else "LeftLowerArm")
-		else (if character:FindFirstChild("RightHand") then "RightHand" else "RightLowerArm")
-	local _, trailCol = getSkinColor(character)
-	local isFinisher = comboStep >= 5
-	AnimeVFX.AttachLimbTrail(character, limbName, trailCol, VEST_RED, if isFinisher then 0.34 else 0.20, if isFinisher then 0.95 else 0.65)
-end
+-- Controle de M1 elástico por personagem (implementação completa logo abaixo das medições R15)
+local m1RubberTokens: { [Model]: number } = {}
 
 local nextHideToken = 0
 local hiddenLimbTokens: { [BasePart]: { [number]: boolean } } = {}
@@ -837,6 +830,223 @@ local function createClonedFootPart(
 		return cloned
 	end
 	return makeChildPart(parent, name, Vector3.new(legW * 1.04, math.max(0.22, legW * 0.54), legD * 1.28), col, mat, 0, Enum.PartType.Block)
+end
+
+-- Estica braços/pernas de borracha em cada M1 respeitando exatamente o limite da hitbox (~6.2 studs à frente)
+function LuffyVFX.SpawnM1Rubber(character: Model, comboStep: number)
+	local root = character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if not root then
+		return
+	end
+
+	local nextToken = (m1RubberTokens[character] or 0) + 1
+	m1RubberTokens[character] = nextToken
+
+	local _, trailCol = getSkinColor(character)
+	local isFinisher = comboStep >= 5
+	local limbTrailName = if comboStep == 3
+		then (if character:FindFirstChild("RightFoot") then "RightFoot" else "RightLowerLeg")
+		elseif comboStep == 2 then (if character:FindFirstChild("LeftHand") then "LeftHand" else "LeftLowerArm")
+		else (if character:FindFirstChild("RightHand") then "RightHand" else "RightLowerArm")
+	AnimeVFX.AttachLimbTrail(character, limbTrailName, trailCol, if isFinisher then Color3.fromRGB(255, 224, 96) else VEST_RED, if isFinisher then 0.36 else 0.22, if isFinisher then 0.95 else 0.65)
+
+	if isGearSecondActive(character) then
+		local origin = (root.CFrame * CFrame.new(0.95, 0.25, -0.7)).Position
+		local aimDir = root.CFrame.LookVector
+		if comboStep == 4 then
+			spawnJetStreaksBurst(origin, aimDir, 6.2, 6, 0.95, 0.22, false)
+		else
+			spawnJetStreaksBurst(origin, aimDir, if isFinisher then 6.5 else 5.8, if isFinisher then 7 else 4, if isFinisher then 1.15 else 0.85, if isFinisher then 0.32 else 0.20, false)
+		end
+		return
+	end
+
+	local container = Instance.new("Folder")
+	container.Name = "LuffyM1RubberVFX"
+	container.Parent = makeVFXFolder()
+
+	nextHideToken += 1
+	local hideTok = nextHideToken
+	local hiddenParts: { BasePart } = {}
+
+	local startClock = os.clock()
+	local finished = false
+	local conn: RBXScriptConnection
+
+	local function cleanup()
+		if finished then
+			return
+		end
+		finished = true
+		if conn.Connected then
+			conn:Disconnect()
+		end
+		releaseTokenHides(hiddenParts, hideTok)
+		if container.Parent then
+			container:Destroy()
+		end
+	end
+
+	if comboStep == 3 then
+		-- M1-3: Rasteira / chute circular elástico horizontal (Gomu Gomu Whip curto dentro da hitbox)
+		local leg = measureLegParts(character, "Right")
+		hideLimbForToken(leg.LowerLeg, hideTok, hiddenParts)
+		hideLimbForToken(leg.Foot, hideTok, hiddenParts)
+
+		local shaft = makeChildPart(container, "WhipM1Shaft", Vector3.new(leg.Width, leg.Depth, 1.4), leg.Color, leg.Material, 0, Enum.PartType.Block)
+		local footPart = createClonedFootPart(leg.Foot, leg.Width, leg.Depth, leg.Color, leg.Material, container, "WhipM1Foot")
+		local duration = 0.34
+		local shockFired = false
+
+		conn = RunService.RenderStepped:Connect(function()
+			local elapsed = os.clock() - startClock
+			local p = math.clamp(elapsed / duration, 0, 1)
+			if p >= 1 or m1RubberTokens[character] ~= nextToken or not character.Parent or not root.Parent or isCharacterInterrupted(character) then
+				cleanup()
+				return
+			end
+
+			local whipP = if p < 0.16 then 0 else math.clamp((p - 0.16) / 0.84, 0, 1)
+			local ext = if whipP <= 0
+				then 0
+				elseif whipP < 0.34 then (1 - ((1 - (whipP / 0.34)) ^ 3))
+				else math.max(0, 1 - ((whipP - 0.34) / 0.66) ^ 1.45)
+
+			local reach = 1.6 + 4.0 * ext
+			local sweepAng = math.rad(-72 + 144 * whipP)
+			local hipPivot = (root.CFrame * CFrame.new(0.55, -0.52, -0.35)).Position
+			local flatLook = Vector3.new(root.CFrame.LookVector.X, 0, root.CFrame.LookVector.Z)
+			if flatLook.Magnitude < 0.05 then
+				flatLook = Vector3.new(0, 0, -1)
+			end
+			local sweepDir = (CFrame.lookAt(Vector3.zero, flatLook) * CFrame.Angles(0, sweepAng, 0)).LookVector
+			local tipPos = hipPivot + sweepDir * reach
+
+			shaft.Size = Vector3.new(leg.Width * 0.94, leg.Depth * 0.94, math.max(0.6, reach - 0.35))
+			shaft.CFrame = CFrame.lookAt(hipPivot + sweepDir * ((reach - 0.35) * 0.5), tipPos)
+			footPart.CFrame = CFrame.lookAt(tipPos, tipPos + sweepDir) * CFrame.Angles(math.rad(-90), 0, 0)
+
+			if not shockFired and whipP > 0.36 then
+				shockFired = true
+				AnimeVFX.SpawnShockwaveRing(
+					CFrame.lookAt(tipPos, tipPos + sweepDir) * CFrame.Angles(math.rad(90), 0, 0),
+					leg.Width * 1.1,
+					4.4,
+					0.5,
+					WIND_WHITE,
+					0.16
+				)
+			end
+		end)
+		return
+	elseif comboStep == 4 then
+		-- M1-4: Sequência rápida de dois jabs elásticos curtos (mini Gatling visual dentro da hitbox)
+		local armL = measureArmParts(character, "Left")
+		local armR = measureArmParts(character, "Right")
+		hideLimbForToken(armL.Hand, hideTok, hiddenParts)
+		hideLimbForToken(armR.Hand, hideTok, hiddenParts)
+
+		local extL = createWeldedArmExtension(container, armL, "MiniGatlingL", -1, false)
+		local extR = createWeldedArmExtension(container, armR, "MiniGatlingR", 1, false)
+		local duration = 0.34
+		local pop1 = false
+		local pop2 = false
+
+		conn = RunService.RenderStepped:Connect(function()
+			local elapsed = os.clock() - startClock
+			local p = math.clamp(elapsed / duration, 0, 1)
+			if p >= 1 or m1RubberTokens[character] ~= nextToken or not character.Parent or not root.Parent or isCharacterInterrupted(character) then
+				cleanup()
+				return
+			end
+
+			local jab1P = math.clamp(p / 0.56, 0, 1)
+			local ext1 = if p > 0.56
+				then 0
+				elseif jab1P < 0.42 then (1 - ((1 - (jab1P / 0.42)) ^ 3))
+				else math.max(0, 1 - ((jab1P - 0.42) / 0.58) ^ 1.5)
+
+			local jab2P = math.clamp((p - 0.36) / 0.64, 0, 1)
+			local ext2 = if p < 0.36
+				then 0
+				elseif jab2P < 0.40 then (1 - ((1 - (jab2P / 0.40)) ^ 3))
+				else math.max(0, 1 - ((jab2P - 0.40) / 0.60) ^ 1.5)
+
+			local aimDir = root.CFrame.LookVector
+			updateWeldedArmExtension(extL, root, aimDir, 0.14 + 3.0 * ext1, if ext1 > 0.04 then 0 else 1, nil)
+			updateWeldedArmExtension(extR, root, aimDir, 0.14 + 3.3 * ext2, if ext2 > 0.04 then 0 else 1, nil)
+
+			if not pop1 and ext1 > 0.65 then
+				pop1 = true
+				AnimeVFX.SpawnShockwaveRing(
+					CFrame.lookAt(extL.Fist.Position, extL.Fist.Position + aimDir) * CFrame.Angles(math.rad(90), 0, 0),
+					0.8,
+					3.4,
+					0.45,
+					WIND_WHITE,
+					0.14
+				)
+			end
+			if not pop2 and ext2 > 0.65 then
+				pop2 = true
+				AnimeVFX.SpawnShockwaveRing(
+					CFrame.lookAt(extR.Fist.Position, extR.Fist.Position + aimDir) * CFrame.Angles(math.rad(90), 0, 0),
+					0.8,
+					3.8,
+					0.5,
+					WIND_WHITE,
+					0.14
+				)
+			end
+		end)
+		return
+	end
+
+	-- M1-1 (direito), M1-2 (esquerdo) e M1-5 (Pistol pesado frontal com puxada de antecipação)
+	local side: "Right" | "Left" = if comboStep == 2 then "Left" else "Right"
+	local arm = measureArmParts(character, side)
+	hideLimbForToken(arm.Hand, hideTok, hiddenParts)
+
+	local extObj = createWeldedArmExtension(container, arm, "M1Pistol_" .. side, if side == "Right" then 1 else -1, false)
+	updateWeldedArmExtension(extObj, root, root.CFrame.LookVector, 0.14, 0, nil)
+
+	local duration = if isFinisher then 0.60 else 0.34
+	local launchDelay = if isFinisher then 0.14 else 0.06
+	local maxExtraReach = if isFinisher then 4.5 else 3.7
+	local shockFired = false
+
+	conn = RunService.RenderStepped:Connect(function()
+		local elapsed = os.clock() - startClock
+		local p = math.clamp(elapsed / duration, 0, 1)
+		if p >= 1 or m1RubberTokens[character] ~= nextToken or not character.Parent or not root.Parent or isCharacterInterrupted(character) then
+			cleanup()
+			return
+		end
+
+		local shootP = if elapsed < launchDelay
+			then 0
+			else math.clamp((elapsed - launchDelay) / math.max(0.06, duration - launchDelay), 0, 1)
+		local ext = if shootP <= 0
+			then 0
+			elseif shootP < 0.32 then (1 - ((1 - (shootP / 0.32)) ^ 3))
+			else math.max(0, 1 - ((shootP - 0.32) / 0.68) ^ 1.5)
+
+		local dir = root.CFrame.LookVector
+		updateWeldedArmExtension(extObj, root, dir, 0.14 + maxExtraReach * ext, 0, nil)
+
+		if not shockFired and ext > 0.55 then
+			shockFired = true
+			local ringPos = extObj.Fist.Position
+			AnimeVFX.SpawnShockwaveRing(
+				CFrame.lookAt(ringPos, ringPos + dir) * CFrame.Angles(math.rad(90), 0, 0),
+				arm.Width * (if isFinisher then 1.25 else 0.95),
+				if isFinisher then 5.4 else 3.6,
+				if isFinisher then 0.72 else 0.45,
+				if isFinisher then Color3.fromRGB(255, 224, 96) else WIND_WHITE,
+				if isFinisher then 0.22 else 0.15
+			)
+		end
+	end)
 end
 
 -- Windup enxuto do Gatling Gun: concentra pressão de vento ao redor do corpo antes da rajada multiplicada

@@ -20,6 +20,7 @@ local StatusEffects = require(Shared:WaitForChild("StatusEffects"))
 local R15Animator = require(script:WaitForChild("R15Animator"))
 local MovementController = require(script:WaitForChild("MovementController"))
 local AnimeVFX = require(script:WaitForChild("AnimeVFX"))
+local CombatVFX = require(script:WaitForChild("CombatVFX"))
 local YujiVFX = require(script:WaitForChild("YujiVFX"))
 local AstaVFX = require(script:WaitForChild("AstaVFX"))
 local GokuVFX = require(script:WaitForChild("GokuVFX"))
@@ -1179,6 +1180,13 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 			local isSword = (not isDummy) and (attCfg.AttackSoundStyle == "Slash")
 			local isFinisher = step >= Constants.Combat.MaxCombo
 			local isKuramaM1 = attCharId == "Naruto" and data.Attacker:GetAttribute("Awakened") == true
+			local swingTheme = CombatVFX.GetCharacterTheme(data.Attacker, attCharId, data.Attacker:GetAttribute("Awakened") == true)
+			local slashAngles = if attCharId == "Asta"
+				then { -42, 146, 4, 172 }
+				elseif attCharId == "Ichigo" then { -26, 158, 132, 8 }
+				else { -26, 154, -8, 38 }
+			local flipAng = slashAngles[((step - 1) % #slashAngles) + 1] or -20
+
 			if isFinisher then
 				if isSword or isKuramaM1 then
 					CombatSFX.PlaySwordDraw(attRoot.Position, if isKuramaM1 then "Fire" else "None")
@@ -1188,6 +1196,13 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 				task.delay(0.11, function()
 					if attRoot.Parent then
 						CombatSFX.PlaySwing(attRoot.Position, isSword or isKuramaM1, true, if isKuramaM1 then "Fire" else "None")
+						if isSword or isKuramaM1 then
+							local finisherTilt = if attCharId == "Asta" then -86 elseif attCharId == "Ichigo" then -14 else -16
+							CombatVFX.BetterSlash(attRoot.CFrame * CFrame.new(0, 0.25, -3.5) * CFrame.Angles(0, 0, math.rad(finisherTilt)), swingTheme, if attCharId == "Asta" then 1.14 else 1.08)
+							if attCharId == "Ichigo" then
+								CombatVFX.RegularSlash(attRoot.CFrame * CFrame.new(0, 0.25, -4.6), swingTheme, 0.78, -6)
+							end
+						end
 						if attCharId == "Natsu" or isKuramaM1 then
 							CombatSFX.PlayNatsuHandIgnite(attRoot.Position)
 						end
@@ -1195,6 +1210,9 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 				end)
 			else
 				CombatSFX.PlaySwing(attRoot.Position, isSword or isKuramaM1, false, if isKuramaM1 then "Fire" else "None")
+				if isSword or isKuramaM1 then
+					CombatVFX.RegularSlash(attRoot.CFrame * CFrame.new(0, 0.2, -3.1), swingTheme, if isKuramaM1 then 1.08 else 1.0, flipAng)
+				end
 			end
 		end
 	elseif eventType == "M1Hit" and typeof(data.Target) == "Instance" and data.Target:IsA("Model") then
@@ -1246,9 +1264,35 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 		else
 			color, dmgCol = getM1Palette(attCfg, attackerModel, isFinisher)
 		end
-		spawnHitEffect(data.Target, color, isFinisher)
+
 		local tgtRoot = data.Target:FindFirstChild("HumanoidRootPart") :: BasePart?
+		local m1Theme = CombatVFX.GetCharacterTheme(attackerModel, attCharId, attackerModel ~= nil and attackerModel:GetAttribute("Awakened") == true)
+		AnimeVFX.FlashCharacterRim(data.Target, color, if isFinisher then 0.24 else 0.14)
 		if tgtRoot then
+			local attOrigin = if typeof(data.AttackerPos) == "Vector3"
+				then (data.AttackerPos :: Vector3)
+				elseif attackerModel and attackerModel.PrimaryPart then attackerModel.PrimaryPart.Position
+				else (tgtRoot.Position - tgtRoot.CFrame.LookVector * 3.5)
+			local strikeDelta = Vector3.new(tgtRoot.Position.X - attOrigin.X, (tgtRoot.Position.Y - attOrigin.Y) * 0.4, tgtRoot.Position.Z - attOrigin.Z)
+			local strikeDir = if strikeDelta.Magnitude > 0.05 then strikeDelta.Unit else -tgtRoot.CFrame.LookVector
+			local hitCF = CFrame.lookAt(tgtRoot.Position - strikeDir * 0.4, tgtRoot.Position + strikeDir)
+
+			if attackStyle == "Slash" then
+				local stepNum = (data.ComboStep :: number?) or 1
+				local slashAngles = { -28, 152, -10, 42 }
+				if isFinisher then
+					CombatVFX.BetterSlash(hitCF * CFrame.Angles(0, 0, math.rad(-18)), m1Theme, 1.05)
+					CombatVFX.CriticalVFX(tgtRoot.Position, m1Theme, "Default", attackerModel, data.Target)
+				else
+					CombatVFX.RegularSlash(hitCF, m1Theme, 0.92, slashAngles[((stepNum - 1) % #slashAngles) + 1] or -24)
+				end
+			else
+				CombatVFX.PunchWithWind(hitCF, strikeDir, m1Theme, isFinisher)
+				if isFinisher then
+					CombatVFX.CriticalVFX(tgtRoot.Position, m1Theme, "Default", attackerModel, data.Target)
+				end
+			end
+
 			CombatSFX.PlayImpact(tgtRoot.Position, {
 				Style = attackStyle,
 				Heavy = isFinisher,
@@ -1302,6 +1346,7 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 			shakeCamera(0.28)
 		end
 	elseif eventType == "Dash" and typeof(data.Character) == "Instance" and data.Character:IsA("Model") then
+		local dashTheme = CombatVFX.GetCharacterTheme(data.Character)
 		if
 			data.Soru == true
 			and typeof(data.FromPos) == "Vector3"
@@ -1313,6 +1358,10 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 			local aimDir = data.AimDir :: Vector3
 			local vanishDur = (data.VanishDuration :: number?) or 0.11
 			R15Animator.PlaySoruDash(data.Character, fromPos, toPos, aimDir, vanishDur)
+			local dashRoot = data.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
+			if dashRoot then
+				CombatVFX.DashVFX(dashRoot, aimDir, dashTheme)
+			end
 			CombatSFX.PlayDash(fromPos, "Wind")
 			task.delay(vanishDur, function()
 				if (data.Character :: Model).Parent then
@@ -1330,9 +1379,17 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 				AnimeVFX.FlashSpeedLines(Color3.fromRGB(255, 168, 195), 0.20, 0.58)
 			end
 		else
-			R15Animator.PlayDash(data.Character, (data.Direction :: string?) or "Forward")
+			local dirLabel = (data.Direction :: string?) or "Forward"
+			R15Animator.PlayDash(data.Character, dirLabel)
 			local dashRoot = data.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
 			if dashRoot then
+				local moveDir = if typeof(data.MoveDir) == "Vector3" and (data.MoveDir :: Vector3).Magnitude > 0.05
+					then (data.MoveDir :: Vector3).Unit
+					elseif dirLabel == "Back" then -dashRoot.CFrame.LookVector
+					elseif dirLabel == "Left" then -dashRoot.CFrame.RightVector
+					elseif dirLabel == "Right" then dashRoot.CFrame.RightVector
+					else dashRoot.CFrame.LookVector
+				CombatVFX.DashVFX(dashRoot, moveDir, dashTheme)
 				CombatSFX.PlayDash(dashRoot.Position, nil)
 				if data.DashCancel == true then
 					AnimeVFX.SpawnShockwaveRing(dashRoot.CFrame, 0.8, 5.4, 0.6, Color3.fromRGB(255, 255, 255), 0.22)
@@ -1687,27 +1744,46 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 			dmgColor = Color3.fromRGB(255, 242, 220)
 		end
 
-		spawnHitEffect(data.Target, sparkColor, isHeavy)
+		local tgtRoot = data.Target:FindFirstChild("HumanoidRootPart") :: BasePart?
+		local attackerModel = if typeof(data.Attacker) == "Instance" and data.Attacker:IsA("Model") then data.Attacker :: Model else nil
+		local skillTheme = CombatVFX.GetCharacterTheme(attackerModel)
+		local rule = SKILL_AUDIO[skillId]
+		AnimeVFX.FlashCharacterRim(data.Target, sparkColor, if isHeavy then 0.26 else 0.14)
+		if tgtRoot then
+			local attRoot = if attackerModel then attackerModel:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
+			local hitDir = if attRoot
+				then Vector3.new(tgtRoot.Position.X - attRoot.Position.X, (tgtRoot.Position.Y - attRoot.Position.Y) * 0.4, tgtRoot.Position.Z - attRoot.Position.Z)
+				else -tgtRoot.CFrame.LookVector
+			local safeDir = if hitDir.Magnitude > 0.05 then hitDir.Unit else -tgtRoot.CFrame.LookVector
+			local hitCF = CFrame.lookAt(tgtRoot.Position - safeDir * 0.35, tgtRoot.Position + safeDir)
+
+			if rule and rule.Style == "Slash" then
+				if isHeavy or skillId == "BlackSlash" or skillId == "GetsugaTensho" or skillId == "ShunpoStrike" or skillId == "GetsugaGround" then
+					CombatVFX.BetterSlash(hitCF * CFrame.Angles(0, 0, math.rad(28)), skillTheme, 1.15)
+				else
+					CombatVFX.RegularSlash(hitCF, skillTheme, 1.0, (math.random() - 0.5) * 90)
+				end
+			else
+				CombatVFX.PunchWithWind(hitCF, safeDir, skillTheme, isHeavy)
+			end
+			if isHeavy then
+				CombatVFX.CriticalVFX(tgtRoot.Position, skillTheme, "Default", attackerModel, data.Target)
+			end
+		else
+			spawnHitEffect(data.Target, sparkColor, isHeavy)
+		end
+
 		if skillId == "BlackSlash" or (skillId == "BlackHurricane" and isHeavy) then
 			AstaVFX.SpawnBlackSlashImpact(data.Target)
 		elseif skillId == "ShunpoStrike" then
 			if typeof(data.Attacker) == "Instance" and data.Attacker:IsA("Model") then
 				lastShunpoCutAt[data.Attacker] = os.clock()
 			end
-			local sRoot = data.Target:FindFirstChild("HumanoidRootPart") :: BasePart?
-			if sRoot then
-				local isBankai = typeof(data.Attacker) == "Instance"
-					and data.Attacker:GetAttribute("Awakened") == true
-				local coreC = if isBankai then Color3.fromRGB(18, 12, 22) else Color3.fromRGB(220, 248, 255)
-				local edgeC = if isBankai then Color3.fromRGB(235, 28, 56) else sparkColor
-				AnimeVFX.SpawnCrescentSlash(sRoot.CFrame * CFrame.Angles(0, 0, math.rad(34)), 1.6, 7.2, 165, 0.95, coreC, edgeC, 0.24, 30)
-			end
 		elseif skillId == "Rasengan" then
 			local isRed = typeof(data.Attacker) == "Instance" and data.Attacker:GetAttribute("Awakened") == true
 			NarutoVFX.SpawnRasenganImpact(data.Target, isRed)
 		end
 
-		local tgtRoot = data.Target:FindFirstChild("HumanoidRootPart") :: BasePart?
 		if tgtRoot then
 			if skillId == "CursedRush" and isHeavy then
 				CombatSFX.PlayBlackFlash(tgtRoot.Position, true)
@@ -1718,7 +1794,6 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 				if skillId == "ShunpoStrike" then
 					CombatSFX.PlaySwing(tgtRoot.Position, true, true, "None")
 				end
-				local rule = SKILL_AUDIO[skillId]
 				CombatSFX.PlayImpact(tgtRoot.Position, {
 					Style = if rule then rule.Style else "Punch",
 					Heavy = isHeavy,
@@ -1804,9 +1879,23 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 		end
 	elseif eventType == "BlackFlashHit" and typeof(data.Target) == "Instance" and data.Target:IsA("Model") then
 		local isCrit = data.Critical == true
+		local bfHitstop = (data.Hitstop :: number?) or 0.14
 		local tgtRoot = data.Target:FindFirstChild("HumanoidRootPart") :: BasePart?
+		local attackerModel = if typeof(data.Attacker) == "Instance" and data.Attacker:IsA("Model") then data.Attacker :: Model else nil
+		if attackerModel then
+			R15Animator.TriggerHitstop(attackerModel, bfHitstop * 0.75)
+		end
+		R15Animator.TriggerHitstop(data.Target, bfHitstop)
+		if data.NoStun ~= true then
+			R15Animator.PlayHitReaction(data.Target, if data.Finisher then "HitDown" else "HitGut", bfHitstop + 0.08, true)
+		end
 		if tgtRoot then
 			CombatSFX.PlayBlackFlash(tgtRoot.Position, isCrit)
+			local attRoot = if attackerModel then attackerModel:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
+			local bfDir = if attRoot then (tgtRoot.Position - attRoot.Position) else -tgtRoot.CFrame.LookVector
+			local bfTheme = CombatVFX.GetCharacterTheme(attackerModel)
+			CombatVFX.PunchWithWind(tgtRoot.CFrame, bfDir, bfTheme, true)
+			CombatVFX.CriticalVFX(tgtRoot.Position, nil, "BlackFlash", attackerModel, data.Target)
 		end
 		if data.Attacker == localPlayer.Character and typeof(data.Damage) == "number" then
 			local dmg = data.Damage :: number
@@ -2690,10 +2779,13 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 	elseif eventType == "GuardBreak" and typeof(data.Target) == "Instance" and data.Target:IsA("Model") then
 		local gbDur = (data.Duration :: number?) or 1.5
 		R15Animator.PlayGuardBreak(data.Target, gbDur)
-		spawnHitEffect(data.Target, Color3.fromRGB(255, 65, 50), true)
+		AnimeVFX.FlashCharacterRim(data.Target, Color3.fromRGB(255, 65, 50), 0.26)
 		AnimeVFX.SpawnBlockShield(data.Target, true)
 		local tgtRoot = data.Target:FindFirstChild("HumanoidRootPart") :: BasePart?
 		if tgtRoot then
+			local attackerModel = if typeof(data.Attacker) == "Instance" and data.Attacker:IsA("Model") then data.Attacker :: Model else nil
+			local gbTheme = CombatVFX.GetCharacterTheme(attackerModel)
+			CombatVFX.CriticalVFX(tgtRoot.Position, gbTheme, "Default", attackerModel, data.Target)
 			CombatSFX.PlayGuardBreak(tgtRoot.Position)
 		end
 		if data.Attacker == localPlayer.Character and typeof(data.Damage) == "number" then
@@ -2988,23 +3080,10 @@ combatVfxRemote.OnClientEvent:Connect(function(eventType: string, data: { [strin
 			R15Animator.ApplySurfacePin(data.Target :: Model, pinCF)
 		end
 
+		local attackerModel = if typeof(data.Attacker) == "Instance" and data.Attacker:IsA("Model") then data.Attacker :: Model else nil
+		local impactTheme = CombatVFX.GetCharacterTheme(attackerModel)
 		CombatSFX.PlayExplosion(pos, true, "None", 0.74)
-		AnimeVFX.SpawnSurfaceCrater(pos, normal, 6.2, 10, surfColor, surfMat)
-		AnimeVFX.SpawnSurfaceDustBurst(pos, normal, Color3.fromRGB(220, 215, 205), 8)
-
-		local refAxis = if math.abs(normal:Dot(Vector3.yAxis)) > 0.96 then Vector3.xAxis else Vector3.yAxis
-		local tangA = normal:Cross(refAxis).Unit
-		local tangB = normal:Cross(tangA).Unit
-		local ringCF = CFrame.lookAt(pos + normal * 0.16, pos + normal * 0.16 + tangA, normal)
-		AnimeVFX.SpawnShockwaveRing(ringCF, 1.4, 13.5, 1.0, Color3.fromRGB(255, 225, 165), 0.34)
-		AnimeVFX.SpawnShockwaveRing(ringCF, 1.0, 9.2, 0.75, Color3.fromRGB(255, 255, 255), 0.24)
-		AnimeVFX.SpawnSparkShards(pos + normal * 0.6, 10, Color3.fromRGB(255, 255, 255), Color3.fromRGB(255, 195, 110), 30, 0.75, 0.35)
-
-		for c = 1, 4 do
-			local ang = ((c - 1) / 4) * math.pi * 2 + 0.35
-			local cDir = tangA * math.cos(ang) + tangB * math.sin(ang)
-			AnimeVFX.SpawnSurfaceCrack(pos, normal, cDir, 9.5, Color3.fromRGB(255, 185, 95))
-		end
+		CombatVFX.GroundImpact(pos, normal, surfMat, impactTheme, 1.35, surfColor)
 
 		if data.Attacker == localPlayer.Character and typeof(data.Target) == "Instance" and data.Target:IsA("Model") and typeof(data.BonusDamage) == "number" and (data.BonusDamage :: number) > 0 then
 			local bDmg = data.BonusDamage :: number
