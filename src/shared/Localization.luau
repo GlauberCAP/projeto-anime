@@ -67,6 +67,21 @@ local UI_STRINGS: { [string]: LangPair } = {
 	Settings_PerformanceMode = { en = "Low VFX (FPS+)", pt = "Modo Leve (FPS+)" },
 	Settings_On = { en = "ON", pt = "ON" },
 	Settings_Off = { en = "OFF", pt = "OFF" },
+	Settings_ServerHeader = { en = "Server Mode", pt = "Modo de Servidor" },
+	Settings_ModePublicBadge = { en = "PUBLIC ARENA", pt = "ARENA PÚBLICA" },
+	Settings_ModeTrainingBadge = { en = "TRAINING (SOLO)", pt = "TREINAMENTO (SOLO)" },
+	Settings_EnterTrainingBtn = { en = "Enter Training Mode (1P)", pt = "Ir ao Modo Treinamento (1P)" },
+	Settings_ReturnPublicBtn = { en = "Return to Public Server", pt = "Voltar ao Servidor Público" },
+	Settings_TeleportingBtn = { en = "Connecting...", pt = "Conectando..." },
+
+	-- Server teleport toasts
+	Toast_TrainingTeleportTitle = { en = "TRAINING GROUNDS", pt = "MODO TREINAMENTO" },
+	Toast_TrainingTeleportSub = { en = "Creating isolated 1-player server...", pt = "Criando servidor isolado de 1 jogador..." },
+	Toast_PublicTeleportTitle = { en = "PUBLIC ARENA", pt = "ARENA PÚBLICA" },
+	Toast_PublicTeleportSub = { en = "Joining public server...", pt = "Entrando em servidor público..." },
+	Toast_TeleportErrorSub = { en = "Teleport unavailable right now. Try again shortly.", pt = "Teleporte indisponível no momento." },
+	Toast_StudioTrainingSub = { en = "Studio Preview: Training options unlocked!", pt = "Preview Studio: Opções de treino liberadas!" },
+	Toast_StudioPublicSub = { en = "Studio Preview: Public server restrictions active!", pt = "Preview Studio: Restrições públicas ativas!" },
 
 	-- Test NPC spawner inside Settings
 	Npc_Header = { en = "Test NPC (Repeat Skill)", pt = "NPC de Teste (Repetir Skill)" },

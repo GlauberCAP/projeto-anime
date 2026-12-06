@@ -1436,4 +1436,8 @@ function ProgressionService.RequestSync(player: Player)
 	end
 end
 
+function ProgressionService.FlushPlayerSave(player: Player): boolean
+	return saveProfileNow(player, true)
+end
+
 return ProgressionService

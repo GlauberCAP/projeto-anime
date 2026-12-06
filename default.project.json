@@ -64,6 +64,10 @@
     },
 
     "StarterPlayer": {
+      "$properties": {
+        "CameraMaxZoomDistance": 30,
+        "CameraMinZoomDistance": 5
+      },
       "StarterPlayerScripts": {
         "Client": {
           "$path": "src/client"
@@ -99,6 +103,17 @@
           "Position": [0, 0.5, 0],
           "Size": [12, 1, 12],
           "Duration": 0
+        }
+      },
+      "Terrain": {
+        "$className": "Terrain",
+        "$properties": {
+          "Decoration": true,
+          "WaterColor": [0.141, 0.596, 0.698],
+          "WaterReflectance": 0.7,
+          "WaterTransparency": 0.35,
+          "WaterWaveSize": 0.25,
+          "WaterWaveSpeed": 14
         }
       }
     },

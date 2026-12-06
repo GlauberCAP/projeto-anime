@@ -14,6 +14,7 @@ local Constants = require(Shared:WaitForChild("Constants"))
 local GrabPaths = require(Shared:WaitForChild("GrabPaths"))
 local CharacterRegistry = require(Shared:WaitForChild("Characters"))
 local Localization = require(Shared:WaitForChild("Localization"))
+local ServerModeConfig = require(Shared:WaitForChild("ServerModeConfig"))
 local StatusEffects = require(Shared:WaitForChild("StatusEffects"))
 
 local R15Animator = require(script:WaitForChild("R15Animator"))
@@ -457,6 +458,10 @@ local function createBasicHUD()
 			return isShiftLock
 		end,
 		ToggleNoCooldown = function(): boolean
+			if not ServerModeConfig.IsTrainingMode(Workspace) then
+				noCooldowns = false
+				return false
+			end
 			noCooldowns = not noCooldowns
 			combatActionRemote:FireServer("ToggleNoCooldown", noCooldowns)
 			if noCooldowns and hudController then
@@ -473,6 +478,10 @@ local function createBasicHUD()
 			return showDamageNumbers
 		end,
 		ToggleHitboxes = function(): boolean
+			if not ServerModeConfig.IsTrainingMode(Workspace) then
+				showHitboxes = false
+				return false
+			end
 			showHitboxes = not showHitboxes
 			combatActionRemote:FireServer("ToggleHitboxDebug", showHitboxes)
 			return showHitboxes
@@ -485,6 +494,9 @@ local function createBasicHUD()
 			return performanceMode
 		end,
 		SpawnTestNpc = function(characterId: string, slotIndex: number, awakened: boolean)
+			if not ServerModeConfig.IsTrainingMode(Workspace) then
+				return
+			end
 			combatActionRemote:FireServer("SpawnTestNpc", {
 				CharacterId = characterId,
 				SlotIndex = slotIndex,
@@ -492,10 +504,17 @@ local function createBasicHUD()
 			})
 		end,
 		ClearTestNpcs = function()
+			if not ServerModeConfig.IsTrainingMode(Workspace) then
+				return
+			end
 			combatActionRemote:FireServer("ClearTestNpcs")
+		end,
+		SwitchServerMode = function()
+			combatActionRemote:FireServer("SwitchServerMode")
 		end,
 		GetStates = function()
 			return {
+				IsTrainingMode = ServerModeConfig.IsTrainingMode(Workspace),
 				SprintToggleMode = sprintToggleMode,
 				ShiftLock = isShiftLock,
 				NoCooldowns = noCooldowns,
@@ -4426,6 +4445,20 @@ CombatSFX.Init()
 initDamagePopupPool()
 R15Animator.Start()
 createBasicHUD()
+if hudController then
+	hudController.SyncOptions()
+end
+Workspace:GetAttributeChangedSignal("ServerMode"):Connect(function()
+	local isTraining = ServerModeConfig.IsTrainingMode(Workspace)
+	if not isTraining then
+		noCooldowns = false
+		showHitboxes = false
+	end
+	AnimeVFX.ApplyEnvironmentLighting(isTraining)
+	if hudController then
+		hudController.SyncOptions()
+	end
+end)
 refreshHUDForCharacter()
 
 if localPlayer.Character then

@@ -371,19 +371,35 @@ function AnimeVFX.PrewarmPool()
 end
 
 -- Configura iluminação e pós-processamento próprios para estética de anime vibrante
-function AnimeVFX.SetupLighting()
-	startScheduler()
-	AnimeVFX.PrewarmPool()
+function AnimeVFX.ApplyEnvironmentLighting(isTrainingGrounds: boolean)
+	pcall(function()
+		(Lighting :: any).Technology = Enum.Technology.Future
+	end)
 
 	pcall(function()
-		Lighting.Brightness = 2.65
-		Lighting.ClockTime = 16.0
-		Lighting.Ambient = Color3.fromRGB(64, 68, 90)
-		Lighting.OutdoorAmbient = Color3.fromRGB(98, 102, 130)
-		Lighting.ColorShift_Top = Color3.fromRGB(255, 240, 218)
-		Lighting.ColorShift_Bottom = Color3.fromRGB(56, 64, 96)
-		Lighting.EnvironmentDiffuseScale = 0.72
-		Lighting.EnvironmentSpecularScale = 0.50
+		Lighting.GlobalShadows = true
+		Lighting.ShadowSoftness = 0.25
+		if isTrainingGrounds then
+			-- Pôr de tarde dourado cinematográfico estilo Campo de Treinamento #3
+			Lighting.Brightness = 2.75
+			Lighting.ClockTime = 15.5
+			Lighting.Ambient = Color3.fromRGB(80, 94, 92)
+			Lighting.OutdoorAmbient = Color3.fromRGB(118, 136, 138)
+			Lighting.ColorShift_Top = Color3.fromRGB(255, 240, 212)
+			Lighting.ColorShift_Bottom = Color3.fromRGB(72, 92, 98)
+			Lighting.EnvironmentDiffuseScale = 0.72
+			Lighting.EnvironmentSpecularScale = 0.52
+		else
+			-- Fim de tarde dramático na Arena Pública
+			Lighting.Brightness = 2.65
+			Lighting.ClockTime = 16.0
+			Lighting.Ambient = Color3.fromRGB(64, 68, 90)
+			Lighting.OutdoorAmbient = Color3.fromRGB(98, 102, 130)
+			Lighting.ColorShift_Top = Color3.fromRGB(255, 240, 218)
+			Lighting.ColorShift_Bottom = Color3.fromRGB(56, 64, 96)
+			Lighting.EnvironmentDiffuseScale = 0.72
+			Lighting.EnvironmentSpecularScale = 0.50
+		end
 	end)
 
 	local atmo = Lighting:FindFirstChildOfClass("Atmosphere")
@@ -391,12 +407,21 @@ function AnimeVFX.SetupLighting()
 		atmo = Instance.new("Atmosphere")
 		atmo.Parent = Lighting
 	end
-	atmo.Density = 0.20
-	atmo.Offset = 0.14
-	atmo.Color = Color3.fromRGB(192, 212, 248)
-	atmo.Decay = Color3.fromRGB(115, 134, 172)
-	atmo.Glare = 0.14
-	atmo.Haze = 1.15
+	if isTrainingGrounds then
+		atmo.Density = 0.34
+		atmo.Offset = 0.14
+		atmo.Color = Color3.fromRGB(196, 224, 255)
+		atmo.Decay = Color3.fromRGB(122, 152, 194)
+		atmo.Glare = 0.22
+		atmo.Haze = 1.95
+	else
+		atmo.Density = 0.20
+		atmo.Offset = 0.14
+		atmo.Color = Color3.fromRGB(192, 212, 248)
+		atmo.Decay = Color3.fromRGB(115, 134, 172)
+		atmo.Glare = 0.14
+		atmo.Haze = 1.15
+	end
 
 	local rays = Lighting:FindFirstChild("AnimeSunRays") :: SunRaysEffect?
 	if not rays then
@@ -404,7 +429,7 @@ function AnimeVFX.SetupLighting()
 		rays.Name = "AnimeSunRays"
 		rays.Parent = Lighting
 	end
-	rays.Intensity = 0.08
+	rays.Intensity = if isTrainingGrounds then 0.12 else 0.08
 	rays.Spread = 0.65
 
 	local bloom = Lighting:FindFirstChild("AnimeBloom") :: BloomEffect?
@@ -413,9 +438,9 @@ function AnimeVFX.SetupLighting()
 		bloom.Name = "AnimeBloom"
 		bloom.Parent = Lighting
 	end
-	bloom.Intensity = 0.44
+	bloom.Intensity = if isTrainingGrounds then 0.35 else 0.44
 	bloom.Size = 18
-	bloom.Threshold = 1.05
+	bloom.Threshold = if isTrainingGrounds then 1.15 else 1.05
 	bloomEffect = bloom
 
 	local cc = Lighting:FindFirstChild("AnimeColorCorrection") :: ColorCorrectionEffect?
@@ -425,10 +450,16 @@ function AnimeVFX.SetupLighting()
 		cc.Parent = Lighting
 	end
 	cc.Brightness = 0.02
-	cc.Contrast = 0.16
-	cc.Saturation = 0.20
+	cc.Contrast = if isTrainingGrounds then 0.08 else 0.16
+	cc.Saturation = if isTrainingGrounds then 0.15 else 0.20
 	cc.TintColor = Color3.fromRGB(255, 255, 255)
 	colorCorrection = cc
+end
+
+function AnimeVFX.SetupLighting()
+	startScheduler()
+	AnimeVFX.PrewarmPool()
+	AnimeVFX.ApplyEnvironmentLighting(Workspace:GetAttribute("ServerMode") == "Training")
 end
 
 function AnimeVFX.RegisterScreenGui(screenGui: ScreenGui)

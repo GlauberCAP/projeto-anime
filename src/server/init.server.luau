@@ -2,11 +2,15 @@
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local TeleportService = game:GetService("TeleportService")
 local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Constants = require(Shared:WaitForChild("Constants"))
 local CharacterRegistry = require(Shared:WaitForChild("Characters"))
+local Localization = require(Shared:WaitForChild("Localization"))
+local ServerModeConfig = require(Shared:WaitForChild("ServerModeConfig"))
 
 local StateManager = require(script:WaitForChild("StateManager"))
 local CombatService = require(script:WaitForChild("CombatService"))
@@ -19,8 +23,50 @@ local WorldCache = require(script:WaitForChild("WorldCache"))
 local ProgressionService = require(script:WaitForChild("ProgressionService"))
 local StatusEffectService = require(script:WaitForChild("StatusEffectService"))
 
--- Constrói arena de combate estática e otimizada (sem obstáculos no centro)
-ArenaBuilder.Build()
+-- Inicializa o modo do servidor ("Public" ou "Training") ANTES de construir o mapa correspondente:
+-- • Se estiver na Place dedicada de Treinamento (TrainingPlaceId), inicia automaticamente em "Training".
+-- • Se for um ReservedServer criado pelo botão de Treinamento, confirma via TeleportData no join do dono.
+-- • No Roblox Studio, respeita Workspace:GetAttribute("ServerMode") ou ServerModeConfig.StudioDefaultMode.
+local originPublicPlaceId = ServerModeConfig.PublicPlaceId
+local teleportCooldownUntil: { [Player]: number } = {}
+local trainingOwnerUserId: number? = nil
+
+do
+	local existingAttr = Workspace:GetAttribute("ServerMode")
+	if existingAttr == "Training" or existingAttr == "Public" then
+		-- Mantém atributo já definido manualmente na Place/Workspace do Studio
+	elseif ServerModeConfig.TrainingPlaceId > 0 and game.PlaceId == ServerModeConfig.TrainingPlaceId then
+		Workspace:SetAttribute("ServerMode", "Training")
+	elseif RunService:IsStudio() then
+		Workspace:SetAttribute("ServerMode", ServerModeConfig.StudioDefaultMode)
+	else
+		Workspace:SetAttribute("ServerMode", "Public")
+	end
+end
+
+local function isTrainingServer(): boolean
+	return ServerModeConfig.IsTrainingMode(Workspace)
+end
+
+local function applyCameraZoomBounds(player: Player?, inTraining: boolean)
+	local maxZoom = if inTraining then 28 else 36
+	if player then
+		pcall(function()
+			player.CameraMinZoomDistance = 5
+			player.CameraMaxZoomDistance = maxZoom
+		end)
+		return
+	end
+	for _, p in Players:GetPlayers() do
+		pcall(function()
+			p.CameraMinZoomDistance = 5
+			p.CameraMaxZoomDistance = maxZoom
+		end)
+	end
+end
+
+-- Constrói o mapa adequado ao modo do servidor (Public Arena vs Naruto Konoha Training Grounds)
+ArenaBuilder.Build(isTrainingServer())
 WorldCache.Init()
 DestructionService.Init()
 ProgressionService.Init()
@@ -153,8 +199,16 @@ combatActionRemote.OnServerEvent:Connect(function(player: Player, action: string
 		local flipDir = if payload == "Back" then "Back" else "Forward"
 		combatVfxRemote:FireAllClients("DoubleJump", { Character = player.Character, Direction = flipDir })
 	elseif action == "ToggleNoCooldown" then
+		if not isTrainingServer() then
+			SkillService.SetNoCooldowns(player, false)
+			return
+		end
 		SkillService.SetNoCooldowns(player, payload == true)
 	elseif action == "ToggleHitboxDebug" then
+		if not isTrainingServer() then
+			HitboxDebugger.SetEnabled(player, false)
+			return
+		end
 		HitboxDebugger.SetEnabled(player, payload == true)
 	elseif action == "SkillAim" and typeof(payload) == "Vector3" then
 		SkillService.UpdateAirAim(player, payload)
@@ -165,6 +219,9 @@ combatActionRemote.OnServerEvent:Connect(function(player: Player, action: string
 	elseif action == "BlackFlashTrigger" then
 		SkillService.TriggerBlackFlashTiming(player, combatVfxRemote)
 	elseif action == "SpawnTestNpc" and typeof(payload) == "table" then
+		if not isTrainingServer() then
+			return
+		end
 		local reqChar = payload.CharacterId
 		local reqSlot = payload.SlotIndex
 		local reqAwk = payload.Awakened == true
@@ -180,7 +237,132 @@ combatActionRemote.OnServerEvent:Connect(function(player: Player, action: string
 			)
 		end
 	elseif action == "ClearTestNpcs" then
+		if not isTrainingServer() then
+			return
+		end
 		CombatService.ClearTestNpcs(player, SkillService.CleanupNpc, combatVfxRemote)
+	elseif action == "SwitchServerMode" then
+		local now = os.clock()
+		if (teleportCooldownUntil[player] or 0) > now then
+			return
+		end
+		teleportCooldownUntil[player] = now + 4.0
+
+		local goingToTraining = not isTrainingServer()
+
+		-- No Roblox Studio (onde a Roblox bloqueia TeleportAsync real), alterna o modo e reconstrói o mapa ao vivo!
+		if RunService:IsStudio() then
+			teleportCooldownUntil[player] = now + 0.5
+			if goingToTraining then
+				Workspace:SetAttribute("ServerMode", "Training")
+				ArenaBuilder.Build(true)
+				applyCameraZoomBounds(nil, true)
+				if player.Character and player.Character.PrimaryPart then
+					player.Character:PivotTo(CFrame.lookAt(Vector3.new(0, 4, 0), Vector3.new(0, 4, -20)))
+				end
+				combatVfxRemote:FireClient(player, "ProgressionToast", {
+					Kind = "General",
+					Title = Localization.T("Toast_TrainingTeleportTitle"),
+					Subtitle = Localization.T("Toast_StudioTrainingSub"),
+				})
+			else
+				for _, p in Players:GetPlayers() do
+					SkillService.SetNoCooldowns(p, false)
+					HitboxDebugger.SetEnabled(p, false)
+					CombatService.ClearTestNpcs(p, SkillService.CleanupNpc, combatVfxRemote)
+				end
+				Workspace:SetAttribute("ServerMode", "Public")
+				ArenaBuilder.Build(false)
+				applyCameraZoomBounds(nil, false)
+				if player.Character and player.Character.PrimaryPart then
+					player.Character:PivotTo(CFrame.lookAt(Vector3.new(0, 4, 0), Vector3.new(0, 4, -20)))
+				end
+				combatVfxRemote:FireClient(player, "ProgressionToast", {
+					Kind = "General",
+					Title = Localization.T("Toast_PublicTeleportTitle"),
+					Subtitle = Localization.T("Toast_StudioPublicSub"),
+				})
+			end
+			return
+		end
+
+		-- Em produção: salva o progresso antes de teleportar entre servidores
+		task.spawn(function()
+			ProgressionService.FlushPlayerSave(player)
+			if not player.Parent then
+				return
+			end
+
+			if goingToTraining then
+				local targetTrainingPlaceId = if ServerModeConfig.TrainingPlaceId > 0
+					then ServerModeConfig.TrainingPlaceId
+					else game.PlaceId
+				local returnPublicPlaceId = if ServerModeConfig.PublicPlaceId > 0
+					then ServerModeConfig.PublicPlaceId
+					else game.PlaceId
+
+				combatVfxRemote:FireClient(player, "ProgressionToast", {
+					Kind = "General",
+					Title = Localization.T("Toast_TrainingTeleportTitle"),
+					Subtitle = Localization.T("Toast_TrainingTeleportSub"),
+				})
+
+				local okReserve, accessCodeOrErr = pcall(function()
+					return TeleportService:ReserveServer(targetTrainingPlaceId)
+				end)
+				if not okReserve or typeof(accessCodeOrErr) ~= "string" then
+					warn("[ServerMode] ReserveServer failed: " .. tostring(accessCodeOrErr))
+					combatVfxRemote:FireClient(player, "ProgressionToast", {
+						Kind = "General",
+						Title = Localization.T("Toast_TrainingTeleportTitle"),
+						Subtitle = Localization.T("Toast_TeleportErrorSub"),
+					})
+					return
+				end
+
+				local tpOptions = Instance.new("TeleportOptions")
+				tpOptions.ReservedServerAccessCode = accessCodeOrErr
+				tpOptions:SetTeleportData({
+					ServerMode = "Training",
+					PublicPlaceId = returnPublicPlaceId,
+				})
+
+				local okTp, tpErr = pcall(function()
+					TeleportService:TeleportAsync(targetTrainingPlaceId, { player }, tpOptions)
+				end)
+				if not okTp then
+					warn("[ServerMode] TeleportAsync to Training failed: " .. tostring(tpErr))
+					combatVfxRemote:FireClient(player, "ProgressionToast", {
+						Kind = "General",
+						Title = Localization.T("Toast_TrainingTeleportTitle"),
+						Subtitle = Localization.T("Toast_TeleportErrorSub"),
+					})
+				end
+			else
+				local targetPublicPlaceId = if originPublicPlaceId > 0
+					then originPublicPlaceId
+					elseif ServerModeConfig.PublicPlaceId > 0 then ServerModeConfig.PublicPlaceId
+					else game.PlaceId
+
+				combatVfxRemote:FireClient(player, "ProgressionToast", {
+					Kind = "General",
+					Title = Localization.T("Toast_PublicTeleportTitle"),
+					Subtitle = Localization.T("Toast_PublicTeleportSub"),
+				})
+
+				local okTp, tpErr = pcall(function()
+					TeleportService:TeleportAsync(targetPublicPlaceId, { player })
+				end)
+				if not okTp then
+					warn("[ServerMode] TeleportAsync to Public failed: " .. tostring(tpErr))
+					combatVfxRemote:FireClient(player, "ProgressionToast", {
+						Kind = "General",
+						Title = Localization.T("Toast_PublicTeleportTitle"),
+						Subtitle = Localization.T("Toast_TeleportErrorSub"),
+					})
+				end
+			end
+		end)
 	elseif action == "SelectCharacter" and typeof(payload) == "table" then
 		local reqChar = payload.CharacterId
 		if typeof(reqChar) ~= "string" or not CharacterRegistry.ById[reqChar] then
@@ -221,7 +403,49 @@ useSkillRemote.OnServerEvent:Connect(function(player: Player, slotIndex: number,
 end)
 
 local function onPlayerAdded(player: Player)
+	-- Se este é um ReservedServer privado criado pelo botão de Treinamento, detecta pelo TeleportData do jogador
+	if not RunService:IsStudio() and game.PrivateServerId ~= "" and game.PrivateServerOwnerId == 0 then
+		local okJoin, joinData = pcall(function()
+			return player:GetJoinData()
+		end)
+		if okJoin and typeof(joinData) == "table" and typeof(joinData.TeleportData) == "table" then
+			local tpData = joinData.TeleportData
+			if tpData.ServerMode == "Training" then
+				local wasTraining = isTrainingServer()
+				Workspace:SetAttribute("ServerMode", "Training")
+				if not wasTraining then
+					ArenaBuilder.Build(true)
+				end
+				if typeof(tpData.PublicPlaceId) == "number" and tpData.PublicPlaceId > 0 then
+					originPublicPlaceId = tpData.PublicPlaceId
+				end
+			end
+		end
+	end
+
+	-- Garante isolamento estrito de 1 único jogador nos servidores de Treinamento em produção
+	if not RunService:IsStudio() and isTrainingServer() then
+		if trainingOwnerUserId == nil then
+			trainingOwnerUserId = player.UserId
+		elseif trainingOwnerUserId ~= player.UserId then
+			task.spawn(function()
+				local fallbackPublic = if originPublicPlaceId > 0
+					then originPublicPlaceId
+					elseif ServerModeConfig.PublicPlaceId > 0 then ServerModeConfig.PublicPlaceId
+					else game.PlaceId
+				local okRedirect = pcall(function()
+					TeleportService:TeleportAsync(fallbackPublic, { player })
+				end)
+				if not okRedirect and player.Parent then
+					player:Kick("This Training Server is private (1 player max).")
+				end
+			end)
+			return
+		end
+	end
+
 	player:SetAttribute("Language", "en")
+	applyCameraZoomBounds(player, isTrainingServer())
 	task.spawn(function()
 		-- Carrega o perfil salvo (personagem ativo, maestrias, kills, quests e preferências) antes de spawnar o rig
 		local profile = ProgressionService.LoadPlayerProfile(player)
@@ -241,6 +465,7 @@ for _, player in Players:GetPlayers() do
 	onPlayerAdded(player)
 end
 Players.PlayerRemoving:Connect(function(player: Player)
+	teleportCooldownUntil[player] = nil
 	CombatService.ClearTestNpcs(player, SkillService.CleanupNpc, combatVfxRemote)
 	SkillService.ClearPlayer(player)
 	HitboxDebugger.ClearPlayer(player)
@@ -254,5 +479,42 @@ CombatService.SpawnTrainingDummy(Vector3.new(-18, 3, -18), "Blocking", combatVfx
 CombatService.SpawnTrainingDummy(Vector3.new(-28, 3, 18), "Walking", combatVfxRemote)
 CombatService.SpawnTrainingDummy(Vector3.new(-42, 3, -34), "Projectile", combatVfxRemote)
 CombatService.SpawnTrainingDummy(Vector3.new(42, 3, -34), "Combo", combatVfxRemote)
+
+-- Guardião silencioso anti-void: impede que qualquer golpe aéreo, dash ou knockback lance jogadores fora do vale ou ao void
+task.spawn(function()
+	while true do
+		task.wait(0.35)
+		local inTraining = isTrainingServer()
+		for _, p in Players:GetPlayers() do
+			local char = p.Character
+			if not char or not char.Parent or char:GetAttribute("GrabLocked") == true then
+				continue
+			end
+			local hum = char:FindFirstChildOfClass("Humanoid")
+			local root = char:FindFirstChild("HumanoidRootPart") :: BasePart?
+			if not hum or hum.Health <= 0 or not root then
+				continue
+			end
+
+			local pos = root.Position
+			local outByVoid = pos.Y < -14
+			local outByPerimeter = false
+			if inTraining then
+				-- Contorno oval do vale expandido de Konoha (inclui Torre Oeste, Posts Norte, Torii Sul e Pradaria Leste)
+				local nx = (pos.X - 22) / 218
+				local nz = (pos.Z + 4) / 194
+				outByPerimeter = (nx * nx + nz * nz) > 1.06
+			else
+				outByPerimeter = (pos.X * pos.X + pos.Z * pos.Z) > (240 * 240)
+			end
+
+			if outByVoid or outByPerimeter then
+				root.AssemblyLinearVelocity = Vector3.zero
+				root.AssemblyAngularVelocity = Vector3.zero
+				char:PivotTo(CFrame.lookAt(Vector3.new(0, 4, 0), Vector3.new(0, 4, -20)))
+			end
+		end
+	end
+end)
 
 print("[Anime Battlegrounds] Server initialized (R15 articulated rig).")

@@ -34,7 +34,9 @@ export type Callbacks = {
 	TogglePerformanceMode: () -> boolean,
 	SpawnTestNpc: ((charId: string, slotIndex: number, awakened: boolean) -> ())?,
 	ClearTestNpcs: (() -> ())?,
+	SwitchServerMode: (() -> ())?,
 	GetStates: () -> {
+		IsTrainingMode: boolean?,
 		SprintToggleMode: boolean,
 		ShiftLock: boolean,
 		NoCooldowns: boolean,
@@ -1282,7 +1284,7 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 		optionsMenu.Visible = false
 	end)
 
-	local function createStateRow(order: number, labelText: string, onClick: () -> ()): (TextButton, TextLabel)
+	local function createStateRow(order: number, labelText: string, onClick: () -> ()): (TextButton, TextLabel, Frame)
 		local row = Instance.new("Frame")
 		row.Size = UDim2.new(1, 0, 0, 28)
 		row.BackgroundColor3 = PALETTE.RowBg
@@ -1318,7 +1320,7 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 		addCorner(statusBtn, 3)
 		statusBtn.MouseButton1Click:Connect(onClick)
 
-		return statusBtn, lbl
+		return statusBtn, lbl, row
 	end
 
 	local syncOptions: () -> ()
@@ -1339,16 +1341,17 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 		controlsHint.Visible = showControlsText
 		syncOptions()
 	end)
-	local cdStateBtn = createStateRow(6, Localization.T("Settings_NoCooldown"), function()
+	local fpsStateBtn = createStateRow(6, Localization.T("Settings_PerformanceMode"), function()
+		callbacks.TogglePerformanceMode()
+		syncOptions()
+	end)
+	-- Opções exclusivas do Modo de Treinamento (ocultas no servidor público)
+	local cdStateBtn, _, cdRow = createStateRow(7, Localization.T("Settings_NoCooldown"), function()
 		callbacks.ToggleNoCooldown()
 		syncOptions()
 	end)
-	local hbStateBtn = createStateRow(7, Localization.T("Settings_ShowHitboxes"), function()
+	local hbStateBtn, _, hbRow = createStateRow(8, Localization.T("Settings_ShowHitboxes"), function()
 		callbacks.ToggleHitboxes()
-		syncOptions()
-	end)
-	local fpsStateBtn = createStateRow(8, Localization.T("Settings_PerformanceMode"), function()
-		callbacks.TogglePerformanceMode()
 		syncOptions()
 	end)
 
@@ -1411,7 +1414,7 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 	npcHeader.LayoutOrder = 10
 	npcHeader.Parent = optionsMenu
 
-	local function createCyclerRow(order: number, onStep: (delta: number) -> ()): TextLabel
+	local function createCyclerRow(order: number, onStep: (delta: number) -> ()): (TextLabel, Frame)
 		local row = Instance.new("Frame")
 		row.Size = UDim2.new(1, 0, 0, 26)
 		row.BackgroundColor3 = PALETTE.RowBg
@@ -1465,11 +1468,13 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 			onStep(1)
 		end)
 
-		return valueLbl
+		return valueLbl, row
 	end
 
 	local npcCharLbl: TextLabel
+	local npcCharRow: Frame
 	local npcSkillLbl: TextLabel
+	local npcSkillRow: Frame
 
 	local function refreshNpcSelectorLabels()
 		local charId = npcOrder[npcCharIdx] or "Natsu"
@@ -1486,7 +1491,7 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 		npcSkillLbl.Text = choices[npcSkillIdx].Label
 	end
 
-	npcCharLbl = createCyclerRow(11, function(delta: number)
+	npcCharLbl, npcCharRow = createCyclerRow(11, function(delta: number)
 		if #npcOrder == 0 then
 			return
 		end
@@ -1495,7 +1500,7 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 		refreshNpcSelectorLabels()
 	end)
 
-	npcSkillLbl = createCyclerRow(12, function(delta: number)
+	npcSkillLbl, npcSkillRow = createCyclerRow(12, function(delta: number)
 		local charId = npcOrder[npcCharIdx] or "Natsu"
 		local choices = getNpcSkillChoices(charId)
 		if #choices == 0 then
@@ -1556,6 +1561,60 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 				clearNpcBtn.Text = Localization.T("Npc_ClearBtn")
 			end
 		end)
+	end)
+
+	-- Seção de seleção de Servidor (Public Arena <-> Training Mode isolado 1P)
+	local serverHeaderRow = Instance.new("Frame")
+	serverHeaderRow.Size = UDim2.new(1, 0, 0, 18)
+	serverHeaderRow.BackgroundTransparency = 1
+	serverHeaderRow.LayoutOrder = 14
+	serverHeaderRow.Parent = optionsMenu
+
+	local serverHeaderLbl = Instance.new("TextLabel")
+	serverHeaderLbl.Size = UDim2.new(0.46, 0, 1, 0)
+	serverHeaderLbl.BackgroundTransparency = 1
+	serverHeaderLbl.Text = Localization.T("Settings_ServerHeader")
+	serverHeaderLbl.TextColor3 = PALETTE.TextDim
+	serverHeaderLbl.Font = Enum.Font.GothamBold
+	serverHeaderLbl.TextSize = 10
+	serverHeaderLbl.TextXAlignment = Enum.TextXAlignment.Left
+	serverHeaderLbl.Parent = serverHeaderRow
+
+	local serverModeBadge = Instance.new("TextLabel")
+	serverModeBadge.AnchorPoint = Vector2.new(1, 0.5)
+	serverModeBadge.Position = UDim2.new(1, 0, 0.5, 0)
+	serverModeBadge.Size = UDim2.fromOffset(116, 16)
+	serverModeBadge.BackgroundColor3 = PALETTE.ToggleBlue
+	serverModeBadge.BackgroundTransparency = 0.15
+	serverModeBadge.Text = Localization.T("Settings_ModePublicBadge")
+	serverModeBadge.TextColor3 = PALETTE.TextMain
+	serverModeBadge.Font = Enum.Font.GothamBold
+	serverModeBadge.TextSize = 9
+	serverModeBadge.Parent = serverHeaderRow
+	addCorner(serverModeBadge, 3)
+
+	local switchServerBtn = Instance.new("TextButton")
+	switchServerBtn.Size = UDim2.new(1, 0, 0, 28)
+	switchServerBtn.BackgroundColor3 = PALETTE.ToggleOn
+	switchServerBtn.Text = Localization.T("Settings_EnterTrainingBtn")
+	switchServerBtn.TextColor3 = PALETTE.TextMain
+	switchServerBtn.Font = Enum.Font.GothamBold
+	switchServerBtn.TextSize = 11
+	switchServerBtn.LayoutOrder = 15
+	switchServerBtn.AutoButtonColor = false
+	switchServerBtn.Selectable = false
+	switchServerBtn.Parent = optionsMenu
+	addCorner(switchServerBtn, 3)
+	switchServerBtn.MouseButton1Click:Connect(function()
+		if callbacks.SwitchServerMode then
+			switchServerBtn.Text = Localization.T("Settings_TeleportingBtn")
+			callbacks.SwitchServerMode()
+			task.delay(1.2, function()
+				if switchServerBtn.Parent then
+					syncOptions()
+				end
+			end)
+		end
 	end)
 
 	local function setBtnState(btn: TextButton, active: boolean, activeText: string?, inactiveText: string?, activeColor: Color3?)
@@ -2439,9 +2498,29 @@ function BattlegroundsHUD.Create(playerGui: PlayerGui, callbacks: Callbacks): HU
 		setBtnState(shiftStateBtn, st.ShiftLock, Localization.T("Settings_On"), Localization.T("Settings_Off"), PALETTE.ToggleOn)
 		setBtnState(dmgStateBtn, st.DamageNumbers, Localization.T("Settings_On"), Localization.T("Settings_Off"), PALETTE.ToggleOn)
 		setBtnState(controlsStateBtn, showControlsText, Localization.T("Settings_On"), Localization.T("Settings_Off"), PALETTE.ToggleOn)
-		setBtnState(cdStateBtn, st.NoCooldowns, Localization.T("Settings_On"), Localization.T("Settings_Off"), PALETTE.ToggleOn)
-		setBtnState(hbStateBtn, st.ShowHitboxes, Localization.T("Settings_On"), Localization.T("Settings_Off"), PALETTE.AlertRed)
 		setBtnState(fpsStateBtn, st.PerformanceMode, Localization.T("Settings_On"), Localization.T("Settings_Off"), PALETTE.ToggleBlue)
+
+		local isTraining = st.IsTrainingMode == true
+		cdRow.Visible = isTraining
+		hbRow.Visible = isTraining
+		npcHeader.Visible = isTraining
+		npcCharRow.Visible = isTraining
+		npcSkillRow.Visible = isTraining
+		npcActionsRow.Visible = isTraining
+
+		if isTraining then
+			setBtnState(cdStateBtn, st.NoCooldowns, Localization.T("Settings_On"), Localization.T("Settings_Off"), PALETTE.ToggleOn)
+			setBtnState(hbStateBtn, st.ShowHitboxes, Localization.T("Settings_On"), Localization.T("Settings_Off"), PALETTE.AlertRed)
+			serverModeBadge.Text = Localization.T("Settings_ModeTrainingBadge")
+			serverModeBadge.BackgroundColor3 = PALETTE.ToggleOn
+			switchServerBtn.Text = Localization.T("Settings_ReturnPublicBtn")
+			switchServerBtn.BackgroundColor3 = PALETTE.ToggleBlue
+		else
+			serverModeBadge.Text = Localization.T("Settings_ModePublicBadge")
+			serverModeBadge.BackgroundColor3 = PALETTE.ToggleBlue
+			switchServerBtn.Text = Localization.T("Settings_EnterTrainingBtn")
+			switchServerBtn.BackgroundColor3 = PALETTE.ToggleOn
+		end
 	end
 
 	local function renderUtilityStateNow()

@@ -8,6 +8,8 @@ local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Constants = require(Shared:WaitForChild("Constants"))
+local ServerModeConfig = require(Shared:WaitForChild("ServerModeConfig"))
+local TrainingGroundsBuilder = require(script.Parent:WaitForChild("TrainingGroundsBuilder"))
 
 local ArenaBuilder = {}
 
@@ -60,7 +62,37 @@ local function makeRing(parent: Instance, name: string, centerPos: Vector3, radi
 	end
 end
 
-function ArenaBuilder.Build()
+local function styleBaseplate(isTraining: boolean)
+	local baseplate = Workspace:FindFirstChild("Baseplate")
+	if baseplate and baseplate:IsA("BasePart") then
+		if isTraining then
+			-- Training Grounds usa Workspace.Terrain organico com rio escavado; oculta o Baseplate para nao enterrar a agua
+			baseplate.Transparency = 1
+			baseplate.CanCollide = false
+			baseplate.CanQuery = false
+			baseplate.CanTouch = false
+			baseplate.CastShadow = false
+		else
+			baseplate.Transparency = 0
+			baseplate.CanCollide = true
+			baseplate.CanQuery = true
+			baseplate.CanTouch = true
+			baseplate.CastShadow = true
+			baseplate.Color = Color3.fromRGB(61, 64, 77)
+			baseplate.Material = Enum.Material.SmoothPlastic
+		end
+	end
+
+	if not isTraining then
+		Workspace.Terrain:Clear()
+		-- Terrain.Decoration exige permissao PluginOrOpenCloud em runtime; ignora com pcall para nao travar o boot
+		pcall(function()
+			Workspace.Terrain.Decoration = false
+		end)
+	end
+end
+
+function ArenaBuilder.Build(isTrainingOverride: boolean?)
 	-- Mantém toda SpawnLocation intangível e invisível (evita degrau sólido e deslize no centro da arena)
 	for _, obj in Workspace:GetDescendants() do
 		if obj:IsA("SpawnLocation") then
@@ -77,9 +109,28 @@ function ArenaBuilder.Build()
 		end
 	end
 
-	local existing = Workspace:FindFirstChild("BattleArena")
-	if existing then
-		existing:Destroy()
+	local existingArena = Workspace:FindFirstChild("BattleArena")
+	if existingArena then
+		existingArena:Destroy()
+	end
+	local existingTraining = Workspace:FindFirstChild("TrainingGrounds")
+	if existingTraining then
+		existingTraining:Destroy()
+	end
+
+	local isTraining = if isTrainingOverride ~= nil
+		then isTrainingOverride
+		else ServerModeConfig.IsTrainingMode(Workspace)
+
+	styleBaseplate(isTraining)
+	if isTraining then
+		local ok, err = xpcall(TrainingGroundsBuilder.Build, debug.traceback)
+		if not ok then
+			warn("[ArenaBuilder] Falha ao construir TrainingGrounds:", err)
+			styleBaseplate(false)
+		else
+			return
+		end
 	end
 
 	local arena = Instance.new("Model")
@@ -185,9 +236,23 @@ function ArenaBuilder.Build()
 
 	-- Estruturas destrutíveis de treino (JJS-style Voxel Carving): pilares, paredes, pavilhões verticais, lanternas e caixas
 	local function makeDestructible(name: string, size: Vector3, cf: CFrame, color: Color3, mat: Enum.Material, minVoxel: number?): Part
-		local part = makeStaticPart(arena, name, size, cf, color, mat, true, true)
+		local part = Instance.new("Part")
+		part.Name = name
+		part.Size = size
+		part.CFrame = cf
+		part.Color = color
+		part.Material = mat
+		part.TopSurface = Enum.SurfaceType.Smooth
+		part.BottomSurface = Enum.SurfaceType.Smooth
+		part.Anchored = true
+		part.CanCollide = true
+		part.CanQuery = true
+		part.CanTouch = false
+		part.CastShadow = true
+		part.Locked = true
 		part:SetAttribute("Destructible", true)
 		part:SetAttribute("VoxelMinSize", minVoxel or 2.8)
+		part.Parent = arena
 		CollectionService:AddTag(part, Constants.Destruction.Tag)
 		return part
 	end
