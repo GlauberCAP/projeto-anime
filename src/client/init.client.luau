@@ -5261,6 +5261,9 @@ Workspace:GetAttributeChangedSignal("ServerMode"):Connect(function()
 		hudController.SyncOptions()
 	end
 end)
+Workspace:GetAttributeChangedSignal("ArenaMapId"):Connect(function()
+	AnimeVFX.ApplyEnvironmentLighting(ServerModeConfig.IsTrainingMode(Workspace))
+end)
 refreshHUDForCharacter()
 
 if localPlayer.Character then

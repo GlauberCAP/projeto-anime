@@ -570,4 +570,18 @@ function DestructionService.TryProjectileBreak(
 	return broken > 0, broken
 end
 
+function DestructionService.RestoreAll()
+	DestructionService.Init()
+	for part, rec in rootRecords do
+		if not part.Parent then
+			clearRemnants(rec)
+			removeFromActivePieces(part)
+			rootRecords[part] = nil
+			lastImpactAtByRoot[rec] = nil
+		elseif rec.Broken or #rec.Remnants > 0 or rec.HP < rec.MaxHP then
+			restoreRootRecord(rec)
+		end
+	end
+end
+
 return DestructionService

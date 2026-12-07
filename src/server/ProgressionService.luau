@@ -76,7 +76,8 @@ type SkillActivationRecord = {
 
 local ProgressionService = {}
 
-local DATASTORE_NAME = "AnimeBattlegrounds_MasteryV1"
+local DATASTORE_NAME = "MultiversalWar_MasteryV1"
+local LEGACY_DATASTORE_NAME = "AnimeBattlegrounds_MasteryV1"
 local QUEST_POOL: { QuestDef } = {
 	{ Id = "Damage", Title = "Deal 350 damage in combat", Goal = 350, XPReward = 6 },
 	{ Id = "Eliminations", Title = "Defeat 4 opponents or dummies", Goal = 4, XPReward = 8 },
@@ -102,7 +103,9 @@ local awakeningTokens: { [Model]: number } = {}
 local lastSyncClock: { [Player]: number } = {}
 local queuedSyncPending: { [Player]: boolean } = {}
 local cachedStore: GlobalDataStore? = nil
+local cachedLegacyStore: GlobalDataStore? = nil
 local storeResolved = false
+local legacyStoreResolved = false
 local cachedVfxRemote: RemoteEvent? = nil
 local initialized = false
 
@@ -133,6 +136,20 @@ local function getStore(): GlobalDataStore?
 		cachedStore = result
 	end
 	return cachedStore
+end
+
+local function getLegacyStore(): GlobalDataStore?
+	if legacyStoreResolved then
+		return cachedLegacyStore
+	end
+	legacyStoreResolved = true
+	local ok, result = pcall(function()
+		return DataStoreService:GetDataStore(LEGACY_DATASTORE_NAME)
+	end)
+	if ok and result then
+		cachedLegacyStore = result
+	end
+	return cachedLegacyStore
 end
 
 local function getCurrentDayId(): number
@@ -1291,6 +1308,7 @@ local function setupPlayer(player: Player): PlayerProfile?
 	local todayId = getCurrentDayId()
 	local loaded: any = nil
 	local loadedFromCloud = false
+	local migratedLegacy = false
 	local store = getStore()
 	if store and player.UserId > 0 then
 		local key = "Player_" .. tostring(player.UserId)
@@ -1313,6 +1331,18 @@ local function setupPlayer(player: Player): PlayerProfile?
 				task.wait(0.6 * (2 ^ (attempt - 1)))
 			else
 				warn("[ProgressionService] Failed to load profile for " .. player.Name .. " after retries: " .. tostring(res))
+			end
+		end
+		if loadedFromCloud and loaded == nil then
+			local legacyStore = getLegacyStore()
+			if legacyStore then
+				local okLeg, resLeg = pcall(function()
+					return legacyStore:GetAsync(key)
+				end)
+				if okLeg and typeof(resLeg) == "table" then
+					loaded = resLeg
+					migratedLegacy = true
+				end
 			end
 		end
 	else
@@ -1383,7 +1413,7 @@ local function setupPlayer(player: Player): PlayerProfile?
 		QuestClaimed = qClaimed,
 		Settings = sanitizeSettings(if loaded then loaded.Settings else nil),
 		LoadedFromCloud = loadedFromCloud,
-		Dirty = gotDailyBonus,
+		Dirty = gotDailyBonus or migratedLegacy,
 	}
 	profiles[player] = profile
 	syncLeaderstatsAndAttributes(player, profile, true)

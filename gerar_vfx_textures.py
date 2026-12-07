@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Gera as 9 texturas PNG estilo Anime Battlegrounds em vfx_textures/ para upload no Roblox.
+"""Gera as 9 texturas PNG de Multiversal War em vfx_textures/ para upload no Roblox.
 
 Padrao tecnico para Roblox ParticleEmitter e Beam:
 - Fundo 100% transparente fora da silhueta (sem corte quadrado nas bordas).

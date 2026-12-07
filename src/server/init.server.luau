@@ -65,13 +65,36 @@ local function applyCameraZoomBounds(player: Player?, inTraining: boolean)
 	end
 end
 
--- Constrói o mapa adequado ao modo do servidor (Public Arena vs Naruto Konoha Training Grounds)
+-- Constrói o mapa adequado ao modo do servidor (Arena rotativa vs Training Grounds)
 ArenaBuilder.Build(isTrainingServer())
 WorldCache.Init()
 DestructionService.Init()
 ProgressionService.Init()
 StatusEffectService.Init()
 task.spawn(RigBuilder.PrewarmStandTemplates)
+
+local function onArenaMapRotated(_newMapId: string, didRebuild: boolean)
+	if not didRebuild then
+		return
+	end
+	for idx, p in Players:GetPlayers() do
+		local char = p.Character
+		if not char or not char.Parent then
+			continue
+		end
+		local hum = char:FindFirstChildOfClass("Humanoid")
+		local root = char:FindFirstChild("HumanoidRootPart") :: BasePart?
+		if hum and hum.Health > 0 and root then
+			root.AssemblyLinearVelocity = Vector3.zero
+			root.AssemblyAngularVelocity = Vector3.zero
+			char:PivotTo(ArenaBuilder.GetSpawnCFrame(idx))
+		end
+	end
+end
+
+if not isTrainingServer() then
+	ArenaBuilder.StartRotationLoop(onArenaMapRotated)
+end
 
 -- Garante que todos os jogadores usem o avatar normal do Roblox padronizado em R15
 Players.CharacterAutoLoads = false
@@ -144,10 +167,16 @@ local function spawnPlayerCharacter(player: Player, spawnAtCFrame: CFrame?)
 		local groundClearance = if humanoid and rootPart
 			then (rootPart.Size.Y * 0.5 + humanoid.HipHeight + 1.0)
 			else 4.0
-		local spawnLoc = Workspace:FindFirstChildOfClass("SpawnLocation")
-		spawnCF = if spawnLoc
-			then spawnLoc.CFrame * CFrame.new(0, math.max(4, groundClearance), 0)
-			else CFrame.new(0, math.max(5, groundClearance + 1.0), 0)
+		if not isTrainingServer() then
+			local baseCF = ArenaBuilder.GetSpawnCFrame()
+			local extraY = math.max(0, groundClearance - 4.0)
+			spawnCF = baseCF * CFrame.new(0, extraY, 0)
+		else
+			local spawnLoc = Workspace:FindFirstChildOfClass("SpawnLocation")
+			spawnCF = if spawnLoc
+				then spawnLoc.CFrame * CFrame.new(0, math.max(4, groundClearance), 0)
+				else CFrame.new(0, math.max(5, groundClearance + 1.0), 0)
+		end
 	end
 	charModel:PivotTo(spawnCF :: CFrame)
 	charModel.Parent = Workspace
@@ -283,9 +312,10 @@ combatActionRemote.OnServerEvent:Connect(function(player: Player, action: string
 				end
 				Workspace:SetAttribute("ServerMode", "Public")
 				ArenaBuilder.Build(false)
+				ArenaBuilder.StartRotationLoop(onArenaMapRotated)
 				applyCameraZoomBounds(nil, false)
 				if player.Character and player.Character.PrimaryPart then
-					player.Character:PivotTo(CFrame.lookAt(Vector3.new(0, 4, 0), Vector3.new(0, 4, -20)))
+					player.Character:PivotTo(ArenaBuilder.GetSpawnCFrame(1))
 				end
 				combatVfxRemote:FireClient(player, "ProgressionToast", {
 					Kind = "General",
@@ -507,24 +537,16 @@ task.spawn(function()
 			end
 
 			local pos = root.Position
-			local outByVoid = pos.Y < -14
-			local outByPerimeter = false
-			if inTraining then
-				-- Contorno oval do vale expandido de Konoha (inclui Torre Oeste, Posts Norte, Torii Sul e Pradaria Leste)
-				local nx = (pos.X - 22) / 218
-				local nz = (pos.Z + 4) / 194
-				outByPerimeter = (nx * nx + nz * nz) > 1.06
-			else
-				outByPerimeter = (pos.X * pos.X + pos.Z * pos.Z) > (240 * 240)
-			end
-
-			if outByVoid or outByPerimeter then
+			if not ArenaBuilder.IsInsideBounds(pos, inTraining) then
 				root.AssemblyLinearVelocity = Vector3.zero
 				root.AssemblyAngularVelocity = Vector3.zero
-				char:PivotTo(CFrame.lookAt(Vector3.new(0, 4, 0), Vector3.new(0, 4, -20)))
+				local safeCF = if inTraining
+					then CFrame.lookAt(Vector3.new(0, 4, 0), Vector3.new(0, 4, -20))
+					else ArenaBuilder.GetSpawnCFrame(1)
+				char:PivotTo(safeCF)
 			end
 		end
 	end
 end)
 
-print("[Anime Battlegrounds] Server initialized (R15 articulated rig).")
+print("[Multiversal War] Server initialized (R15 articulated rig).")

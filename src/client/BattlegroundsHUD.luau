@@ -1,6 +1,6 @@
 --!strict
 
--- HUD estilo Anime Battlegrounds:
+-- HUD principal de Multiversal War:
 -- • Superior esquerdo: engrenagem de configurações + silhueta de personagem [M]
 -- • Inferior direito: skills [1..4] empilhadas na vertical
 -- • Inferior centro: linha discreta de controles (deixa canto inferior esquerdo livre pro Chat)

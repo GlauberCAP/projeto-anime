@@ -1,14 +1,14 @@
-# Projeto Anime (Battlegrounds)
+# Multiversal War
 
-Protótipo de jogo estilo Battlegrounds no Roblox (R6) usando [Rojo](https://rojo.space/).
+Jogo de combate estilo Battlegrounds no Roblox (R15) usando [Rojo](https://rojo.space/).
 
 ## Como abrir e sincronizar no Roblox Studio
 
 1. Gere o arquivo inicial do place (opcional na primeira vez):
    ```powershell
-   rojo build -o "projeto-anime.rbxlx"
+   rojo build -o "Multiversal War.rbxlx"
    ```
-2. Abra o `projeto-anime.rbxlx` no Roblox Studio.
+2. Abra o `Multiversal War.rbxlx` no Roblox Studio.
 3. No terminal, dentro da pasta do projeto, inicie o servidor do Rojo:
    ```powershell
    rojo serve

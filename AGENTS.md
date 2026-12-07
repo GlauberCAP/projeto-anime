@@ -1,4 +1,4 @@
-# Padrões de Gráficos, Animações e Efeitos (`projeto-anime`)
+# Padrões de Gráficos, Animações e Efeitos (`Multiversal War`)
 
 Ao criar ou melhorar animações, habilidades e VFX neste projeto, siga sempre estes padrões visuais e técnicos:
 
@@ -6,7 +6,7 @@ Ao criar ou melhorar animações, habilidades e VFX neste projeto, siga sempre e
 - Todos os arquivos `.luau` devem iniciar com `--!strict`.
 - **Zero `ParticleEmitter`**: todo VFX deve usar geometria 3D pura (`Part`, `Cylinder`, `Ball`, `Wedge`, `Highlight`) reaproveitando o pool/scheduler do `AnimeVFX` sempre que possível.
 - **Zero forward references**: declare tipos e helpers locais antes dos pontos de chamada.
-- Antes de encerrar alterações em scripts, validar `rojo build -o "projeto-anime.rbxlx"`, `rojo sourcemap -o sourcemap.json`, `git diff --check`, ausência de `ParticleEmitter` e presença de `--!strict` em 100% dos `.luau`.
+- Antes de encerrar alterações em scripts, validar `rojo build -o "Multiversal War.rbxlx"`, `rojo sourcemap -o sourcemap.json`, `git diff --check`, ausência de `ParticleEmitter` e presença de `--!strict` em 100% dos `.luau`.
 
 ## 2. Fluidez e Ritmo das Animações R15 (`src/shared/AnimationPacks/`)
 - **Evitar movimentos lineares/travados ("quadrados")**: usar curvas de aceleração e desaceleração (`EaseOutCubic`, `EaseOutQuint`, `EaseInOutSine` ou curvas de potência como `1 - ((1 - u) ^ 2.2)`).
@@ -43,3 +43,7 @@ Ao criar ou melhorar animações, habilidades e VFX neste projeto, siga sempre e
 - **Velocidade, pós-reaparição e corte bicolor** (`IchigoSkills.ExecuteShunpoStrike`, `IchigoStyle.GetSkillImpactPose`):
   - Ritmo instantâneo (`windupTime = 0.08`, `dashTime = 0.14`, `DashSpeed = 175`, `StopOnHit = false` atravessando o trajeto) com `kickFOV(9, 0.20)`.
   - Ao reaparecer, armar o `Trail` da `ZangetsuSword` (`AttachSwordTrail`), encaixar a pose de corte torcido (`Root` `46°`, `Waist` `42°`) e disparar `AnimeVFX.SpawnCrescentSlash` conforme a forma (**Shikai**: núcleo `(235, 250, 255)` + borda `(65, 195, 255)`; **Bankai / HollowMask**: núcleo negro `(12, 8, 14)`/`(18, 12, 22)` + borda carmesim `(225, 28, 52)`/`(235, 28, 56)`), com áudio seco de dash e corte (`PlayDash` + `PlaySwing`).
+
+## 7. Regras de Nomenclatura, Anti-Copyright e Tradução
+- **Proibido usar nomes oficiais (Anti-Copyright)**: nunca utilizar nomes oficiais protegidos por direitos autorais/de imagem (personagens, mapas, vilas, clãs, títulos de animes, etc.) dentro do código, UI, assets ou nomes de instâncias. Quando o usuário citar nomes oficiais no chat, trata-se apenas de referência visual/conceitual. Caso o usuário cite um nome oficial e esqueça de informar qual nome usar no jogo, **perguntar ao usuário** antes de definir o nome.
+- **Tradução para inglês de nomes entre aspas (`"..."`)**: como o jogo é todo em inglês, sempre que o usuário escrever um nome entre aspas (`"..."`), traduzi-lo para o inglês ao usar no jogo e no código (ex.: `"Aldeia"` → `"Village"`).

@@ -374,6 +374,9 @@ end
 
 -- Configura iluminação e pós-processamento próprios para estética de anime vibrante
 function AnimeVFX.ApplyEnvironmentLighting(isTrainingGrounds: boolean)
+	local arenaMapId = Workspace:GetAttribute("ArenaMapId")
+	local isVillageArena = (not isTrainingGrounds) and (arenaMapId == nil or arenaMapId == "Village")
+
 	pcall(function()
 		(Lighting :: any).Technology = Enum.Technology.Future
 	end)
@@ -382,7 +385,7 @@ function AnimeVFX.ApplyEnvironmentLighting(isTrainingGrounds: boolean)
 		Lighting.GlobalShadows = true
 		Lighting.ShadowSoftness = 0.25
 		if isTrainingGrounds then
-			-- Pôr de tarde dourado cinematográfico estilo Campo de Treinamento #3
+			-- Pôr de tarde dourado cinematográfico no Campo de Treinamento
 			Lighting.Brightness = 2.75
 			Lighting.ClockTime = 15.5
 			Lighting.Ambient = Color3.fromRGB(80, 94, 92)
@@ -391,8 +394,19 @@ function AnimeVFX.ApplyEnvironmentLighting(isTrainingGrounds: boolean)
 			Lighting.ColorShift_Bottom = Color3.fromRGB(72, 92, 98)
 			Lighting.EnvironmentDiffuseScale = 0.72
 			Lighting.EnvironmentSpecularScale = 0.52
+		elseif isVillageArena then
+			-- Tarde cinematográfica em fim de tarde (ClockTime = 16.0) no mapa "Village"
+			Lighting.ShadowSoftness = 0.28
+			Lighting.Brightness = 2.72
+			Lighting.ClockTime = 16.0
+			Lighting.Ambient = Color3.fromRGB(88, 92, 102)
+			Lighting.OutdoorAmbient = Color3.fromRGB(130, 134, 146)
+			Lighting.ColorShift_Top = Color3.fromRGB(255, 234, 198)
+			Lighting.ColorShift_Bottom = Color3.fromRGB(76, 84, 106)
+			Lighting.EnvironmentDiffuseScale = 0.72
+			Lighting.EnvironmentSpecularScale = 0.48
 		else
-			-- Fim de tarde dramático na Arena Pública
+			-- Fim de tarde dramático padrão para futuros cenários escuros da Arena Pública
 			Lighting.Brightness = 2.65
 			Lighting.ClockTime = 16.0
 			Lighting.Ambient = Color3.fromRGB(64, 68, 90)
@@ -416,6 +430,13 @@ function AnimeVFX.ApplyEnvironmentLighting(isTrainingGrounds: boolean)
 		atmo.Decay = Color3.fromRGB(122, 152, 194)
 		atmo.Glare = 0.22
 		atmo.Haze = 1.95
+	elseif isVillageArena then
+		atmo.Density = 0.26
+		atmo.Offset = 0.14
+		atmo.Color = Color3.fromRGB(220, 224, 240)
+		atmo.Decay = Color3.fromRGB(150, 154, 178)
+		atmo.Glare = 0.22
+		atmo.Haze = 1.6
 	else
 		atmo.Density = 0.20
 		atmo.Offset = 0.14
@@ -431,8 +452,8 @@ function AnimeVFX.ApplyEnvironmentLighting(isTrainingGrounds: boolean)
 		rays.Name = "AnimeSunRays"
 		rays.Parent = Lighting
 	end
-	rays.Intensity = if isTrainingGrounds then 0.12 else 0.08
-	rays.Spread = 0.65
+	rays.Intensity = if isTrainingGrounds then 0.12 elseif isVillageArena then 0.10 else 0.08
+	rays.Spread = if isVillageArena then 0.62 else 0.65
 
 	local bloom = Lighting:FindFirstChild("AnimeBloom") :: BloomEffect?
 	if not bloom then
@@ -440,9 +461,9 @@ function AnimeVFX.ApplyEnvironmentLighting(isTrainingGrounds: boolean)
 		bloom.Name = "AnimeBloom"
 		bloom.Parent = Lighting
 	end
-	bloom.Intensity = if isTrainingGrounds then 0.35 else 0.44
+	bloom.Intensity = if isTrainingGrounds then 0.35 elseif isVillageArena then 0.25 else 0.44
 	bloom.Size = 18
-	bloom.Threshold = if isTrainingGrounds then 1.15 else 1.05
+	bloom.Threshold = if isTrainingGrounds then 1.15 elseif isVillageArena then 1.4 else 1.05
 	bloomEffect = bloom
 
 	local cc = Lighting:FindFirstChild("AnimeColorCorrection") :: ColorCorrectionEffect?
@@ -452,9 +473,9 @@ function AnimeVFX.ApplyEnvironmentLighting(isTrainingGrounds: boolean)
 		cc.Parent = Lighting
 	end
 	cc.Brightness = 0.02
-	cc.Contrast = if isTrainingGrounds then 0.08 else 0.16
-	cc.Saturation = if isTrainingGrounds then 0.15 else 0.20
-	cc.TintColor = Color3.fromRGB(255, 255, 255)
+	cc.Contrast = if isTrainingGrounds then 0.08 elseif isVillageArena then 0.08 else 0.16
+	cc.Saturation = if isTrainingGrounds then 0.15 elseif isVillageArena then 0.12 else 0.20
+	cc.TintColor = if isVillageArena then Color3.fromRGB(255, 250, 244) else Color3.fromRGB(255, 255, 255)
 	colorCorrection = cc
 end
 
