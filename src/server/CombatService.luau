@@ -1833,7 +1833,56 @@ function CombatService.HandleEvasive(player: Player, moveDirection: Vector3, vfx
 	})
 end
 
-function CombatService.SpawnTrainingDummy(position: Vector3, mode: string?, vfxRemote: RemoteEvent?)
+local function computeDummyFeetOffset(rig: Model): number
+	local root = rig:FindFirstChild("HumanoidRootPart") :: BasePart?
+	local hum = rig:FindFirstChildOfClass("Humanoid")
+	local hipH = if hum and hum.HipHeight > 0.1 then hum.HipHeight else 2.0
+	local offset = if root then (root.Size.Y * 0.5 + hipH) else 3.0
+	if root then
+		for _, footName in { "LeftFoot", "RightFoot" } do
+			local foot = rig:FindFirstChild(footName) :: BasePart?
+			if foot then
+				local bottomFromRoot = root.Position.Y - (foot.Position.Y - foot.Size.Y * 0.5)
+				if bottomFromRoot > offset then
+					offset = bottomFromRoot
+				end
+			end
+		end
+	end
+	return offset + 0.08
+end
+
+local function raycastDummyGroundY(x: number, refY: number, z: number, rigToExclude: Model?): number?
+	local extra: { Instance }? = if rigToExclude then { rigToExclude } else nil
+	local excludeList = table.clone(WorldCache.GetExcludedInstances(extra))
+	local defaultBaseplate = Workspace:FindFirstChild("Baseplate")
+	if defaultBaseplate and defaultBaseplate:IsA("BasePart") and not defaultBaseplate.CanCollide then
+		table.insert(excludeList, defaultBaseplate)
+	end
+
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.IgnoreWater = true
+
+	local origin = Vector3.new(x, refY + 60, z)
+	local direction = Vector3.new(0, -180, 0)
+
+	for _ = 1, 8 do
+		params.FilterDescendantsInstances = excludeList
+		local result = Workspace:Raycast(origin, direction, params)
+		if not result then
+			return nil
+		end
+		local hitInst = result.Instance
+		if hitInst == Workspace.Terrain or hitInst.CanCollide then
+			return result.Position.Y
+		end
+		table.insert(excludeList, hitInst)
+	end
+	return nil
+end
+
+function CombatService.SpawnTrainingDummy(rawPosition: Vector3, mode: string?, vfxRemote: RemoteEvent?)
 	local dummyMode = mode or "Idle"
 	local dummy = RigBuilder.CreateCharacterRig(nil, "Dummy")
 	dummy.Name = if dummyMode == "Attacking"
@@ -1843,6 +1892,16 @@ function CombatService.SpawnTrainingDummy(position: Vector3, mode: string?, vfxR
 		elseif dummyMode == "Projectile" then "ProjectileDummy"
 		elseif dummyMode == "Combo" then "ComboDummy"
 		else "TrainingDummy"
+	dummy:SetAttribute("IsTrainingDummy", true)
+
+	local feetOffset = computeDummyFeetOffset(dummy)
+	local hitGroundY = raycastDummyGroundY(rawPosition.X, rawPosition.Y, rawPosition.Z, dummy)
+	local position = Vector3.new(
+		rawPosition.X,
+		if hitGroundY ~= nil then (hitGroundY + feetOffset) else rawPosition.Y,
+		rawPosition.Z
+	)
+	local minSafeY = math.min(-6, position.Y - 24)
 
 	local lookTarget = if dummyMode == "Projectile"
 		then Vector3.new(position.X + 10, position.Y, position.Z)
@@ -1869,8 +1928,10 @@ function CombatService.SpawnTrainingDummy(position: Vector3, mode: string?, vfxR
 		humanoid.HealthChanged:Connect(function(newHealth)
 			if newHealth <= 0 then
 				task.delay(2.5, function()
-					dummy:Destroy()
-					CombatService.SpawnTrainingDummy(position, dummyMode, vfxRemote)
+					if dummy.Parent then
+						dummy:Destroy()
+					end
+					CombatService.SpawnTrainingDummy(rawPosition, dummyMode, vfxRemote)
 				end)
 				return
 			end
@@ -1914,10 +1975,23 @@ function CombatService.SpawnTrainingDummy(position: Vector3, mode: string?, vfxR
 			end
 		end)
 	elseif dummyMode == "Walking" then
-		-- Patrulha contínua de ida e volta bem antes das bordas da arena/void (raio máximo seguro = 48 studs)
+		-- Patrulha contínua de ida e volta ancorada na altura real do piso do mapa
 		task.spawn(function()
-			local pointA = Vector3.new(-28, 3, 18)
-			local pointB = Vector3.new(28, 3, 18)
+			local patrolCenterX = position.X + 28
+			local patrolZ = position.Z
+			local groundMidY = raycastDummyGroundY(patrolCenterX, position.Y, patrolZ, dummy)
+			local groundBY = raycastDummyGroundY(patrolCenterX + 28, position.Y, patrolZ, dummy)
+			local patrolMid = Vector3.new(
+				patrolCenterX,
+				if groundMidY ~= nil then (groundMidY + feetOffset) else position.Y,
+				patrolZ
+			)
+			local pointA = position
+			local pointB = Vector3.new(
+				patrolCenterX + 28,
+				if groundBY ~= nil then (groundBY + feetOffset) else position.Y,
+				patrolZ
+			)
 			local headingToB = true
 			while dummy.Parent do
 				local hum = dummy:FindFirstChildOfClass("Humanoid")
@@ -1927,18 +2001,18 @@ function CombatService.SpawnTrainingDummy(position: Vector3, mode: string?, vfxR
 				end
 
 				-- Segurança: se cair abaixo do piso por algum motivo, retorna ao spawn seguro
-				if dRoot.Position.Y < -6 then
-					dummy:PivotTo(CFrame.new(position))
+				if dRoot.Position.Y < minSafeY then
+					dummy:PivotTo(spawnCF)
 					dRoot.AssemblyLinearVelocity = Vector3.zero
 				end
 
 				if StateManager.GetState(dummy) == Constants.States.Idle then
 					hum.WalkSpeed = 16
-					local flatDistFromCenter = Vector3.new(dRoot.Position.X, 0, dRoot.Position.Z).Magnitude
+					local flatDistFromCenter = Vector3.new(dRoot.Position.X - patrolMid.X, 0, dRoot.Position.Z - patrolMid.Z).Magnitude
 					local dest: Vector3
 					if flatDistFromCenter >= 48 then
-						-- Foi empurrado perto do limite do mapa: retorna imediatamente ao centro da trilha antes de chegar na borda
-						dest = Vector3.new(0, 3, 18)
+						-- Foi empurrado longe da trilha: retorna imediatamente ao centro da rota
+						dest = patrolMid
 					else
 						dest = if headingToB then pointB else pointA
 						local toDest = Vector3.new(dest.X - dRoot.Position.X, 0, dest.Z - dRoot.Position.Z)
@@ -1963,7 +2037,7 @@ function CombatService.SpawnTrainingDummy(position: Vector3, mode: string?, vfxR
 					break
 				end
 
-				if dRoot.Position.Y < -6 or (StateManager.CanAct(dummy) and (dRoot.Position - position).Magnitude > 3.5) then
+				if dRoot.Position.Y < minSafeY or (StateManager.CanAct(dummy) and (dRoot.Position - position).Magnitude > 3.5) then
 					dummy:PivotTo(spawnCF)
 					dRoot.AssemblyLinearVelocity = Vector3.zero
 				end
@@ -2058,7 +2132,7 @@ function CombatService.SpawnTrainingDummy(position: Vector3, mode: string?, vfxR
 					break
 				end
 
-				if dRoot.Position.Y < -6 or (StateManager.CanAct(dummy) and (dRoot.Position - position).Magnitude > 3.5) then
+				if dRoot.Position.Y < minSafeY or (StateManager.CanAct(dummy) and (dRoot.Position - position).Magnitude > 3.5) then
 					dummy:PivotTo(spawnCF)
 					dRoot.AssemblyLinearVelocity = Vector3.zero
 				end

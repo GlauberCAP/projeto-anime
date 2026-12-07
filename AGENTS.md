@@ -2,11 +2,13 @@
 
 Ao criar ou melhorar animações, habilidades e VFX neste projeto, siga sempre estes padrões visuais e técnicos:
 
-## 1. Regras Base de Código Luau & Rojo
+## 1. Regras Base de Código Luau, Rojo & Git
 - Todos os arquivos `.luau` devem iniciar com `--!strict`.
-- **Zero `ParticleEmitter`**: todo VFX deve usar geometria 3D pura (`Part`, `Cylinder`, `Ball`, `Wedge`, `Highlight`) reaproveitando o pool/scheduler do `AnimeVFX` sempre que possível.
+- **VFX nativo (proibido chutar `rbxassetid://...`)**: é permitido usar `ParticleEmitter`, `Beam`, `Trail` e geometria 3D suave reaproveitando `AnimeVFX`. Nunca invente `rbxassetid://...` aleatórios (ficam invisíveis); use apenas texturas nativas garantidas (`smoke_main.dds`, `sparkles_main.dds` e textura padrão com `VelocityParallel` + `Squash`), evite `Part`/`WedgePart` chapados para cortes/estrelas de M1 básico e respeite `AnimeVFX.IsPerformanceMode()`.
 - **Zero forward references**: declare tipos e helpers locais antes dos pontos de chamada.
-- Antes de encerrar alterações em scripts, validar `rojo build -o "Multiversal War.rbxlx"`, `rojo sourcemap -o sourcemap.json`, `git diff --check`, ausência de `ParticleEmitter` e presença de `--!strict` em 100% dos `.luau`.
+- **Nomes livres de copyright**: textos visíveis (`DisplayName`, `Anime`, `ShortLabel`, `Localization.luau`, HUD) usam os nomes fictícios em inglês sem alterar `Id`s internos (`"Natsu"`, `"FairyTail"`, etc.) usados em DataStore, atributos e remotes.
+- **Git (`commit` + `push`)**: todo pedido de `commit` deve incluir `git push` para `origin` junto, salvo pedido explícito de commit apenas local.
+- Antes de encerrar alterações em scripts, validar `rojo build -o "Multiversal War.rbxlx"`, `rojo sourcemap -o sourcemap.json`, `git diff --check` e presença de `--!strict` em 100% dos `.luau`.
 
 ## 2. Fluidez e Ritmo das Animações R15 (`src/shared/AnimationPacks/`)
 - **Evitar movimentos lineares/travados ("quadrados")**: usar curvas de aceleração e desaceleração (`EaseOutCubic`, `EaseOutQuint`, `EaseInOutSine` ou curvas de potência como `1 - ((1 - u) ^ 2.2)`).

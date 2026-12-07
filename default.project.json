@@ -2,15 +2,18 @@
   "name": "Multiversal War",
   "tree": {
     "$className": "DataModel",
-
+    "$ignoreUnknownInstances": true,
     "ReplicatedStorage": {
+      "$ignoreUnknownInstances": true,
       "Shared": {
         "$path": "src/shared"
       },
       "Animations": {
         "$className": "Folder",
+        "$ignoreUnknownInstances": true,
         "Movement": {
           "$className": "Folder",
+          "$ignoreUnknownInstances": true,
           "Idle": {
             "$className": "Animation",
             "$properties": {
@@ -49,67 +52,109 @@
           }
         },
         "Combat": {
-          "$className": "Folder"
+          "$className": "Folder",
+          "$ignoreUnknownInstances": true
         }
       },
       "Remotes": {
-        "$className": "Folder"
+        "$className": "Folder",
+        "$ignoreUnknownInstances": true
       }
     },
-
+    "ServerStorage": {
+      "$className": "ServerStorage",
+      "$ignoreUnknownInstances": true,
+      "Maps": {
+        "$className": "Folder",
+        "$ignoreUnknownInstances": true
+      }
+    },
     "ServerScriptService": {
+      "$ignoreUnknownInstances": true,
       "Server": {
         "$path": "src/server"
       }
     },
-
     "StarterPlayer": {
+      "$ignoreUnknownInstances": true,
       "$properties": {
         "CameraMaxZoomDistance": 30,
         "CameraMinZoomDistance": 5
       },
       "StarterPlayerScripts": {
+        "$ignoreUnknownInstances": true,
         "Client": {
           "$path": "src/client"
         }
       }
     },
-
     "Workspace": {
+      "$ignoreUnknownInstances": true,
       "$properties": {
         "FilteringEnabled": true
       },
       "Baseplate": {
         "$className": "Part",
+        "$ignoreUnknownInstances": true,
         "$properties": {
           "Anchored": true,
-          "Color": [0.24, 0.25, 0.30],
+          "Color": [
+            0.24,
+            0.25,
+            0.30
+          ],
           "Locked": true,
           "Material": "SmoothPlastic",
-          "Position": [0, -10, 0],
-          "Size": [512, 20, 512]
+          "Position": [
+            0,
+            -10,
+            0
+          ],
+          "Size": [
+            512,
+            20,
+            512
+          ]
         }
       },
       "SpawnLocation": {
         "$className": "SpawnLocation",
+        "$ignoreUnknownInstances": true,
         "$properties": {
           "Anchored": true,
           "CanCollide": false,
           "CanQuery": false,
           "CanTouch": false,
           "Transparency": 1,
-          "Color": [0.16, 0.17, 0.22],
+          "Color": [
+            0.16,
+            0.17,
+            0.22
+          ],
           "Material": "SmoothPlastic",
-          "Position": [0, 0.5, 0],
-          "Size": [12, 1, 12],
+          "Position": [
+            0,
+            0.5,
+            0
+          ],
+          "Size": [
+            12,
+            1,
+            12
+          ],
           "Duration": 0
         }
       },
       "Terrain": {
         "$className": "Terrain",
+        "$ignoreUnknownInstances": true,
         "$properties": {
           "Decoration": true,
-          "WaterColor": [0.141, 0.596, 0.698],
+          "WaterColor": [
+            0.141,
+            0.596,
+            0.698
+          ],
           "WaterReflectance": 0.7,
           "WaterTransparency": 0.35,
           "WaterWaveSize": 0.25,
@@ -117,13 +162,29 @@
         }
       }
     },
-
     "Lighting": {
+      "$ignoreUnknownInstances": true,
       "$properties": {
-        "Ambient": [0.24, 0.26, 0.34],
-        "OutdoorAmbient": [0.36, 0.38, 0.48],
-        "ColorShift_Top": [1.0, 0.96, 0.90],
-        "ColorShift_Bottom": [0.22, 0.25, 0.36],
+        "Ambient": [
+          0.24,
+          0.26,
+          0.34
+        ],
+        "OutdoorAmbient": [
+          0.36,
+          0.38,
+          0.48
+        ],
+        "ColorShift_Top": [
+          1.0,
+          0.96,
+          0.90
+        ],
+        "ColorShift_Bottom": [
+          0.22,
+          0.25,
+          0.36
+        ],
         "Brightness": 2.4,
         "ClockTime": 15.5,
         "GeographicLatitude": 32,
@@ -134,8 +195,8 @@
         "Technology": "Future"
       }
     },
-
     "SoundService": {
+      "$ignoreUnknownInstances": true,
       "$properties": {
         "RespectFilteringEnabled": true
       }

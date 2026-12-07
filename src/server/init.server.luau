@@ -38,7 +38,10 @@ do
 	elseif ServerModeConfig.TrainingPlaceId > 0 and game.PlaceId == ServerModeConfig.TrainingPlaceId then
 		Workspace:SetAttribute("ServerMode", "Training")
 	elseif RunService:IsStudio() then
-		Workspace:SetAttribute("ServerMode", ServerModeConfig.StudioDefaultMode)
+		local defaultStudioMode = if ArenaBuilder.HasManualTrainingMapAvailable()
+			then "Training"
+			else ServerModeConfig.StudioDefaultMode
+		Workspace:SetAttribute("ServerMode", defaultStudioMode)
 	else
 		Workspace:SetAttribute("ServerMode", "Public")
 	end
@@ -73,6 +76,35 @@ ProgressionService.Init()
 StatusEffectService.Init()
 task.spawn(RigBuilder.PrewarmStandTemplates)
 
+local function computeCharacterFeetOffset(charModel: Model): number
+	local humanoid = charModel:FindFirstChildOfClass("Humanoid")
+	local rootPart = charModel:FindFirstChild("HumanoidRootPart") :: BasePart?
+	local hipH = if humanoid and humanoid.HipHeight > 0.1 then humanoid.HipHeight else 2.0
+	local offset = if rootPart then (rootPart.Size.Y * 0.5 + hipH) else 3.0
+	if rootPart then
+		for _, footName in { "LeftFoot", "RightFoot" } do
+			local foot = charModel:FindFirstChild(footName) :: BasePart?
+			if foot then
+				local bottomFromRoot = rootPart.Position.Y - (foot.Position.Y - foot.Size.Y * 0.5)
+				if bottomFromRoot > offset then
+					offset = bottomFromRoot
+				end
+			end
+		end
+	end
+	return offset + 0.08
+end
+
+local function resolveCharacterSpawnCFrame(charModel: Model, inTraining: boolean, spawnIndex: number?): CFrame
+	local feetOffset = computeCharacterFeetOffset(charModel)
+	if inTraining then
+		local baseCF, manualSpawn = ArenaBuilder.GetTrainingSpawnBaseCFrame()
+		return ArenaBuilder.ResolveGroundedCFrame(baseCF, feetOffset, { charModel }, manualSpawn)
+	end
+	local baseCF = ArenaBuilder.GetSpawnCFrame(spawnIndex)
+	return ArenaBuilder.ResolveGroundedCFrame(baseCF, feetOffset, { charModel }, nil)
+end
+
 local function onArenaMapRotated(_newMapId: string, didRebuild: boolean)
 	if not didRebuild then
 		return
@@ -87,7 +119,7 @@ local function onArenaMapRotated(_newMapId: string, didRebuild: boolean)
 		if hum and hum.Health > 0 and root then
 			root.AssemblyLinearVelocity = Vector3.zero
 			root.AssemblyAngularVelocity = Vector3.zero
-			char:PivotTo(ArenaBuilder.GetSpawnCFrame(idx))
+			char:PivotTo(resolveCharacterSpawnCFrame(char, false, idx))
 		end
 	end
 end
@@ -150,6 +182,35 @@ local combatActionRemote = ensureRemote(Constants.Remotes.CombatAction)
 local combatVfxRemote = ensureRemote(Constants.Remotes.CombatVFX)
 local useSkillRemote = ensureRemote(Constants.Remotes.UseSkill)
 
+local DUMMY_SPAWN_OFFSETS: { { Offset: Vector3, Mode: string } } = {
+	{ Offset = Vector3.new(0, 3, -18), Mode = "Idle" },
+	{ Offset = Vector3.new(18, 3, -18), Mode = "Attacking" },
+	{ Offset = Vector3.new(-18, 3, -18), Mode = "Blocking" },
+	{ Offset = Vector3.new(-28, 3, 18), Mode = "Walking" },
+	{ Offset = Vector3.new(-42, 3, -34), Mode = "Projectile" },
+	{ Offset = Vector3.new(42, 3, -34), Mode = "Combo" },
+}
+
+local function respawnTrainingDummies()
+	for _, child in Workspace:GetChildren() do
+		if child:IsA("Model") and child:GetAttribute("IsTrainingDummy") == true then
+			child:Destroy()
+		end
+	end
+
+	local anchorPos = if isTrainingServer()
+		then ArenaBuilder.GetTrainingSpawnBaseCFrame().Position
+		else Vector3.zero
+	for _, spec in DUMMY_SPAWN_OFFSETS do
+		local desiredPos = Vector3.new(
+			anchorPos.X + spec.Offset.X,
+			anchorPos.Y + spec.Offset.Y,
+			anchorPos.Z + spec.Offset.Z
+		)
+		CombatService.SpawnTrainingDummy(desiredPos, spec.Mode, combatVfxRemote)
+	end
+end
+
 local function spawnPlayerCharacter(player: Player, spawnAtCFrame: CFrame?)
 	if not player.Parent then
 		return
@@ -161,22 +222,9 @@ local function spawnPlayerCharacter(player: Player, spawnAtCFrame: CFrame?)
 	charModel.Name = player.Name
 
 	local humanoid = charModel:FindFirstChildOfClass("Humanoid")
-	local rootPart = charModel:FindFirstChild("HumanoidRootPart") :: BasePart?
 	local spawnCF = spawnAtCFrame
 	if not spawnCF then
-		local groundClearance = if humanoid and rootPart
-			then (rootPart.Size.Y * 0.5 + humanoid.HipHeight + 1.0)
-			else 4.0
-		if not isTrainingServer() then
-			local baseCF = ArenaBuilder.GetSpawnCFrame()
-			local extraY = math.max(0, groundClearance - 4.0)
-			spawnCF = baseCF * CFrame.new(0, extraY, 0)
-		else
-			local spawnLoc = Workspace:FindFirstChildOfClass("SpawnLocation")
-			spawnCF = if spawnLoc
-				then spawnLoc.CFrame * CFrame.new(0, math.max(4, groundClearance), 0)
-				else CFrame.new(0, math.max(5, groundClearance + 1.0), 0)
-		end
+		spawnCF = resolveCharacterSpawnCFrame(charModel, isTrainingServer(), nil)
 	end
 	charModel:PivotTo(spawnCF :: CFrame)
 	charModel.Parent = Workspace
@@ -295,9 +343,10 @@ combatActionRemote.OnServerEvent:Connect(function(player: Player, action: string
 			if goingToTraining then
 				Workspace:SetAttribute("ServerMode", "Training")
 				ArenaBuilder.Build(true)
+				respawnTrainingDummies()
 				applyCameraZoomBounds(nil, true)
 				if player.Character and player.Character.PrimaryPart then
-					player.Character:PivotTo(CFrame.lookAt(Vector3.new(0, 4, 0), Vector3.new(0, 4, -20)))
+					player.Character:PivotTo(resolveCharacterSpawnCFrame(player.Character, true, nil))
 				end
 				combatVfxRemote:FireClient(player, "ProgressionToast", {
 					Kind = "General",
@@ -312,10 +361,11 @@ combatActionRemote.OnServerEvent:Connect(function(player: Player, action: string
 				end
 				Workspace:SetAttribute("ServerMode", "Public")
 				ArenaBuilder.Build(false)
+				respawnTrainingDummies()
 				ArenaBuilder.StartRotationLoop(onArenaMapRotated)
 				applyCameraZoomBounds(nil, false)
 				if player.Character and player.Character.PrimaryPart then
-					player.Character:PivotTo(ArenaBuilder.GetSpawnCFrame(1))
+					player.Character:PivotTo(resolveCharacterSpawnCFrame(player.Character, false, 1))
 				end
 				combatVfxRemote:FireClient(player, "ProgressionToast", {
 					Kind = "General",
@@ -455,6 +505,7 @@ local function onPlayerAdded(player: Player)
 				Workspace:SetAttribute("ServerMode", "Training")
 				if not wasTraining then
 					ArenaBuilder.Build(true)
+					respawnTrainingDummies()
 				end
 				if typeof(tpData.PublicPlaceId) == "number" and tpData.PublicPlaceId > 0 then
 					originPublicPlaceId = tpData.PublicPlaceId
@@ -512,19 +563,20 @@ Players.PlayerRemoving:Connect(function(player: Player)
 	RigBuilder.ClearPlayerCache(player)
 end)
 
--- Spawna os 6 dummies do mapa de testes (todos afastados entre si para não se acertarem)
-CombatService.SpawnTrainingDummy(Vector3.new(0, 3, -18), "Idle", combatVfxRemote)
-CombatService.SpawnTrainingDummy(Vector3.new(18, 3, -18), "Attacking", combatVfxRemote)
-CombatService.SpawnTrainingDummy(Vector3.new(-18, 3, -18), "Blocking", combatVfxRemote)
-CombatService.SpawnTrainingDummy(Vector3.new(-28, 3, 18), "Walking", combatVfxRemote)
-CombatService.SpawnTrainingDummy(Vector3.new(-42, 3, -34), "Projectile", combatVfxRemote)
-CombatService.SpawnTrainingDummy(Vector3.new(42, 3, -34), "Combo", combatVfxRemote)
+-- Spawna os 6 dummies do mapa de testes ajustando a altura real do piso por Raycast
+respawnTrainingDummies()
 
--- Guardião silencioso anti-void: impede que qualquer golpe aéreo, dash ou knockback lance jogadores fora do vale ou ao void
+-- Guardião silencioso anti-void: impede que qualquer golpe aéreo, dash ou knockback lance jogadores fora do mapa ou ao void
 task.spawn(function()
 	while true do
 		task.wait(0.35)
 		local inTraining = isTrainingServer()
+		local manualMap = if inTraining then ArenaBuilder.GetManualTrainingMap() else nil
+		local rawBoundsRadius = if manualMap then manualMap:GetAttribute("BoundsRadius") else nil
+		local boundsRadius = if typeof(rawBoundsRadius) == "number" and rawBoundsRadius > 0
+			then rawBoundsRadius
+			else 320
+
 		for _, p in Players:GetPlayers() do
 			local char = p.Character
 			if not char or not char.Parent or char:GetAttribute("GrabLocked") == true then
@@ -537,12 +589,10 @@ task.spawn(function()
 			end
 
 			local pos = root.Position
-			if not ArenaBuilder.IsInsideBounds(pos, inTraining) then
+			if not ArenaBuilder.IsInsideBounds(pos, inTraining, boundsRadius) then
 				root.AssemblyLinearVelocity = Vector3.zero
 				root.AssemblyAngularVelocity = Vector3.zero
-				local safeCF = if inTraining
-					then CFrame.lookAt(Vector3.new(0, 4, 0), Vector3.new(0, 4, -20))
-					else ArenaBuilder.GetSpawnCFrame(1)
+				local safeCF = resolveCharacterSpawnCFrame(char, inTraining, 1)
 				char:PivotTo(safeCF)
 			end
 		end
