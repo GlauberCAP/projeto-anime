@@ -1,35 +1,33 @@
 --!strict
 -- VillageTerrain.luau
--- Camada 1 do mapa "Village": Terreno orgânico, praça central perfeitamente plana em Y = 0,
--- caminhos de terra batida/pedra, rio lateral vivo com margens naturais, colinas periféricas
--- e muro tradicional de madeira escura + pedra (eliminando paredes brancas chapadas e lombadas no centro).
+-- Camada de Terreno, Pavimentação Viária Contínua e Rio Real do mapa "Village":
+--   • Consome exclusivamente coordenadas de VillageLayout.luau (zero placas isoladas).
+--   • Vale plano em Y = 0 na zona urbana (|X| <= 165, |Z| <= 160) e montanhas multi-oitavas em Terrain (zero esferas lisas).
+--   • Praça Central (R = 52) com padrão geométrico em Slate, medalhão central (R = 14) e anel de passeio (R = 52..62).
+--   • 4 Avenidas contínuas via buildRoadSegment(p1, p2, width) com calçadas (+0.18), meio-fio e stepping stones até cada porta.
+--   • Rio real em Workspace.Terrain (Enum.Material.Water) com muros de contenção em pedra + musgo nas margens.
 
-local CollectionService = game:GetService("CollectionService")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
 
-local Shared = ReplicatedStorage:WaitForChild("Shared")
-local Constants = require(Shared:WaitForChild("Constants"))
+local VillageLayout = require(script.Parent:WaitForChild("VillageLayout"))
 
 local VillageTerrain = {}
 
 local PALETTE = {
-	PlazaTileMain = Color3.fromRGB(168, 162, 150),
-	PlazaTileAlt = Color3.fromRGB(154, 148, 136),
-	PlazaSeam = Color3.fromRGB(108, 106, 102),
-	CurbSlate = Color3.fromRGB(84, 88, 96),
-	CurbCobble = Color3.fromRGB(118, 118, 122),
-	RoadEarth = Color3.fromRGB(152, 128, 96),
-	RoadStone = Color3.fromRGB(132, 130, 126),
-	BedGrass = Color3.fromRGB(78, 126, 58),
-	TimberDark = Color3.fromRGB(68, 44, 30),
-	TimberMid = Color3.fromRGB(108, 72, 46),
-	StoneDark = Color3.fromRGB(76, 80, 90),
-	StoneMid = Color3.fromRGB(106, 110, 118),
-	RoofDarkSlate = Color3.fromRGB(38, 44, 58),
-	GoldTrim = Color3.fromRGB(214, 172, 74),
-	LanternGlow = Color3.fromRGB(255, 206, 120),
-	CrateWood = Color3.fromRGB(146, 104, 66),
+	PlazaStone = Color3.fromRGB(178, 171, 158),
+	PlazaBand = Color3.fromRGB(108, 108, 114),
+	DuelEarth = Color3.fromRGB(148, 132, 108),
+	PromenadeStone = Color3.fromRGB(185, 178, 165),
+	RoadBed = Color3.fromRGB(162, 152, 134),
+	Sidewalk = Color3.fromRGB(185, 178, 165),
+	CurbDark = Color3.fromRGB(108, 106, 102),
+	SteppingStone = Color3.fromRGB(144, 142, 138),
+	BankWallDark = Color3.fromRGB(80, 84, 92),
+	BankWallMid = Color3.fromRGB(106, 110, 116),
+	MossGreen = Color3.fromRGB(72, 114, 54),
+	TimberDark = Color3.fromRGB(66, 44, 30),
+	TimberMid = Color3.fromRGB(106, 70, 44),
+	RoofSlate = Color3.fromRGB(40, 46, 60),
 }
 
 local function makePart(
@@ -117,38 +115,6 @@ local function makeCylinder(
 	return p
 end
 
-local function makeDestructiblePart(
-	parent: Instance,
-	name: string,
-	size: Vector3,
-	cf: CFrame,
-	color: Color3,
-	material: Enum.Material,
-	minVoxel: number?,
-	respawnDelay: number?
-): Part
-	local p = Instance.new("Part")
-	p.Name = name
-	p.Size = size
-	p.CFrame = cf
-	p.Color = color
-	p.Material = material
-	p.TopSurface = Enum.SurfaceType.Smooth
-	p.BottomSurface = Enum.SurfaceType.Smooth
-	p.Anchored = true
-	p.CanCollide = true
-	p.CanQuery = true
-	p.CanTouch = false
-	p.CastShadow = true
-	p.Locked = true
-	p:SetAttribute("Destructible", true)
-	p:SetAttribute("VoxelMinSize", minVoxel or 2.2)
-	p:SetAttribute("DestructionRespawn", respawnDelay or 14)
-	p.Parent = parent
-	CollectionService:AddTag(p, Constants.Destruction.Tag)
-	return p
-end
-
 local function makeRing(
 	parent: Instance,
 	name: string,
@@ -156,8 +122,10 @@ local function makeRing(
 	radius: number,
 	segments: number,
 	thickness: number,
+	height: number,
 	color: Color3,
-	material: Enum.Material
+	material: Enum.Material,
+	canCollide: boolean
 )
 	for i = 1, segments do
 		local a0 = ((i - 1) / segments) * math.pi * 2
@@ -169,38 +137,39 @@ local function makeRing(
 		makePart(
 			parent,
 			name .. "_" .. tostring(i),
-			Vector3.new(thickness, 0.06, chord + 0.35),
+			Vector3.new(thickness, height, chord + 0.35),
 			CFrame.lookAt(mid, p1),
 			color,
 			material,
+			canCollide,
 			false,
-			false,
-			false
+			canCollide
 		)
 	end
 end
 
-function VillageTerrain.IsFlatVillagePad(x: number, z: number, margin: number?): boolean
+function VillageTerrain.IsFlatUrbanZone(x: number, z: number, margin: number?): boolean
 	local m = margin or 0
-	if math.abs(x) <= (504 + m) and z >= (-376 - m) and z <= (456 + m) then
+	local b = VillageLayout.ValleyBounds
+	if math.abs(x) <= (b.UrbanFlatHalfX + m) and math.abs(z) <= (b.UrbanFlatHalfZ + m) then
 		return true
 	end
-	if math.abs(x) <= (72 + m) and z >= (420 - m) and z <= (640 + m) then
+	-- Corredor externo frontal do Portão Sul
+	if math.abs(x) <= (28 + m) and z >= 135 and z <= (230 + m) then
 		return true
 	end
 	return false
 end
 
 function VillageTerrain.RiverCenterX(z: number): number
-	-- Meandro suave do canal/rio lateral em X ~ 236 (mantendo pontes livres em Z = -160, 0, +180)
-	return 236 + math.sin(z * 0.0085) * 4.5
+	return VillageLayout.GetRiverCenterX(z)
 end
 
 -- =========================================================================
--- 1. TERRENO ORGÂNICO EM WORKSPACE.TERRAIN (ALINHADO A MÚLTIPLOS DE 4)
+-- 1. TERRENO ORGÂNICO MULTI-OITAVAS + RIO ESCAVADO EM ENUM.MATERIAL.WATER
 -- =========================================================================
 
-local function buildVoxelTerrain()
+local function buildVoxelValleyAndRiver()
 	local terrain = Workspace.Terrain
 	terrain:Clear()
 
@@ -208,205 +177,358 @@ local function buildVoxelTerrain()
 		terrain.Decoration = true
 	end)
 	pcall(function()
-		terrain.WaterWaveSize = 0.22
-		terrain.WaterWaveSpeed = 12
-		terrain.WaterTransparency = 0.38
+		terrain.WaterColor = Color3.fromRGB(38, 118, 132)
+		terrain.WaterTransparency = 0.42
 		terrain.WaterReflectance = 0.65
-		terrain.WaterColor = Color3.fromRGB(48, 158, 198)
+		terrain.WaterWaveSize = 0.18
+		terrain.WaterWaveSpeed = 11
 	end)
 
-	-- Planície base 2800x2800 com topo exato em Y = 0 (alinhado à grade de 4 studs)
-	terrain:FillBlock(CFrame.new(0, -16, 0), Vector3.new(2800, 32, 2800), Enum.Material.Grass)
-	terrain:FillBlock(CFrame.new(0, -28, 0), Vector3.new(2800, 16, 2800), Enum.Material.Rock)
+	-- Base do vale perfeitamente plana em Y = 0 (alinhada a múltiplos de 4 studs)
+	terrain:FillBlock(CFrame.new(0, -12, 0), Vector3.new(960, 24, 960), Enum.Material.Grass)
+	terrain:FillBlock(CFrame.new(0, -28, 0), Vector3.new(960, 16, 960), Enum.Material.Rock)
 
-	-- Piso urbano contínuo e perfeitamente plano sob a vila (zero mistura de voxel irregular no centro)
-	terrain:FillBlock(CFrame.new(0, -2, 40), Vector3.new(980, 4, 832), Enum.Material.Ground)
-	-- Áreas ajardinadas do Parque Leste em grama viva plana em Y = 0
-	terrain:FillBlock(CFrame.new(172, -2, 20), Vector3.new(64, 4, 660), Enum.Material.LeafyGrass)
-	-- Garante que a praça central e toda a zona de spawn/dummies fiquem 100% niveladas e limpas em Y = 0
-	terrain:FillBlock(CFrame.new(0, 64, 0), Vector3.new(264, 128, 264), Enum.Material.Air)
-	terrain:FillBlock(CFrame.new(0, -2, 0), Vector3.new(264, 4, 264), Enum.Material.Ground)
+	-- Zona urbana central nivelada e limpa (|X| <= 168, |Z| <= 164)
+	terrain:FillBlock(CFrame.new(0, 48, 0), Vector3.new(336, 96, 328), Enum.Material.Air)
 
-	-- Escavação orgânica do rio lateral (X ~ 236, Z = -364..+400) + leito arenoso/rochoso + água viva
-	for z = -364, 400, 8 do
-		local rx = VillageTerrain.RiverCenterX(z)
-		terrain:FillCylinder(CFrame.new(rx, 8, z), 22, 20, Enum.Material.Air)
-		terrain:FillCylinder(CFrame.new(rx, -8, z), 6, 22, if math.noise(z * 0.05, 1.3) > 0 then Enum.Material.Sand else Enum.Material.Rock)
-		terrain:FillCylinder(CFrame.new(rx, -3, z), 6, 18.5, Enum.Material.Water)
-
-		-- Margens naturais de areia e LeafyGrass ao longo do rio (fora dos trechos das pontes)
-		if math.abs(z + 160) > 22 and math.abs(z) > 22 and math.abs(z - 180) > 22 then
-			for _, side in { -1, 1 } do
-				local bankX = rx + side * 20.5
-				local bankMat = if math.noise(bankX * 0.08, z * 0.08) > 0.1 then Enum.Material.LeafyGrass else Enum.Material.Sand
-				terrain:FillCylinder(CFrame.new(bankX, -2, z), 4, 4.5, bankMat)
-			end
-		end
-	end
-
-	-- Colinas suaves ao redor do perímetro (Leste, Oeste, Sul) eliminando qualquer parede chapada
-	local knollCount = 56
-	for i = 1, knollCount do
-		local a = (i / knollCount) * math.pi * 2 + 0.14
-		local r = 532 + math.noise(math.cos(a) * 2.2, math.sin(a) * 2.2) * 32
-		local kx = math.cos(a) * r
-		local kz = math.sin(a) * r
-		local ballR = 26 + math.abs(math.noise(i * 0.67, 1.9)) * 18
-		if not VillageTerrain.IsFlatVillagePad(kx, kz, ballR + 10) and kz > -390 then
-			local nMat = math.noise(kx * 0.025, kz * 0.025)
-			local mat = if nMat > 0.12 then Enum.Material.LeafyGrass elseif nMat > -0.22 then Enum.Material.Grass else Enum.Material.Ground
-			local crownY = -ballR * 0.35 + math.abs(math.noise(kx * 0.02, kz * 0.02)) * 14
-			terrain:FillBall(Vector3.new(kx, crownY, kz), ballR, mat)
-			terrain:FillCylinder(CFrame.new(kx, -4, kz), 8, ballR * 1.15, Enum.Material.Grass)
-		end
-	end
-
-	-- Cordilheira rochosa orgânica fechando o horizonte em 3 anéis (Oeste, Leste, Sul e flancos Norte)
-	local ringSpecs = {
-		{ R = 608, Slices = 44, BaseH = 54, AmpH = 44, BaseW = 72 },
-		{ R = 772, Slices = 48, BaseH = 112, AmpH = 68, BaseW = 98 },
-		{ R = 964, Slices = 36, BaseH = 172, AmpH = 88, BaseW = 132 },
+	-- Montanhas assimétricas além da vila usando math.noise multi-oitavas (baixa + alta frequência, ZERO esferas)
+	local ridgeBands = {
+		{ R = 194, Slices = 56, BaseH = 24, AmpH = 26, ColW = 24 },
+		{ R = 232, Slices = 60, BaseH = 52, AmpH = 38, ColW = 32 },
+		{ R = 284, Slices = 48, BaseH = 84, AmpH = 48, ColW = 44 },
 	}
-	for rIdx, spec in ringSpecs do
-		for s = 1, spec.Slices do
-			local a = (s / spec.Slices) * math.pi * 2 + rIdx * 0.11
-			local r = spec.R + math.noise(math.cos(a) * 2.0, math.sin(a) * 2.0, rIdx * 2.1) * 42
-			local px = math.cos(a) * r
-			local pz = math.sin(a) * r
-			if not VillageTerrain.IsFlatVillagePad(px, pz, spec.BaseW * 0.72) and pz > -460 then
-				local n1 = math.noise(px * 0.009, pz * 0.009, rIdx)
-				local n2 = math.noise(px * 0.022 + 4.1, pz * 0.022 - 3.7, rIdx)
-				local h = math.max(26, spec.BaseH + (n1 + 0.35) * spec.AmpH + n2 * 18)
-				local footprint = spec.BaseW + n2 * 14
-				local coreMat = if rIdx >= 2 then Enum.Material.Rock else Enum.Material.Grass
-				local ridgeMat = if rIdx == 1
-					then Enum.Material.LeafyGrass
-					elseif rIdx == 2 then (if n1 > 0.06 then Enum.Material.Rock else Enum.Material.LeafyGrass)
-					else (if n1 > 0 then Enum.Material.Slate else Enum.Material.Basalt)
+	for bIdx, band in ridgeBands do
+		for s = 1, band.Slices do
+			local a = (s / band.Slices) * math.pi * 2 + bIdx * 0.13
+			local lowOct = math.noise(math.cos(a) * 1.4, math.sin(a) * 1.4, bIdx * 2.3)
+			local midOct = math.noise(math.cos(a) * 3.8 + 4.1, math.sin(a) * 3.8 - 2.7, bIdx)
+			local highOct = math.noise(math.cos(a) * 8.2 - 1.9, math.sin(a) * 8.2 + 5.3, bIdx * 1.7)
 
-				terrain:FillCylinder(CFrame.new(px, h * 0.36 - 6, pz), h * 0.76 + 12, footprint * 0.92, coreMat)
-				for lobe = 1, 2 do
-					local la = a + lobe * 2.1 + n2 * 1.3
-					local lx = px + math.cos(la) * footprint * (0.30 + lobe * 0.12)
-					local lz = pz + math.sin(la) * footprint * (0.30 + lobe * 0.12)
-					local lr = footprint * (0.56 - lobe * 0.08) + math.abs(n1) * 10
-					local ly = h * (0.56 + (2 - lobe) * 0.15) - lr * 0.32
-					terrain:FillBall(Vector3.new(lx, ly, lz), lr, if lobe == 1 then ridgeMat else coreMat)
+			local rad = band.R + lowOct * 16 + midOct * 7
+			local px = math.cos(a) * rad
+			local pz = math.sin(a) * rad
+
+			local rx = VillageLayout.GetRiverCenterX(pz)
+			local nearRiverGorge = math.abs(px - rx) < (VillageLayout.River.HalfWidth + band.ColW * 0.7) and math.abs(pz) <= 190
+
+			if not nearRiverGorge and pz > -186 and not VillageTerrain.IsFlatUrbanZone(px, pz, band.ColW * 0.65) then
+				local height = math.max(12, band.BaseH + (lowOct + 0.35) * band.AmpH + midOct * 14 + highOct * 6)
+				local w = band.ColW + midOct * 8
+				local d = band.ColW * (0.85 + math.abs(highOct) * 0.35)
+				local yaw = a + lowOct * 0.7 + highOct * 0.35
+				local tiltX = highOct * 0.14
+				local tiltZ = midOct * 0.14
+
+				local mainMat = if bIdx == 1
+					then (if lowOct > 0.15 then Enum.Material.Rock else Enum.Material.LeafyGrass)
+					elseif bIdx == 2 then (if lowOct > -0.05 then Enum.Material.Rock else Enum.Material.Slate)
+					else (if midOct > 0 then Enum.Material.Slate else Enum.Material.Rock)
+
+				-- Colunas/prismas angulados esculpidos em Terrain (sem PartType.Ball!)
+				terrain:FillBlock(
+					CFrame.new(px, height * 0.42 - 6, pz) * CFrame.Angles(tiltX, yaw, tiltZ),
+					Vector3.new(w, height * 0.88 + 12, d),
+					mainMat
+				)
+				-- Crista superior irregular de vegetação ou ardósia
+				local capMat = if height < 62 or highOct > 0.08 then Enum.Material.LeafyGrass else Enum.Material.Slate
+				terrain:FillBlock(
+					CFrame.new(px + midOct * 5, height * 0.86 - 2, pz + lowOct * 5) * CFrame.Angles(-tiltZ, yaw + 0.5, tiltX),
+					Vector3.new(w * 0.72, math.max(8, height * 0.24), d * 0.68),
+					capMat
+				)
+			end
+		end
+	end
+
+	-- Escavação e preenchimento do Rio Real ao longo de GetRiverCenterX(z)
+	local rSpec = VillageLayout.River
+	for z = rSpec.MinZ, rSpec.MaxZ, 2.5 do
+		local rx = VillageLayout.GetRiverCenterX(z)
+		-- 1) Limpa canal com Air
+		terrain:FillBlock(CFrame.new(rx, 8.0, z), Vector3.new(rSpec.ChannelWidth, 18.0, 4.0), Enum.Material.Air)
+		-- 2) Leito rochoso/arenoso em Y = -10..-6.8
+		local bedMat = if math.noise(z * 0.09, 2.1) > 0.05 then Enum.Material.Sand else Enum.Material.Rock
+		terrain:FillBlock(CFrame.new(rx, -8.6, z), Vector3.new(rSpec.ChannelWidth + 4, 3.6, 4.0), bedMat)
+	end
+	for z = rSpec.MinZ, rSpec.MaxZ, 2.5 do
+		local rx = VillageLayout.GetRiverCenterX(z)
+		-- 3) Volume contínuo de água viva de Y = -7.0 até Y = -0.45
+		local waterH = rSpec.WaterSurfaceY - rSpec.BedBottomY
+		local waterCenterY = (rSpec.WaterSurfaceY + rSpec.BedBottomY) * 0.5
+		terrain:FillBlock(CFrame.new(rx, waterCenterY, z), Vector3.new(rSpec.ChannelWidth, waterH, 4.0), Enum.Material.Water)
+	end
+end
+
+-- =========================================================================
+-- 2. MUROS DE CONTENÇÃO EM PEDRA COM MUSGO NAS MARGENS DO RIO
+-- =========================================================================
+
+local function isAtBridgeHead(z: number): boolean
+	for _, b in VillageLayout.Bridges do
+		if math.abs(z - b.CenterZ) <= (b.Width * 0.5 + 1.5) then
+			return true
+		end
+	end
+	return false
+end
+
+local function buildRiverRetainingWalls(parent: Instance)
+	local bankModel = Instance.new("Model")
+	bankModel.Name = "RiverRetainingWalls"
+	bankModel.Parent = parent
+
+	local stepZ = 6.0
+	local halfW = VillageLayout.River.HalfWidth
+	for z = -152, 148, stepZ do
+		local zNext = z + stepZ
+		local rx0 = VillageLayout.GetRiverCenterX(z)
+		local rx1 = VillageLayout.GetRiverCenterX(zNext)
+		local zMid = (z + zNext) * 0.5
+
+		for _, side in { -1, 1 } do
+			local p0 = Vector3.new(rx0 + side * (halfW + 0.6), -1.8, z)
+			local p1 = Vector3.new(rx1 + side * (halfW + 0.6), -1.8, zNext)
+			local segLen = (p1 - p0).Magnitude + 0.35
+			local segCF = CFrame.lookAt((p0 + p1) * 0.5, p1)
+
+			-- Base submersa contínua do muro de contenção
+			makePart(bankModel, "BankLower", Vector3.new(1.8, 3.8, segLen), segCF, PALETTE.BankWallDark, Enum.Material.Cobblestone, true, true)
+
+			if not isAtBridgeHead(zMid) then
+				-- Fiada superior escalonada em Slate + detalhes de musgo e rochas naturais
+				makePart(bankModel, "BankCoping", Vector3.new(1.5, 0.55, segLen * 0.96), segCF * CFrame.new(side * 0.15, 2.1, 0), PALETTE.BankWallMid, Enum.Material.Slate, true, true)
+				if math.noise(zMid * 0.14, side * 3.1) > -0.05 then
+					makePart(bankModel, "BankMoss", Vector3.new(1.1, 0.16, segLen * 0.65), segCF * CFrame.new(side * 0.2, 2.42, 0), PALETTE.MossGreen, Enum.Material.LeafyGrass, false, false, false)
 				end
-				terrain:FillBall(Vector3.new(px + n2 * 8, h - footprint * 0.20, pz + n1 * 8), footprint * 0.48, ridgeMat)
+				if (math.floor(math.abs(z)) % 18) == 0 then
+					local rockYaw = (z * 13) % 360
+					makeWedge(bankModel, "BankRock", Vector3.new(2.4, 1.5, 2.0), segCF * CFrame.new(-side * 0.85, 1.3, 0) * CFrame.Angles(0, math.rad(rockYaw), 0), PALETTE.BankWallDark, Enum.Material.Rock, true, true)
+				end
 			end
 		end
 	end
 end
 
 -- =========================================================================
--- 2. PAVIMENTAÇÃO DETALHADA DA PRAÇA, MEIO-FIO CHANFRADO, CAMINHOS E CANTEIROS
+-- 3. PRAÇA CENTRAL (R = 52), ANEL DE PASSEIO (52..62) E 4 AVENIDAS CONTÍNUAS
 -- =========================================================================
 
-local function buildBeveledCurbRun(parent: Instance, name: string, centerPos: Vector3, lengthX: number, widthZ: number, yawDeg: number)
-	local cf = CFrame.new(centerPos) * CFrame.Angles(0, math.rad(yawDeg), 0)
-	makePart(parent, name .. "_Core", Vector3.new(lengthX, 0.55, widthZ), cf * CFrame.new(0, 0.275, 0), PALETTE.CurbSlate, Enum.Material.Slate, true, true)
-	makeWedge(parent, name .. "_BevelF", Vector3.new(lengthX, 0.55, 0.7), cf * CFrame.new(0, 0.275, widthZ * 0.5 + 0.35) * CFrame.Angles(0, math.rad(180), 0), PALETTE.CurbCobble, Enum.Material.Cobblestone, true, false)
-	makeWedge(parent, name .. "_BevelB", Vector3.new(lengthX, 0.55, 0.7), cf * CFrame.new(0, 0.275, -widthZ * 0.5 - 0.35), PALETTE.CurbCobble, Enum.Material.Cobblestone, true, false)
+local function isInAvenueMouth(angleRad: number): boolean
+	-- Aberturas das 4 avenidas nos ângulos 0 (+X), pi/2 (+Z), pi (-X), -pi/2 (-Z)
+	local dirs = {
+		{ Vec = Vector2.new(0, -1), HalfSpan = 13.0 }, -- Norte (W=24)
+		{ Vec = Vector2.new(0, 1), HalfSpan = 12.0 },  -- Sul (W=22)
+		{ Vec = Vector2.new(-1, 0), HalfSpan = 10.0 }, -- Oeste (W=18)
+		{ Vec = Vector2.new(1, 0), HalfSpan = 10.0 },  -- Leste (W=18)
+	}
+	local pt = Vector2.new(math.cos(angleRad) * 57, math.sin(angleRad) * 57)
+	for _, d in dirs do
+		local forwardDot = pt.X * d.Vec.X + pt.Y * d.Vec.Y
+		if forwardDot > 36 then
+			local perp = math.abs(pt.X * (-d.Vec.Y) + pt.Y * d.Vec.X)
+			if perp <= d.HalfSpan then
+				return true
+			end
+		end
+	end
+	return false
 end
 
-local function buildCentralPlazaAndRoads(parent: Instance, propsFolder: Folder)
+local function buildCentralPlaza(parent: Instance)
 	local m = Instance.new("Model")
-	m.Name = "PlazaAndRoads"
+	m.Name = "CentralPlaza"
 	m.Parent = parent
 
-	-- Laje central perfeitamente plana (CanCollide = false sobre o terreno sólido Y = 0 -> zero degrau/lombada)
-	makePart(m, "PlazaBaseSlab", Vector3.new(236, 0.08, 236), CFrame.new(0, 0.02, 0), PALETTE.PlazaTileMain, Enum.Material.Pavement, false, false, false)
+	local pSpec = VillageLayout.Plaza
+	-- Piso principal circular R = 52 em Y = 0.02 (colisão limpa e totalmente plana)
+	makeCylinder(m, "PlazaMainDisc", pSpec.CombatRadius * 2, 0.04, CFrame.new(0, 0.01, 0), PALETTE.PlazaStone, Enum.Material.Concrete, true, false)
 
-	-- Divisões arquitetônicas da praça em lajotas claras/escuras e juntas em pedra
-	for gx = -2, 2 do
-		for gz = -2, 2 do
-			if (gx + gz) % 2 == 0 then
-				makePart(m, string.format("PlazaQuad_%d_%d", gx, gz), Vector3.new(44, 0.05, 44), CFrame.new(gx * 46, 0.04, gz * 46), PALETTE.PlazaTileAlt, Enum.Material.Cobblestone, false, false, false)
-			end
+	-- Padrão geométrico japonês em Slate (Y = 0.03): anéis concêntricos e 8 raios sutis
+	makeRing(m, "PlazaBandInner", Vector3.new(0, 0.025, 0), 26, 36, 0.85, 0.03, PALETTE.PlazaBand, Enum.Material.Slate, false)
+	makeRing(m, "PlazaBandMid", Vector3.new(0, 0.025, 0), 39, 48, 0.95, 0.03, PALETTE.PlazaBand, Enum.Material.Slate, false)
+	makeRing(m, "PlazaBandOuter", Vector3.new(0, 0.025, 0), 51.4, 56, 1.15, 0.03, PALETTE.CurbDark, Enum.Material.Slate, false)
+
+	for spoke = 0, 3 do
+		local ang = math.rad(spoke * 45)
+		makePart(
+			m,
+			"PlazaSpoke_" .. tostring(spoke),
+			Vector3.new(0.85, 0.02, pSpec.CombatRadius * 2 - 1.2),
+			CFrame.new(0, 0.026, 0) * CFrame.Angles(0, ang, 0),
+			PALETTE.PlazaBand,
+			Enum.Material.Slate,
+			false,
+			false,
+			false
+		)
+	end
+
+	-- Medalhão central discreto para destaque dos duelos (R = 14)
+	makeCylinder(m, "DuelMedallion", pSpec.MedallionRadius * 2, 0.035, CFrame.new(0, 0.022, 0), PALETTE.DuelEarth, Enum.Material.Cobblestone, false, false, false)
+	makeRing(m, "DuelMedallionRim", Vector3.new(0, 0.028, 0), pSpec.MedallionRadius, 28, 0.9, 0.03, PALETTE.CurbDark, Enum.Material.Slate, false)
+
+	-- Anel de calçadão/passeio (R = 52..62) com meio-fio rebaixado Y = 0.12 e aberturas suaves nas 4 avenidas
+	local ringSegs = 48
+	local midR = (pSpec.PromenadeInnerRadius + pSpec.PromenadeOuterRadius) * 0.5 -- 57
+	local bandW = pSpec.PromenadeOuterRadius - pSpec.PromenadeInnerRadius -- 10
+	for i = 1, ringSegs do
+		local a0 = ((i - 1) / ringSegs) * math.pi * 2
+		local a1 = (i / ringSegs) * math.pi * 2
+		local aMid = (a0 + a1) * 0.5
+		local p0 = Vector3.new(math.cos(a0) * midR, pSpec.PromenadeHeight * 0.5, math.sin(a0) * midR)
+		local p1 = Vector3.new(math.cos(a1) * midR, pSpec.PromenadeHeight * 0.5, math.sin(a1) * midR)
+		local chord = (p1 - p0).Magnitude + 0.55
+		local segCF = CFrame.lookAt((p0 + p1) * 0.5, p1)
+
+		if isInAvenueMouth(aMid) then
+			-- Leito contínuo rebaixado na boca das 4 avenidas (Y = 0.03)
+			makePart(m, "AvenueMouth_" .. tostring(i), Vector3.new(bandW + 0.4, 0.06, chord), CFrame.new(segCF.Position.X, 0.015, segCF.Position.Z) * (segCF - segCF.Position), PALETTE.RoadBed, Enum.Material.Cobblestone, true, false)
+		else
+			makePart(m, "PromenadeWalk_" .. tostring(i), Vector3.new(bandW, pSpec.PromenadeHeight, chord), segCF, PALETTE.PromenadeStone, Enum.Material.Concrete, true, false)
+			local curbIn0 = Vector3.new(math.cos(a0) * pSpec.PromenadeInnerRadius, 0.07, math.sin(a0) * pSpec.PromenadeInnerRadius)
+			local curbIn1 = Vector3.new(math.cos(a1) * pSpec.PromenadeInnerRadius, 0.07, math.sin(a1) * pSpec.PromenadeInnerRadius)
+			makePart(m, "PromenadeCurbIn_" .. tostring(i), Vector3.new(0.55, 0.14, (curbIn1 - curbIn0).Magnitude + 0.25), CFrame.lookAt((curbIn0 + curbIn1) * 0.5, curbIn1), PALETTE.CurbDark, Enum.Material.Slate, true, false)
 		end
-	end
-	for i = -2, 2 do
-		local off = i * 46
-		makePart(m, "PlazaSeamNS_" .. tostring(i), Vector3.new(1.1, 0.06, 234), CFrame.new(off, 0.045, 0), PALETTE.PlazaSeam, Enum.Material.Slate, false, false, false)
-		makePart(m, "PlazaSeamEW_" .. tostring(i), Vector3.new(234, 0.06, 1.1), CFrame.new(0, 0.045, off), PALETTE.PlazaSeam, Enum.Material.Slate, false, false, false)
-	end
-
-	-- Anéis cerimoniais rentes ao chão (sem obstáculo no spawn/dummies)
-	makeCylinder(m, "CenterStoneMedallion", 28, 0.06, CFrame.new(0, 0.045, 0), PALETTE.StoneDark, Enum.Material.Slate, false, false, false)
-	makeRing(m, "CenterGoldRing", Vector3.new(0, 0.06, 0), 14.5, 28, 0.65, PALETTE.GoldTrim, Enum.Material.SmoothPlastic)
-	makeRing(m, "MidDuelRing", Vector3.new(0, 0.06, 0), 48, 40, 1.0, PALETTE.CurbCobble, Enum.Material.Cobblestone)
-	makeRing(m, "OuterPlazaRing", Vector3.new(0, 0.06, 0), 96, 56, 1.5, PALETTE.StoneDark, Enum.Material.Slate)
-
-	-- Caminhos principais de terra batida e pedra ligando Praça -> Mansão Norte, Portão Sul, Oeste e Leste
-	makePart(m, "NorthMansionApproach", Vector3.new(44, 0.08, 92), CFrame.new(0, 0.03, -164), PALETTE.RoadStone, Enum.Material.Cobblestone, false, false, false)
-	makePart(m, "NorthApproachTrimL", Vector3.new(1.8, 0.35, 92), CFrame.new(-22.8, 0.16, -164), PALETTE.CurbSlate, Enum.Material.Slate, true, false)
-	makePart(m, "NorthApproachTrimR", Vector3.new(1.8, 0.35, 92), CFrame.new(22.8, 0.16, -164), PALETTE.CurbSlate, Enum.Material.Slate, true, false)
-
-	makePart(m, "SouthGateRoad", Vector3.new(48, 0.08, 326), CFrame.new(0, 0.03, 281), PALETTE.RoadEarth, Enum.Material.Cobblestone, false, false, false)
-	makePart(m, "SouthRoadTrimL", Vector3.new(2.0, 0.35, 322), CFrame.new(-25.0, 0.16, 280), PALETTE.CurbSlate, Enum.Material.Slate, true, false)
-	makePart(m, "SouthRoadTrimR", Vector3.new(2.0, 0.35, 322), CFrame.new(25.0, 0.16, 280), PALETTE.CurbSlate, Enum.Material.Slate, true, false)
-
-	makePart(m, "WestCrosstownRoad", Vector3.new(350, 0.08, 40), CFrame.new(-294, 0.03, 0), PALETTE.RoadStone, Enum.Material.Cobblestone, false, false, false)
-	makePart(m, "EastParkWalkway", Vector3.new(96, 0.08, 34), CFrame.new(166, 0.03, 0), PALETTE.RoadEarth, Enum.Material.Cobblestone, false, false, false)
-	makePart(m, "WestMarketAve", Vector3.new(32, 0.08, 600), CFrame.new(-195, 0.03, 45), PALETTE.RoadStone, Enum.Material.Cobblestone, false, false, false)
-	makePart(m, "WestMidAve", Vector3.new(30, 0.08, 600), CFrame.new(-305, 0.03, 45), PALETTE.RoadEarth, Enum.Material.Ground, false, false, false)
-
-	-- Meio-fio chanfrado em pedra nas 4 entradas da Praça (deixando aberturas de 48 studs livres)
-	for _, side in { -1, 1 } do
-		buildBeveledCurbRun(m, "PlazaCurbN_" .. tostring(side), Vector3.new(side * 71, 0, -118), 90, 2.2, 0)
-		buildBeveledCurbRun(m, "PlazaCurbS_" .. tostring(side), Vector3.new(side * 71, 0, 118), 90, 2.2, 0)
-		buildBeveledCurbRun(m, "PlazaCurbW_" .. tostring(side), Vector3.new(-118, 0, side * 71), 90, 2.2, 90)
-		buildBeveledCurbRun(m, "PlazaCurbE_" .. tostring(side), Vector3.new(118, 0, side * 71), 90, 2.2, 90)
-	end
-
-	-- 4 Canteiros gramados com borda de pedra nos cantos da Praça (em X/Z = ±100, totalmente fora da zona de luta)
-	for idx, spec in {
-		{ X = -100, Z = -100, Yaw = 45 },
-		{ X = 100, Z = -100, Yaw = -45 },
-		{ X = -100, Z = 100, Yaw = 135 },
-		{ X = 100, Z = 100, Yaw = -135 },
-	} do
-		local bedCF = CFrame.new(spec.X, 0, spec.Z) * CFrame.Angles(0, math.rad(spec.Yaw), 0)
-		makePart(m, "GardenBedRim_" .. tostring(idx), Vector3.new(26, 1.3, 26), bedCF * CFrame.new(0, 0.65, 0), PALETTE.CurbSlate, Enum.Material.Slate, true, true)
-		makePart(m, "GardenBedSoil_" .. tostring(idx), Vector3.new(23, 1.45, 23), bedCF * CFrame.new(0, 0.68, 0), PALETTE.BedGrass, Enum.Material.LeafyGrass, true, true)
-		makeDestructiblePart(propsFolder, "PlazaCornerWall_" .. tostring(idx), Vector3.new(18, 3.6, 2.2), bedCF * CFrame.new(0, 1.8, -16), PALETTE.StoneMid, Enum.Material.Cobblestone, 2.2, 16)
 	end
 end
 
--- =========================================================================
--- 3. MURO PERIMETRAL TRADICIONAL (MADEIRA ESCURA + PEDRA, ZERO PAREDE BRANCA)
--- =========================================================================
+local function buildRoadSegment(parent: Instance, id: string, p1: Vector3, p2: Vector3, width: number, hasSidewalks: boolean)
+	local delta = p2 - p1
+	local length = delta.Magnitude
+	if length < 0.2 then
+		return
+	end
+	local mid = (p1 + p2) * 0.5
+	local dirCF = CFrame.lookAt(Vector3.new(mid.X, 0, mid.Z), Vector3.new(p2.X, 0, p2.Z))
 
-local function buildTraditionalPerimeterWall(parent: Instance)
-	local wallModel = Instance.new("Model")
-	wallModel.Name = "TraditionalPerimeterFences"
-	wallModel.Parent = parent
+	-- Leito principal da via (Y = 0.03, RGB(162, 152, 134), Cobblestone)
+	makePart(parent, id .. "_Bed", Vector3.new(width, 0.06, length + 0.4), dirCF * CFrame.new(0, 0.015, 0), PALETTE.RoadBed, Enum.Material.Cobblestone, true, false)
 
+	if hasSidewalks then
+		local curbW = VillageLayout.Plaza.CurbWidth -- 0.5
+		local sideW = VillageLayout.Plaza.SidewalkWidth -- 3.5
+		local sideH = VillageLayout.Plaza.SidewalkHeight -- 0.18
+		for _, sSign in { -1, 1 } do
+			local tag = if sSign < 0 then "L" else "R"
+			local curbX = sSign * (width * 0.5 + curbW * 0.5)
+			local walkX = sSign * (width * 0.5 + curbW + sideW * 0.5)
+			makePart(parent, string.format("%s_Curb_%s", id, tag), Vector3.new(curbW, sideH + 0.04, length), dirCF * CFrame.new(curbX, (sideH + 0.04) * 0.5, 0), PALETTE.CurbDark, Enum.Material.Slate, true, false)
+			makePart(parent, string.format("%s_Sidewalk_%s", id, tag), Vector3.new(sideW, sideH, length), dirCF * CFrame.new(walkX, sideH * 0.5, 0), PALETTE.Sidewalk, Enum.Material.Concrete, true, false)
+		end
+	else
+		-- Bordas discretas de pedra para travessas de pedestres sem calçada larga
+		for _, sSign in { -1, 1 } do
+			local curbX = sSign * (width * 0.5 + 0.25)
+			makePart(parent, id .. "_Edge", Vector3.new(0.5, 0.10, length), dirCF * CFrame.new(curbX, 0.05, 0), PALETTE.CurbDark, Enum.Material.Slate, true, false)
+		end
+	end
+end
+
+local function buildSteppingStones(parent: Instance)
+	local stonesModel = Instance.new("Model")
+	stonesModel.Name = "SteppingStones"
+	stonesModel.Parent = parent
+
+	-- 1) Pedras de passo ligando a porta de cada um dos 27 lotes diretamente à calçada!
+	for idx, plot in VillageLayout.BuildingPlots do
+		local a = plot.SidewalkPos
+		local b = plot.DoorPos
+		for step = 1, 2 do
+			local t = step / 3
+			local pos = a:Lerp(b, t)
+			local yaw = plot.Yaw + (step % 2 == 0 and 8 or -8)
+			makePart(
+				stonesModel,
+				string.format("DoorStep_%d_%d", idx, step),
+				Vector3.new(2.2, 0.12, 1.05),
+				CFrame.new(pos.X, 0.06, pos.Z) * CFrame.Angles(0, math.rad(yaw), 0),
+				PALETTE.SteppingStone,
+				Enum.Material.Slate,
+				true,
+				false
+			)
+		end
+	end
+
+	-- 2) Cruzamentos pavimentados + pedras de travessia nas intersecções
+	for idx, inter in VillageLayout.Intersections do
+		makePart(
+			stonesModel,
+			"CrossroadBed_" .. tostring(idx),
+			Vector3.new(inter.SizeX + 0.8, 0.06, inter.SizeZ + 0.8),
+			CFrame.new(inter.Center.X, 0.015, inter.Center.Z),
+			PALETTE.RoadBed,
+			Enum.Material.Cobblestone,
+			true,
+			false
+		)
+		for s = -2, 2 do
+			makePart(
+				stonesModel,
+				string.format("CrossStone_%d_%d", idx, s),
+				Vector3.new(1.5, 0.08, 2.4),
+				CFrame.new(inter.Center.X + s * 2.8, 0.035, inter.Center.Z - inter.SizeZ * 0.5),
+				PALETTE.SteppingStone,
+				Enum.Material.Slate,
+				false,
+				false,
+				false
+			)
+			makePart(
+				stonesModel,
+				string.format("CrossStoneS_%d_%d", idx, s),
+				Vector3.new(1.5, 0.08, 2.4),
+				CFrame.new(inter.Center.X + s * 2.8, 0.035, inter.Center.Z + inter.SizeZ * 0.5),
+				PALETTE.SteppingStone,
+				Enum.Material.Slate,
+				false,
+				false,
+				false
+			)
+		end
+	end
+end
+
+-- Muro tradicional em madeira escura e pedra nas bordas Oeste e Leste da vila (sem paredes brancas!)
+local function buildTraditionalPerimeterFence(parent: Instance)
+	local fence = Instance.new("Model")
+	fence.Name = "TraditionalPerimeterFence"
+	fence.Parent = parent
+
+	local halfX = VillageLayout.SouthGate.WallHalfSpanX -- 166
+	local startZ = -168
+	local segCount = 14
+	local segLen = (VillageLayout.SouthGate.GateZ - startZ) / segCount
 	for _, side in { -1, 1 } do
 		local tag = if side < 0 then "W" else "E"
-		local wallX = side * 498
-		local segCount = 26
-		local segLen = 32
-		local startZ = -362
-
+		local wallX = side * halfX
 		for i = 1, segCount do
 			local cz = startZ + (i - 0.5) * segLen
-			-- Base em pedra rústica + corpo em madeira escura + telhadinho inclinado de ardósia
-			makePart(wallModel, string.format("FenceStone_%s_%d", tag, i), Vector3.new(5.6, 5.2, segLen + 0.4), CFrame.new(wallX, 2.2, cz), PALETTE.StoneDark, Enum.Material.Cobblestone, true, true)
-			makePart(wallModel, string.format("FenceTimber_%s_%d", tag, i), Vector3.new(4.0, 9.6, segLen), CFrame.new(wallX, 9.4, cz), PALETTE.TimberMid, Enum.Material.WoodPlanks, true, true)
-			makePart(wallModel, string.format("FencePost_%s_%d", tag, i), Vector3.new(5.0, 15.6, 2.2), CFrame.new(wallX, 7.8, cz - segLen * 0.5), PALETTE.TimberDark, Enum.Material.Wood, true, true)
-			makeWedge(wallModel, string.format("FenceCapIn_%s_%d", tag, i), Vector3.new(segLen + 0.6, 2.2, 3.8), CFrame.new(wallX - side * 1.8, 15.3, cz) * CFrame.Angles(0, math.rad(if side < 0 then -90 else 90), 0), PALETTE.RoofDarkSlate, Enum.Material.Slate, true, true)
-			makeWedge(wallModel, string.format("FenceCapOut_%s_%d", tag, i), Vector3.new(segLen + 0.6, 2.2, 3.8), CFrame.new(wallX + side * 1.8, 15.3, cz) * CFrame.Angles(0, math.rad(if side < 0 then 90 else -90), 0), PALETTE.RoofDarkSlate, Enum.Material.Slate, true, true)
-			makePart(wallModel, string.format("FenceRidge_%s_%d", tag, i), Vector3.new(1.0, 0.7, segLen + 0.6), CFrame.new(wallX, 16.5, cz), PALETTE.TimberDark, Enum.Material.Wood, false, true)
+			makePart(fence, string.format("Base_%s_%d", tag, i), Vector3.new(3.8, 5.3, segLen + 0.3), CFrame.new(wallX, 0.65, cz), PALETTE.BankWallDark, Enum.Material.Cobblestone, true, true)
+			makePart(fence, string.format("Plank_%s_%d", tag, i), Vector3.new(2.6, 6.8, segLen), CFrame.new(wallX, 6.6, cz), PALETTE.TimberMid, Enum.Material.WoodPlanks, true, true)
+			makePart(fence, string.format("Post_%s_%d", tag, i), Vector3.new(3.4, 13.0, 1.6), CFrame.new(wallX, 4.5, cz - segLen * 0.5), PALETTE.TimberDark, Enum.Material.Wood, true, true)
+			makeWedge(fence, string.format("CapIn_%s_%d", tag, i), Vector3.new(segLen + 0.4, 1.5, 2.6), CFrame.new(wallX - side * 1.25, 10.7, cz) * CFrame.Angles(0, math.rad(if side < 0 then -90 else 90), 0), PALETTE.RoofSlate, Enum.Material.Slate, true, true)
+			makeWedge(fence, string.format("CapOut_%s_%d", tag, i), Vector3.new(segLen + 0.4, 1.5, 2.6), CFrame.new(wallX + side * 1.25, 10.7, cz) * CFrame.Angles(0, math.rad(if side < 0 then 90 else -90), 0), PALETTE.RoofSlate, Enum.Material.Slate, true, true)
 		end
 	end
 end
 
-function VillageTerrain.Build(archFolder: Folder, propsFolder: Folder)
-	buildVoxelTerrain()
-	buildCentralPlazaAndRoads(archFolder, propsFolder)
-	buildTraditionalPerimeterWall(archFolder)
+function VillageTerrain.Build(archFolder: Folder)
+	local roadsModel = Instance.new("Model")
+	roadsModel.Name = "PlazaRoadsAndRiverBanks"
+	roadsModel.Parent = archFolder
+
+	buildVoxelValleyAndRiver()
+	buildRiverRetainingWalls(roadsModel)
+	buildCentralPlaza(roadsModel)
+
+	for _, seg in VillageLayout.RoadSegments do
+		buildRoadSegment(roadsModel, seg.Id, seg.P1, seg.P2, seg.Width, seg.HasSidewalks)
+	end
+
+	buildSteppingStones(roadsModel)
+	buildTraditionalPerimeterFence(roadsModel)
 end
 
 return VillageTerrain

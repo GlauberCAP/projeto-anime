@@ -1,10 +1,13 @@
 --!strict
 -- VillageProps.luau
--- Etapa 2 do mapa "Village": Vida urbana e props interativos nas calçadas, esquinas e perímetro:
---   • Postes de madeira com fios elétricos suspensos em Beam preto curvo.
---   • Lanternas Tōrō de pedra e postes de lanterna de papel com PointLight suave (desligáveis em PerformanceMode).
---   • Quadros de avisos cobertos com mini telhado, bancos de madeira, cercas baixas de bambu/madeira,
---     vasos/floreiras, pilhas de caixas e barris integrados ao DestructionService.
+-- Vida urbana coesa e props destrutíveis (Etapa 3 de 3) ancorados exclusivamente em VillageLayout.luau:
+--   • Borda da Praça Central (R = 54.6..59): 8 grupos simétricos entre as avenidas (1 canteiro de pedra
+--     com arbusto/sakura, 1 banco de madeira apoiado na calçada e 1 lanterna Tōrō com PointLight suave 0.75 / 14).
+--   • Calçadas das Avenidas: lanternas Tōrō nas esquinas + 2 quadros de avisos tradicionais com pilares
+--     enterrados, telhado em duas águas e pôsteres coloridos em SurfaceGui (Av. Oeste e Av. Sul).
+--   • Quintais e Vãos Entre Casas: 14 cercas baixas de bambu/madeira fechando exatamente o vão entre lotes vizinhos,
+--     caixas e barris encostados nas paredes laterais de lojas, jardineiras sob janelas e arbustos de fundação.
+--   • Integração completa com DestructionService (CollectionService tag + atributo Destructible = true).
 
 local CollectionService = game:GetService("CollectionService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -12,28 +15,30 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Constants = require(Shared:WaitForChild("Constants"))
 
+local VillageLayout = require(script.Parent:WaitForChild("VillageLayout"))
+
 local VillageProps = {}
 
 local EXTRA_LIGHT_TAG = "VillageExtraLight"
 
 local PALETTE = {
-	TimberPole = Color3.fromRGB(68, 46, 32),
+	TimberDark = Color3.fromRGB(68, 46, 32),
 	TimberMid = Color3.fromRGB(118, 78, 50),
-	TimberLight = Color3.fromRGB(148, 106, 68),
-	BambooGreen = Color3.fromRGB(116, 132, 74),
-	StoneDark = Color3.fromRGB(72, 76, 86),
-	StoneMid = Color3.fromRGB(104, 108, 118),
-	MetalDark = Color3.fromRGB(54, 58, 66),
-	MetalGrey = Color3.fromRGB(118, 124, 134),
-	CeramicWhite = Color3.fromRGB(228, 232, 238),
-	SlateRoof = Color3.fromRGB(46, 54, 72),
-	CrimsonPaper = Color3.fromRGB(184, 48, 40),
-	WarmPaper = Color3.fromRGB(252, 224, 158),
-	LanternGlow = Color3.fromRGB(255, 200, 112),
-	FlowerLeaf = Color3.fromRGB(74, 126, 58),
-	FlowerBloom = Color3.fromRGB(246, 152, 186),
-	Parchment = Color3.fromRGB(238, 224, 190),
-	InkText = Color3.fromRGB(46, 34, 26),
+	TimberLight = Color3.fromRGB(152, 108, 68),
+	BambooGreen = Color3.fromRGB(114, 134, 72),
+	BambooNode = Color3.fromRGB(88, 106, 54),
+	StoneDark = Color3.fromRGB(74, 78, 86),
+	StoneMid = Color3.fromRGB(106, 110, 118),
+	StoneLight = Color3.fromRGB(134, 138, 146),
+	SoilDark = Color3.fromRGB(82, 58, 42),
+	SlateRoof = Color3.fromRGB(42, 50, 66),
+	IronBand = Color3.fromRGB(54, 58, 64),
+	LanternGlow = Color3.fromRGB(255, 202, 124),
+	LeafInner = Color3.fromRGB(48, 88, 42),
+	LeafMain = Color3.fromRGB(66, 118, 52),
+	LeafTop = Color3.fromRGB(96, 148, 66),
+	SakuraMain = Color3.fromRGB(248, 178, 200),
+	SakuraTop = Color3.fromRGB(255, 214, 228),
 }
 
 local function makePart(
@@ -53,6 +58,7 @@ local function makePart(
 	p.CFrame = cf
 	p.Color = color
 	p.Material = material
+	p.Reflectance = 0
 	p.TopSurface = Enum.SurfaceType.Smooth
 	p.BottomSurface = Enum.SurfaceType.Smooth
 	p.Anchored = true
@@ -82,6 +88,7 @@ local function makeWedge(
 	w.CFrame = cf
 	w.Color = color
 	w.Material = material
+	w.Reflectance = 0
 	w.TopSurface = Enum.SurfaceType.Smooth
 	w.BottomSurface = Enum.SurfaceType.Smooth
 	w.Anchored = true
@@ -92,33 +99,6 @@ local function makeWedge(
 	w.Locked = true
 	w.Parent = parent
 	return w
-end
-
-local function makeCylinder(
-	parent: Instance,
-	name: string,
-	diameter: number,
-	height: number,
-	baseCF: CFrame,
-	color: Color3,
-	material: Enum.Material,
-	canCollide: boolean,
-	castShadow: boolean,
-	canQuery: boolean?
-): Part
-	local p = makePart(
-		parent,
-		name,
-		Vector3.new(height, diameter, diameter),
-		baseCF * CFrame.Angles(0, 0, math.rad(90)),
-		color,
-		material,
-		canCollide,
-		castShadow,
-		canQuery
-	)
-	p.Shape = Enum.PartType.Cylinder
-	return p
 end
 
 local function makeDestructiblePart(
@@ -139,6 +119,7 @@ local function makeDestructiblePart(
 	p.CFrame = cf
 	p.Color = color
 	p.Material = material
+	p.Reflectance = 0
 	if transparency then
 		p.Transparency = transparency
 	end
@@ -148,10 +129,10 @@ local function makeDestructiblePart(
 	p.CanCollide = true
 	p.CanQuery = true
 	p.CanTouch = false
-	p.CastShadow = (transparency or 0) < 0.2
+	p.CastShadow = (transparency or 0) < 0.25
 	p.Locked = true
 	p:SetAttribute("Destructible", true)
-	p:SetAttribute("VoxelMinSize", minVoxel or 1.8)
+	p:SetAttribute("VoxelMinSize", minVoxel or 1.6)
 	p:SetAttribute("DestructionRespawn", respawnDelay or 14)
 	if minTier then
 		p:SetAttribute("MinBreakTier", minTier)
@@ -161,372 +142,352 @@ local function makeDestructiblePart(
 	return p
 end
 
-local function attachExtraPointLight(host: BasePart, brightness: number, range: number)
+local function attachSoftLanternLight(host: BasePart)
 	local light = Instance.new("PointLight")
 	light.Color = PALETTE.LanternGlow
-	light.Brightness = brightness
-	light.Range = range
+	light.Brightness = 0.75
+	light.Range = 14
 	light.Shadows = false
 	light.Parent = host
 	CollectionService:AddTag(light, EXTRA_LIGHT_TAG)
 end
 
--- =========================================================================
--- 1. POSTES DE MADEIRA E FIOS ELÉTRICOS CURVOS EM BEAM PRETO
--- =========================================================================
-
-type PoleWireHooks = {
-	Host: Part,
-	LeftHook: Attachment,
-	RightHook: Attachment,
-}
-
-local function makeDownwardAttachment(host: Part, name: string, worldPos: Vector3): Attachment
-	local att = Instance.new("Attachment")
-	att.Name = name
-	-- RightVector apontando para baixo (-Y) para CurveSize0 > 0 e CurveSize1 < 0 curvarem o fio para baixo
-	att.WorldCFrame = CFrame.fromMatrix(worldPos, Vector3.new(0, -1, 0), Vector3.new(1, 0, 0), Vector3.new(0, 0, 1))
-	att.Parent = host
-	return att
-end
-
-local function buildUtilityPole(parent: Instance, name: string, groundPos: Vector3, yawDeg: number, withTransformer: boolean): PoleWireHooks
-	local m = Instance.new("Model")
-	m.Name = name
-	m.Parent = parent
-
-	local baseCF = CFrame.new(groundPos) * CFrame.Angles(0, math.rad(yawDeg), 0)
-	local poleH = 26
-
-	makePart(m, "StoneCollar", Vector3.new(2.0, 1.4, 2.0), baseCF * CFrame.new(0, 0.5, 0), PALETTE.StoneDark, Enum.Material.Cobblestone, true, true)
-	local shaft = makeCylinder(m, "TimberPole", 1.15, poleH + 2, baseCF * CFrame.new(0, poleH * 0.5 - 1, 0), PALETTE.TimberPole, Enum.Material.Wood, true, true)
-
-	-- Travessa superior de madeira + isoladores cerâmicos
-	makePart(m, "CrossarmTop", Vector3.new(7.4, 0.55, 0.55), baseCF * CFrame.new(0, 23.6, 0), PALETTE.TimberMid, Enum.Material.Wood, false, true)
-	makePart(m, "CrossarmBraceL", Vector3.new(2.4, 0.25, 0.25), baseCF * CFrame.new(-1.8, 22.7, 0) * CFrame.Angles(0, 0, math.rad(36)), PALETTE.MetalDark, Enum.Material.Metal, false, false, false)
-	makePart(m, "CrossarmBraceR", Vector3.new(2.4, 0.25, 0.25), baseCF * CFrame.new(1.8, 22.7, 0) * CFrame.Angles(0, 0, math.rad(-36)), PALETTE.MetalDark, Enum.Material.Metal, false, false, false)
-
-	for _, ix in { -3.1, 0, 3.1 } do
-		makeCylinder(m, "Insulator", 0.45, 0.75, baseCF * CFrame.new(ix, 24.15, 0), PALETTE.CeramicWhite, Enum.Material.SmoothPlastic, false, false, false)
-	end
-
-	-- Travessa secundária + transformador cilíndrico metálico opcional
-	makePart(m, "CrossarmLow", Vector3.new(4.8, 0.45, 0.45), baseCF * CFrame.new(0, 20.6, 0), PALETTE.TimberMid, Enum.Material.Wood, false, true)
-	if withTransformer then
-		makeCylinder(m, "TransformerDrum", 2.1, 3.4, baseCF * CFrame.new(0, 18.2, 1.4), PALETTE.MetalGrey, Enum.Material.Metal, true, true)
-		makePart(m, "TransformerBracket", Vector3.new(0.8, 1.4, 1.4), baseCF * CFrame.new(0, 18.2, 0.7), PALETTE.MetalDark, Enum.Material.Metal, false, false, false)
-	end
-
-	local leftHookPos = (baseCF * CFrame.new(-3.1, 24.45, 0)).Position
-	local rightHookPos = (baseCF * CFrame.new(3.1, 24.45, 0)).Position
-	return {
-		Host = shaft,
-		LeftHook = makeDownwardAttachment(shaft, "WireHookL", leftHookPos),
-		RightHook = makeDownwardAttachment(shaft, "WireHookR", rightHookPos),
+-- Arbusto orgânico em camadas (4–5 peças irregulares de LeafyGrass, ZERO PartType.Ball)
+local function buildLayeredShrubCluster(parent: Instance, baseCF: CFrame, scale: number, withBlossoms: boolean, seed: number)
+	local pieces = {
+		{ Off = Vector3.new(0, 0.45 * scale, 0), Size = Vector3.new(2.7, 1.35, 2.4) * scale, Ang = CFrame.Angles(math.rad(6), math.rad(seed * 29), math.rad(-5)), Col = PALETTE.LeafInner, Wedge = false },
+		{ Off = Vector3.new(-0.65 * scale, 0.72 * scale, 0.35 * scale), Size = Vector3.new(2.1, 1.15, 1.9) * scale, Ang = CFrame.Angles(math.rad(-11), math.rad(seed * 53 + 40), math.rad(8)), Col = PALETTE.LeafMain, Wedge = true },
+		{ Off = Vector3.new(0.68 * scale, 0.68 * scale, -0.32 * scale), Size = Vector3.new(2.2, 1.2, 1.85) * scale, Ang = CFrame.Angles(math.rad(9), math.rad(seed * 71 + 135), math.rad(-10)), Col = PALETTE.LeafMain, Wedge = false },
+		{ Off = Vector3.new(0.15 * scale, 1.08 * scale, 0.22 * scale), Size = Vector3.new(1.85, 0.95, 1.7) * scale, Ang = CFrame.Angles(math.rad(-8), math.rad(seed * 97 + 220), math.rad(7)), Col = PALETTE.LeafTop, Wedge = true },
+		{ Off = Vector3.new(-0.25 * scale, 0.98 * scale, -0.42 * scale), Size = Vector3.new(1.7, 0.9, 1.55) * scale, Ang = CFrame.Angles(math.rad(12), math.rad(seed * 113 + 300), math.rad(-6)), Col = PALETTE.LeafTop, Wedge = false },
 	}
-end
+	for idx, pc in pieces do
+		if pc.Wedge then
+			makeWedge(parent, "ShrubWedge_" .. tostring(idx), pc.Size, baseCF * CFrame.new(pc.Off) * pc.Ang, pc.Col, Enum.Material.LeafyGrass, false, true, false)
+		else
+			makePart(parent, "ShrubBlock_" .. tostring(idx), pc.Size, baseCF * CFrame.new(pc.Off) * pc.Ang, pc.Col, Enum.Material.LeafyGrass, false, true, false)
+		end
+	end
 
-local function connectUtilitySpan(a: PoleWireHooks, b: PoleWireHooks, sagAmount: number)
-	local dist = (a.LeftHook.WorldPosition - b.LeftHook.WorldPosition).Magnitude
-	local sag = math.clamp(dist * 0.032, 1.4, sagAmount)
-	for idx, pair in {
-		{ a.LeftHook, b.LeftHook },
-		{ a.RightHook, b.RightHook },
-	} do
-		local wire = Instance.new("Beam")
-		wire.Name = "PowerWire_" .. tostring(idx)
-		wire.Attachment0 = pair[1]
-		wire.Attachment1 = pair[2]
-		wire.Color = ColorSequence.new(Color3.fromRGB(16, 16, 20))
-		wire.Transparency = NumberSequence.new(0)
-		wire.Width0 = 0.14
-		wire.Width1 = 0.14
-		wire.CurveSize0 = sag
-		wire.CurveSize1 = -sag
-		wire.Segments = 10
-		wire.FaceCamera = true
-		wire.LightInfluence = 0.5
-		wire.Parent = a.Host
+	if withBlossoms then
+		for b = 1, 3 do
+			local ba = (b / 3) * math.pi * 2 + seed
+			makeWedge(
+				parent,
+				"ShrubBlossom_" .. tostring(b),
+				Vector3.new(0.72, 0.36, 0.62) * scale,
+				baseCF * CFrame.new(math.cos(ba) * 0.62 * scale, 1.28 * scale, math.sin(ba) * 0.62 * scale) * CFrame.Angles(math.rad(10), ba, 0),
+				if b % 2 == 0 then PALETTE.SakuraTop else PALETTE.SakuraMain,
+				Enum.Material.SmoothPlastic,
+				false,
+				false,
+				false
+			)
+		end
 	end
 end
 
--- =========================================================================
--- 2. LANTERNAS DE PEDRA (TŌRŌ) E POSTES DE LANTERNA DE PAPEL
--- =========================================================================
-
-local function buildDestructibleToroLantern(parent: Instance, name: string, groundPos: Vector3, yawDeg: number, withLight: boolean)
+-- Lanterna japonesa de pedra (Tōrō) destrutível com PointLight suave (Brightness = 0.75, Range = 14)
+local function buildDestructibleToroLantern(parent: Instance, name: string, groundPos: Vector3, yawDeg: number)
 	local m = Instance.new("Model")
 	m.Name = name
 	m.Parent = parent
 
 	local baseCF = CFrame.new(groundPos) * CFrame.Angles(0, math.rad(yawDeg), 0)
-	makePart(m, "Footing", Vector3.new(3.6, 3.0, 3.6), baseCF * CFrame.new(0, -1.2, 0), PALETTE.StoneDark, Enum.Material.Slate, true, true)
-	makeDestructiblePart(m, "Pedestal", Vector3.new(2.6, 0.78, 2.6), baseCF * CFrame.new(0, 0.62, 0), PALETTE.StoneMid, Enum.Material.Cobblestone, 1.8, 14)
-	makeDestructiblePart(m, "Column", Vector3.new(1.25, 3.4, 1.25), baseCF * CFrame.new(0, 2.7, 0), PALETTE.StoneMid, Enum.Material.Slate, 1.8, 14)
-	makeDestructiblePart(m, "MidPlate", Vector3.new(2.5, 0.48, 2.5), baseCF * CFrame.new(0, 4.65, 0), PALETTE.StoneDark, Enum.Material.Slate, 1.8, 14)
+	makePart(m, "BuriedFooting", Vector3.new(2.5, 2.2, 2.5), baseCF * CFrame.new(0, -0.85, 0), PALETTE.StoneDark, Enum.Material.Cobblestone, true, true)
+	makeDestructiblePart(m, "Pedestal", Vector3.new(1.95, 0.58, 1.95), baseCF * CFrame.new(0, 0.52, 0), PALETTE.StoneMid, Enum.Material.Cobblestone, 1.5, 14)
+	makeDestructiblePart(m, "Shaft", Vector3.new(0.96, 2.6, 0.96), baseCF * CFrame.new(0, 2.1, 0), PALETTE.StoneMid, Enum.Material.Slate, 1.5, 14)
+	makeDestructiblePart(m, "ShelfPlate", Vector3.new(1.9, 0.38, 1.9), baseCF * CFrame.new(0, 3.58, 0), PALETTE.StoneDark, Enum.Material.Slate, 1.5, 14)
 
-	local glowCore = makePart(m, "FlameCore", Vector3.new(0.85, 0.95, 0.85), baseCF * CFrame.new(0, 5.45, 0), PALETTE.LanternGlow, Enum.Material.Neon, false, false, false)
-	makeDestructiblePart(m, "FireboxGlass", Vector3.new(1.5, 1.3, 1.5), baseCF * CFrame.new(0, 5.45, 0), Color3.fromRGB(255, 214, 146), Enum.Material.Glass, 1.6, 12, "Light", 0.35)
+	local glowCore = makePart(m, "WarmCore", Vector3.new(0.68, 0.78, 0.68), baseCF * CFrame.new(0, 4.22, 0), PALETTE.LanternGlow, Enum.Material.Neon, false, false, false)
+	glowCore.Transparency = 0.25
+	makeDestructiblePart(m, "FireboxLattice", Vector3.new(1.18, 1.0, 1.18), baseCF * CFrame.new(0, 4.22, 0), Color3.fromRGB(246, 214, 154), Enum.Material.Glass, 1.4, 12, "Light", 0.45)
+	attachSoftLanternLight(glowCore)
 
-	if withLight then
-		attachExtraPointLight(glowCore, 1.2, 22)
-	end
-
-	makeDestructiblePart(m, "RoofBase", Vector3.new(3.4, 0.42, 3.4), baseCF * CFrame.new(0, 6.26, 0), PALETTE.StoneDark, Enum.Material.Slate, 2.0, 14)
+	makeDestructiblePart(m, "CapEave", Vector3.new(2.55, 0.32, 2.55), baseCF * CFrame.new(0, 4.88, 0), PALETTE.StoneDark, Enum.Material.Slate, 1.6, 14)
 	for side = 0, 3 do
 		local rot = CFrame.Angles(0, math.rad(side * 90), 0)
-		makeWedge(m, "RoofSlope_" .. tostring(side), Vector3.new(3.5, 1.0, 1.85), baseCF * rot * CFrame.new(0, 6.85, -0.88), PALETTE.StoneMid, Enum.Material.Slate, false, true, false)
+		makeWedge(m, "CapSlope_" .. tostring(side), Vector3.new(2.6, 0.78, 1.3), baseCF * rot * CFrame.new(0, 5.38, -0.65), PALETTE.StoneMid, Enum.Material.Slate, false, true, false)
 	end
 end
 
-local function buildPaperLanternPost(parent: Instance, name: string, groundPos: Vector3, yawDeg: number)
+-- Banco de madeira destrutível com pés apoiados fisicamente na calçada (zero flutuação)
+local function buildGroundedBench(parent: Instance, name: string, cf: CFrame)
 	local m = Instance.new("Model")
 	m.Name = name
 	m.Parent = parent
 
-	local baseCF = CFrame.new(groundPos) * CFrame.Angles(0, math.rad(yawDeg), 0)
-	makePart(m, "Base", Vector3.new(1.6, 1.2, 1.6), baseCF * CFrame.new(0, 0.6, 0), PALETTE.StoneDark, Enum.Material.Cobblestone, true, true)
-	makeDestructiblePart(m, "Post", Vector3.new(0.75, 10.5, 0.75), baseCF * CFrame.new(0, 6.0, 0), PALETTE.TimberPole, Enum.Material.Wood, 1.8, 14)
-	makePart(m, "Arm", Vector3.new(0.45, 0.45, 2.8), baseCF * CFrame.new(0, 10.8, 1.1), PALETTE.TimberMid, Enum.Material.Wood, false, true)
-	local lantern = makeCylinder(m, "PaperLantern", 1.5, 2.2, baseCF * CFrame.new(0, 9.2, 2.1), PALETTE.WarmPaper, Enum.Material.Neon, false, false, false)
-	attachExtraPointLight(lantern, 1.25, 24)
-	makePart(m, "LanternCap", Vector3.new(1.8, 0.32, 1.8), baseCF * CFrame.new(0, 10.4, 2.1), PALETTE.CrimsonPaper, Enum.Material.Slate, false, true, false)
-end
-
--- =========================================================================
--- 3. QUADRO DE AVISOS, BANCOS, CERCAS, FLOREIRAS, CAIXAS E BARRIS DESTRUTÍVEIS
--- =========================================================================
-
-local function buildNoticeBoard(parent: Instance, name: string, groundPos: Vector3, yawDeg: number)
-	local m = Instance.new("Model")
-	m.Name = name
-	m.Parent = parent
-
-	local cf = CFrame.new(groundPos) * CFrame.Angles(0, math.rad(yawDeg), 0)
-	makePart(m, "FootL", Vector3.new(1.4, 1.2, 1.4), cf * CFrame.new(-4.8, 0.6, 0), PALETTE.StoneDark, Enum.Material.Slate, true, true)
-	makePart(m, "FootR", Vector3.new(1.4, 1.2, 1.4), cf * CFrame.new(4.8, 0.6, 0), PALETTE.StoneDark, Enum.Material.Slate, true, true)
-	makePart(m, "PostL", Vector3.new(0.8, 9.2, 0.8), cf * CFrame.new(-4.8, 5.0, 0), PALETTE.TimberPole, Enum.Material.Wood, true, true)
-	makePart(m, "PostR", Vector3.new(0.8, 9.2, 0.8), cf * CFrame.new(4.8, 5.0, 0), PALETTE.TimberPole, Enum.Material.Wood, true, true)
-
-	local board = makePart(m, "BoardPanel", Vector3.new(8.8, 5.4, 0.65), cf * CFrame.new(0, 5.6, 0), PALETTE.TimberLight, Enum.Material.WoodPlanks, true, true)
-	makeWedge(m, "MiniRoofF", Vector3.new(11.4, 1.6, 2.4), cf * CFrame.new(0, 9.6, 1.1) * CFrame.Angles(0, math.rad(180), 0), PALETTE.SlateRoof, Enum.Material.Slate, false, true, false)
-	makeWedge(m, "MiniRoofB", Vector3.new(11.4, 1.6, 2.4), cf * CFrame.new(0, 9.6, -1.1), PALETTE.SlateRoof, Enum.Material.Slate, false, true, false)
-
-	local gui = Instance.new("SurfaceGui")
-	gui.Name = "NoticeBoardGui"
-	gui.Face = Enum.NormalId.Front
-	gui.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
-	gui.PixelsPerStud = 32
-	gui.Parent = board
-
-	local label = Instance.new("TextLabel")
-	label.Size = UDim2.fromScale(0.92, 0.86)
-	label.Position = UDim2.fromScale(0.04, 0.07)
-	label.BackgroundColor3 = PALETTE.Parchment
-	label.BorderSizePixel = 0
-	label.Text = "VILLAGE NOTICE BOARD\nCOMBAT ARENA RULES\nKEEP THE PLAZA CLEAR FOR DUELS"
-	label.TextColor3 = PALETTE.InkText
-	label.Font = Enum.Font.GothamBold
-	label.TextScaled = true
-	label.Parent = gui
-end
-
-local function buildDestructibleBench(parent: Instance, name: string, groundPos: Vector3, yawDeg: number)
-	local m = Instance.new("Model")
-	m.Name = name
-	m.Parent = parent
-
-	local cf = CFrame.new(groundPos) * CFrame.Angles(0, math.rad(yawDeg), 0)
-	makeDestructiblePart(m, "BenchLegL", Vector3.new(0.7, 1.5, 2.2), cf * CFrame.new(-2.8, 0.75, 0), PALETTE.TimberPole, Enum.Material.Wood, 1.6, 12)
-	makeDestructiblePart(m, "BenchLegR", Vector3.new(0.7, 1.5, 2.2), cf * CFrame.new(2.8, 0.75, 0), PALETTE.TimberPole, Enum.Material.Wood, 1.6, 12)
-	makeDestructiblePart(m, "BenchSeat", Vector3.new(7.4, 0.48, 2.4), cf * CFrame.new(0, 1.65, 0), PALETTE.TimberLight, Enum.Material.WoodPlanks, 1.8, 12)
-	makeDestructiblePart(m, "BenchBack", Vector3.new(7.4, 1.6, 0.42), cf * CFrame.new(0, 2.7, -1.0) * CFrame.Angles(math.rad(-10), 0, 0), PALETTE.TimberMid, Enum.Material.WoodPlanks, 1.8, 12)
-end
-
-local function buildDestructibleBambooFence(parent: Instance, name: string, groundPos: Vector3, spanLen: number, yawDeg: number)
-	local m = Instance.new("Model")
-	m.Name = name
-	m.Parent = parent
-
-	local cf = CFrame.new(groundPos) * CFrame.Angles(0, math.rad(yawDeg), 0)
-	local postCount = math.max(3, math.floor(spanLen / 5) + 1)
-	for i = 0, postCount - 1 do
-		local x = -spanLen * 0.5 + (i / (postCount - 1)) * spanLen
-		makeDestructiblePart(m, "Post_" .. tostring(i), Vector3.new(0.55, 3.6, 0.55), cf * CFrame.new(x, 1.8, 0), PALETTE.TimberPole, Enum.Material.Wood, 1.6, 14)
+	for _, sx in { -2.2, 2.2 } do
+		makePart(m, "FootAnchor", Vector3.new(0.66, 0.9, 1.9), cf * CFrame.new(sx, -0.35, 0), PALETTE.StoneDark, Enum.Material.Slate, true, false)
+		makeDestructiblePart(m, "BenchLeg", Vector3.new(0.54, 1.38, 1.75), cf * CFrame.new(sx, 0.72, 0), PALETTE.TimberDark, Enum.Material.Wood, 1.5, 12)
 	end
-	makeDestructiblePart(m, "RailTop", Vector3.new(spanLen, 0.42, 0.38), cf * CFrame.new(0, 2.8, 0), PALETTE.BambooGreen, Enum.Material.Wood, 1.8, 14)
-	makeDestructiblePart(m, "RailLow", Vector3.new(spanLen, 0.42, 0.38), cf * CFrame.new(0, 1.4, 0), PALETTE.BambooGreen, Enum.Material.Wood, 1.8, 14)
+	makeDestructiblePart(m, "SeatPlankF", Vector3.new(5.8, 0.34, 0.88), cf * CFrame.new(0, 1.52, 0.42), PALETTE.TimberLight, Enum.Material.WoodPlanks, 1.5, 12)
+	makeDestructiblePart(m, "SeatPlankB", Vector3.new(5.8, 0.34, 0.88), cf * CFrame.new(0, 1.52, -0.50), PALETTE.TimberLight, Enum.Material.WoodPlanks, 1.5, 12)
+	makeDestructiblePart(m, "Backrest", Vector3.new(5.8, 1.28, 0.32), cf * CFrame.new(0, 2.38, -0.88) * CFrame.Angles(math.rad(-11), 0, 0), PALETTE.TimberMid, Enum.Material.WoodPlanks, 1.5, 12)
 end
 
-local function buildDestructiblePlanter(parent: Instance, name: string, groundPos: Vector3, yawDeg: number)
+-- Canteiro de pedra da borda da praça com arbusto em camadas ou mini-sakura (ZERO PartType.Ball)
+local function buildPlazaStonePlanter(parent: Instance, name: string, cf: CFrame, hasMiniSakura: boolean, seed: number)
 	local m = Instance.new("Model")
 	m.Name = name
 	m.Parent = parent
 
-	local cf = CFrame.new(groundPos) * CFrame.Angles(0, math.rad(yawDeg), 0)
-	makeDestructiblePart(m, "PlanterBox", Vector3.new(4.2, 1.8, 2.4), cf * CFrame.new(0, 0.9, 0), PALETTE.TimberMid, Enum.Material.WoodPlanks, 1.8, 14)
-	makePart(m, "PlanterSoil", Vector3.new(3.6, 0.35, 1.8), cf * CFrame.new(0, 1.75, 0), PALETTE.TimberPole, Enum.Material.Ground, false, false, false)
-	for i = -1, 1 do
-		local bush = makePart(m, "Foliage_" .. tostring(i), Vector3.new(1.4, 1.3, 1.4), cf * CFrame.new(i * 1.1, 2.35, 0), PALETTE.FlowerLeaf, Enum.Material.LeafyGrass, false, true, false)
-		bush.Shape = Enum.PartType.Ball
-		local bloom = makePart(m, "Bloom_" .. tostring(i), Vector3.new(0.55, 0.45, 0.55), cf * CFrame.new(i * 1.1, 2.85, 0.25), PALETTE.FlowerBloom, Enum.Material.SmoothPlastic, false, false, false)
-		bloom.Shape = Enum.PartType.Ball
+	-- Moldura de pedra enterrada até Y = -1.4
+	makePart(m, "PlanterBuriedBase", Vector3.new(3.5, 2.3, 3.5), cf * CFrame.new(0, -0.25, 0), PALETTE.StoneDark, Enum.Material.Cobblestone, true, true)
+	makePart(m, "PlanterRim", Vector3.new(3.8, 0.24, 3.8), cf * CFrame.new(0, 0.98, 0), PALETTE.StoneLight, Enum.Material.Slate, true, true)
+	makePart(m, "PlanterSoil", Vector3.new(3.1, 0.22, 3.1), cf * CFrame.new(0, 0.92, 0), PALETTE.SoilDark, Enum.Material.Ground, true, false)
+
+	buildLayeredShrubCluster(m, cf * CFrame.new(0, 0.95, 0), 0.95, hasMiniSakura, seed)
+
+	if hasMiniSakura then
+		-- Bonsai/mini-sakura ornamental com tronco inclinado e 6 almofadas achatadas de flores
+		local trunkA = (cf * CFrame.new(0, 0.9, 0)).Position
+		local trunkB = (cf * CFrame.new(0.35, 4.1, -0.2)).Position
+		local mid = (trunkA + trunkB) * 0.5
+		local trunk = makePart(m, "MiniSakuraTrunk", Vector3.new(3.4, 0.62, 0.62), CFrame.lookAt(mid, trunkB) * CFrame.Angles(0, math.rad(90), 0), PALETTE.TimberDark, Enum.Material.Wood, true, true)
+		trunk.Shape = Enum.PartType.Cylinder
+
+		for c = 1, 6 do
+			local ca = (c / 6) * math.pi * 2 + seed
+			local padSize = Vector3.new(2.5 + (c % 2) * 0.6, 1.05 + (c % 2) * 0.25, 2.3 + (c % 3) * 0.4)
+			local padOff = Vector3.new(0.35 + math.cos(ca) * 1.05, 4.0 + (c % 3) * 0.42, -0.2 + math.sin(ca) * 1.05)
+			local padCF = cf * CFrame.new(padOff) * CFrame.Angles(math.rad((c * 11) % 18 - 9), ca, math.rad((c * 7) % 16 - 8))
+			local padCol = if c >= 5 then PALETTE.SakuraTop else PALETTE.SakuraMain
+			if c % 2 == 0 then
+				makeWedge(m, "MiniCrownW_" .. tostring(c), padSize, padCF, padCol, Enum.Material.SmoothPlastic, false, true, false)
+			else
+				makePart(m, "MiniCrownP_" .. tostring(c), padSize, padCF, padCol, Enum.Material.Grass, false, true, false)
+			end
+		end
 	end
 end
 
-local function buildCrateAndBarrelStack(parent: Instance, name: string, groundPos: Vector3, yawDeg: number)
+-- Quadro de avisos tradicional (2 pilares enterrados até Y = -1.6, telhado de madeira/ardósia e pôsteres coloridos em SurfaceGui)
+local function buildTraditionalNoticeBoard(parent: Instance, name: string, groundPos: Vector3, yawDeg: number, variant: number)
 	local m = Instance.new("Model")
 	m.Name = name
 	m.Parent = parent
 
 	local cf = CFrame.new(groundPos) * CFrame.Angles(0, math.rad(yawDeg), 0)
-	makeDestructiblePart(m, "CrateA", Vector3.new(3.4, 3.4, 3.4), cf * CFrame.new(-1.8, 1.7, 0), PALETTE.TimberLight, Enum.Material.WoodPlanks, 1.8, 12)
-	makeDestructiblePart(m, "CrateB", Vector3.new(3.0, 3.0, 3.0), cf * CFrame.new(1.8, 1.5, 0.4) * CFrame.Angles(0, math.rad(18), 0), PALETTE.TimberMid, Enum.Material.WoodPlanks, 1.8, 12)
-	makeDestructiblePart(m, "CrateTop", Vector3.new(2.6, 2.6, 2.6), cf * CFrame.new(-1.5, 4.7, 0.1) * CFrame.Angles(0, math.rad(-14), 0), PALETTE.TimberLight, Enum.Material.WoodPlanks, 1.8, 12)
+	for _, sx in { -3.1, 3.1 } do
+		makePart(m, "StoneCollar", Vector3.new(1.05, 2.2, 1.05), cf * CFrame.new(sx, -0.65, 0), PALETTE.StoneDark, Enum.Material.Cobblestone, true, true)
+		makePart(m, "BuriedPost", Vector3.new(0.62, 9.4, 0.62), cf * CFrame.new(sx, 3.1, 0), PALETTE.TimberDark, Enum.Material.Wood, true, true)
+	end
 
-	-- Barris de madeira cilíndricos destrutíveis ao lado das caixas
-	for idx, off in { Vector3.new(2.2, 1.7, -2.2), Vector3.new(0.0, 1.7, -2.6) } do
-		local barrel = makeDestructiblePart(m, "WoodBarrel_" .. tostring(idx), Vector3.new(3.4, 2.4, 2.4), cf * CFrame.new(off) * CFrame.Angles(0, 0, math.rad(90)), PALETTE.TimberMid, Enum.Material.WoodPlanks, 1.8, 12)
-		barrel.Shape = Enum.PartType.Cylinder
+	makePart(m, "BoardFrameTop", Vector3.new(6.8, 0.36, 0.66), cf * CFrame.new(0, 6.75, 0), PALETTE.TimberDark, Enum.Material.Wood, true, true)
+	makePart(m, "BoardFrameBot", Vector3.new(6.8, 0.36, 0.66), cf * CFrame.new(0, 2.85, 0), PALETTE.TimberDark, Enum.Material.Wood, true, true)
+	local backing = makePart(m, "BoardBacking", Vector3.new(6.0, 3.7, 0.44), cf * CFrame.new(0, 4.8, 0), PALETTE.TimberMid, Enum.Material.WoodPlanks, true, true)
+
+	-- Telhado tradicional de madeira e ardósia em duas águas com cumeeira
+	makePart(m, "RoofBeam", Vector3.new(7.6, 0.32, 1.9), cf * CFrame.new(0, 7.35, 0), PALETTE.TimberDark, Enum.Material.Wood, true, true)
+	makeWedge(m, "RoofSlopeF", Vector3.new(7.8, 1.15, 1.15), cf * CFrame.new(0, 7.98, 0.58) * CFrame.Angles(0, math.rad(180), 0), PALETTE.SlateRoof, Enum.Material.Slate, false, true, false)
+	makeWedge(m, "RoofSlopeB", Vector3.new(7.8, 1.15, 1.15), cf * CFrame.new(0, 7.98, -0.58), PALETTE.SlateRoof, Enum.Material.Slate, false, true, false)
+	makePart(m, "RoofRidge", Vector3.new(8.0, 0.34, 0.42), cf * CFrame.new(0, 8.6, 0), PALETTE.TimberDark, Enum.Material.Wood, false, true, false)
+
+	local posters = if variant == 1
+		then {
+			{ Pos = UDim2.fromScale(0.05, 0.08), Size = UDim2.fromScale(0.28, 0.78), Bg = Color3.fromRGB(242, 228, 194), Accent = Color3.fromRGB(168, 38, 34), Title = "ARENA\nTRIALS", Body = "CENTRAL PLAZA\nOPEN DUELS" },
+			{ Pos = UDim2.fromScale(0.36, 0.12), Size = UDim2.fromScale(0.27, 0.74), Bg = Color3.fromRGB(214, 232, 238), Accent = Color3.fromRGB(46, 86, 118), Title = "BOUNTY\nRANK S", Body = "REPORT TO\nCOUNCIL HALL" },
+			{ Pos = UDim2.fromScale(0.66, 0.07), Size = UDim2.fromScale(0.29, 0.80), Bg = Color3.fromRGB(238, 214, 178), Accent = Color3.fromRGB(128, 68, 32), Title = "NOODLE\nSPECIAL", Body = "FRESH BROTH\nWEST CORNER" },
+		}
+		else {
+			{ Pos = UDim2.fromScale(0.05, 0.10), Size = UDim2.fromScale(0.30, 0.76), Bg = Color3.fromRGB(224, 236, 212), Accent = Color3.fromRGB(54, 98, 58), Title = "SOUTH\nGATE", Body = "PATROL SHIFT\nAT SUNSET" },
+			{ Pos = UDim2.fromScale(0.38, 0.07), Size = UDim2.fromScale(0.26, 0.82), Bg = Color3.fromRGB(244, 226, 196), Accent = Color3.fromRGB(164, 34, 34), Title = "SCROLL\nSHOP", Body = "NEW SUPPLIES\nIN STOCK" },
+			{ Pos = UDim2.fromScale(0.67, 0.12), Size = UDim2.fromScale(0.28, 0.72), Bg = Color3.fromRGB(236, 218, 222), Accent = Color3.fromRGB(142, 48, 72), Title = "FESTIVAL", Body = "SAKURA WALK\nBY THE RIVER" },
+		}
+
+	for _, face in { Enum.NormalId.Front, Enum.NormalId.Back } do
+		local gui = Instance.new("SurfaceGui")
+		gui.Name = "NoticePosters_" .. face.Name
+		gui.Face = face
+		gui.AlwaysOnTop = false
+		gui.LightInfluence = 0.55
+		gui.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+		gui.PixelsPerStud = 38
+		gui.Parent = backing
+
+		for pIdx, pInfo in posters do
+			local card = Instance.new("Frame")
+			card.Name = "Poster_" .. tostring(pIdx)
+			card.Position = pInfo.Pos
+			card.Size = pInfo.Size
+			card.BackgroundColor3 = pInfo.Bg
+			card.BorderSizePixel = 0
+			card.Parent = gui
+
+			local bar = Instance.new("Frame")
+			bar.Size = UDim2.fromScale(1, 0.24)
+			bar.BackgroundColor3 = pInfo.Accent
+			bar.BorderSizePixel = 0
+			bar.Parent = card
+
+			local head = Instance.new("TextLabel")
+			head.Size = UDim2.fromScale(0.9, 0.24)
+			head.Position = UDim2.fromScale(0.05, 0)
+			head.BackgroundTransparency = 1
+			head.Text = pInfo.Title
+			head.TextColor3 = Color3.fromRGB(248, 244, 236)
+			head.Font = Enum.Font.GothamBlack
+			head.TextScaled = true
+			head.Parent = card
+
+			local body = Instance.new("TextLabel")
+			body.Size = UDim2.fromScale(0.88, 0.62)
+			body.Position = UDim2.fromScale(0.06, 0.30)
+			body.BackgroundTransparency = 1
+			body.Text = pInfo.Body
+			body.TextColor3 = Color3.fromRGB(48, 38, 30)
+			body.Font = Enum.Font.GothamBold
+			body.TextScaled = true
+			body.Parent = card
+		end
 	end
 end
 
--- =========================================================================
--- CONSTRUTOR PRINCIPAL DE PROPS DA VILA
--- =========================================================================
+-- Cerca baixa de bambu e madeira ligando exatamente P1 a P2 (fechando o vão entre casas vizinhas)
+local function buildHouseGapFence(parent: Instance, spec: VillageLayout.FenceSpanSpec)
+	local delta = spec.P2 - spec.P1
+	local spanLen = delta.Magnitude
+	if spanLen < 0.8 then
+		return
+	end
+
+	local m = Instance.new("Model")
+	m.Name = spec.Id
+	m.Parent = parent
+
+	local mid = (spec.P1 + spec.P2) * 0.5
+	local dirCF = CFrame.lookAt(Vector3.new(mid.X, 0, mid.Z), Vector3.new(spec.P2.X, 0, spec.P2.Z))
+
+	-- Mourões enterrados nas extremidades e espaçados a cada ~3.2 studs
+	local postSteps = math.max(2, math.floor(spanLen / 3.2) + 1)
+	for i = 0, postSteps - 1 do
+		local t = if postSteps == 1 then 0.5 else i / (postSteps - 1)
+		local zOff = (t - 0.5) * spanLen
+		makeDestructiblePart(m, "FencePost_" .. tostring(i), Vector3.new(0.46, 4.1, 0.46), dirCF * CFrame.new(0, 1.05, zOff), PALETTE.TimberDark, Enum.Material.Wood, 1.4, 14)
+	end
+
+	-- Travessas horizontais de bambu + ripas verticais
+	makeDestructiblePart(m, "BambooRailTop", Vector3.new(0.32, 0.32, spanLen), dirCF * CFrame.new(0, 2.75, 0), PALETTE.BambooGreen, Enum.Material.Wood, 1.4, 14)
+	makeDestructiblePart(m, "BambooRailLow", Vector3.new(0.32, 0.32, spanLen), dirCF * CFrame.new(0, 1.25, 0), PALETTE.BambooNode, Enum.Material.Wood, 1.4, 14)
+
+	local slatCount = math.max(3, math.floor(spanLen / 1.15))
+	for s = 1, slatCount - 1 do
+		local zOff = ((s / slatCount) - 0.5) * spanLen
+		local col = if s % 2 == 0 then PALETTE.BambooGreen else PALETTE.TimberMid
+		makeDestructiblePart(m, "FenceSlat_" .. tostring(s), Vector3.new(0.18, 2.75, 0.42), dirCF * CFrame.new(0, 1.62, zOff), col, Enum.Material.WoodPlanks, 1.4, 14)
+	end
+end
+
+-- Pilha organizada de caixas de madeira e barris encostada nas paredes laterais/traseiras de lojas
+local function buildShopCrateAndBarrelStack(parent: Instance, name: string, groundPos: Vector3, yawDeg: number, variant: number)
+	local m = Instance.new("Model")
+	m.Name = name
+	m.Parent = parent
+
+	local cf = CFrame.new(groundPos) * CFrame.Angles(0, math.rad(yawDeg), 0)
+	makeDestructiblePart(m, "WoodCrateA", Vector3.new(2.6, 2.6, 2.6), cf * CFrame.new(-1.35, 1.3, 0), PALETTE.TimberLight, Enum.Material.WoodPlanks, 1.5, 12)
+	makeDestructiblePart(m, "WoodCrateB", Vector3.new(2.4, 2.4, 2.4), cf * CFrame.new(1.35, 1.2, 0.15) * CFrame.Angles(0, math.rad(12), 0), PALETTE.TimberMid, Enum.Material.WoodPlanks, 1.5, 12)
+	if variant == 1 then
+		makeDestructiblePart(m, "WoodCrateTop", Vector3.new(2.1, 2.1, 2.1), cf * CFrame.new(-1.2, 3.65, -0.05) * CFrame.Angles(0, math.rad(-10), 0), PALETTE.TimberLight, Enum.Material.WoodPlanks, 1.5, 12)
+	end
+
+	local barrelPos = if variant == 1 then Vector3.new(3.4, 1.4, -0.1) else Vector3.new(-3.3, 1.4, 0.1)
+	local barrel = makeDestructiblePart(
+		m,
+		"StorageBarrel",
+		Vector3.new(2.8, 1.95, 1.95),
+		cf * CFrame.new(barrelPos) * CFrame.Angles(0, 0, math.rad(90)),
+		PALETTE.TimberMid,
+		Enum.Material.WoodPlanks,
+		1.5,
+		12
+	)
+	barrel.Shape = Enum.PartType.Cylinder
+
+	for _, hoopY in { 0.75, 2.05 } do
+		local hoop = makePart(
+			m,
+			"BarrelIronHoop",
+			Vector3.new(0.16, 2.02, 2.02),
+			cf * CFrame.new(barrelPos.X, hoopY, barrelPos.Z) * CFrame.Angles(0, 0, math.rad(90)),
+			PALETTE.IronBand,
+			Enum.Material.Metal,
+			false,
+			false,
+			false
+		)
+		hoop.Shape = Enum.PartType.Cylinder
+	end
+end
+
+-- Jardineira destrutível sob janelas térreas
+local function buildWindowPlanter(parent: Instance, name: string, groundPos: Vector3, yawDeg: number, seed: number)
+	local m = Instance.new("Model")
+	m.Name = name
+	m.Parent = parent
+
+	local cf = CFrame.new(groundPos) * CFrame.Angles(0, math.rad(yawDeg), 0)
+	makeDestructiblePart(m, "PlanterBox", Vector3.new(3.4, 1.35, 1.5), cf * CFrame.new(0, 0.62, 0), PALETTE.TimberDark, Enum.Material.WoodPlanks, 1.4, 14)
+	makePart(m, "PlanterSoil", Vector3.new(3.1, 0.18, 1.2), cf * CFrame.new(0, 1.24, 0), PALETTE.SoilDark, Enum.Material.Ground, false, false, false)
+	buildLayeredShrubCluster(m, cf * CFrame.new(0, 1.15, 0), 0.62, true, seed)
+end
 
 function VillageProps.Build(propsFolder: Folder)
-	-- A. Linhas de postes de madeira + fios curvos em Beam preto
-	local polesModel = Instance.new("Model")
-	polesModel.Name = "UtilityPolesAndWires"
-	polesModel.Parent = propsFolder
+	local urbanLife = Instance.new("Model")
+	urbanLife.Name = "CohesiveUrbanProps"
+	urbanLife.Parent = propsFolder
 
-	-- Linha 1: Avenida Comercial Oeste (X = -176)
-	local westMainPoles: { PoleWireHooks } = {}
-	for idx, pz in { -240, -150, -60, 26, 110, 198, 286, 374 } do
-		table.insert(westMainPoles, buildUtilityPole(polesModel, "WestPole_" .. tostring(idx), Vector3.new(-176, 0, pz), 0, idx % 3 == 1))
-	end
-	for i = 1, #westMainPoles - 1 do
-		connectUtilitySpan(westMainPoles[i], westMainPoles[i + 1], 3.0)
-	end
+	-- 1) Borda da Praça Central (R = 54.6..59): 8 grupos simétricos entre as avenidas
+	local plazaRingModel = Instance.new("Model")
+	plazaRingModel.Name = "PlazaPromenadeGroups"
+	plazaRingModel.Parent = urbanLife
 
-	-- Linha 2: Rua Média Oeste (X = -296)
-	local westMidPoles: { PoleWireHooks } = {}
-	for idx, pz in { -220, -120, -20, 80, 180, 280 } do
-		table.insert(westMidPoles, buildUtilityPole(polesModel, "MidWestPole_" .. tostring(idx), Vector3.new(-296, 0, pz), 0, idx % 2 == 0))
-	end
-	for i = 1, #westMidPoles - 1 do
-		connectUtilitySpan(westMidPoles[i], westMidPoles[i + 1], 3.2)
-	end
+	local promY = VillageLayout.Plaza.PromenadeHeight -- 0.12
+	for idx, grp in VillageLayout.PlazaEdgeGroups do
+		local a = math.rad(grp.AngleDeg)
+		local uRad = Vector3.new(math.cos(a), 0, math.sin(a))
+		local uTan = Vector3.new(-math.sin(a), 0, math.cos(a))
 
-	-- Linha 3: Passeio do Canal Leste (X = 204)
-	local eastPoles: { PoleWireHooks } = {}
-	for idx, pz in { -240, -135, -30, 75, 185, 290 } do
-		table.insert(eastPoles, buildUtilityPole(polesModel, "EastCanalPole_" .. tostring(idx), Vector3.new(204, 0, pz), 180, idx % 3 == 2))
-	end
-	for i = 1, #eastPoles - 1 do
-		connectUtilitySpan(eastPoles[i], eastPoles[i + 1], 3.2)
+		local benchPos = uRad * grp.BenchRadius + Vector3.new(0, promY, 0)
+		local benchCF = CFrame.lookAt(benchPos, Vector3.new(0, promY, 0))
+		buildGroundedBench(plazaRingModel, "PlazaBench_" .. tostring(idx), benchCF)
+
+		local lanternPos = uRad * grp.LanternRadius + uTan * 4.7 + Vector3.new(0, promY, 0)
+		buildDestructibleToroLantern(plazaRingModel, "PlazaToro_" .. tostring(idx), lanternPos, -grp.AngleDeg)
+
+		local planterPos = uRad * grp.PlanterRadius - uTan * 4.9 + Vector3.new(0, promY, 0)
+		local planterCF = CFrame.lookAt(planterPos, Vector3.new(0, promY, 0))
+		buildPlazaStonePlanter(plazaRingModel, "PlazaStonePlanter_" .. tostring(idx), planterCF, grp.HasMiniSakura, idx * 1.7)
 	end
 
-	-- Linha 4: Avenida do Portão Sul (X = ±32)
-	for _, side in { -1, 1 } do
-		local tag = if side < 0 then "W" else "E"
-		local avePoles: { PoleWireHooks } = {}
-		for idx, pz in { 145, 235, 325, 405 } do
-			table.insert(avePoles, buildUtilityPole(polesModel, string.format("SouthAvePole_%s_%d", tag, idx), Vector3.new(side * 32, 0, pz), 0, idx == 2))
+	-- 2) 14 cercas baixas de bambu/madeira fechando os vãos entre casas vizinhas
+	local fencesModel = Instance.new("Model")
+	fencesModel.Name = "NeighborLotFences"
+	fencesModel.Parent = urbanLife
+
+	for _, span in VillageLayout.FenceSpans do
+		buildHouseGapFence(fencesModel, span)
+	end
+
+	-- 3) Calçadas, Quadros de Avisos, Pilhas de Caixas/Barris, Jardineiras e Arbustos de Fundação
+	for idx, item in VillageLayout.Props do
+		local tag = string.format("%s_%d", item.Kind, idx)
+		if item.Kind == "ToroLantern" then
+			buildDestructibleToroLantern(urbanLife, tag, item.Pos, item.Yaw)
+		elseif item.Kind == "NoticeBoard" then
+			buildTraditionalNoticeBoard(urbanLife, tag, item.Pos, item.Yaw, item.Variant or 1)
+		elseif item.Kind == "CrateStack" then
+			buildShopCrateAndBarrelStack(urbanLife, tag, item.Pos, item.Yaw, item.Variant or 1)
+		elseif item.Kind == "WindowPlanter" then
+			buildWindowPlanter(urbanLife, tag, item.Pos, item.Yaw, idx * 1.31)
+		elseif item.Kind == "FoundationShrub" then
+			local shrubModel = Instance.new("Model")
+			shrubModel.Name = tag
+			shrubModel.Parent = urbanLife
+			local cf = CFrame.new(item.Pos) * CFrame.Angles(0, math.rad(item.Yaw), 0)
+			buildLayeredShrubCluster(shrubModel, cf, 0.88 + ((item.Variant or 1) - 1) * 0.14, (item.Variant or 1) == 2, idx * 2.13)
 		end
-		for i = 1, #avePoles - 1 do
-			connectUtilitySpan(avePoles[i], avePoles[i + 1], 2.8)
-		end
-	end
-
-	-- B. Lanternas Tōrō de pedra e Postes com lanterna de papel (calçadas e bordas da praça)
-	local lanternsModel = Instance.new("Model")
-	lanternsModel.Name = "StreetLanterns"
-	lanternsModel.Parent = propsFolder
-
-	for idx, spec in {
-		{ Pos = Vector3.new(-86, 0, -86), Yaw = 45, Light = true },
-		{ Pos = Vector3.new(86, 0, -86), Yaw = -45, Light = true },
-		{ Pos = Vector3.new(-86, 0, 86), Yaw = 135, Light = true },
-		{ Pos = Vector3.new(86, 0, 86), Yaw = -135, Light = true },
-		{ Pos = Vector3.new(-27.5, 0, -200), Yaw = 0, Light = true },
-		{ Pos = Vector3.new(27.5, 0, -200), Yaw = 0, Light = true },
-		{ Pos = Vector3.new(204, 0, -178), Yaw = 90, Light = false },
-		{ Pos = Vector3.new(204, 0, -18), Yaw = 90, Light = true },
-		{ Pos = Vector3.new(204, 0, 18), Yaw = 90, Light = true },
-		{ Pos = Vector3.new(204, 0, 198), Yaw = 90, Light = false },
-	} do
-		buildDestructibleToroLantern(lanternsModel, "ToroLantern_" .. tostring(idx), spec.Pos, spec.Yaw, spec.Light)
-	end
-
-	for idx, spec in {
-		{ Pos = Vector3.new(-170, 0, -28), Yaw = 90 },
-		{ Pos = Vector3.new(-170, 0, 28), Yaw = 90 },
-		{ Pos = Vector3.new(-170, 0, 148), Yaw = 90 },
-		{ Pos = Vector3.new(-28, 0, 132), Yaw = 90 },
-		{ Pos = Vector3.new(28, 0, 132), Yaw = -90 },
-		{ Pos = Vector3.new(-28, 0, 280), Yaw = 90 },
-		{ Pos = Vector3.new(28, 0, 280), Yaw = -90 },
-	} do
-		buildPaperLanternPost(lanternsModel, "PaperLanternPost_" .. tostring(idx), spec.Pos, spec.Yaw)
-	end
-
-	-- C. Quadros de avisos, bancos, cercas baixas de bambu, floreiras, caixotes e barris destrutíveis
-	local streetLife = Instance.new("Model")
-	streetLife.Name = "StreetLifeAndDestructibles"
-	streetLife.Parent = propsFolder
-
-	buildNoticeBoard(streetLife, "PlazaSouthNoticeBoard", Vector3.new(44, 0, 128), 160)
-	buildNoticeBoard(streetLife, "MarketNoticeBoard", Vector3.new(-168, 0, -16), 90)
-	buildNoticeBoard(streetLife, "BridgeNoticeBoard", Vector3.new(192, 0, -22), -90)
-
-	for idx, b in {
-		{ Pos = Vector3.new(-80, 0, -108), Yaw = 0 },
-		{ Pos = Vector3.new(80, 0, -108), Yaw = 0 },
-		{ Pos = Vector3.new(-80, 0, 108), Yaw = 180 },
-		{ Pos = Vector3.new(80, 0, 108), Yaw = 180 },
-		{ Pos = Vector3.new(182, 0, -56), Yaw = 90 },
-		{ Pos = Vector3.new(182, 0, 56), Yaw = 90 },
-		{ Pos = Vector3.new(-166, 0, 62), Yaw = 90 },
-	} do
-		buildDestructibleBench(streetLife, "VillageBench_" .. tostring(idx), b.Pos, b.Yaw)
-	end
-
-	for idx, f in {
-		{ Pos = Vector3.new(-124, 0, -68), Len = 24, Yaw = 90 },
-		{ Pos = Vector3.new(124, 0, -68), Len = 24, Yaw = 90 },
-		{ Pos = Vector3.new(305, 0, -48), Len = 28, Yaw = 90 },
-		{ Pos = Vector3.new(305, 0, 48), Len = 28, Yaw = 90 },
-		{ Pos = Vector3.new(-386, 0, -120), Len = 24, Yaw = 90 },
-		{ Pos = Vector3.new(-386, 0, 160), Len = 24, Yaw = 90 },
-	} do
-		buildDestructibleBambooFence(streetLife, "BambooFence_" .. tostring(idx), f.Pos, f.Len, f.Yaw)
-	end
-
-	for idx, p in {
-		{ Pos = Vector3.new(-136, 0, 30), Yaw = 90 },
-		{ Pos = Vector3.new(-136, 0, 78), Yaw = 90 },
-		{ Pos = Vector3.new(-166, 0, -192), Yaw = 90 },
-		{ Pos = Vector3.new(-166, 0, 132), Yaw = 90 },
-		{ Pos = Vector3.new(172, 0, -196), Yaw = 90 },
-		{ Pos = Vector3.new(172, 0, 74), Yaw = 90 },
-	} do
-		buildDestructiblePlanter(streetLife, "StreetPlanter_" .. tostring(idx), p.Pos, p.Yaw)
-	end
-
-	for idx, s in {
-		{ Pos = Vector3.new(-112, 0, 36), Yaw = 12 },
-		{ Pos = Vector3.new(-112, 0, -36), Yaw = -18 },
-		{ Pos = Vector3.new(112, 0, 36), Yaw = 24 },
-		{ Pos = Vector3.new(112, 0, -36), Yaw = -12 },
-		{ Pos = Vector3.new(-166, 0, -96), Yaw = 8 },
-		{ Pos = Vector3.new(-166, 0, 204), Yaw = -22 },
-		{ Pos = Vector3.new(-228, 0, -54), Yaw = 16 },
-		{ Pos = Vector3.new(314, 0, -24), Yaw = 0 },
-		{ Pos = Vector3.new(314, 0, 24), Yaw = 180 },
-	} do
-		buildCrateAndBarrelStack(streetLife, "SupplyStack_" .. tostring(idx), s.Pos, s.Yaw)
 	end
 end
 

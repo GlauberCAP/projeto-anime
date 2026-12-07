@@ -1,6 +1,6 @@
 --!strict
 -- VillageAmbient.client.luau
--- Pétalas rosadas 3D sutis nas cerejeiras perto da praça (zero ParticleEmitter) e controle
+-- Pétalas rosadas 3D sutis nas cerejeiras perto da praça (geometria 3D pura) e controle
 -- automático de luzes extras da vila ("VillageExtraLight") conforme PerformanceMode.
 
 local CollectionService = game:GetService("CollectionService")

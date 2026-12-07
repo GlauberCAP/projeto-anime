@@ -1,18 +1,23 @@
 --!strict
 -- VillageMonument.luau
--- Camada 2 do mapa "Village": Montanha orgânica em Terrain + estratos rochosos inclinados
--- e 5 bustos de guardiões esculpidos em relevo profundo (~32–38 peças cada), embutidos
--- em nichos rochosos com 3 tons de cinza-pedra para contraste cinematográfico.
+-- Monumento Geológico Integrado à Montanha Norte (Etapa 3 de 3), lendo exclusivamente VillageLayout.luau:
+--   • Formação geológica contínua e irregular (Z = -155..-195, largura ~230, altura ~92) com base em
+--     Workspace.Terrain (Rock/Slate), contrafortes gigantes de WedgeParts em ângulo natural (70°–82°)
+--     e crista superior orgânica ondulada coberta de Grass/LeafyGrass (coroada pelas 22+ árvores de VillageNature).
+--   • 5 rostos esculpidos na própria rocha em X = -72, -36, 0, +36, +72, Y = 48..54, Z = -158:
+--     mesma família cromática do penhasco (118,122,128 / 96,100,108 / 74,78,86 apenas nas cavidades),
+--     ZERO caixas escuras quadradas, ZERO lajes retas sobre as cabeças e transição orgânica em cunhas.
 
 local Workspace = game:GetService("Workspace")
 
+local VillageLayout = require(script.Parent:WaitForChild("VillageLayout"))
+
 local VillageMonument = {}
 
-local STONE = {
-	Highlight = Color3.fromRGB(132, 136, 144),
-	Mid = Color3.fromRGB(106, 110, 118),
-	Shadow = Color3.fromRGB(74, 78, 86),
-	Deep = Color3.fromRGB(54, 58, 66),
+local CLIFF_STONE = {
+	Lit = Color3.fromRGB(118, 122, 128),
+	Base = Color3.fromRGB(96, 100, 108),
+	Cavity = Color3.fromRGB(74, 78, 86),
 }
 
 local function makePart(
@@ -31,6 +36,7 @@ local function makePart(
 	p.CFrame = cf
 	p.Color = color
 	p.Material = material
+	p.Reflectance = 0
 	p.TopSurface = Enum.SurfaceType.Smooth
 	p.BottomSurface = Enum.SurfaceType.Smooth
 	p.Anchored = true
@@ -59,6 +65,7 @@ local function makeWedge(
 	w.CFrame = cf
 	w.Color = color
 	w.Material = material
+	w.Reflectance = 0
 	w.TopSurface = Enum.SurfaceType.Smooth
 	w.BottomSurface = Enum.SurfaceType.Smooth
 	w.Anchored = true
@@ -71,239 +78,269 @@ local function makeWedge(
 	return w
 end
 
--- =========================================================================
--- 1. CORPO ORGÂNICO DA MONTANHA (WORKSPACE.TERRAIN + ESTRATOS DE ROCHA)
--- =========================================================================
-
-local function buildOrganicCliffBody(parent: Instance)
+-- 1. Paredão Geológico Contínuo (Z = -155..-195, largura 230, altura ~92) + Crista Orgânica Ondulada
+local function buildIntegratedMountainCliff(parent: Instance)
 	local terrain = Workspace.Terrain
+	local spec = VillageLayout.Monument
+	local halfSpan = spec.CliffWidth * 0.5 -- 115
 
-	-- Maciço rochoso principal em curva suave atrás da Mansão (Z = -392..-600)
-	for ix = -13, 13 do
-		local x = ix * 40
-		local curveZ = -428 - (ix * ix) * 0.42
-		local n1 = math.noise(ix * 0.28, 1.7)
-		local n2 = math.noise(ix * 0.62 + 3.1, 4.2)
-		local peakH = 186 + n1 * 34 + n2 * 18
-		local widthR = 46 + math.abs(n2) * 14
+	-- A. Maciço rochoso em Workspace.Terrain (Rock/Slate) com ondulação multi-oitavas
+	for ix = -11, 11 do
+		local x = (ix / 11) * (halfSpan + 12)
+		local nLow = math.noise(ix * 0.28, 1.9)
+		local nHigh = math.noise(ix * 0.77 + 4.3, 3.1)
+		local crestH = spec.CliffHeight + nLow * 9 + nHigh * 5 -- ~82..104, média 92
+		local colW = 24 + math.abs(nHigh) * 7
+		local frontOffset = if math.abs(x) <= 52 then -6.5 else (-1.5 - math.abs(ix) * 0.35)
+		local coreZ = spec.FaceZ + frontOffset - 18 -- ~ -178..-184
 
-		-- Núcleo da escarpa + ombreiras orgânicas + topo ondulado de grama/folhagem (sem barra reta horizontal!)
-		terrain:FillCylinder(CFrame.new(x, peakH * 0.42 - 12, curveZ - 48), peakH * 0.86 + 24, widthR, Enum.Material.Rock)
-		terrain:FillCylinder(CFrame.new(x, peakH * 0.35 - 12, curveZ - 18), peakH * 0.72 + 24, widthR * 0.84, Enum.Material.Slate)
-		terrain:FillBall(Vector3.new(x + n2 * 12, peakH - 16, curveZ - 58), widthR * 0.76, Enum.Material.Rock)
-		terrain:FillBall(Vector3.new(x - n1 * 10, peakH - 2, curveZ - 64), widthR * 0.68, if ix % 2 == 0 then Enum.Material.LeafyGrass else Enum.Material.Grass)
-		terrain:FillBall(Vector3.new(x + 14, peakH - 8, curveZ - 36), widthR * 0.52, Enum.Material.Grass)
+		terrain:FillBlock(
+			CFrame.new(x, crestH * 0.46 - 6, coreZ) * CFrame.Angles(nHigh * 0.08, nLow * 0.22, nLow * 0.07),
+			Vector3.new(colW, crestH * 0.94 + 14, 34),
+			Enum.Material.Rock
+		)
+		terrain:FillBlock(
+			CFrame.new(x + nHigh * 3.5, crestH * 0.42 - 4, coreZ + 11) * CFrame.Angles(-nLow * 0.06, nHigh * 0.18, 0),
+			Vector3.new(colW * 0.88, crestH * 0.84 + 10, 18),
+			Enum.Material.Slate
+		)
+
+		-- Topo da montanha ondulado e orgânico coberto de Grass/LeafyGrass (zero régua horizontal!)
+		local capY = crestH + 1.5 + nLow * 3.5
+		terrain:FillBlock(
+			CFrame.new(x - nLow * 3, capY, coreZ - 2) * CFrame.Angles(0.07 + nHigh * 0.06, ix * 0.33, nLow * 0.11),
+			Vector3.new(colW * 0.94, 9 + math.abs(nLow) * 6, 30),
+			if ix % 2 == 0 then Enum.Material.LeafyGrass else Enum.Material.Grass
+		)
 	end
 
-	-- Contrafortes curvos abraçando os flancos Oeste/Leste do vale para transição natural às colinas
-	for _, side in { -1, 1 } do
-		for step = 1, 5 do
-			local sx = side * (360 + step * 34)
-			local sz = -376 + step * 28
-			local h = 152 - step * 18 + math.noise(step * 0.9, side) * 14
-			terrain:FillCylinder(CFrame.new(sx, h * 0.4, sz), h * 0.84, 38, Enum.Material.Rock)
-			terrain:FillBall(Vector3.new(sx, h * 0.82, sz), 30, Enum.Material.Grass)
-		end
-	end
+	-- Preserva o pátio traseiro e a varanda circular da Mansão livres de voxels invasivos (Z > -160.5, |X| <= 51, Y < 45)
+	terrain:FillBlock(CFrame.new(0, 25, -138), Vector3.new(104, 46, 45), Enum.Material.Air)
 
-	-- Recorte limpo em Air na frente do paredão (Z >= -382) mantendo o platô da Mansão totalmente livre
-	terrain:FillBlock(CFrame.new(0, 110, -280), Vector3.new(580, 224, 196), Enum.Material.Air)
+	-- B. Contrafortes gigantes escalonados de WedgeParts em ângulo natural (70°–82°: altura 76..92, avanço 15..26)
+	local buttressModel = Instance.new("Model")
+	buttressModel.Name = "GeologicalButtresses"
+	buttressModel.Parent = parent
 
-	-- Estratos rochosos angulados em WedgeParts reforçando a silhueta natural entre os nichos
-	local strataModel = Instance.new("Model")
-	strataModel.Name = "CliffStrataAndButtresses"
-	strataModel.Parent = parent
+	local buttressSpecs = {
+		-- Flanco Oeste (ao lado da Mansão, descendo até Z = -154)
+		{ X = -114, ToeZ = -153.5, H = 86, Run = 24, W = 24, Yaw = 12, Tone = CLIFF_STONE.Base },
+		{ X = -92, ToeZ = -154.0, H = 90, Run = 21, W = 24, Yaw = 7, Tone = CLIFF_STONE.Lit },
+		{ X = -72, ToeZ = -155.0, H = 88, Run = 18, W = 26, Yaw = 3, Tone = CLIFF_STONE.Base },
+		{ X = -54, ToeZ = -155.5, H = 91, Run = 19, W = 22, Yaw = 6, Tone = CLIFF_STONE.Lit },
+		-- Atrás da Mansão (base recuada em Z = -161 subindo a ~78° até a zona dos rostos e crista)
+		{ X = -34, ToeZ = -161.0, H = 92, Run = 17, W = 24, Yaw = -3, Tone = CLIFF_STONE.Base },
+		{ X = -12, ToeZ = -161.2, H = 90, Run = 16, W = 24, Yaw = 2, Tone = CLIFF_STONE.Lit },
+		{ X = 12, ToeZ = -161.2, H = 91, Run = 16, W = 24, Yaw = -2, Tone = CLIFF_STONE.Base },
+		{ X = 34, ToeZ = -161.0, H = 92, Run = 17, W = 24, Yaw = 3, Tone = CLIFF_STONE.Lit },
+		-- Flanco Leste (ao lado da Mansão, descendo até Z = -154)
+		{ X = 54, ToeZ = -155.5, H = 91, Run = 19, W = 22, Yaw = -6, Tone = CLIFF_STONE.Base },
+		{ X = 72, ToeZ = -155.0, H = 88, Run = 18, W = 26, Yaw = -3, Tone = CLIFF_STONE.Lit },
+		{ X = 92, ToeZ = -154.0, H = 90, Run = 21, W = 24, Yaw = -7, Tone = CLIFF_STONE.Base },
+		{ X = 114, ToeZ = -153.5, H = 86, Run = 24, W = 24, Yaw = -12, Tone = CLIFF_STONE.Lit },
+	}
 
-	for i = -5, 5 do
-		local bx = i * 52
-		local bz = -404 - math.abs(i) * 2.2
-		local shade = if i % 3 == 0 then STONE.Highlight elseif i % 2 == 0 then STONE.Mid else STONE.Shadow
-		local h = 172 + (i % 3) * 14
+	for idx, b in buttressSpecs do
+		-- A rampa inclinada do WedgePart olha para +Z (vila) quando rotacionada 180° em Y; ângulo = atan2(H, Run) ~ 74°..80°
+		local centerZ = b.ToeZ - b.Run * 0.5
 		makeWedge(
-			strataModel,
-			"StrataLower_" .. tostring(i),
-			Vector3.new(64, h * 0.48, 34),
-			CFrame.new(bx, h * 0.22, bz + 18) * CFrame.Angles(0, math.rad(180 + (i % 3 - 1) * 9), 0),
-			shade,
+			buttressModel,
+			"PrimaryButtress_" .. tostring(idx),
+			Vector3.new(b.W, b.H + 4, b.Run),
+			CFrame.new(b.X, b.H * 0.5 - 2, centerZ) * CFrame.Angles(0, math.rad(180 + b.Yaw), 0),
+			b.Tone,
 			Enum.Material.Rock,
 			true,
 			true
 		)
+
+		-- Escalonamento inferior secundário (71°–76°) quebrando linhas retas na saia do penhasco
+		local skirtH = b.H * 0.44
+		local skirtRun = b.Run * 0.62
 		makeWedge(
-			strataModel,
-			"StrataUpper_" .. tostring(i),
-			Vector3.new(58, 42 + (i % 2) * 14, 38),
-			CFrame.new(bx + (i % 2) * 8, 178 + (i % 3) * 8, bz - 10) * CFrame.Angles(math.rad(-8), math.rad(180 + i * 3), 0),
-			STONE.Shadow,
+			buttressModel,
+			"LowerEscarpment_" .. tostring(idx),
+			Vector3.new(b.W * 0.76, skirtH + 3, skirtRun),
+			CFrame.new(b.X + (idx % 2 == 0 and 3.5 or -3.5), skirtH * 0.5 - 2, b.ToeZ - skirtRun * 0.42)
+				* CFrame.Angles(0, math.rad(180 - b.Yaw * 0.8), math.rad(idx % 2 == 0 and 3 or -3)),
+			if b.Tone == CLIFF_STONE.Lit then CLIFF_STONE.Base else CLIFF_STONE.Lit,
 			Enum.Material.Slate,
 			true,
 			true
 		)
 	end
 
-	-- Esporões diagonais entre os 5 rostos para dar profundidade de cânion esculpido
-	for idx, px in { -266, -156, -52, 52, 156, 266 } do
-		local rotY = if idx <= 3 then 16 else -16
-		local h = 148 + (idx % 2) * 16
+	-- Nervuras rochosas naturais entre os 5 rostos (X = -54, -18, +18, +54) fundindo os planos do penhasco
+	for rIdx, rx in { -90, -54, -18, 18, 54, 90 } do
+		local ribH = 44 + (rIdx % 3) * 4
 		makeWedge(
-			strataModel,
-			"CliffSpur_" .. tostring(idx),
-			Vector3.new(34, h, 38),
-			CFrame.new(px, h * 0.48, -396) * CFrame.Angles(0, math.rad(180 + rotY), math.rad((idx % 2 == 0) and 4 or -4)),
-			if idx % 2 == 0 then STONE.Mid else STONE.Shadow,
+			buttressModel,
+			"InterFaceCrag_" .. tostring(rIdx),
+			Vector3.new(11.5, ribH, 11.0),
+			CFrame.new(rx, 51 + (rIdx % 2) * 2, spec.FaceZ - 3.5)
+				* CFrame.Angles(0, math.rad(180 + (rIdx % 2 == 0 and 11 or -11)), math.rad(rIdx % 2 == 0 and 4 or -4)),
+			if rIdx % 2 == 0 then CLIFF_STONE.Base else CLIFF_STONE.Lit,
 			Enum.Material.Rock,
 			true,
-			true
-		)
-		makeWedge(
-			strataModel,
-			"CliffSpurPeak_" .. tostring(idx),
-			Vector3.new(28, 36, 28),
-			CFrame.new(px, h + 10, -406) * CFrame.Angles(0, math.rad(180 + rotY * 1.4), 0),
-			STONE.Highlight,
-			Enum.Material.Slate,
-			false,
 			true
 		)
 	end
 end
 
--- =========================================================================
--- 2. CINCO ROSTOS ESCULPIDOS EM RELEVO PROFUNDO (30+ PEÇAS POR ROSTO)
--- =========================================================================
-
-local function buildCarvedGuardianFace(parent: Instance, idx: number, centerPos: Vector3, variant: number)
+-- 2. Rosto Esculpido Diretamente na Rocha do Penhasco (ZERO caixa escura, ZERO teto reto acima da cabeça!)
+local function buildIntegratedCliffFace(parent: Instance, idx: number, centerPos: Vector3, variant: number)
 	local m = Instance.new("Model")
-	m.Name = "GuardianBust_" .. tostring(idx)
+	m.Name = "CliffElderSculpture_" .. tostring(idx)
 	m.Parent = parent
 
-	local cf = CFrame.new(centerPos)
+	local s = 0.42
+	local yawTilt = (3 - idx) * 2.5 -- leve convergência natural voltada para o centro do vale
+	local cf = CFrame.new(centerPos) * CFrame.Angles(math.rad(3), math.rad(yawTilt), 0)
 
-	-- A. NICHO ESCULPIDO NA ROCHA (5 peças: fundo escuro, abas laterais, beiral superior e soleira)
-	makePart(m, "NicheRecess", Vector3.new(66, 78, 10), cf * CFrame.new(0, 2, -16), STONE.Deep, Enum.Material.Rock, true, true)
-	makeWedge(m, "NicheJambL", Vector3.new(14, 78, 18), cf * CFrame.new(-35, 2, -6) * CFrame.Angles(0, math.rad(155), 0), STONE.Shadow, Enum.Material.Rock, true, true)
-	makeWedge(m, "NicheJambR", Vector3.new(14, 78, 18), cf * CFrame.new(35, 2, -6) * CFrame.Angles(0, math.rad(-155), 0), STONE.Shadow, Enum.Material.Rock, true, true)
-	makeWedge(m, "NicheBrowArch", Vector3.new(74, 18, 24), cf * CFrame.new(0, 44, -4) * CFrame.Angles(math.rad(16), math.rad(180), 0), STONE.Mid, Enum.Material.Slate, true, true)
-	makePart(m, "NicheBaseShelf", Vector3.new(70, 14, 24), cf * CFrame.new(0, -34, -4), STONE.Shadow, Enum.Material.Rock, true, true)
+	local function sc(x: number, y: number, z: number): Vector3
+		return Vector3.new(x * s, y * s, z * s)
+	end
+	local function off(x: number, y: number, z: number): CFrame
+		return CFrame.new(x * s, y * s, z * s)
+	end
 
-	-- B. OMBROS, COLAR E PESCOÇO (5 peças fundidas ao paredão)
-	makePart(m, "Shoulders", Vector3.new(58, 16, 20), cf * CFrame.new(0, -28, -5), STONE.Shadow, Enum.Material.Rock, true, true)
-	makeWedge(m, "CollarSlopeL", Vector3.new(14, 14, 18), cf * CFrame.new(-20, -17, -1) * CFrame.Angles(0, math.rad(-90), 0), STONE.Mid, Enum.Material.Slate, true, true)
-	makeWedge(m, "CollarSlopeR", Vector3.new(14, 14, 18), cf * CFrame.new(20, -17, -1) * CFrame.Angles(0, math.rad(90), 0), STONE.Mid, Enum.Material.Slate, true, true)
-	makePart(m, "NeckCore", Vector3.new(22, 16, 16), cf * CFrame.new(0, -17, -4), STONE.Shadow, Enum.Material.Slate, true, true)
-	makeWedge(m, "AdamAppleShadow", Vector3.new(10, 8, 8), cf * CFrame.new(0, -16, 4.5) * CFrame.Angles(math.rad(180), math.rad(180), 0), STONE.Deep, Enum.Material.Rock, false, true)
+	-- A. Cunhas de fusão orgânica com o penhasco (laterais, base do pescoço e topo inclinado para trás — SEM teto reto!)
+	makeWedge(m, "RockBlendLeft", sc(13, 52, 16), cf * off(-21, 1, -3) * CFrame.Angles(0, math.rad(-118), math.rad(-5)), CLIFF_STONE.Base, Enum.Material.Rock, true, true)
+	makeWedge(m, "RockBlendRight", sc(13, 52, 16), cf * off(21, 1, -3) * CFrame.Angles(0, math.rad(118), math.rad(5)), CLIFF_STONE.Base, Enum.Material.Rock, true, true)
+	makeWedge(m, "UpperCragBlendL", sc(16, 18, 16), cf * off(-9, 31, -5) * CFrame.Angles(0, math.rad(172), math.rad(8)), CLIFF_STONE.Base, Enum.Material.Rock, true, true)
+	makeWedge(m, "UpperCragBlendR", sc(16, 18, 16), cf * off(9, 31, -5) * CFrame.Angles(0, math.rad(-172), math.rad(-8)), CLIFF_STONE.Lit, Enum.Material.Rock, true, true)
+	makeWedge(m, "CollarRockSlope", sc(36, 18, 14), cf * off(0, -24, -1) * CFrame.Angles(0, math.rad(180), 0), CLIFF_STONE.Base, Enum.Material.Rock, true, true)
+	makePart(m, "NeckColumn", sc(18, 14, 13), cf * off(0, -16, -2), CLIFF_STONE.Base, Enum.Material.Slate, true, true)
 
-	-- C. ANATOMIA FACIAL EM RELEVO PROFUNDO (18 peças por rosto)
-	makePart(m, "CraniumCore", Vector3.new(34, 38, 18), cf * CFrame.new(0, 5, -5), STONE.Mid, Enum.Material.Slate, true, true)
-	makePart(m, "ForeheadPlane", Vector3.new(28, 11, 8), cf * CFrame.new(0, 16.5, 4.5), STONE.Highlight, Enum.Material.Slate, false, true)
+	-- B. Anatomia Facial Proporcional e Limpa (mesma pedra do penhasco)
+	-- Massa craniana e testa iluminada
+	makePart(m, "HeadMass", sc(29, 31, 15), cf * off(0, 4, -2.5), CLIFF_STONE.Base, Enum.Material.Slate, true, true)
+	makePart(m, "ForeheadLit", sc(25, 10, 7), cf * off(0, 14.8, 3.8), CLIFF_STONE.Lit, Enum.Material.Slate, false, true)
 
-	-- Sobrancelhas inclinadas + órbitas profundas + pálpebras esculpidas (luz/sombra intensa às 16h)
-	makeWedge(m, "BrowL", Vector3.new(12.5, 3.4, 5.2), cf * CFrame.new(-6.6, 10.6, 8.2) * CFrame.Angles(math.rad(12), math.rad(180), math.rad(-6)), STONE.Highlight, Enum.Material.Slate, false, true)
-	makeWedge(m, "BrowR", Vector3.new(12.5, 3.4, 5.2), cf * CFrame.new(6.6, 10.6, 8.2) * CFrame.Angles(math.rad(12), math.rad(180), math.rad(6)), STONE.Highlight, Enum.Material.Slate, false, true)
-	makePart(m, "EyeSocketL", Vector3.new(9.5, 4.6, 3.6), cf * CFrame.new(-6.8, 7.0, 5.8), STONE.Deep, Enum.Material.Rock, false, true)
-	makePart(m, "EyeSocketR", Vector3.new(9.5, 4.6, 3.6), cf * CFrame.new(6.8, 7.0, 5.8), STONE.Deep, Enum.Material.Rock, false, true)
-	makePart(m, "EyeBallL", Vector3.new(6.2, 2.2, 1.8), cf * CFrame.new(-6.8, 6.8, 7.2), STONE.Mid, Enum.Material.Slate, false, true)
-	makePart(m, "EyeBallR", Vector3.new(6.2, 2.2, 1.8), cf * CFrame.new(6.8, 6.8, 7.2), STONE.Mid, Enum.Material.Slate, false, true)
+	-- Arcada superciliar contínua e expressiva
+	makePart(m, "GlabellaBrow", sc(5.6, 3.0, 4.4), cf * off(0, 9.8, 6.8), CLIFF_STONE.Lit, Enum.Material.Slate, false, true)
+	makeWedge(m, "BrowRidgeL", sc(10.8, 3.0, 4.6), cf * off(-6.6, 10.0, 6.6) * CFrame.Angles(math.rad(10), math.rad(180), math.rad(-5)), CLIFF_STONE.Lit, Enum.Material.Slate, false, true)
+	makeWedge(m, "BrowRidgeR", sc(10.8, 3.0, 4.6), cf * off(6.6, 10.0, 6.6) * CFrame.Angles(math.rad(10), math.rad(180), math.rad(5)), CLIFF_STONE.Lit, Enum.Material.Slate, false, true)
 
-	-- Maçãs do rosto anguladas + nariz em 3 planos (ponte, ponta e sombra)
-	makeWedge(m, "CheekboneL", Vector3.new(10.5, 11.5, 7.2), cf * CFrame.new(-10.5, 2.2, 6.5) * CFrame.Angles(0, math.rad(-118), math.rad(-8)), STONE.Highlight, Enum.Material.Slate, false, true)
-	makeWedge(m, "CheekboneR", Vector3.new(10.5, 11.5, 7.2), cf * CFrame.new(10.5, 2.2, 6.5) * CFrame.Angles(0, math.rad(118), math.rad(8)), STONE.Highlight, Enum.Material.Slate, false, true)
-	makeWedge(m, "NoseBridge", Vector3.new(4.8, 11.2, 5.6), cf * CFrame.new(0, 4.2, 9.6) * CFrame.Angles(0, math.rad(180), 0), STONE.Highlight, Enum.Material.Slate, false, true)
-	makePart(m, "NoseTip", Vector3.new(5.2, 2.8, 4.4), cf * CFrame.new(0, -0.6, 10.6), STONE.Highlight, Enum.Material.Slate, false, true)
-	makePart(m, "NoseUnderShadow", Vector3.new(5.0, 1.6, 3.4), cf * CFrame.new(0, -2.2, 9.4), STONE.Deep, Enum.Material.Rock, false, true)
+	-- Cavidades orbitais sutis (Cavity apenas no fundo) + plano da pálpebra/íris em pedra
+	makePart(m, "EyeSocketL", sc(8.0, 3.4, 2.6), cf * off(-6.6, 6.8, 5.2), CLIFF_STONE.Cavity, Enum.Material.Rock, false, true)
+	makePart(m, "EyeSocketR", sc(8.0, 3.4, 2.6), cf * off(6.6, 6.8, 5.2), CLIFF_STONE.Cavity, Enum.Material.Rock, false, true)
+	makePart(m, "EyePlaneL", sc(5.4, 1.8, 1.6), cf * off(-6.4, 6.7, 6.2), CLIFF_STONE.Lit, Enum.Material.Slate, false, true)
+	makePart(m, "EyePlaneR", sc(5.4, 1.8, 1.6), cf * off(6.4, 6.7, 6.2), CLIFF_STONE.Lit, Enum.Material.Slate, false, true)
 
-	-- Boca, lábio inferior, maxilar angulado, queixo e orelhas
-	makePart(m, "MouthCrease", Vector3.new(9.2, 1.4, 2.0), cf * CFrame.new(0, -5.6, 8.2), STONE.Deep, Enum.Material.Rock, false, true)
-	makePart(m, "LowerLip", Vector3.new(6.8, 1.8, 2.2), cf * CFrame.new(0, -7.2, 8.0), STONE.Highlight, Enum.Material.Slate, false, true)
-	makePart(m, "ChinBlock", Vector3.new(10.4, 5.2, 6.8), cf * CFrame.new(0, -10.8, 6.8), STONE.Mid, Enum.Material.Slate, false, true)
-	makeWedge(m, "JawL", Vector3.new(13, 12, 11), cf * CFrame.new(-9.6, -7.8, 3.2) * CFrame.Angles(math.rad(180), math.rad(96), 0), STONE.Mid, Enum.Material.Slate, true, true)
-	makeWedge(m, "JawR", Vector3.new(13, 12, 11), cf * CFrame.new(9.6, -7.8, 3.2) * CFrame.Angles(math.rad(180), math.rad(-96), 0), STONE.Mid, Enum.Material.Slate, true, true)
+	-- Maçãs do rosto inclinadas e têmporas chanfradas
+	makeWedge(m, "CheekPlaneL", sc(9.6, 11.2, 6.8), cf * off(-9.6, 1.8, 5.2) * CFrame.Angles(0, math.rad(-115), math.rad(-7)), CLIFF_STONE.Lit, Enum.Material.Slate, false, true)
+	makeWedge(m, "CheekPlaneR", sc(9.6, 11.2, 6.8), cf * off(9.6, 1.8, 5.2) * CFrame.Angles(0, math.rad(115), math.rad(7)), CLIFF_STONE.Lit, Enum.Material.Slate, false, true)
 
-	-- D. SILHUETAS E ACESSÓRIOS DISTINTOS DE CADA GUARDIÃO (7–12 peças únicas por rosto)
+	-- Nariz em pirâmide estreita (dorso central + duas abas laterais inclinadas + sombra inferior discreta)
+	makeWedge(m, "NoseBridge", sc(3.6, 10.4, 5.2), cf * off(0, 3.8, 8.2) * CFrame.Angles(0, math.rad(180), 0), CLIFF_STONE.Lit, Enum.Material.Slate, false, true)
+	makeWedge(m, "NoseWingL", sc(2.2, 7.6, 3.6), cf * off(-1.9, 2.2, 7.2) * CFrame.Angles(0, math.rad(-105), 0), CLIFF_STONE.Base, Enum.Material.Slate, false, true)
+	makeWedge(m, "NoseWingR", sc(2.2, 7.6, 3.6), cf * off(1.9, 2.2, 7.2) * CFrame.Angles(0, math.rad(105), 0), CLIFF_STONE.Base, Enum.Material.Slate, false, true)
+	makePart(m, "UnderNoseShadow", sc(3.8, 1.1, 2.4), cf * off(0, -1.8, 7.8), CLIFF_STONE.Cavity, Enum.Material.Rock, false, true)
+
+	-- Boca esculpida limpa (sem blocos pretos exagerados!)
+	makeWedge(m, "UpperLipPlane", sc(7.6, 2.0, 2.4), cf * off(0, -3.4, 7.2) * CFrame.Angles(0, math.rad(180), 0), CLIFF_STONE.Lit, Enum.Material.Slate, false, true)
+	makePart(m, "MouthCrease", sc(7.2, 0.85, 1.4), cf * off(0, -4.7, 7.1), CLIFF_STONE.Cavity, Enum.Material.Rock, false, true)
+	makePart(m, "LowerLipPlane", sc(5.8, 1.4, 1.9), cf * off(0, -5.9, 7.0), CLIFF_STONE.Lit, Enum.Material.Slate, false, true)
+
+	-- Queixo afilado e mandíbula angulada com WedgeParts + sombra sob o queixo
+	makeWedge(m, "TaperedChinFront", sc(7.6, 5.6, 4.8), cf * off(0, -9.4, 6.1) * CFrame.Angles(math.rad(180), math.rad(180), 0), CLIFF_STONE.Lit, Enum.Material.Slate, false, true)
+	makeWedge(m, "ChinTaperL", sc(6.5, 5.4, 6.8), cf * off(-4.6, -9.4, 4.8) * CFrame.Angles(math.rad(180), math.rad(118), 0), CLIFF_STONE.Base, Enum.Material.Slate, false, true)
+	makeWedge(m, "ChinTaperR", sc(6.5, 5.4, 6.8), cf * off(4.6, -9.4, 4.8) * CFrame.Angles(math.rad(180), math.rad(-118), 0), CLIFF_STONE.Base, Enum.Material.Slate, false, true)
+	makeWedge(m, "JawAngleL", sc(10.5, 10.6, 9.5), cf * off(-8.8, -6.2, 2.6) * CFrame.Angles(math.rad(180), math.rad(96), 0), CLIFF_STONE.Base, Enum.Material.Slate, true, true)
+	makeWedge(m, "JawAngleR", sc(10.5, 10.6, 9.5), cf * off(8.8, -6.2, 2.6) * CFrame.Angles(math.rad(180), math.rad(-96), 0), CLIFF_STONE.Base, Enum.Material.Slate, true, true)
+	makePart(m, "UnderChinCavity", sc(8.4, 2.2, 4.4), cf * off(0, -12.4, 3.6), CLIFF_STONE.Cavity, Enum.Material.Rock, false, true)
+
+	-- C. Os 5 Penteados e Acessórios Icônicos integrados sem placas quadradas sobrando no topo
 	if variant == 1 then
-		-- 1º: Cabelo longo liso descendo dos lados + bandana larga
-		makePart(m, "WideHeadband", Vector3.new(33.5, 6.2, 14), cf * CFrame.new(0, 18.2, 3.2), STONE.Shadow, Enum.Material.Rock, false, true)
-		makePart(m, "BandPlaque", Vector3.new(14.5, 4.8, 2.0), cf * CFrame.new(0, 18.2, 9.6), STONE.Highlight, Enum.Material.Slate, false, true)
-		makePart(m, "HairCrown", Vector3.new(36, 9, 20), cf * CFrame.new(0, 24.5, -2), STONE.Shadow, Enum.Material.Rock, true, true)
-		makeWedge(m, "LongLockTopL", Vector3.new(8.5, 22, 13), cf * CFrame.new(-17.5, 8, 2.5) * CFrame.Angles(0, 0, math.rad(6)), STONE.Shadow, Enum.Material.Rock, false, true)
-		makeWedge(m, "LongLockTopR", Vector3.new(8.5, 22, 13), cf * CFrame.new(17.5, 8, 2.5) * CFrame.Angles(0, 0, math.rad(-6)), STONE.Shadow, Enum.Material.Rock, false, true)
-		makePart(m, "LongLockLowL", Vector3.new(8.2, 24, 12), cf * CFrame.new(-18.5, -12, 1.8) * CFrame.Angles(0, 0, math.rad(3)), STONE.Shadow, Enum.Material.Rock, false, true)
-		makePart(m, "LongLockLowR", Vector3.new(8.2, 24, 12), cf * CFrame.new(18.5, -12, 1.8) * CFrame.Angles(0, 0, math.rad(-3)), STONE.Shadow, Enum.Material.Rock, false, true)
-	elseif variant == 2 then
-		-- 2º: Cabelo espetado para cima + protetor facial lateral (contorno de maxilar/queixo)
-		makePart(m, "BrowPlate", Vector3.new(33, 5.2, 13), cf * CFrame.new(0, 17.6, 3.0), STONE.Highlight, Enum.Material.Slate, false, true)
-		for s = -3, 3 do
-			local spikeH = 20 - math.abs(s) * 2.2
-			makeWedge(
-				m,
-				"SpikyHair_" .. tostring(s),
-				Vector3.new(5.6, spikeH, 12.5),
-				cf * CFrame.new(s * 4.6, 27.5, -1.5) * CFrame.Angles(math.rad(-14), 0, math.rad(s * -9)),
-				if s % 2 == 0 then STONE.Mid else STONE.Shadow,
-				Enum.Material.Rock,
-				false,
-				true
-			)
+		-- 1º Ancião: faixa frontal esculpida + cabelos longos lisos emoldurando o rosto
+		makePart(m, "CarvedBand", sc(28.5, 4.6, 10.5), cf * off(0, 16.4, 2.8), CLIFF_STONE.Base, Enum.Material.Rock, false, true)
+		makePart(m, "BandEmblemPlate", sc(11.5, 3.6, 1.6), cf * off(0, 16.4, 8.1), CLIFF_STONE.Lit, Enum.Material.Slate, false, true)
+		makeWedge(m, "CrownSlopeL", sc(14.5, 9.5, 15.0), cf * off(-7.2, 22.8, -1.2) * CFrame.Angles(0, math.rad(165), math.rad(8)), CLIFF_STONE.Base, Enum.Material.Rock, true, true)
+		makeWedge(m, "CrownSlopeR", sc(14.5, 9.5, 15.0), cf * off(7.2, 22.8, -1.2) * CFrame.Angles(0, math.rad(-165), math.rad(-8)), CLIFF_STONE.Base, Enum.Material.Rock, true, true)
+		for _, side in { -1, 1 } do
+			local tag = if side < 0 then "L" else "R"
+			makeWedge(m, "UpperHairLock_" .. tag, sc(6.8, 20.0, 10.5), cf * off(side * 15.4, 7.0, 2.4) * CFrame.Angles(0, math.rad(180), math.rad(-side * 5)), CLIFF_STONE.Base, Enum.Material.Rock, false, true)
+			makeWedge(m, "LowerHairLock_" .. tag, sc(6.2, 21.0, 9.5), cf * off(side * 16.2, -11.5, 2.0) * CFrame.Angles(math.rad(180), math.rad(180), math.rad(side * 4)), CLIFF_STONE.Lit, Enum.Material.Slate, false, true)
 		end
-		makePart(m, "SideGuardL", Vector3.new(4.2, 19.5, 9.5), cf * CFrame.new(-15.5, 4.5, 5.2), STONE.Highlight, Enum.Material.Slate, false, true)
-		makePart(m, "SideGuardR", Vector3.new(4.2, 19.5, 9.5), cf * CFrame.new(15.5, 4.5, 5.2), STONE.Highlight, Enum.Material.Slate, false, true)
-		makeWedge(m, "JawGuardL", Vector3.new(4.4, 9.5, 11), cf * CFrame.new(-12.2, -8.2, 6.2) * CFrame.Angles(0, math.rad(90), math.rad(28)), STONE.Highlight, Enum.Material.Slate, false, true)
-		makeWedge(m, "JawGuardR", Vector3.new(4.4, 9.5, 11), cf * CFrame.new(12.2, -8.2, 6.2) * CFrame.Angles(0, math.rad(-90), math.rad(-28)), STONE.Highlight, Enum.Material.Slate, false, true)
-	elseif variant == 3 then
-		-- 3º: Elmo/protetor completo + bigode e cavanhaque pontudo
-		makePart(m, "HelmDome", Vector3.new(38, 12, 22), cf * CFrame.new(0, 22, -1), STONE.Shadow, Enum.Material.Rock, true, true)
-		makePart(m, "HelmVisor", Vector3.new(34, 4.8, 13), cf * CFrame.new(0, 17.2, 4.5), STONE.Highlight, Enum.Material.Slate, false, true)
-		makePart(m, "HelmCheekL", Vector3.new(5.0, 22, 12), cf * CFrame.new(-16.5, 3, 2.5), STONE.Shadow, Enum.Material.Slate, false, true)
-		makePart(m, "HelmCheekR", Vector3.new(5.0, 22, 12), cf * CFrame.new(16.5, 3, 2.5), STONE.Shadow, Enum.Material.Slate, false, true)
-		makeWedge(m, "HelmCrest", Vector3.new(6.0, 10, 16), cf * CFrame.new(0, 31, 0), STONE.Highlight, Enum.Material.Slate, false, true)
-		makeWedge(m, "MustacheL", Vector3.new(6.8, 2.6, 3.2), cf * CFrame.new(-4.0, -3.6, 9.0) * CFrame.Angles(0, 0, math.rad(14)), STONE.Highlight, Enum.Material.Slate, false, true)
-		makeWedge(m, "MustacheR", Vector3.new(6.8, 2.6, 3.2), cf * CFrame.new(4.0, -3.6, 9.0) * CFrame.Angles(0, 0, math.rad(-14)), STONE.Highlight, Enum.Material.Slate, false, true)
-		makeWedge(m, "PointedGoatee", Vector3.new(6.4, 12.5, 5.2), cf * CFrame.new(0, -14.8, 8.6) * CFrame.Angles(math.rad(180), math.rad(180), 0), STONE.Highlight, Enum.Material.Slate, false, true)
-	elseif variant == 4 then
-		-- 4º: Franjas longas e pontudas emoldurando o rosto + cabelo espetado atrás
-		makePart(m, "HeadbandBase", Vector3.new(32, 4.6, 12), cf * CFrame.new(0, 17.8, 3.4), STONE.Shadow, Enum.Material.Rock, false, true)
-		for s = -3, 3 do
-			local ang = s * 14
+	elseif variant == 2 then
+		-- 2º Ancião: protetor facial lateral/mandibular + mechas espetadas integradas à encosta
+		makePart(m, "ForeheadGuard", sc(28.0, 4.4, 10.2), cf * off(0, 16.0, 2.8), CLIFF_STONE.Lit, Enum.Material.Slate, false, true)
+		for sp = -3, 3 do
+			local spikeH = 16.5 - math.abs(sp) * 1.8
 			makeWedge(
 				m,
-				"BackFlare_" .. tostring(s),
-				Vector3.new(7.2, 22 - math.abs(s) * 1.5, 13),
-				cf * CFrame.new(s * 6.4, 24.5 - math.abs(s) * 2.2, -3.5) * CFrame.Angles(math.rad(-10), 0, math.rad(-ang)),
-				if s % 2 == 0 then STONE.Highlight else STONE.Mid,
+				"HairSpike_" .. tostring(sp),
+				sc(5.2, spikeH, 11.5),
+				cf * off(sp * 4.1, 24.0 - math.abs(sp) * 0.8, -1.5) * CFrame.Angles(math.rad(-16), math.rad(180), math.rad(-sp * 9)),
+				if sp % 2 == 0 then CLIFF_STONE.Lit else CLIFF_STONE.Base,
 				Enum.Material.Slate,
 				false,
 				true
 			)
 		end
-		-- Longas franjas pontudas caindo diante das têmporas/bochechas + franja central dividida
-		makeWedge(m, "SideBangL", Vector3.new(5.4, 24, 6.2), cf * CFrame.new(-14.6, 3.8, 8.6) * CFrame.Angles(math.rad(180), 0, math.rad(8)), STONE.Highlight, Enum.Material.Slate, false, true)
-		makeWedge(m, "SideBangR", Vector3.new(5.4, 24, 6.2), cf * CFrame.new(14.6, 3.8, 8.6) * CFrame.Angles(math.rad(180), 0, math.rad(-8)), STONE.Highlight, Enum.Material.Slate, false, true)
-		makeWedge(m, "FrontBangL", Vector3.new(4.8, 12, 4.2), cf * CFrame.new(-4.8, 13.8, 10.0) * CFrame.Angles(math.rad(180), 0, math.rad(14)), STONE.Highlight, Enum.Material.Slate, false, true)
-		makeWedge(m, "FrontBangR", Vector3.new(4.8, 12, 4.2), cf * CFrame.new(4.8, 13.8, 10.0) * CFrame.Angles(math.rad(180), 0, math.rad(-14)), STONE.Highlight, Enum.Material.Slate, false, true)
+		for _, side in { -1, 1 } do
+			local tag = if side < 0 then "L" else "R"
+			makePart(m, "CheekArmor_" .. tag, sc(3.6, 17.5, 8.2), cf * off(side * 13.8, 3.8, 4.8), CLIFF_STONE.Lit, Enum.Material.Slate, false, true)
+			makeWedge(m, "JawArmor_" .. tag, sc(3.8, 8.5, 9.4), cf * off(side * 10.6, -7.6, 5.8) * CFrame.Angles(0, math.rad(side * 90), math.rad(side * 26)), CLIFF_STONE.Lit, Enum.Material.Slate, false, true)
+		end
+	elseif variant == 3 then
+		-- 3º Ancião: elmo cerimonial angulado + abas laterais + cavanhaque pontudo esculpido
+		makeWedge(m, "HelmSlopeL", sc(16.0, 12.0, 16.0), cf * off(-7.8, 21.5, -0.5) * CFrame.Angles(0, math.rad(162), math.rad(10)), CLIFF_STONE.Base, Enum.Material.Rock, true, true)
+		makeWedge(m, "HelmSlopeR", sc(16.0, 12.0, 16.0), cf * off(7.8, 21.5, -0.5) * CFrame.Angles(0, math.rad(-162), math.rad(-10)), CLIFF_STONE.Base, Enum.Material.Rock, true, true)
+		makePart(m, "HelmVisorBand", sc(29.5, 4.2, 10.8), cf * off(0, 15.8, 3.6), CLIFF_STONE.Lit, Enum.Material.Slate, false, true)
+		makeWedge(m, "HelmCenterCrest", sc(5.0, 9.5, 11.5), cf * off(0, 25.5, 1.2) * CFrame.Angles(0, math.rad(180), 0), CLIFF_STONE.Lit, Enum.Material.Slate, false, true)
+		for _, side in { -1, 1 } do
+			local tag = if side < 0 then "L" else "R"
+			makeWedge(m, "HelmFlap_" .. tag, sc(4.4, 19.5, 9.8), cf * off(side * 14.6, 2.5, 2.4) * CFrame.Angles(0, math.rad(side * 90), 0), CLIFF_STONE.Base, Enum.Material.Slate, false, true)
+		end
+		makeWedge(m, "PointedGoatee", sc(5.2, 10.2, 4.4), cf * off(0, -13.5, 7.2) * CFrame.Angles(math.rad(180), math.rad(180), 0), CLIFF_STONE.Lit, Enum.Material.Slate, false, true)
+	elseif variant == 4 then
+		-- 4º Ancião: cabelo espetado dinâmico + duas longas franjas laterais afiadas em cunha
+		makePart(m, "ForeheadProtector", sc(27.5, 4.2, 9.8), cf * off(0, 16.0, 3.0), CLIFF_STONE.Base, Enum.Material.Rock, false, true)
+		for sp = -3, 3 do
+			local ang = sp * 13
+			makeWedge(
+				m,
+				"SweptSpike_" .. tostring(sp),
+				sc(6.2, 18.0 - math.abs(sp) * 1.4, 12.0),
+				cf * off(sp * 5.2, 23.0 - math.abs(sp) * 1.8, -2.0) * CFrame.Angles(math.rad(-14), math.rad(180), math.rad(-ang)),
+				if sp % 2 == 0 then CLIFF_STONE.Lit else CLIFF_STONE.Base,
+				Enum.Material.Slate,
+				false,
+				true
+			)
+		end
+		for _, side in { -1, 1 } do
+			local tag = if side < 0 then "L" else "R"
+			makeWedge(m, "FramingBang_" .. tag, sc(4.8, 22.0, 5.8), cf * off(side * 13.2, 2.8, 7.2) * CFrame.Angles(math.rad(180), math.rad(180), math.rad(side * 7)), CLIFF_STONE.Lit, Enum.Material.Slate, false, true)
+			makeWedge(m, "InnerForeheadBang_" .. tag, sc(4.0, 9.8, 3.8), cf * off(side * 4.4, 12.8, 8.4) * CFrame.Angles(math.rad(180), math.rad(180), math.rad(side * 14)), CLIFF_STONE.Lit, Enum.Material.Slate, false, true)
+		end
 	else
-		-- 5º: Franja dividida com mechas laterais + losango central esculpido na testa
-		makePart(m, "ForeheadCrown", Vector3.new(34, 9.5, 16), cf * CFrame.new(0, 23.2, -1), STONE.Mid, Enum.Material.Slate, true, true)
-		makeWedge(m, "PartedBangL", Vector3.new(12, 10.5, 5.8), cf * CFrame.new(-7.6, 15.2, 8.8) * CFrame.Angles(math.rad(180), 0, math.rad(18)), STONE.Highlight, Enum.Material.Slate, false, true)
-		makeWedge(m, "PartedBangR", Vector3.new(12, 10.5, 5.8), cf * CFrame.new(7.6, 15.2, 8.8) * CFrame.Angles(math.rad(180), 0, math.rad(-18)), STONE.Highlight, Enum.Material.Slate, false, true)
-		makePart(m, "CheekLockL", Vector3.new(5.5, 22, 8.5), cf * CFrame.new(-15.5, 2.5, 6.2), STONE.Shadow, Enum.Material.Rock, false, true)
-		makePart(m, "CheekLockR", Vector3.new(5.5, 22, 8.5), cf * CFrame.new(15.5, 2.5, 6.2), STONE.Shadow, Enum.Material.Rock, false, true)
-		makePart(m, "TieTailL", Vector3.new(4.8, 14, 7.5), cf * CFrame.new(-17.8, -14, 3.5) * CFrame.Angles(0, 0, math.rad(8)), STONE.Shadow, Enum.Material.Rock, false, true)
-		makePart(m, "TieTailR", Vector3.new(4.8, 14, 7.5), cf * CFrame.new(17.8, -14, 3.5) * CFrame.Angles(0, 0, math.rad(-8)), STONE.Shadow, Enum.Material.Rock, false, true)
-		-- Losango central em relevo na testa
-		makePart(m, "ForeheadDiamond", Vector3.new(2.6, 2.6, 1.8), cf * CFrame.new(0, 15.6, 8.9) * CFrame.Angles(0, 0, math.rad(45)), STONE.Deep, Enum.Material.Rock, false, true)
+		-- 5ª Anciã: franja repartida ao centro em cunhas suaves + mechas longas laterais + pequeno losango na testa
+		makeWedge(m, "CrownPartL", sc(15.0, 10.5, 14.5), cf * off(-7.4, 21.8, -0.8) * CFrame.Angles(0, math.rad(165), math.rad(9)), CLIFF_STONE.Base, Enum.Material.Slate, true, true)
+		makeWedge(m, "CrownPartR", sc(15.0, 10.5, 14.5), cf * off(7.4, 21.8, -0.8) * CFrame.Angles(0, math.rad(-165), math.rad(-9)), CLIFF_STONE.Base, Enum.Material.Slate, true, true)
+		for _, side in { -1, 1 } do
+			local tag = if side < 0 then "L" else "R"
+			makeWedge(m, "SweptBang_" .. tag, sc(10.6, 10.2, 5.4), cf * off(side * 7.2, 14.6, 7.2) * CFrame.Angles(math.rad(180), math.rad(180), math.rad(side * 18)), CLIFF_STONE.Lit, Enum.Material.Slate, false, true)
+			makeWedge(m, "SideTailUpper_" .. tag, sc(5.4, 19.5, 8.2), cf * off(side * 14.4, 2.2, 5.2) * CFrame.Angles(0, math.rad(180), math.rad(-side * 5)), CLIFF_STONE.Base, Enum.Material.Rock, false, true)
+			makeWedge(m, "SideTailLower_" .. tag, sc(4.6, 13.5, 7.2), cf * off(side * 16.0, -12.6, 3.2) * CFrame.Angles(math.rad(180), math.rad(180), math.rad(side * 8)), CLIFF_STONE.Lit, Enum.Material.Slate, false, true)
+		end
+		makePart(m, "ForeheadDiamond", sc(2.2, 2.2, 1.4), cf * off(0, 14.6, 7.5) * CFrame.Angles(0, 0, math.rad(45)), CLIFF_STONE.Cavity, Enum.Material.Rock, false, true)
 	end
 end
 
 function VillageMonument.Build(archFolder: Folder)
 	local monumentModel = Instance.new("Model")
-	monumentModel.Name = "GuardianCliffMonument"
+	monumentModel.Name = "IntegratedCliffMonument"
 	monumentModel.Parent = archFolder
 
-	buildOrganicCliffBody(monumentModel)
+	buildIntegratedMountainCliff(monumentModel)
 
-	local bustXs = { -212, -106, 0, 106, 212 }
-	for idx, bx in bustXs do
-		buildCarvedGuardianFace(monumentModel, idx, Vector3.new(bx, 128, -396), idx)
+	local spec = VillageLayout.Monument
+	for idx, bx in spec.BustXs do
+		local by = spec.BustYs[idx] or 50.0
+		buildIntegratedCliffFace(monumentModel, idx, Vector3.new(bx, by, spec.FaceZ), idx)
 	end
 end
 
